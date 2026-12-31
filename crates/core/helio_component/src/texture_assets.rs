@@ -31,6 +31,7 @@ use pulsar_settings::project::StreamingPolicy;
 use pulsar_settings::project::streaming::DemandPrediction;
 
 mod arrival;
+mod load_cost;
 
 /// The SceneDB asset kind of image files. A texture asset's source is the
 /// file's absolute path, normalized lexically ([`texture_source`]).
@@ -490,6 +491,7 @@ pub fn register_texture_assets() {
     // from anywhere else: once per copy is right (SceneDB replaces).
     LOADER.call_once(|| {
         pulsar_scenedb::register_tiered_loader(TEXTURE_ASSET_KIND, load_texture_tier);
+        pulsar_scenedb::register_load_cost(TEXTURE_ASSET_KIND, load_cost::load_cost);
         pulsar_scenedb::register_payload_size(TEXTURE_ASSET_KIND, |payload| {
             // The texels are budgeted by SceneDB's residency cache; the
             // payload itself is a handle.
@@ -657,6 +659,21 @@ pub(crate) fn load_texture_tier(source: &str, tier: u8) -> Result<TierLoad, Stri
 fn read_texture_tier(source: &str, tier: u8) -> Result<TierLoad, String> {
     let path = std::path::Path::new(source);
     let values = texture_source_values(source);
+    let (cap, last) = tier_cap(source, tier, values, || image_dimensions(path))?;
+    Ok(TierLoad {
+        payload: Arc::new(decode_for_wanted_uses(source, path, values, cap)?),
+        last,
+    })
+}
+
+/// The largest side tier `tier` of `source` is loaded at, and whether it is the
+/// last tier. `dimensions` is asked only when that depends on the source size.
+fn tier_cap(
+    source: &str,
+    tier: u8,
+    values: GroupValues,
+    dimensions: impl FnOnce() -> Result<(u32, u32), String>,
+) -> Result<(u32, bool), String> {
     let (full_cap, coarse) = (values.max_size, values.coarse_size);
     // A texture loaded again for a new size is already on screen: it goes
     // straight to the full size instead of dropping to the coarse version first.
@@ -664,20 +681,13 @@ fn read_texture_tier(source: &str, tier: u8) -> Result<TierLoad, String> {
     // A tiled texture has its own coarse tail, resident before anything else: no first version.
     let tiled = tier == 0 && coarse > 0 && source_resolved_with(source, None).tiled;
     if tier == 0 && coarse > 0 && !resized && !tiled {
-        let (width, height) = image_dimensions(path)?;
+        let (width, height) = dimensions()?;
         let (full_w, full_h) = capped_dimensions(width, height, full_cap);
         if full_w.max(full_h) > coarse {
-            let image = decode_for_wanted_uses(source, path, values, coarse)?;
-            return Ok(TierLoad {
-                payload: Arc::new(image),
-                last: false,
-            });
+            return Ok((coarse, false));
         }
     }
-    Ok(TierLoad {
-        payload: Arc::new(decode_for_wanted_uses(source, path, values, full_cap)?),
-        last: true,
-    })
+    Ok((full_cap, true))
 }
 
 /// Sources whose bound texture is being loaded again at another size.
@@ -746,6 +756,15 @@ fn want_use(source: &str, usage: TextureUse) {
     }
 }
 
+/// The uses the loader prepares for `source`: a colour when nothing has said.
+fn loaded_uses(source: &str) -> Vec<TextureUse> {
+    wanted_uses()
+        .lock()
+        .ok()
+        .and_then(|wanted| wanted.get(source).cloned())
+        .unwrap_or_else(|| vec![TextureUse::Color])
+}
+
 /// Decode the image at `path` capped at `cap` (its group's `values` say what
 /// the rest of it is held as) and prepare the uses `source` is wanted for; a
 /// colour when nothing has said.
@@ -755,11 +774,7 @@ fn decode_for_wanted_uses(
     values: GroupValues,
     cap: u32,
 ) -> Result<LoadedTexture, String> {
-    let uses = wanted_uses()
-        .lock()
-        .ok()
-        .and_then(|wanted| wanted.get(source).cloned())
-        .unwrap_or_else(|| vec![TextureUse::Color]);
+    let uses = loaded_uses(source);
     let image = decode_image_file_at(path, values, cap, uses[0])?;
     for &usage in &uses[1..] {
         image.prepare(usage)?;
@@ -3934,6 +3949,8 @@ mod residency_tests {
 
 #[cfg(test)]
 mod shared_upload_tests {
+    mod updates;
+
     use super::*;
     use pulsar_scenedb::gpu::{
         EngineGpuContext, GpuMirrorHandle, SceneGpuConfig, SceneGpuStore, TextureStore,

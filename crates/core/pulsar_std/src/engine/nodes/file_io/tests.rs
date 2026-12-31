@@ -89,6 +89,7 @@ fn files_are_in_the_folder_of_the_game_and_nowhere_else() {
     dir_remove("new".into()).unwrap();
     assert!(!dir_exists("new".into()));
 
+    permissions_are_those_of_the_file(&folder);
     #[cfg(unix)]
     links_lead_nowhere(&folder, &outside);
 
@@ -96,6 +97,23 @@ fn files_are_in_the_folder_of_the_game_and_nowhere_else() {
     set_files_folder(home.join("other"));
     assert!(!file_exists("b.txt".into()));
     virtual_fs::delete_path(&home).unwrap();
+}
+
+fn permissions_are_those_of_the_file(folder: &Path) {
+    use engine_fs::{FsProvider as _, LocalFsProvider};
+
+    let (writable, readable) = (true, true);
+    let of = |path: &str| file_permissions(path.into()).unwrap();
+    assert_eq!(of("mine.txt"), (writable, readable, false));
+    assert_eq!(of("."), (writable, readable, false), "a folder");
+    assert!(file_permissions("nothing.txt".into()).is_err());
+
+    let program = folder.join("run.bat");
+    LocalFsProvider::new()
+        .create_executable_file(&program, b"")
+        .unwrap();
+    assert_eq!(of("run.bat"), (writable, readable, true));
+    file_delete("run.bat".into()).unwrap();
 }
 
 #[cfg(unix)]

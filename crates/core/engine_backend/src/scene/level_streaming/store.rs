@@ -54,26 +54,66 @@ struct CellIn {
     components: Value,
 }
 
+impl<'a> CellOut<'a> {
+    fn of(cell: &'a SceneFile) -> Self {
+        let locked = cell.objects.iter().enumerate();
+        Self {
+            objects: &cell.objects,
+            locked: locked
+                .filter_map(|(at, object)| object.locked.then_some(at))
+                .collect(),
+            components: &cell.components,
+        }
+    }
+}
+
+impl CellIn {
+    fn into_objects(mut self) -> (Vec<SceneObject>, Value) {
+        for at in self.locked {
+            if let Some(object) = self.objects.get_mut(at) {
+                object.locked = true;
+            }
+        }
+        (self.objects, self.components)
+    }
+}
+
 pub(super) fn encode(cell: &SceneFile) -> serde_json::Result<Vec<u8>> {
-    let locked = cell.objects.iter().enumerate();
-    serde_json::to_vec(&CellOut {
-        objects: &cell.objects,
-        locked: locked
-            .filter_map(|(at, object)| object.locked.then_some(at))
-            .collect(),
-        components: &cell.components,
-    })
+    serde_json::to_vec(&CellOut::of(cell))
+}
+
+/// The objects and components of a part of a level, for a field of something that
+/// is sent.
+pub(super) mod part {
+    use serde::{Deserialize as _, Deserializer, Serialize as _, Serializer};
+
+    use super::{CellIn, CellOut, SceneFile};
+
+    pub(in super::super) fn serialize<S: Serializer>(
+        part: &SceneFile,
+        to: S,
+    ) -> Result<S::Ok, S::Error> {
+        CellOut::of(part).serialize(to)
+    }
+
+    /// Without the level's format, which the reader has.
+    pub(in super::super) fn deserialize<'de, D: Deserializer<'de>>(
+        from: D,
+    ) -> Result<SceneFile, D::Error> {
+        let (objects, components) = CellIn::deserialize(from)?.into_objects();
+        Ok(SceneFile {
+            objects,
+            components,
+            ..SceneFile::default()
+        })
+    }
 }
 
 /// `level`: an empty part of the level, for its format.
 pub(super) fn decode(level: &SceneFile, bytes: &[u8]) -> Result<SceneFile, String> {
-    let mut cell: CellIn = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    for at in cell.locked {
-        if let Some(object) = cell.objects.get_mut(at) {
-            object.locked = true;
-        }
-    }
-    Ok(part_of(level, cell.objects, cell.components))
+    let cell: CellIn = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let (objects, components) = cell.into_objects();
+    Ok(part_of(level, objects, components))
 }
 
 /// A cell's number and its objects, or why they could not be read.
@@ -372,6 +412,8 @@ mod tests {
             kept: Vec::new(),
             gone: HashSet::new(),
             cells: (0..count).map(cell).collect(),
+            far: None,
+            missing: None,
             units: (0..all)
                 .map(|n| Unit {
                     trees: std::iter::once(n..n + 1).collect(),

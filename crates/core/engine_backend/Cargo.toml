@@ -6,7 +6,7 @@ publish = false
 version = "0.1.34"
 
 [package.metadata.cargo-shear]
-ignored = ["crossbeam-channel", "pulsar_content", "pulsar_script_object_model", "ui"]
+ignored = ["crossbeam-channel", "pulsar_script_object_model", "ui"]
 
 [dev-dependencies]
 gpu_test = { workspace = true }
@@ -145,6 +145,8 @@ ash = { workspace = true, optional = true }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `std::time` panics in a browser (the `clock` module).
 web-time = { workspace = true }
+# Named here, not inherited: the workspace turns every feature of tokio on,
+# sockets among them.
 tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [target.'cfg(windows)'.dependencies]

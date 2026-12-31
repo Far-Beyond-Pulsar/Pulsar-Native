@@ -75,12 +75,12 @@ pub struct PlayerFolder(pub std::path::PathBuf);
 
 /// Where the local player's view is this frame: the pose of the camera the
 /// frame will be drawn from, without what no tick has applied yet; in a headset,
-/// the player's head as the last headset frame drew it. The host
+/// the player's head as the last headset frame drew it; where the world has no
+/// camera and while the player flies, the host's free camera. The host
 /// publishes it as a session resource before the component phase of each tick;
 /// a plugin that needs a point of view (an audio listener, a distance
-/// priority) reads it with `SessionScope::resource`. Absent when the world has
-/// no camera (the host's free camera shows it) and in a session without a host
-/// that publishes it.
+/// priority) reads it with `SessionScope::resource`. Absent where nobody
+/// looks: on a server, and in a session without a host that publishes it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewPose {
     /// World position, metres.
@@ -89,6 +89,16 @@ pub struct ViewPose {
     pub forward: [f32; 3],
     /// Unit up of the view.
     pub up: [f32; 3],
+}
+
+/// That whoever edits a level wants its time to run, this many times as fast
+/// as real time, to see what moves in it. The editor puts it in its session's
+/// resources while the switch is on. A system that runs in a level that is
+/// edited ([`SessionKind::Editor`]) goes on by it; a game never has one.
+/// Nothing that it changes is saved with the level.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PreviewClock {
+    pub speed: f32,
 }
 
 /// The session's data: its kind, the level's settings and its resources.

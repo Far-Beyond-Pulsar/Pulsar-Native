@@ -281,6 +281,9 @@ pub struct ViewCamera {
     pub eye: glam::DVec3,
     /// Where it looks, in the world.
     pub forward: glam::Vec3,
+    /// The cameras it stands between while it blends; empty while it looks
+    /// through one.
+    pub shares: crate::scene::CameraShares,
 }
 
 /// A kind whose pass matches its rows to a view tells that pass which row
@@ -440,6 +443,13 @@ pub trait EditorLines: Send {
     /// The lines to draw now, when they changed since the last call
     /// (`None`: keep what is drawn).
     fn poll(&mut self, world: &pulsar_scenedb::World) -> Option<Vec<helio::WorldVertex>>;
+
+    /// Whether this set shows a running game, and is drawn over one instead of
+    /// an editor viewport's scene (a simulation's debug view). Such a set is
+    /// empty unless the project asks for it.
+    fn in_game(&self) -> bool {
+        false
+    }
 
     /// The same for triangles, three vertices each: a surface shown on the
     /// level, blended by its colour's alpha. Asked after [`Self::poll`].

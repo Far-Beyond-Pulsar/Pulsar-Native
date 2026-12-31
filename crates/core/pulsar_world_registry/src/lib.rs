@@ -81,7 +81,7 @@ pub use component_lifecycle::{
 };
 pub use pulsar_component_lifecycle::{
     ConstructInfo, ConstructReason, GameplayInputSuppressed, GameplayKeyboardTaken, PlayerFolder,
-    SessionKind, SessionScope, ViewPose,
+    PreviewClock, SessionKind, SessionScope, ViewPose,
 };
 
 #[doc(hidden)]

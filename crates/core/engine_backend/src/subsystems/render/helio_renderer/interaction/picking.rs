@@ -1,6 +1,5 @@
 //! Picking in the viewport: the object under a ray, the objects inside a
 //! screen box, and the surface point a placement follows.
-use super::legs::{legs, Leg};
 use super::math::{ray_aabb, ray_plane_intersection, rotation_matrix};
 use super::pick_query::{Candidate, PickQuery};
 use super::registrations::view_icon;
@@ -163,7 +162,7 @@ impl SceneInteraction {
         if direction == Vec3::ZERO {
             return PickQuery::default();
         }
-        let candidates = legs(&pulsar_solids::passages(world), origin, direction)
+        let candidates = pulsar_solids::legs(&pulsar_solids::passages(world), origin, direction)
             .iter()
             .flat_map(|leg| {
                 let hit = self.straight_candidates(world, leg);
@@ -175,7 +174,7 @@ impl SceneInteraction {
 
     /// The view that positions beside `leg` are taken from: its own start, so
     /// they stay exact beyond an opening that leads far away.
-    fn view_of(&self, leg: &Leg) -> View {
+    fn view_of(&self, leg: &pulsar_solids::Leg) -> View {
         if leg.start == 0.0 {
             return self.view;
         }
@@ -187,7 +186,7 @@ impl SceneInteraction {
 
     /// The objects the endless ray along `leg` may hit, by their distance
     /// along it.
-    fn straight_candidates(&self, world: &World, leg: &Leg) -> Vec<Candidate> {
+    fn straight_candidates(&self, world: &World, leg: &pulsar_solids::Leg) -> Vec<Candidate> {
         let view = self.view_of(leg);
         let ray = Cast::new(view, leg.origin, leg.direction);
         let selected = world.selected_entity();
@@ -316,7 +315,7 @@ impl SceneInteraction {
         }
         let entity = world.entity_for(id)?;
         let transform = world_transform_of(world, entity)?;
-        legs(&pulsar_solids::passages(world), origin, direction)
+        pulsar_solids::legs(&pulsar_solids::passages(world), origin, direction)
             .iter()
             .find_map(|leg| {
                 let view = self.view_of(leg);

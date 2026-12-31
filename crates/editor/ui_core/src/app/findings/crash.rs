@@ -9,7 +9,8 @@ use pulsar_findings::{Action, Callback, Category, Finding, Severity};
 
 pub(super) const SOURCE: &str = "Crash reports";
 /// Where a person files an issue. Nothing about their machine is in the link.
-const NEW_ISSUE_URL: &str = "https://github.com/Far-Beyond-Pulsar/Pulsar-Native/issues/new";
+pub(in crate::app) const NEW_ISSUE_URL: &str =
+    "https://github.com/Far-Beyond-Pulsar/Pulsar-Native/issues/new";
 
 pub(super) fn collect() -> Vec<Finding> {
     engine_fs::crash_reports::reports()

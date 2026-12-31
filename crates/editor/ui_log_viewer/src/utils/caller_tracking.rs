@@ -323,9 +323,13 @@ fn do_resolve(addr: usize) -> String {
     backtrace::resolve(addr as *mut _, |sym| {
         if let Some(n) = sym.name() {
             let full = format!("{:#}", n);
+            let full = match sym.filename() {
+                Some(file) => qualified(full, &file.to_string_lossy()),
+                None => full,
+            };
             // Strip long generic noise — keep first 120 chars
             name = if full.len() > 120 {
-                format!("{}…", &full[..120])
+                format!("{}…", &full[..full.floor_char_boundary(120)])
             } else {
                 full
             };
@@ -336,4 +340,75 @@ fn do_resolve(addr: usize) -> String {
         }
     });
     name
+}
+
+/// `name` with the module of its source file, when it has none of its own.
+///
+/// With line tables only (the dev profile), an inlined function is known by its
+/// bare name, `record_alloc`, which says nothing of whose it is: the tracker's
+/// own frames and the standard library's would be taken for the owner. A file
+/// outside a `src` folder, such as a test, is left as it is.
+fn qualified(name: String, file: &str) -> String {
+    let head = name.split('<').next().unwrap_or_default();
+    if head.is_empty() || head.contains("::") || head.starts_with("__") {
+        return name;
+    }
+    let file = file.replace('\\', "/");
+    let Some((root, inside)) = file.rsplit_once("/src/") else {
+        return name;
+    };
+    let mut krate = root.rsplit('/').next().unwrap_or_default();
+    // A downloaded crate's folder ends in its version: `backtrace-0.3.76`.
+    if let Some((before, version)) = krate.rsplit_once('-') {
+        if version.starts_with(|first: char| first.is_ascii_digit()) {
+            krate = before;
+        }
+    }
+    let modules = inside
+        .trim_end_matches(".rs")
+        .split('/')
+        .filter(|part| !matches!(*part, "lib" | "main" | "mod"));
+    let mut full = krate.replace('-', "_");
+    for part in modules.chain([name.as_str()]) {
+        full.push_str("::");
+        full.push_str(part);
+    }
+    full
+}
+
+#[cfg(test)]
+mod qualified_tests {
+    use super::qualified;
+
+    #[test]
+    fn a_bare_name_gets_the_module_of_its_file() {
+        let of = |name: &str, file: &str| qualified(name.to_owned(), file);
+        assert_eq!(
+            of(
+                "record_alloc",
+                "/work/ui_log_viewer/src/utils/tracking_allocator.rs"
+            ),
+            "ui_log_viewer::utils::tracking_allocator::record_alloc"
+        );
+        assert_eq!(
+            of("from_elem<u8>", "/rustc/abc/library/alloc/src/vec/mod.rs"),
+            "alloc::vec::from_elem<u8>"
+        );
+        assert_eq!(
+            of(
+                "trace",
+                "C:\\cargo\\registry\\src\\index\\backtrace-0.3.76\\src\\lib.rs"
+            ),
+            "backtrace::trace"
+        );
+        // Already says whose it is, or has no module to give.
+        for name in [
+            "my_game::load",
+            "<my_game::Chunk as Clone>::clone",
+            "__rust_alloc",
+        ] {
+            assert_eq!(of(name, "/work/my_game/src/lib.rs"), name);
+        }
+        assert_eq!(of("owner", "/work/my_game/tests/load.rs"), "owner");
+    }
 }

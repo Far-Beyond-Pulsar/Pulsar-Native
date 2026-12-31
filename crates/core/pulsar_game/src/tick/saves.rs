@@ -108,7 +108,7 @@ fn compare(
     source: Option<PathBuf>,
     capture: Capture,
 ) -> Result<SaveData, String> {
-    let (_, file) = read_level(content, level, source)
+    let file = read_level(content, level, source)
         .map_err(|error| format!("its level could not be read: {error}"))?;
     encode::compare(file, level, &capture)
 }
@@ -554,6 +554,7 @@ impl TickLoop {
                 .duration_since(crate::clock::UNIX_EPOCH)
                 .map_or(0, |now| now.as_secs()),
             play_seconds: self.saves.played.as_secs_f64(),
+            newer: false,
         }
     }
 

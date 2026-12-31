@@ -99,7 +99,7 @@ pub struct PreparedLevelFile {
     world_space: HashSet<String>,
     /// What hydrating it asks about assets, answered ahead
     /// ([`Self::read_classes`]).
-    ahead: engine_fs::read_ahead::ReadAhead,
+    pub(super) ahead: engine_fs::read_ahead::ReadAhead,
     /// See [`Self::keep_classes_loaded`].
     pub(super) classes_stay: bool,
 }
@@ -208,13 +208,13 @@ impl PreparedLevelFile {
         &self,
         wanted: &dyn Fn(&str) -> bool,
     ) -> HashMap<String, Vec<pulsar_scene_model::ComponentInstance>> {
-        let persisted = persisted_components(&self.file.components);
+        let mut persisted = persisted_components(&self.file.components);
         self.file
             .objects
             .iter()
             .filter(|obj| wanted(&obj.id))
             .map(|obj| {
-                let records = component_records_of(&persisted, obj)
+                let records = take_component_records_of(&mut persisted, obj)
                     .into_iter()
                     .map(ComponentRecord::into_instance)
                     .collect();
@@ -351,10 +351,10 @@ impl PreparedLevelFile {
             validate_object(&nothing, &mut seen, obj)?;
             frames.add(&nothing, &obj.id, &obj.name, &obj.props)?;
         }
-        let persisted = persisted_components(&self.file.components);
+        let mut persisted = persisted_components(&self.file.components);
         let mut component_ids = HashSet::new();
         for obj in &self.file.objects {
-            for record in component_records_of(&persisted, obj) {
+            for record in take_component_records_of(&mut persisted, obj) {
                 let record = record.into_instance();
                 if let Some(id) = pulsar_world_registry::instances::record_id(&record.data) {
                     if !component_ids.insert(id) {
@@ -776,8 +776,8 @@ impl RuntimeLevel {
         registry: &pulsar_class::ClassRegistry,
     ) -> Result<PreparedLevelFile, RuntimeLevelError> {
         profiling::profile_scope!("runtime_level::prepare");
-        let mut file = load_scene_file(path, registry)?;
-        migrate_scene_file(&mut file, registry);
+        // Reading it migrated its classes.
+        let file = load_scene_file(path, registry)?;
         Ok(PreparedLevelFile::new(file, registry))
     }
 
@@ -1093,18 +1093,32 @@ pub(super) fn component_records_of(
 ) -> Vec<ComponentRecord> {
     match persisted.get(&obj.id) {
         Some(records) => records.clone(),
-        None => component_instances_from_props(&obj.props, obj.component_instances.as_ref())
-            .into_iter()
-            .map(|(index, class_name, data)| ComponentRecord {
-                index,
-                class_name,
-                data,
-                enabled: true,
-                reach: None,
-                is_built: false,
-            })
-            .collect(),
+        None => component_records_of_props(obj),
     }
+}
+
+/// [`component_records_of`] for who asks once for each object.
+fn take_component_records_of(
+    persisted: &mut HashMap<String, Vec<ComponentRecord>>,
+    obj: &pulsar_scene::format::SceneObject,
+) -> Vec<ComponentRecord> {
+    persisted
+        .remove(&obj.id)
+        .unwrap_or_else(|| component_records_of_props(obj))
+}
+
+fn component_records_of_props(obj: &pulsar_scene::format::SceneObject) -> Vec<ComponentRecord> {
+    component_instances_from_props(&obj.props, obj.component_instances.as_ref())
+        .into_iter()
+        .map(|(index, class_name, data)| ComponentRecord {
+            index,
+            class_name,
+            data,
+            enabled: true,
+            reach: None,
+            is_built: false,
+        })
+        .collect()
 }
 
 pub(super) fn version_string(version: &Value) -> String {

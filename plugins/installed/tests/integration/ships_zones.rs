@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use engine_backend::scene::hierarchy_transform::{to_matrix, world_transform_of};
+use engine_backend::scene::hierarchy_transform::{to_matrix, world_transform_of, write_transforms};
 use engine_backend::scene::lock::SceneLockExt as _;
-use engine_backend::scene::SceneWorldExt as _;
+use engine_backend::scene::{SceneWorldExt as _, SpawnObject, Transform};
 use glam::DVec3;
 use installed_plugins as _;
 use pulsar_class::replication::Copied;
@@ -25,6 +25,7 @@ use crate::common::shared_world::Shared;
 
 const WEST: usize = 0;
 const EAST: usize = 1;
+const PLAYER: usize = 2;
 /// Rows of crates on the deck: more than a cut takes otherwise.
 const ROWS: [usize; 2] = [25, 14];
 /// Half the hold, and half a crate.
@@ -117,6 +118,15 @@ fn own(world: &World, ids: &[String]) -> BTreeMap<String, DVec3> {
 
 fn owned(game: &TickLoop, ids: &[String]) -> BTreeMap<String, DVec3> {
     own(&game.scene_store.read_traced().world, ids)
+}
+
+/// Move `id`, which `game` decides about.
+fn place(game: &TickLoop, id: &str, at: [f64; 3]) {
+    let world = &game.scene_store.read_traced().world;
+    let object = world.entity_for(id).expect("it is here");
+    let mut transform = world.get::<Transform>(object).expect("a place").load();
+    transform.position = at;
+    write_transforms(world, &[(object, transform)]);
 }
 
 /// Tick `games` in real time, which the network is, until `done`.
@@ -226,8 +236,9 @@ fn who_boards_a_ship_of_the_other_zone_goes_to_that_zone() {
     let ids = ["ship", "boards", "outside"].map(str::to_owned);
     let world = Shared::new(|root| {
         let mut level = Level::with_ship(2.0, 0.0);
-        level.put_crate("boards", [-8.0, DECK + CRATE, 0.0]);
-        // Under the ship.
+        // Both under the ship: until the servers hear of each other, the west has
+        // no deck that something could stand on.
+        level.put_crate("boards", [-8.0, -10.0 + CRATE, 3.0]);
         let ground = json!({ "half_extents": [60.0, 0.5, 60.0] });
         let ground = vec![component("ColliderComponent", ground)];
         level.scenery("ground", [0.0, -10.5, 0.0], ground);
@@ -236,6 +247,12 @@ fn who_boards_a_ship_of_the_other_zone_goes_to_that_zone() {
     });
     let mut games = ["west", "east"].map(|zone| world.server(zone));
     let has = |game: &TickLoop| owned(game, &ids).into_keys().collect::<Vec<_>>();
+    until(&mut games, "the west knows the ship", |games| {
+        let world = &games[WEST].scene_store.read_traced().world;
+        world.entity_for("ship").is_some()
+    });
+    assert_eq!(has(&games[WEST]), ["boards", "outside"]);
+    place(&games[WEST], "boards", [-8.0, DECK + CRATE, 0.0]);
     until(&mut games, "it is in the ship's zone", |games| {
         has(&games[EAST]) == ["boards", "ship"]
     });
@@ -264,7 +281,9 @@ fn a_player_aboard_goes_with_the_ship_and_stands_where_they_stood() {
             "player_character_blueprint": "classes/Crew.class/graph_save.json",
             "player_start": [from + 4.0, DECK + 1.5, 0.0],
         });
-        Level::with_ship(from, SPEED).write(root, settings);
+        let mut level = Level::with_ship(from, SPEED);
+        level.put_crate("cargo", [from - 3.0, DECK + CRATE, 0.0]);
+        level.write(root, settings);
         let project = r#"{ "startup_level": "scene/a.level", "levels": [] }"#;
         write(&root.join("Pulsar/project.json"), project);
         // Compiles the class.
@@ -286,8 +305,22 @@ fn a_player_aboard_goes_with_the_ship_and_stands_where_they_stood() {
     };
     let ship = ["ship".to_owned()];
     let mut before = None;
+    // Where the player's machine has the cargo in the ship, once the ship
+    // took it along.
+    let cargo = ["cargo".to_owned()];
+    let (mut shown, mut farthest, mut looks) = (None, 0.0_f64, 0);
+    let mut look = |games: &[TickLoop]| {
+        let seen = owned(&games[PLAYER], &cargo).into_values().next();
+        let flies = owned(&games[PLAYER], &ship).len() == 1;
+        looks += usize::from(flies);
+        if let Some(seen) = seen.filter(|_| looks > 60) {
+            let first: DVec3 = *shown.get_or_insert(seen);
+            farthest = farthest.max(first.distance(seen));
+        }
+    };
     until(&mut games, "the player is in the east", |games| {
         assert!(gateway.step());
+        look(games);
         if let Some(at) = crew(&games[WEST]) {
             before = Some(at);
         }
@@ -299,9 +332,35 @@ fn a_player_aboard_goes_with_the_ship_and_stands_where_they_stood() {
     let since = Instant::now();
     until(&mut games, "a second later", |games| {
         assert!(gateway.step());
+        look(games);
         let at = crew(&games[EAST]).expect("they stay");
         assert!(at.distance(before) < 4.0 * STEADY, "{before} {at}");
         since.elapsed() > Duration::from_secs(1)
     });
     assert!(crew(&games[WEST]).is_none());
+    assert!(shown.is_some_and(|at| at.y < DECK + 1.0), "{shown:?}");
+    assert!(farthest < STEADY, "it moves {farthest} m in the ship");
+
+    // What is made under something while the game runs is under it there too.
+    let hat = {
+        let world = &mut games[EAST].scene_store.write_traced().world;
+        let object = SpawnObject::new("hat").with_id("hat");
+        let hat = world.spawn_object(object).expect("a new id");
+        let cargo = world.entity_for("cargo");
+        world.reparent(hat, cargo).expect("no cycle");
+        let mut transform = world.get_mut::<Transform>(hat).expect("it is");
+        transform.get_mut().position = [0.0, 0.5, 0.0];
+        hat
+    };
+    games[EAST].replicate(hat);
+    until(&mut games, "the player sees it on the cargo", |games| {
+        assert!(gateway.step());
+        let world = &games[PLAYER].scene_store.read_traced().world;
+        let Some(hat) = world.entity_for("hat") else {
+            return false;
+        };
+        let place = world.get::<Transform>(hat).map(|at| at.load().position);
+        let above = world.parent_of(hat).and_then(|it| world.stable_id_of(it));
+        above == Some("cargo") && place.is_some_and(|[_, y, _]| (y - 0.5).abs() < 0.01)
+    });
 }

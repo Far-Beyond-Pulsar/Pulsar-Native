@@ -6,8 +6,8 @@ use std::sync::mpsc;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use super::legs::Leg;
 use crate::scene::pick::DeferredRayTest;
+use pulsar_solids::Leg;
 
 /// An object the ray may hit.
 pub(super) struct Candidate {
