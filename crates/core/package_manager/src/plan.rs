@@ -63,6 +63,8 @@ pub struct Incoming {
     pub version: String,
     /// `owner/repository`, and the folder in it.
     pub source: String,
+    /// The commit its files are from, which `Pulsar.lock` will name.
+    pub commit: String,
     pub license: String,
     pub description: String,
     pub bytes: u64,
@@ -188,6 +190,7 @@ impl Plan {
             name: snapshot.manifest.name.clone(),
             version: locked.version.clone(),
             source,
+            commit: locked.commit.clone(),
             license: snapshot.manifest.license.clone(),
             description: snapshot.manifest.description.clone(),
             bytes: locked.bytes,

@@ -273,7 +273,7 @@
     ]
   },
   "CameraLensComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "enabled: bool",
       "view_id: u32",
@@ -293,6 +293,7 @@
       "af_u: f32",
       "af_v: f32",
       "af_radius: f32",
+      "focus_target: String",
       "af_speed: f32",
       "tilt_deg: f32",
       "tilt_axis_deg: f32",
