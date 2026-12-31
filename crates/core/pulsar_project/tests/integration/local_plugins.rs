@@ -272,6 +272,87 @@ fn an_editor_crate_that_the_game_would_compile_is_refused() {
     refused("editor = [\"dep:not_a_crate\"]\n", "not_a_crate");
 }
 
+/// Wherever a manifest may name a dependency, an engine crate that games do not
+/// get leaves out that plugin alone, and never stops Cargo from loading the game.
+#[test]
+fn an_editor_crate_is_found_in_every_table_of_a_manifest() {
+    let f = fixture();
+    f.trust.allow(&f.project).unwrap();
+    for table in [
+        "dev-dependencies",
+        "dev_dependencies",
+        "build-dependencies",
+        "build_dependencies",
+        "target.'cfg(windows)'.dependencies",
+        "target.'cfg(windows)'.dev-dependencies",
+        "target.'cfg(windows)'.build-dependencies",
+    ] {
+        plugin(
+            &f.project,
+            "spinner",
+            "game.spinner",
+            "spinner_plugin",
+            &format!("\n[{table}]\nunused_editor = {{ workspace = true }}\n"),
+        );
+        let problems = f.sync().problems;
+        assert_eq!(problems.len(), 1, "{table}: {problems:?}");
+        assert!(problems[0].contains("unused_editor"), "{problems:?}");
+        assert!(!f.game_manifest().contains("spinner_plugin"), "{table}");
+    }
+    assert_resolves(&f.project);
+}
+
+/// A plugin's own crate under another name, whose default features need the
+/// editor: used only as far as the root crate turns them on.
+#[test]
+fn a_renamed_crate_of_a_plugin_is_followed_with_its_default_features() {
+    let f = fixture();
+    f.trust.allow(&f.project).unwrap();
+    let with_tools = |more: &str| {
+        plugin(
+            &f.project,
+            "spinner",
+            "game.spinner",
+            "spinner_plugin",
+            &format!("tools = {{ path = \"tools\", package = \"spinner_tools\"{more} }}\n"),
+        );
+        let tools = f.project.join("extensions/spinner/tools");
+        write(
+            &tools.join("Cargo.toml"),
+            "[package]\nname = \"spinner_tools\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
+             [dependencies]\nunused_editor = { workspace = true, optional = true }\n\n\
+             [features]\ndefault = [\"ui\"]\nui = [\"dep:unused_editor\"]\n",
+        );
+        write(&tools.join("src/lib.rs"), "");
+        f.sync().problems
+    };
+    let problems = with_tools("");
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("`spinner_tools` depends on `unused_editor`"));
+
+    let problems = with_tools(", default-features = false");
+    assert!(problems.is_empty(), "{problems:?}");
+    assert!(f.game_manifest().contains("spinner_plugin"));
+    assert_resolves(&f.project);
+}
+
+/// The game's package never has the name of a stand-in: Cargo would refuse two
+/// packages of one name and version.
+#[test]
+fn a_game_named_as_an_editor_crate_gets_another_package_name() {
+    let f = fixture();
+    write(
+        &f.project.join("Pulsar.toml"),
+        "[project]\nname = \"unused_editor\"\nversion = \"0.0.0\"\n",
+    );
+    spinner_with_an_editor_tool(&f.project);
+    f.trust.allow(&f.project).unwrap();
+    let report = f.sync();
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert_ne!(report.package, "unused_editor");
+    assert_resolves(&f.project);
+}
+
 /// The game is built without a plugin whose vendor's files are not here, and
 /// says what to do; turned off, it says nothing.
 #[test]

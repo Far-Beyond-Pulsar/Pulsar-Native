@@ -82,7 +82,9 @@ impl RootManifest {
 
         let mut exclude = vec![paths::SDK_DIR.to_owned()];
         if !model.editor_crates.is_empty() {
-            // A member would be compiled by whoever builds the whole workspace.
+            // A member would be compiled by whoever builds the whole workspace. A
+            // plugin's own editor crate stays one, since it inherits from the
+            // workspace: building all of it stops at the stand-in's error.
             exclude.push(paths::EDITOR_DIR.to_owned());
         }
 

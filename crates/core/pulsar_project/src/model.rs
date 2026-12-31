@@ -281,6 +281,7 @@ impl ProjectModel {
                     .iter()
                     .flat_map(|plugin| plugin.crates.iter().map(|c| c.name.as_str())),
             )
+            .chain(editor_crates.keys().map(String::as_str))
             .chain([CODE_PACKAGE])
             .collect();
         let package = package_ident(&name, &taken);

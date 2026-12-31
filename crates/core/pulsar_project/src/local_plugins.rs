@@ -252,19 +252,17 @@ fn read_crate(dir: &Path) -> Result<(LocalCrate, reach::Manifest, Vec<PathBuf>),
         ));
     }
 
-    let mut tables: Vec<&toml::Table> = ["dependencies", "build-dependencies", "dev-dependencies"]
-        .iter()
-        .filter_map(|key| manifest.get(*key).and_then(toml::Value::as_table))
-        .collect();
-    if let Some(targets) = manifest.get("target").and_then(toml::Value::as_table) {
-        for target in targets.values().filter_map(toml::Value::as_table) {
-            tables.extend(
-                ["dependencies", "build-dependencies"]
-                    .iter()
-                    .filter_map(|key| target.get(*key).and_then(toml::Value::as_table)),
-            );
-        }
-    }
+    let targets = manifest.get("target").and_then(toml::Value::as_table);
+    let of_targets = targets
+        .into_iter()
+        .flat_map(|targets| targets.values().filter_map(toml::Value::as_table));
+    let tables = std::iter::once(&manifest)
+        .chain(of_targets)
+        .flat_map(|table| {
+            crate::package_plugins::DEPENDENCY_TABLES
+                .iter()
+                .filter_map(|key| table.get(*key).and_then(toml::Value::as_table))
+        });
     let features: BTreeMap<String, Vec<String>> = manifest
         .get("features")
         .and_then(toml::Value::as_table)
@@ -274,7 +272,7 @@ fn read_crate(dir: &Path) -> Result<(LocalCrate, reach::Manifest, Vec<PathBuf>),
         .collect();
     let mut dependencies = Vec::new();
     let mut local = Vec::new();
-    for (key, spec) in tables.into_iter().flatten() {
+    for (key, spec) in tables.flatten() {
         let flag = |field: &str| spec.get(field).and_then(toml::Value::as_bool);
         let source = if flag("workspace") == Some(true) {
             reach::Source::Engine
