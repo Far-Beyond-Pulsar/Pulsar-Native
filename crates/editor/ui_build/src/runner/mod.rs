@@ -1232,6 +1232,10 @@ mod tests {
     fn what_a_build_leaves_out_of_the_game_is_said() {
         // A build can be cancelled through the engine context.
         engine_state::EngineContext::new().set_global();
+        // The test program can lie outside the checkout, where its SDK is not found.
+        let checkout = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
+        // SAFETY: std reads and sets the environment under one lock, and no test here reads it from C.
+        unsafe { std::env::set_var(pulsar_project::sdk::SDK_ENV, checkout) };
         let dir = tempfile::tempdir().unwrap();
         let write = |path: &str, text: &str| {
             let path = dir.path().join(path);
