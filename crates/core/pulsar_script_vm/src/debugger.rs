@@ -219,11 +219,10 @@ impl Debugger {
         if self.is_idle() {
             return None;
         }
-        if let (Some(ran), Some(location)) = (&mut self.ran, location)
-            && !location.node.is_empty()
-            && !ran.contains(&location.node)
-        {
-            ran.insert(location.node.clone());
+        if let (Some(ran), Some(location)) = (&mut self.ran, location) {
+            if !location.node.is_empty() && !ran.contains(&location.node) {
+                ran.insert(location.node.clone());
+            }
         }
         let key = Breakpoint {
             function: function.into(),
