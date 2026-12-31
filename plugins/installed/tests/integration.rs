@@ -21,6 +21,7 @@ mod integration {
     mod gameplay_framework;
     mod geometry;
     mod level_streaming_physics;
+    mod long_road;
     mod loose_ground;
     mod loose_ground_saved;
     mod mesh_reimport;
