@@ -1029,6 +1029,70 @@ mod tests {
         );
     }
 
+    /// Neither by `..` nor through a link, whatever is asked.
+    #[test]
+    fn a_rooted_provider_shows_nothing_outside() {
+        let temp = tempfile::tempdir().expect("create temp directory");
+        let root = temp.path().join("root");
+        std::fs::create_dir(&root).expect("create the root");
+        std::fs::write(root.join("own"), b"own").expect("write a file inside");
+        let outside = temp.path().join("outside");
+        std::fs::create_dir(&outside).expect("create a folder outside");
+        std::fs::write(outside.join("secret"), b"secret").expect("write a file outside");
+        let provider = LocalFsProvider::with_root(root.clone()).expect("create local provider");
+
+        let mut ways = vec![outside.clone(), root.join("../outside")];
+        if cfg!(unix) {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&outside, root.join("link")).expect("make a link");
+            ways.push(root.join("link"));
+        }
+        for way in ways {
+            let secret = way.join("secret");
+            assert!(provider.read_file(&secret).is_err(), "{way:?}");
+            assert!(provider.read_file_prefix(&secret, 2).is_err());
+            assert!(provider.open_read(&secret).is_err());
+            assert!(provider.open_disk_file(&secret).is_none());
+            assert!(provider.metadata(&secret).is_err());
+            assert!(provider.canonicalize(&secret).is_err());
+            assert!(provider.is_symlink(&secret).is_err());
+            assert!(!provider.exists(&secret).expect("an answer"));
+            assert!(provider.list_dir(&way).is_err());
+            let copy = root.join("copy");
+            assert!(provider.copy(&secret, &copy).is_err());
+            assert!(provider.link(&secret, &copy).is_err());
+            assert!(!copy.exists());
+
+            assert!(provider.write_file(&secret, b"x").is_err());
+            assert!(provider.write_file_atomically(&secret, b"x").is_err());
+            assert!(provider.append_file(&secret, b"x").is_err());
+            assert!(provider.create_file(&way.join("new"), b"x").is_err());
+            assert!(provider.open_write_stream(&secret).is_err());
+            assert!(provider.create_dir_all(&way.join("new")).is_err());
+            assert!(provider
+                .rename(&root.join("own"), &way.join("new"))
+                .is_err());
+            assert!(provider.rename(&secret, &copy).is_err());
+            assert!(provider.delete_path(&secret).is_err());
+        }
+        assert_eq!(
+            std::fs::read(outside.join("secret")).expect("it is still there"),
+            b"secret"
+        );
+        assert_eq!(std::fs::read_dir(&outside).expect("list it").count(), 1);
+        assert_eq!(
+            provider.read_file(&root.join("own")).expect("inside"),
+            b"own"
+        );
+        assert_eq!(
+            provider
+                .read_file_prefix(&root.join("own"), 2)
+                .expect("inside"),
+            b"ow"
+        );
+        assert!(provider.exists(&root.join("own")).expect("inside"));
+    }
+
     #[test]
     fn rooted_provider_rejects_relative_write_paths() {
         let temp = tempfile::tempdir().expect("create temp directory");

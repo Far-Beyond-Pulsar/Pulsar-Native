@@ -8,6 +8,7 @@
 
 use std::collections::HashSet;
 
+use engine_backend::scene::hierarchy_transform::{reparent_keeping_world, KeptPose};
 use engine_backend::scene::{
     Name, ObjectType, RenderProps, SceneWorldExt, SpawnObject, StableId,
     Transform as WorldTransform, TransformValue, Visibility as WorldVisibility,
@@ -916,10 +917,10 @@ pub fn move_object(
 //
 // The editor's write boundary: every transform an edit stores passes
 // through [`add_object`], [`update_object`] or [`set_transform`]. A zero
-// scale makes the object's matrix singular, and a child's local transform
-// is computed through its inverse (`hierarchy_transform::local_for_world`),
-// which turns NaN; NaN serializes as `null`, which the level then fails to
-// load. Non-finite values are refused outright.
+// scale leaves an object nobody can see or pick, with its children out of
+// reach (`hierarchy_transform::local_for_world`). Non-finite values are
+// refused outright: NaN serializes as `null`, which the level then fails to
+// load.
 
 /// Smallest magnitude a scale axis may have.
 pub const MIN_SCALE: f32 = 1e-6;
@@ -972,27 +973,22 @@ fn clamp_scale_axis(value: f32) -> f32 {
     }
 }
 
-/// Re-parent an object (cycle-safe).
-pub fn reparent_object(world: &mut World, id: &str, new_parent: Option<ObjectId>) -> bool {
+/// Re-parent an object (cycle-safe). `None` when it is refused; otherwise
+/// whether the object still looks as it did.
+pub fn reparent_object(
+    world: &mut World,
+    id: &str,
+    new_parent: Option<ObjectId>,
+) -> Option<KeptPose> {
     profiling::profile_scope!("scene_edit::reparent_object");
-    let Some(entity) = world.entity_for(id) else {
-        return false;
-    };
+    let entity = world.entity_for(id)?;
     let new_parent_entity = match new_parent {
-        Some(ref parent_id) => match world.entity_for(parent_id) {
-            Some(e) => Some(e),
-            None => return false,
-        },
+        Some(ref parent_id) => Some(world.entity_for(parent_id)?),
         None => None,
     };
     // The object stays where it is in the world; its local transform is
     // rewritten for the new parent.
-    engine_backend::scene::hierarchy_transform::reparent_keeping_world(
-        world,
-        entity,
-        new_parent_entity,
-    )
-    .is_ok()
+    reparent_keeping_world(world, entity, new_parent_entity).ok()
 }
 
 /// Put `id` under `parent` as it is: only the hierarchy link changes; the

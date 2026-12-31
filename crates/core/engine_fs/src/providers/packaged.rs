@@ -312,6 +312,18 @@ mod tests {
         );
         assert!(fs.write_file(&root.join("game.toc"), b"x").is_err());
         assert!(fs.delete_path(&root.join("game.toc")).is_err());
+        // Nor by what it says nothing of itself: that must not seem to work.
+        assert!(fs
+            .write_file_atomically(&root.join("game.toc"), b"x")
+            .is_err());
+        assert!(fs.append_file(&root.join("game.toc"), b"x").is_err());
+        assert!(fs.create_executable_file(&root.join("new"), b"x").is_err());
+        assert_eq!(fs.read_file(&root.join("game.toc")).unwrap(), b"toc");
+        assert!(!fs.exists(&root.join("new")).unwrap());
+        assert_eq!(
+            fs.read_file_prefix(&root.join("game.toc"), 2).unwrap(),
+            b"to"
+        );
     }
 
     #[tokio::test]

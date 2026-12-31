@@ -394,6 +394,16 @@ mod tests {
     }
 
     #[test]
+    fn removing_an_entry_keeps_the_rest() {
+        let kit = "\"me.kit\" = { path = \"packages/me.kit\" }\n";
+        let rest = "\"me.sky\" = { path = \"packages/me.sky\" }\n[plugins]\n\"pulsar.ui\" = true\n";
+        let text = format!("# mine\n[packages]\n{kit}{rest}");
+        let without = format!("# mine\n[packages]\n{rest}");
+        assert_eq!(remove_entry(&text, "me.kit").unwrap(), without);
+        assert_eq!(remove_entry(&without, "me.kit").unwrap(), without);
+    }
+
+    #[test]
     fn a_copied_package_remembers_where_it_came_from() {
         let commit = "0123456789012345678901234567890123456789";
         let published = Published {
