@@ -134,6 +134,14 @@ pub fn edit_scene(ctx: &ToolContext) -> Result<StateArc> {
         );
     }
     if state.read().scene.is_out_of_sync() {
+        let sync = state.read().scene.sync;
+        if sync.is_synced() && sync.is_view_only() {
+            bail!(
+                "The host of this session lets this editor look at the project but not change \
+                 it, so the level can't be edited or saved. Ask the user to have the host allow \
+                 editing."
+            );
+        }
         bail!(
             "This copy of a multi-user project is not synced with its session, so the level \
              can't be edited or saved. Ask the user to connect to the session again."

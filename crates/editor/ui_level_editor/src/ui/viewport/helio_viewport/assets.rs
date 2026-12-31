@@ -216,6 +216,7 @@ impl HelioViewport {
         if state.scene.level_epoch != level
             || state.scene.is_play_mode()
             || state.scene.is_loading()
+            || state.scene.is_out_of_sync()
         {
             return Err("The level it was dropped on is no longer open for editing".to_string());
         }
@@ -292,7 +293,7 @@ impl HelioViewport {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !Self::supports_asset_placement(payload) {
+        if !Self::supports_asset_placement(payload) || self.refuses_drop() {
             return;
         }
         let path = PathBuf::from(&payload.engine_path);
@@ -571,6 +572,16 @@ impl HelioViewport {
         );
     }
 
+    /// Whether nothing may be dropped because this copy may not be edited: a
+    /// drop writes to the world itself. The person is told.
+    fn refuses_drop(&mut self) -> bool {
+        if !self.shared_state.read().scene.is_out_of_sync() {
+            return false;
+        }
+        self.remove_placement_preview();
+        self.shared_state.write().scene.refuses_edits()
+    }
+
     /// Handle an asset being dropped on the viewport
     pub(super) fn handle_asset_drop(
         &mut self,
@@ -578,6 +589,9 @@ impl HelioViewport {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.refuses_drop() {
+            return;
+        }
         // MouseUp can be newer than the final MouseMove. The drop callback
         // still has the precise release position even though GPUI has already
         // cleared its active drag payload.

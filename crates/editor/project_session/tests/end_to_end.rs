@@ -3,10 +3,13 @@
 
 #![expect(clippy::disallowed_methods)]
 
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use collab::share::Message;
+use collab::{DocumentId, FieldRef};
 use engine_fs::sync_plan::Choice;
 use engine_fs::sync_status::{SessionPhase, SyncCommand, SyncStatusStore};
 use project_session::{Config, Lane, LevelRole, LinkState, Session, ShareIn, SyncMode, Via};
@@ -512,4 +515,173 @@ fn measure_share_message_latency() {
             times[100], times[190], times[199]
         );
     }
+}
+
+#[test]
+fn a_view_only_participant_receives_everything_and_changes_nothing() {
+    let host_dir = project(&[("a.txt", b"one")]);
+    let guest_dir = project(&[]);
+    let host = End::host(host_dir.path());
+    host.session.set_newcomers_view_only(true);
+    until("the default", || host.session.status().newcomers_view_only);
+    // The engine's store: the one its file system asks before a write.
+    let store = engine_fs::sync_status::store_handle();
+    let session = Session::join(Config {
+        root: guest_dir.path().to_path_buf(),
+        via: Via::Direct {
+            port: 0,
+            address: format!("127.0.0.1:{}", host.port()),
+        },
+        token: TOKEN.into(),
+        name: "Bob".into(),
+        color: 0x30A46C,
+        mode: Some(SyncMode::AuthorityLaw),
+        store: store.clone(),
+    })
+    .unwrap();
+    let guest = End {
+        session,
+        store,
+        dir: guest_dir.path().to_path_buf(),
+    };
+    let synced = |guest: &End| guest.phase() == SessionPhase::Ready && guest.store.is_synced();
+    until("the sync of a viewer", || synced(&guest));
+    assert!(guest.store.is_view_only() && !guest.store.may_edit());
+    let me = guest.session.status().me;
+    let viewer = |end: &End| {
+        let people = end.session.people();
+        people.iter().any(|p| p.id == me && p.view_only)
+    };
+    assert!(viewer(&host) && viewer(&guest));
+
+    // What the host saves still arrives.
+    host.save("a.txt", b"two");
+    guest.sees("a.txt", b"two");
+
+    // Its own write fails.
+    let path = guest_dir.path().join("a.txt");
+    let refused = engine_fs::virtual_fs::write_file(&path, b"mine").unwrap_err();
+    assert!(engine_fs::sync::is_edit_locked(&refused), "{refused:#}");
+    // A participant's call changes nothing.
+    guest.session.set_view_only(me, false);
+
+    // Its changes to shared fields stop at the host; the rest passes.
+    let field = FieldRef::new(DocumentId::new("text", "a.txt").unwrap(), "body");
+    let edit = Message::Update {
+        field,
+        update: vec![1],
+    };
+    let bye = Message::Bye { who: me }.to_bytes();
+    let _ = host.session.take_share();
+    guest
+        .session
+        .send_share(None, Lane::Reliable, edit.to_bytes());
+    guest.session.send_share(None, Lane::Reliable, bye.clone());
+    let mut heard = Vec::new();
+    until("the second message", || {
+        let new = host.session.take_share().into_iter();
+        heard.extend(new.filter_map(|e| match e {
+            ShareIn::Data { bytes, .. } => Some(bytes),
+            _ => None,
+        }));
+        heard.contains(&bye)
+    });
+    assert_eq!(heard, [bye], "the edit was dropped");
+
+    // A change that reaches the host anyway is not taken: the host's version
+    // comes back and the refused one is kept.
+    write(guest_dir.path(), "a.txt", b"written past the gate");
+    guest.store.note_write("a.txt");
+    write(guest_dir.path(), "new.txt", b"a file of its own");
+    guest.store.note_write("new.txt");
+    guest.sees("a.txt", b"two");
+    until("the new file to be taken back", || {
+        read(guest_dir.path(), "new.txt").is_none()
+    });
+    assert!(trashed(guest_dir.path(), b"written past the gate"));
+    assert!(trashed(guest_dir.path(), b"a file of its own"));
+    assert_eq!(read(host_dir.path(), "a.txt").unwrap(), b"two");
+    assert!(read(host_dir.path(), "new.txt").is_none());
+    assert!(guest.store.is_view_only());
+
+    // Allowed: it may edit at once.
+    host.session.set_view_only(me, false);
+    until("editing to be allowed", || guest.store.may_edit());
+    guest.save("a.txt", b"three");
+    host.sees("a.txt", b"three");
+
+    host.session.set_view_only(me, true);
+    until("the lock", || !guest.store.may_edit());
+    guest.session.stop_and_wait();
+    host.stop();
+}
+
+/// A wire between a participant and the host that can be cut.
+struct Proxy {
+    port: u16,
+    open: Arc<Mutex<Vec<TcpStream>>>,
+}
+
+impl Proxy {
+    fn to(host: u16) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let open: Arc<Mutex<Vec<TcpStream>>> = Arc::default();
+        let held = open.clone();
+        std::thread::spawn(move || {
+            for near in listener.incoming().flatten() {
+                let Ok(far) = TcpStream::connect(("127.0.0.1", host)) else {
+                    continue;
+                };
+                for (from, to) in [(&near, &far), (&far, &near)] {
+                    let (mut from, mut to) = (from.try_clone().unwrap(), to.try_clone().unwrap());
+                    std::thread::spawn(move || {
+                        let _ = std::io::copy(&mut from, &mut to);
+                        let _ = to.shutdown(Shutdown::Both);
+                    });
+                }
+                held.lock().unwrap().extend([near, far]);
+            }
+        });
+        Self { port, open }
+    }
+
+    fn cut(&self) {
+        for stream in self.open.lock().unwrap().drain(..) {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
+    }
+}
+
+#[test]
+fn what_the_host_chose_for_a_participant_stays_through_a_reconnect() {
+    let host_dir = project(&[("a.txt", b"one")]);
+    let guest_dir = project(&[]);
+    let host = End::host(host_dir.path());
+    let proxy = Proxy::to(host.port());
+    let guest = End::join(
+        guest_dir.path(),
+        proxy.port,
+        Some(SyncMode::AuthorityLaw),
+        "Bob",
+    );
+    guest.ready();
+    let me = guest.session.status().me;
+    host.session.set_view_only(me, true);
+    until("the lock", || !guest.store.may_edit());
+
+    proxy.cut();
+    until("the guest to notice", || {
+        guest.session.status().link == LinkState::Reconnecting
+    });
+    until("the guest to reconnect", || {
+        guest.session.status().link == LinkState::Connected && guest.phase() == SessionPhase::Ready
+    });
+    assert_eq!(guest.session.status().me, me);
+    assert!(guest.store.is_view_only() && !guest.store.may_edit());
+    assert!(!host.session.status().newcomers_view_only);
+    host.save("a.txt", b"two");
+    guest.sees("a.txt", b"two");
+    guest.stop();
+    host.stop();
 }
