@@ -42,6 +42,7 @@ pub mod composite_editor;
 pub mod composite_model;
 pub mod credits;
 pub mod document_io;
+pub mod failed_panel;
 pub mod file_picker;
 pub mod file_tabs;
 pub mod file_utils;
