@@ -6,11 +6,11 @@ use std::time::{Duration, Instant};
 
 use engine_backend::services::{PieHost, PieLibraryCopy};
 use gpui::WgpuSurfaceHandle;
-use pulsar_game::embed::{InEditorGame, InEditorStart};
 
 use super::game_thread::{GameHost, GameThread, Stage};
 use super::running::{EditorHosted, RunningGame};
 use super::GameViewport;
+use crate::play_game::EditorGameStart;
 use crate::state::PieStartRequest;
 
 /// The longest a game waits for hidden viewports to be freed before it loads
@@ -410,7 +410,7 @@ fn start_in_editor(
     w: u32,
     h: u32,
 ) -> Result<RunningGame, String> {
-    let start = InEditorStart {
+    let start = EditorGameStart {
         output,
         device: surface.device().clone(),
         queue: surface.queue().clone(),
@@ -427,7 +427,8 @@ fn start_in_editor(
             .map(|view| (view.position, view.yaw, view.pitch)),
         content: req.content,
     };
-    InEditorGame::start(start).map(|game| RunningGame::Editor(Box::new(EditorHosted::new(game))))
+    crate::play_game::start(start)
+        .map(|game| RunningGame::Editor(Box::new(EditorHosted::new(game))))
 }
 
 /// Load the project's compiled game library. Runs on the game's thread, the
