@@ -51,6 +51,7 @@
 use engine_backend::scene::frames;
 use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::HashSet;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
@@ -141,6 +142,8 @@ struct Prepared {
     layers: Vec<String>,
     roles: pulsar_traits::WorldRoles,
     pipeline: Option<String>,
+    /// [`TickLoop::level_hash`].
+    hash: Option<u64>,
 }
 
 #[derive(Default)]
@@ -177,6 +180,7 @@ struct Incoming {
     roles: pulsar_traits::WorldRoles,
     editor_camera: Option<EditorCamera>,
     saved: Option<SavedLevel>,
+    hash: Option<u64>,
 }
 
 /// The level requests of one tick loop; see the module doc.
@@ -187,6 +191,8 @@ pub(crate) struct LevelFlow {
     stage: Stage,
     /// The level in the world, content-relative.
     current: Option<String>,
+    /// [`TickLoop::level_hash`].
+    hash: Option<u64>,
     /// Whether a level has been put into this world: only then is there an
     /// old level to end.
     active: bool,
@@ -394,6 +400,11 @@ fn prepare(
         .iter()
         .find(|(name, _)| same_level(name, &level))
         .map(|(_, file)| file.clone());
+    // One read from another file is the editor's, which other games do not have.
+    let hash = match source {
+        Some(_) => None,
+        None => content_hash(&content.path(&level)),
+    };
     if let (None, None, None) = (&source, &saved, &shape.zone) {
         // The objects of classes in its cells would come and go.
         let is_usable = |cells: &StreamedCells| !(shape.classes_stay && cells.has_classes());
@@ -413,6 +424,7 @@ fn prepare(
                 part: Default::default(),
                 layers: cells.layers().to_vec(),
                 cells: Some(cells),
+                hash,
             });
         }
     }
@@ -491,7 +503,26 @@ fn prepare(
         layers,
         roles,
         pipeline,
+        hash,
     })
+}
+
+/// A number for what the file in `path` holds, read a piece at a time (FNV-1a).
+/// Carriage returns are left out: a checkout on another system has others.
+fn content_hash(path: &Path) -> Option<u64> {
+    profiling::profile_scope!("level-prepare: hash");
+    let mut file = engine_fs::virtual_fs::open_read(path).ok()?;
+    let mut piece = vec![0; 64 * 1024];
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    loop {
+        let read = file.read(&mut piece).ok()?;
+        if read == 0 {
+            return Some(hash);
+        }
+        for byte in piece[..read].iter().filter(|byte| **byte != b'\r') {
+            hash = (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
 }
 
 /// The text of a level that has the settings of `prepared` and nothing else: for
@@ -581,6 +612,13 @@ impl TickLoop {
         self.levels.current.as_deref()
     }
 
+    /// A number for what the file of the current level holds: games that have
+    /// the same level have the same. `None`: the level was not read from its
+    /// own file.
+    pub fn level_hash(&self) -> Option<u64> {
+        self.levels.hash
+    }
+
     /// Whether a level request is waiting or being loaded.
     pub fn level_load_pending(&self) -> bool {
         self.levels.requested.is_some() || !matches!(self.levels.stage, Stage::Idle)
@@ -622,6 +660,7 @@ impl TickLoop {
     /// and a later switch ends it like any level.
     pub fn adopt_open_level(&mut self, level: &str) {
         self.levels.current = Some(level.to_owned());
+        self.levels.hash = None;
         self.levels.active = true;
         self.pace_sublevels(!self.paused);
         if let Some(driver) = &self.scripts {
@@ -833,6 +872,7 @@ impl TickLoop {
             "Level ended"
         );
         self.levels.current = None;
+        self.levels.hash = None;
         self.levels.active = false;
         self.frames_started = None;
         self.forget_changes();
