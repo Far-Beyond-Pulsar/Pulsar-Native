@@ -114,6 +114,12 @@ impl GpuProfilerData {
     }
 }
 
+/// The [`CameraInput::look_sensitivity`] that turns the view as far as usual
+/// (Helio's default FpsCamera look speed).
+pub const DEFAULT_LOOK_SENSITIVITY: f32 = 0.3;
+const DEFAULT_NEAR_CLIP: f32 = 0.1;
+const DEFAULT_FAR_CLIP: f32 = 10_000.0;
+
 /// Camera controller input state
 #[derive(Default, Clone)]
 pub struct CameraInput {
@@ -128,7 +134,13 @@ pub struct CameraInput {
     pub move_speed: f32,
     pub pan_speed: f32,
     pub zoom_speed: f32,
+    /// How far the view turns for a pointer movement, [`DEFAULT_LOOK_SENSITIVITY`]
+    /// for the usual amount.
     pub look_sensitivity: f32,
+    /// The near and far clip planes of the free perspective view, in metres;
+    /// zero for the usual ones. See [`CameraInput::clip_planes`].
+    pub near_clip: f32,
+    pub far_clip: f32,
     pub boost: bool,
     pub orbit_mode: bool,
     pub orbit_distance: f32,
@@ -154,10 +166,12 @@ impl CameraInput {
             pan_delta_x: 0.0,
             pan_delta_y: 0.0,
             zoom_delta: 0.0,
-            move_speed: 10.0,      // Units per second
-            pan_speed: 5.0,        // Pan sensitivity
-            zoom_speed: 20.0,      // Zoom sensitivity
-            look_sensitivity: 0.3, // Match Helio's default FpsCamera look_speed
+            move_speed: 10.0, // Units per second
+            pan_speed: 5.0,   // Pan sensitivity
+            zoom_speed: 20.0, // Zoom sensitivity
+            look_sensitivity: DEFAULT_LOOK_SENSITIVITY,
+            near_clip: 0.0,
+            far_clip: 0.0,
             boost: false,
             orbit_mode: false,
             orbit_distance: 10.0,
@@ -169,6 +183,21 @@ impl CameraInput {
             needs_resize: false,
             pad: PadInput::default(),
         }
+    }
+
+    /// The clip planes to draw with: what was chosen, or 0.1 m and 10 km.
+    pub fn clip_planes(&self) -> (f32, f32) {
+        let near = if self.near_clip > 0.0 {
+            self.near_clip
+        } else {
+            DEFAULT_NEAR_CLIP
+        };
+        let far = if self.far_clip > near {
+            self.far_clip
+        } else {
+            DEFAULT_FAR_CLIP.max(near * 2.0)
+        };
+        (near, far)
     }
 
     pub fn clear_transient_deltas(&mut self) {

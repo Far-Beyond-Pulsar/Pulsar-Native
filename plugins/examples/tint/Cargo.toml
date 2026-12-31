@@ -8,6 +8,10 @@ description = "The example plugin (`example.tint`): its root crate, the one plac
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+# The component macros name these; `helio` is for the tests.
+[package.metadata.cargo-shear]
+ignored = ["helio", "pulsar_reflection", "serde", "serde_json", "tracing"]
+
 [features]
 default = ["gpu"]
 # What draws. A dedicated server is built without it.

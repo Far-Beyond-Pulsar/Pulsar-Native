@@ -149,11 +149,13 @@ impl ToolOverlaySlot {
 
 /// The camera and viewport a frame is drawn with: the gizmo's [`View`], and
 /// the screen axes a point faces.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct OverlayView {
     pub view: View,
     pub right: Vec3,
     pub up: Vec3,
+    /// What bends the picture (`None`: nothing does).
+    pub lens: Option<super::DrawnLens>,
 }
 
 /// An overlay's geometry for one frame: line pairs and triangle triples.
@@ -201,7 +203,11 @@ impl OverlayView {
     /// Where `position` is on screen, 0..1 from the top left; `None` behind
     /// the camera or outside the view.
     fn place(&self, position: [f64; 3]) -> Option<[f32; 2]> {
-        let at = self.view.project(self.view.relative(position))? / self.view.size;
+        let straight = self.view.project(self.view.relative(position))? / self.view.size;
+        let at = match &self.lens {
+            Some(lens) => lens.shown_at(straight)?,
+            None => straight,
+        };
         at.to_array()
             .iter()
             .all(|value| (0.0..=1.0).contains(value))
@@ -318,6 +324,7 @@ mod tests {
             },
             right: Vec3::X,
             up: Vec3::Y,
+            lens: None,
         }
     }
 

@@ -92,11 +92,12 @@ const FILES_NAMED: usize = 20;
 /// list, and `packages_apply` refuses one that differs from the plan it makes.
 fn effects(plan: &Plan) -> Vec<String> {
     let mut out: Vec<String> = plan.changes.iter().map(line).collect();
-    out.extend(
-        plan.incoming()
-            .iter()
-            .map(|package| format!("{} comes from {}", package.id, package.source)),
-    );
+    out.extend(plan.incoming().iter().map(|package| {
+        format!(
+            "{} comes from {} at commit {}",
+            package.id, package.source, package.commit
+        )
+    }));
     // A restore changes no lock entry and still downloads.
     out.extend(
         plan.downloads()

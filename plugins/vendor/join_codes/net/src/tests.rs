@@ -361,6 +361,47 @@ fn a_wrong_code_and_a_game_that_is_over_are_said_so() {
     play.until("the player hears that too", failed);
 }
 
+/// A host that is gone without a word, as when its machine lost power, keeps
+/// its code for half a minute. Then the code is nobody's and whoever types it
+/// is told so.
+#[test]
+fn a_host_that_vanishes_loses_its_code() {
+    let mut play = Play::new(&[Router::Cone, Router::Cone]);
+    let code = play.code();
+    let Some((machine, relay)) = &mut play.relay else {
+        unreachable!("started with the play");
+    };
+    let now = play.started.elapsed().as_micros() as u64;
+    relay.poll(machine, now + 20_000_000);
+    assert_eq!(relay.load().games, 1, "quiet, and not yet gone");
+    relay.poll(machine, now + 31_000_000);
+    assert_eq!(relay.load().games, 0);
+
+    // The host says nothing more; only the player and the relay go on.
+    play.join(1, "10.0.0.1:5000", code);
+    let gave_up = Instant::now() + Duration::from_secs(15);
+    let mut at = now + 32_000_000;
+    while !matches!(play.players[0].1.state(), State::Failed(_)) {
+        assert!(Instant::now() < gave_up, "the player hears nothing");
+        let Some((machine, relay)) = &mut play.relay else {
+            unreachable!("started with the play");
+        };
+        at += 1000;
+        relay.poll(machine, at);
+        let (player, _) = &mut play.players[0];
+        player.poll(
+            play.started.elapsed().as_micros() as u64,
+            &mut play.player_events,
+        );
+        player.flush(play.started.elapsed().as_micros() as u64);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(
+        play.players[0].1.state(),
+        State::Failed("No game has this code".to_owned())
+    );
+}
+
 #[test]
 fn a_relay_that_is_not_there_is_said_so() {
     let mut play = Play::new(&[Router::Cone]);

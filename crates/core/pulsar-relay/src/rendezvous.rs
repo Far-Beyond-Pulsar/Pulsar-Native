@@ -139,7 +139,15 @@ impl RendezvousCoordinator {
                             }
                         }
                         Err(e) => {
-                            warn!(error = %e, text = %text, "Failed to parse client message");
+                            // Not the message or the error's words: they may hold a
+                            // join token.
+                            let (kind, column) = (e.classify(), e.column());
+                            warn!(
+                                ?kind,
+                                column,
+                                bytes = text.len(),
+                                "Unreadable client message"
+                            );
                         }
                     }
                 }
