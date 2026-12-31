@@ -75,6 +75,10 @@ pub(crate) enum SaveKind {
     /// A copy (e.g. Save as Default): the level's own path and unsaved state
     /// are left alone.
     Copy,
+    /// A copy for a Play that has just started, while the world is still the
+    /// editor's. Whoever makes it brings the world to the game only afterwards
+    /// ([`world_for_play`]).
+    CopyBeforePlay,
 }
 
 /// Save the level to `path` in the background. On success the level's path
@@ -289,7 +293,7 @@ pub(super) async fn saves_done(state: &StateArc) {
 /// The whole level into the world, for the game of a Play that has started. It
 /// waits for [`saves_done`]: a save may have begun before that Play and still has
 /// to read the world, which is the editor's until this changes it.
-pub(super) async fn world_for_play(state: &StateArc) -> Result<(), String> {
+pub(crate) async fn world_for_play(state: &StateArc) -> Result<(), String> {
     saves_done(state).await;
     regions::bring_closed_regions(state, regions::SLICE).await
 }
@@ -359,7 +363,8 @@ pub(crate) fn snapshot(
         // While Play runs the world is the game's: spawned objects, or
         // another level a script loaded. Saving it would write that over the
         // open level.
-        if state.scene.is_play_mode() {
+        let is_editors = kind == SaveKind::CopyBeforePlay && state.scene.play_has_not_the_world();
+        if state.scene.is_play_mode() && !is_editors {
             return Err("Stop Play before saving: the world is the running game's".into());
         }
         if state.scene.is_loading() {

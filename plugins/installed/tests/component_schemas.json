@@ -1507,6 +1507,15 @@
       "virtual_geometry: bool"
     ]
   },
+  "SocketAttachmentComponent": {
+    "version": 1,
+    "fields": [
+      "target: String",
+      "socket: String",
+      "offset_position: [f32;3]",
+      "offset_rotation: [f32;3]"
+    ]
+  },
   "SoundEffectComponent": {
     "version": 1,
     "fields": [

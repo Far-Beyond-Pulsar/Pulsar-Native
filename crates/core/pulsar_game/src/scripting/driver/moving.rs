@@ -14,7 +14,7 @@ use engine_backend::scene::hierarchy_transform::{
     from_matrix, local_for_entity, local_for_world, parent_matrix, to_matrix, world_transform_of,
     write_transforms,
 };
-use engine_backend::scene::SceneWorldExt;
+use engine_backend::scene::{PreparedLevelFile, SceneWorldExt};
 use pulsar_class::replication::{self, PlayerId};
 use pulsar_scenedb::{Entity, World};
 use pulsar_traits::builtin::PLAYER_CHARACTER_ROLE;
@@ -29,9 +29,11 @@ use super::{DriverReport, ScriptDriver};
 use crate::save::capture::Savable;
 use crate::save::encode::encode_player;
 use crate::save::format::{SaveData, TransformState};
+use crate::save::restore::patch_level;
 use crate::scripting::commands::WorldCommand;
 use crate::zones::grounds::{is_frame_of, put_on, Grounds};
 use crate::zones::map::Ground;
+use crate::zones::runs::Runs;
 use crate::zones::{Zone, ZoneMap};
 
 /// What goes from one zone to another at once.
@@ -528,6 +530,24 @@ impl ScriptDriver {
             self.stop(world, object, report);
         }
         world.despawn_tree(root);
+    }
+
+    /// What this server runs, for the other zones to compare.
+    pub(crate) fn runs(&self) -> Runs {
+        Runs::of(&self.registry, pulsar_content::current().as_ref())
+    }
+
+    /// Whether [`take_in`](Self::take_in) can make every object of `bundle`,
+    /// and why not. Nothing is in the world yet, so the zone it is from may
+    /// keep it.
+    pub(crate) fn can_take_in(&self, bundle: &Bundle) -> Result<(), String> {
+        profiling::profile_scope!("Script::can_take_in");
+        for save in bundle.players.values().chain([&bundle.things]) {
+            let mut objects = PreparedLevelFile::empty(&self.registry);
+            patch_level(&mut objects, save);
+            objects.validate().map_err(|error| error.to_string())?;
+        }
+        Ok(())
     }
 
     /// Put what came from another zone into the world. A player who came is

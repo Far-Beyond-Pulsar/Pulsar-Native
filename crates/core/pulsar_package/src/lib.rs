@@ -176,7 +176,7 @@ pub fn build_scripts(
     project: &Path,
     profile: BuildProfile,
 ) -> Result<compile::CompileOutput, PackageError> {
-    pulsar_plugins::activate_project(project, engine_state::project_plugins(project));
+    activate_plugins(project)?;
     let settings = project_settings(project, profile)?;
     let output = project_natives::compile_scripts(
         project,
@@ -197,7 +197,7 @@ pub fn build_scripts_with_natives(
     profile: BuildProfile,
     natives: &pulsar_script_vm::NativeManifest,
 ) -> Result<compile::CompileOutput, PackageError> {
-    pulsar_plugins::activate_project(project, engine_state::project_plugins(project));
+    activate_plugins(project)?;
     let settings = project_settings(project, profile)?;
     let output = compile::compile_project(
         project,
@@ -209,6 +209,15 @@ pub fn build_scripts_with_natives(
         return Err(PackageError::Scripts(output.problems));
     }
     Ok(output)
+}
+
+/// Make the project's plugins the ones in use. A list that cannot be read stops
+/// the build: a game without some of its plugins is not the project's.
+pub(crate) fn activate_plugins(project: &Path) -> Result<(), PackageError> {
+    let list = engine_state::project_plugins(project)
+        .map_err(|error| PackageError::Project(error.to_string()))?;
+    pulsar_plugins::activate_project(project, Ok(list));
+    Ok(())
 }
 
 fn project_settings(
@@ -314,8 +323,9 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
         // Cargo cannot read a verbatim (`\\?\`) path in a manifest, which
         // is what canonicalizing gives on Windows.
         let build_root = without_verbatim_prefix(&project);
-        let synced =
-            pulsar_project::sync(&build_root).map_err(|e| PackageError::Build(e.to_string()))?;
+        let synced = pulsar_project::sync(&build_root)
+            .and_then(pulsar_project::SyncReport::ready_to_build)
+            .map_err(|e| PackageError::Build(e.to_string()))?;
         if !synced.packages_not_allowed.is_empty() {
             return Err(PackageError::Project(synced.problems.join("\n")));
         }
@@ -383,11 +393,13 @@ pub struct PackContentReport {
 /// `pulsar_content::pak`). The editor's build runs this before Cargo, into
 /// the `Content/` folder next to where the game binary is built. Progress
 /// and results are logged under the `pack` target; `cancelled` is polled
-/// while assets are prepared and cooked, and while packing.
+/// while assets are prepared and cooked, and while packing. `target` is the
+/// triple the game is built for (`None`: this machine's).
 pub fn pack_content(
     project: &Path,
     content_dir: &Path,
     profile: BuildProfile,
+    target: Option<&str>,
     on_event: &mut dyn FnMut(&PackEvent),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<PackContentReport, PackageError> {
@@ -395,6 +407,7 @@ pub fn pack_content(
         .map_err(|e| PackageError::Project(format!("project {}: {e}", project.display())))?;
     let mut options = PackageOptions::new(&project, content_dir.parent().unwrap_or(content_dir));
     options.profile = profile;
+    options.target = target.map(str::to_owned);
     let mut report = PackageReport::default();
     tracing::info!(target: "pack", "Cooking {}", project.display());
     let release = profile == BuildProfile::Shipping;
@@ -443,10 +456,13 @@ fn pack_for_build(job: &pulsar_content::PackJob<'_>) -> Result<String, String> {
         BuildProfile::Dev
     };
     (job.progress)(0.0, "Cooking content".into());
+    // Where the textures the editor cooked are, if no scene was opened yet.
+    engine_backend::scene::install_derived_cache();
     let report = pack_content(
         job.project_root,
         job.content_dir,
         profile,
+        job.target,
         &mut |event| match event {
             PackEvent::Planned {
                 changed, reused, ..

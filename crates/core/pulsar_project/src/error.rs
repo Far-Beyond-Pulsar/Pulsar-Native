@@ -25,6 +25,13 @@ pub enum SyncError {
          (a project from before generated projects needs migrating)"
     )]
     Unowned { path: String },
+
+    #[error(
+        "the game cannot be built without the plugins it needs. Install them, or change the \
+         [plugins] table of Pulsar.toml:\n  {}",
+        .0.join("\n  ")
+    )]
+    MissingPlugins(Vec<String>),
 }
 
 impl SyncError {

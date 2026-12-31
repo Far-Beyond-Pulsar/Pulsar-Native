@@ -97,7 +97,7 @@ impl Shared {
     /// What players of the world connect to.
     pub fn gateway(&self) -> Gateway {
         let local = ([127, 0, 0, 1], 0).into();
-        Gateway::open(1, &self.map, SECRET, local, None, None).expect("listens")
+        Gateway::open(1, &self.map, SECRET, local, None, None, Default::default()).expect("listens")
     }
 
     /// The game of a player who joins at `gateway`.
