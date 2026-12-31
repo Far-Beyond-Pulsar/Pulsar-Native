@@ -269,6 +269,7 @@ impl ScriptDriver {
             self.stop(world, entity, &mut report);
         }
         self.tracked.retain(|entity, _| keep.contains(entity));
+        self.forget_away();
         discard_commands(world, scope.finish());
         self.despawn_role_entities(world);
         self.roles_started = false;

@@ -13,6 +13,9 @@ FileManager.EmptyFolderDesc: "Haga clic derecho para crear archivos o carpetas"
 FileManager.ViewMode: "Modo de Vista"
 FileManager.SortBy: "Ordenar Por"
 FileManager.Refresh: "Actualizar"
+FileManager.FilterByType: "Filtrar por tipo"
+FileManager.AllTypes: "Todos los tipos"
+FileManager.ShowingType: "Solo %{kind}"
 
 # Context Menu Items
 FileManager.NewFile: "Nuevo Archivo"

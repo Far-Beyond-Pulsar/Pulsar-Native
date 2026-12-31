@@ -31,6 +31,7 @@ mod measured;
 pub mod missed;
 mod plan;
 mod run;
+mod scripted;
 pub mod sources;
 pub mod squares;
 mod store;
@@ -41,12 +42,13 @@ pub use bodies::{StreamingBodiesRegistration, StreamingBody};
 pub use changed::ChangedPart;
 pub use cooked::{cook, cooked_path, open_cooked};
 pub(super) use measured::REACH_KEY;
-pub(super) use plan::part_of;
 pub use plan::{
-    heads, load_range_of, placeless, KeptGroup, KeptReason, StreamedCells, StreamingReport,
-    StreamingSettings,
+    heads, load_range_of, placeless, ClassStays, KeptGroup, KeptReason, StreamedCells,
+    StreamingReport, StreamingSettings,
 };
+pub(super) use plan::{part_of, BUILT_KEY};
 pub use run::LevelStreaming;
+pub use scripted::LevelScripts;
 pub use sources::{AreaState, SourceId, StreamingSource, StreamingSourceRegistration};
 pub use unload::Unloaded;
 

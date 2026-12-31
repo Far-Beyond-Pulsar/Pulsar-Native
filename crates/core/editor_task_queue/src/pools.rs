@@ -58,6 +58,29 @@ pub fn install_rayon_global(threads: Option<usize>) -> Result<(), String> {
         .map_err(|error| format!("rayon's global pool was already created: {error}"))
 }
 
+/// Where a detached job was started, and by which task: a panic reported
+/// later, on a pool's thread, still names both.
+#[track_caller]
+fn started_from() -> String {
+    let from = Location::caller();
+    match crate::current() {
+        Some(task) => format!("{from} (task {})", task.id().0),
+        None => from.to_string(),
+    }
+}
+
+/// `rayon::spawn` on the compute pool, for a job no task waits on: a panic
+/// in it is reported with where it was started and by which task.
+#[track_caller]
+pub fn spawn_compute(work: impl FnOnce() + Send + 'static) {
+    let from = started_from();
+    rayon::spawn(move || {
+        if let Err(payload) = catch_unwind(AssertUnwindSafe(work)) {
+            job_panicked(&format!("The compute job of {from}"), &*payload);
+        }
+    });
+}
+
 /// Run long parallel work that no frame waits for (building a navmesh while
 /// the game plays), on a pool of its own with half of the cores, whose threads
 /// let all others go first. Every `par_iter` inside `work` runs there too.
@@ -66,13 +89,14 @@ pub fn install_rayon_global(threads: Option<usize>) -> Result<(), String> {
 /// what they are at first: work of many milliseconds given to the global
 /// pool holds up every frame until it is done.
 ///
-/// A panic in `work` is reported, with where it was started, and ends nothing
+/// A panic in `work` is reported, with where it was started and by which task,
+/// and ends nothing
 /// but `work`. It drops what it owned: whoever waits for a result has to take
 /// a channel that closed for a job that failed.
 #[track_caller]
 pub fn spawn_background(work: impl FnOnce() + Send + 'static) {
     static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
-    let from = Location::caller();
+    let from = started_from();
     POOL.get_or_init(|| {
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
         rayon::ThreadPoolBuilder::new()

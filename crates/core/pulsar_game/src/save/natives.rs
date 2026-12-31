@@ -52,6 +52,53 @@ inventory::submit! {
 inventory::submit! {
     NativeRegistration {
         build: || {
+            NativeFn::builder("save::autosave")
+                .doc(
+                    "Save the game to a slot by itself, again and again, with this many seconds \
+                     of play between two saves. A save the game makes itself starts the time \
+                     over. 0 seconds stops it. It goes on in every level until the game ends. \
+                     The event `GameSaved` follows each save, as with Save Game.",
+                )
+                .attr("category", "Save Game")
+                .attr("display_name", "Set Autosave")
+                .params(["slot", "seconds"])
+                .build(|slot: String, seconds: i64| {
+                    let seconds = u32::try_from(seconds.max(0)).unwrap_or(u32::MAX);
+                    request("save::autosave", HostRequest::Autosave { slot, seconds })
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("save::report")
+                .doc(
+                    "What the save in a slot consists of, as text to read while you make the \
+                     game: its size, how much each kind of object, component and place takes, \
+                     and what could not be saved. It reads the whole file, so do not call it \
+                     every frame.",
+                )
+                .side_effect_free()
+                .attr("category", "Save Game")
+                .attr("display_name", "Describe Save")
+                .params(["slot"])
+                .build(|host: &mut Host<'_>, slot: String| {
+                    let store = with_session(host.world(), |session| session.store.clone());
+                    match store.map(|store| store.report(&slot)) {
+                        Some(Ok(report)) => report.to_string(),
+                        Some(Err(error)) => error.to_string(),
+                        None => "there are no saved games here".to_owned(),
+                    }
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
             NativeFn::builder("save::load")
                 .doc(
                     "Load the game saved in a slot. The current level ends completely and the \

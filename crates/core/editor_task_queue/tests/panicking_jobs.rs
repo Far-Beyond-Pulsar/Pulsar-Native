@@ -6,7 +6,7 @@
 use std::sync::mpsc;
 use std::time::Duration;
 
-use editor_task_queue::{pools, SURVIVED_PANIC};
+use editor_task_queue::{pools, TaskDescription, TaskDuration, SURVIVED_PANIC};
 
 const CHILD: &str = "PULSAR_PANICKING_JOBS_TEST";
 const WAIT: Duration = Duration::from_secs(20);
@@ -70,6 +70,33 @@ fn the_background_pool_goes_on_after_a_job_that_panicked() {
         );
         let (send, done) = mpsc::channel();
         pools::spawn_background(move || send.send(()).unwrap());
+        done.recv_timeout(WAIT).expect("the next job runs");
+    });
+}
+
+#[test]
+fn a_detached_job_names_the_task_that_started_it() {
+    let report = "(task ";
+    in_own_process(report, || {
+        pools::install_rayon_global(Some(1)).expect("the first use of rayon");
+        let (send, lost) = mpsc::channel::<()>();
+        editor_task_queue::global().submit(
+            TaskDescription::new("Loading", "Test", TaskDuration::Short),
+            move |_| {
+                pools::spawn_compute(move || {
+                    let _send = send;
+                    panic!("the spare came off");
+                });
+                Ok(())
+            },
+        );
+        assert_eq!(
+            lost.recv_timeout(WAIT),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        );
+        // The report is made after the job's state is dropped.
+        let (send, done) = mpsc::channel();
+        rayon::spawn(move || send.send(()).unwrap());
         done.recv_timeout(WAIT).expect("the next job runs");
     });
 }

@@ -6,6 +6,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use glam::{DMat4, DVec3};
+use pulsar_class::save_rule::SAVE_GAME_COMPONENT;
+use pulsar_class::streaming_rule::LEVEL_STREAMING_COMPONENT;
+use pulsar_class::ClassTemplate;
 use pulsar_scene::format::{SceneFile, SceneObject};
 use serde_json::Value;
 
@@ -28,6 +31,7 @@ use pulsar_scene_model::frames::FRAME_PROP;
 use pulsar_scene_model::partitions::CONTENT_SPACE_PROP;
 use pulsar_scenedb::stream::ChunkId;
 
+mod classes;
 mod groups;
 mod heads;
 mod placeless;
@@ -35,11 +39,14 @@ mod range;
 mod report;
 mod sizes;
 
+pub(super) use classes::template_of;
+use classes::Built;
+pub(in crate::scene) use classes::BUILT_KEY;
 pub use heads::heads;
 pub use placeless::placeless;
 pub use range::load_range_of;
 use range::Wanted;
-pub use report::{KeptGroup, KeptReason, StreamingReport};
+pub use report::{ClassStays, KeptGroup, KeptReason, StreamingReport};
 use sizes::Sizes;
 pub use sizes::StreamingSettings;
 
@@ -60,6 +67,8 @@ pub struct StreamedCells {
     pub(super) units: Vec<Unit>,
     /// Each streaming object's unit.
     pub(super) unit_of: HashMap<String, usize>,
+    /// The class of each placed class that streams, by the id of its object.
+    pub(super) classes: HashMap<String, Arc<ClassTemplate>>,
     /// Every streaming object by its name, sorted ([`super::missed`]).
     pub(super) names: Vec<Named>,
     /// Where the cells are that are not in memory
@@ -149,6 +158,12 @@ impl StreamedCells {
         self
     }
 
+    /// Whether objects of classes are among what streams, which leave with their
+    /// scripts ([`super::LevelScripts`]).
+    pub fn has_classes(&self) -> bool {
+        !self.classes.is_empty()
+    }
+
     /// The sizes of its cells, those the engine picked too.
     pub fn settings(&self) -> StreamingSettings {
         self.settings
@@ -221,6 +236,7 @@ impl PreparedLevelFile {
             );
             return None;
         }
+        let built = self.build_classes();
         // A tick that asks later how far something goes must not read files.
         let from_files = read_from_files();
         let mut read = Vec::new();
@@ -249,11 +265,15 @@ impl PreparedLevelFile {
             "Level split for streaming"
         );
         if units.is_empty() {
+            if !built.is_empty() {
+                built.take_back(Arc::make_mut(&mut self.file), |_| false);
+            }
             return None;
         }
         let file = Arc::make_mut(&mut self.file);
         note_reaches(file, read);
         let mut cells = take_units(file, tree, units, settings);
+        cells.classes = built.take_back(file, |id| cells.unit_of.contains_key(id));
         let units = |ids: &HashSet<String>| -> BTreeSet<usize> {
             let units = ids.iter().filter_map(|id| cells.unit_of.get(id));
             units.copied().collect()
@@ -262,6 +282,15 @@ impl PreparedLevelFile {
         let all = stay.union(&begin);
         cells.kept = all.map(|unit| (*unit, stay.contains(unit))).collect();
         Some(cells)
+    }
+
+    /// Make the objects of the placed classes that may leave the world.
+    fn build_classes(&mut self) -> Built {
+        if self.classes_stay {
+            return Built::default();
+        }
+        let registry = self.registry().clone();
+        Built::of(&mut self.file, &registry)
     }
 }
 
@@ -293,6 +322,10 @@ pub(super) enum Declared {
 
 pub(super) type Reaches<'a> = HashMap<&'a str, Declared>;
 
+/// The engine's own components that are rules about their object: plain data,
+/// which goes with it.
+pub(super) const RULES: [&str; 2] = [LEVEL_STREAMING_COMPONENT, SAVE_GAME_COMPONENT];
+
 /// The reach of every class the enabled plugins declare.
 pub(super) fn own_reaches() -> Reaches<'static> {
     let reach = pulsar_plugins::registered::<StreamingClassRegistration>().map(|class| {
@@ -309,6 +342,8 @@ pub(super) fn own_reaches() -> Reaches<'static> {
         .map(|class| (class.class_name, Declared::Solid(class.reach)));
     let roles = pulsar_plugins::registered::<StreamingRoleRegistration>()
         .map(|class| (class.class_name, Declared::Role(class.role)));
+    let passive = Declared::Role(StreamingRole::Passive);
+    let roles = roles.chain(RULES.map(|class| (class, passive)));
     // What a class says of its reach counts for more than its role.
     roles.chain(reach).chain(solid).collect()
 }
@@ -462,6 +497,12 @@ fn own(
     for (place, record) in records.iter().enumerate() {
         if !own.streams {
             break;
+        }
+        if record.is_built {
+            // What it is made of says how far it matters. It acts, so no setting
+            // takes it out as scenery.
+            own.scenery = false;
+            continue;
         }
         let declared = reaches.get(record.class_name.as_str()).copied();
         if let Some(Declared::Role(role)) = declared {
@@ -912,6 +953,7 @@ fn take_units(
         cells,
         units,
         unit_of,
+        classes: HashMap::new(),
         names,
         store: None,
     }

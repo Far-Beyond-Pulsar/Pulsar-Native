@@ -19,7 +19,7 @@ use windows::Win32::System::Diagnostics::Debug::{
 };
 use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-    GetModuleFileNameW, GetModuleHandleExW,
+    GetModuleFileNameW, GetModuleHandleExW, GetModuleHandleW,
 };
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows::Win32::System::Threading::{
@@ -334,4 +334,26 @@ pub(crate) fn module_of(address: usize) -> Option<(String, usize)> {
     let path = String::from_utf16_lossy(&path[..length as usize]);
     let name = path.rsplit(['\\', '/']).next()?.to_owned();
     Some((name, address - module.0 as usize))
+}
+
+/// The program itself.
+pub(crate) fn program() -> Option<crate::Module> {
+    // SAFETY: without a name it is the program, which stays loaded.
+    let base = unsafe { GetModuleHandleW(None) }.ok()?.0 as usize;
+    let (name, _) = module_of(base)?;
+    let build = build_at(base);
+    Some(crate::Module { name, build })
+}
+
+/// The build of the module loaded at `base`.
+pub(crate) fn build_at(base: usize) -> Option<String> {
+    let read = |at: usize, into: &mut [u8]| {
+        let from = base.checked_add(at)? as *const u8;
+        // SAFETY: `base` is where a loaded module starts, and what is asked
+        // for are its headers, which stay loaded with it. The loader has
+        // followed the same offsets.
+        unsafe { std::ptr::copy_nonoverlapping(from, into.as_mut_ptr(), into.len()) };
+        Some(())
+    };
+    crate::build::pe(&read)
 }

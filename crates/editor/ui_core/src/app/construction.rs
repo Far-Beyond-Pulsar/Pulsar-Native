@@ -13,6 +13,8 @@ use ui::dock::{DockArea, DockItem, TabPanel};
 use ui_common::ui_tick::{self, UiTick};
 use ui_file_manager::FileManagerDrawer;
 use ui_level_editor::LevelEditorPanel;
+
+use super::failed_panel::build_or_placeholder;
 use ui_problems::ProblemsDrawer;
 use ui_type_debugger::TypeDebuggerDrawer;
 
@@ -109,14 +111,12 @@ pub(super) fn build_center_dock(
         let project = engine_state::get_project_path().map(PathBuf::from);
         let saved_level: Box<dyn FnOnce() -> Option<PathBuf> + Send> =
             Box::new(move || project.and_then(|root| super::layout::saved_level(&root)));
-        let level_editor = cx.new(|cx| LevelEditorPanel::new_startup(saved_level, window, cx));
-        DockItem::tabs(
-            vec![Arc::new(level_editor.clone())],
-            Some(0),
-            weak_dock,
-            window,
-            cx,
-        )
+        // The viewport is built with it, so a renderer that cannot start
+        // costs this tab and not the window.
+        let level_editor = build_or_placeholder("Level Editor", "Level Editor", cx, |cx| {
+            LevelEditorPanel::new_startup(saved_level, window, cx)
+        });
+        DockItem::tabs(vec![level_editor], Some(0), weak_dock, window, cx)
     } else {
         DockItem::tabs(vec![], None, weak_dock, window, cx)
     };
@@ -157,15 +157,15 @@ pub(super) fn install_docks(
 ) {
     let weak_dock = dock_area.downgrade();
     let t = std::time::Instant::now();
-    let agent_chat_panel =
-        cx.new(|cx| AgentChatPanel::new(dock_area.clone(), center_tabs.clone(), window, cx));
+    let agent_chat_panel = build_or_placeholder("agent_chat", "Agent Chat", cx, |cx| {
+        AgentChatPanel::new(dock_area.clone(), center_tabs.clone(), window, cx)
+    });
     let manual_tool_panel =
-        cx.new(|cx| ManualToolPanel::new(dock_area.clone(), center_tabs.clone(), window, cx));
+        build_or_placeholder("manual_tool_runner", "Manual Tool Runner", cx, |cx| {
+            ManualToolPanel::new(dock_area.clone(), center_tabs.clone(), window, cx)
+        });
     let left_dock = DockItem::tabs(
-        vec![
-            Arc::new(agent_chat_panel) as Arc<dyn ui::dock::PanelView>,
-            Arc::new(manual_tool_panel) as Arc<dyn ui::dock::PanelView>,
-        ],
+        vec![agent_chat_panel, manual_tool_panel],
         Some(0),
         &weak_dock,
         window,

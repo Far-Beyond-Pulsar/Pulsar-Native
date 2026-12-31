@@ -1,6 +1,6 @@
 # Add a Plugin
 
-How a project plugin is created: a directory under `plugins/vendor/<dir>` with a descriptor and a root crate. Every object kind, physics, animation, input and the editor tools ship this way. Reference: `docs/public/docs/engine-dev/foundations/plugin-system.md` ("Project plugins"); the small worked example is `plugins/vendor/fog`.
+How a project plugin is created: a directory under `plugins/vendor/<dir>` with a descriptor and a root crate. Every object kind, physics, animation, input and the editor tools ship this way. Reference: `docs/public/docs/engine-dev/foundations/plugin-system.md` ("Project plugins"); start from a copy of `plugins/examples/tint` (its `README.md` has the steps, and CI builds and tests it); `plugins/vendor/fog` is a small plugin that ships.
 
 Dynamic `cdylib` editor plugins are a different mechanism (same file, "Dynamic editor plugins"). Component classes: `/add-component`.
 
