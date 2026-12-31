@@ -1157,6 +1157,7 @@ dependencies = [
  "tempfile",
  "ui",
  "ui_shell",
+ "ui_types_common",
  "wgpu",
 ]
 
@@ -7295,9 +7296,11 @@ name = "helio-pass-indirect-dispatch"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam 0.33.12",
  "helio-core",
  "helio-mesh-api",
  "naga",
+ "pollster 0.4.0",
  "wgpu",
 ]
 
@@ -23374,8 +23377,10 @@ dependencies = [
  "profiling_api",
  "pulsar_air",
  "pulsar_class",
+ "pulsar_findings",
  "pulsar_gravity",
  "pulsar_liquids",
+ "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
