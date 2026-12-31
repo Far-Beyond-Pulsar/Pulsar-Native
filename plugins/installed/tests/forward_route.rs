@@ -57,6 +57,8 @@ fn members(
         .map(|class| {
             let data = if *class == "StaticMeshComponent" {
                 json!({ "mesh_asset": "meshes/cube.fbx" })
+            } else if *class == "FoliageVolume" {
+                json!({ "plants": [{}] })
             } else {
                 json!({})
             };
@@ -177,5 +179,14 @@ fn only_a_level_with_a_kind_that_needs_it_has_a_gbuffer_in_forward() {
     }
     for name in of_the_gbuffer.iter().chain(&["DecalApply"]) {
         assert!(!decal.contains(name), "{decal:?}");
+    }
+    // Procedural plants are lit as they are drawn.
+    let plants = members(&["StaticMeshComponent", "LightComponent", "FoliageVolume"]);
+    eprintln!("with plants: {plants:?}");
+    for own in ["FoliageForward", "ForwardLit"] {
+        assert!(plants.contains(&own), "{own}: {plants:?}");
+    }
+    for name in of_the_gbuffer.iter().chain(&["FoliageGBuffer"]) {
+        assert!(!plants.contains(name), "{plants:?}");
     }
 }
