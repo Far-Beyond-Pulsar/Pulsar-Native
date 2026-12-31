@@ -8,6 +8,8 @@
 mod camera;
 pub(crate) use camera::editor_camera;
 mod handlers;
+#[cfg(test)]
+mod input_focus_tests;
 mod shortcuts;
 // The undo and redo every part of the editor shares.
 pub(crate) use handlers::step_history;

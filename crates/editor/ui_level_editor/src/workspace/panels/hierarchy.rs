@@ -74,6 +74,11 @@ impl HierarchyPanelWrapper {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn search_input(&self) -> Entity<InputState> {
+        self.search.clone()
+    }
+
     fn start_pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.pump_started {
             return;
