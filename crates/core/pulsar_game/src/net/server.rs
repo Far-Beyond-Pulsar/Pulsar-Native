@@ -34,6 +34,7 @@ use super::on::{Base, On};
 use super::orders::{Heard, Order, Speaks, To, Unloaded};
 use super::protocol::{ServerMessage, Steered};
 use super::refused::RefusedPlayers;
+use super::status::ServerStatus;
 use super::{layout, schema, Lanes, NetSettings, PlayerLoad, ServerStats};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
 use crate::tick::TickLoop;
@@ -208,6 +209,7 @@ impl Server {
         settings: NetSettings,
         started: Instant,
         refused: Arc<RefusedPlayers>,
+        about: ServerStatus,
     ) -> std::io::Result<Self> {
         let layout = layout(settings.position_step, settings.cell_size);
         let grid = Grid::arena(&layout);
@@ -229,7 +231,8 @@ impl Server {
             shown.clone(),
             started,
         )
-        .refusing(Arc::clone(&refused));
+        .refusing(Arc::clone(&refused))
+        .telling(about);
         let description = ServiceDescription::new(
             "Multiplayer server",
             "multiplayer",
