@@ -341,6 +341,12 @@ impl LevelGrid {
         }
     }
 
+    /// Which of the sources given last has `key`; `None` for one that has an id of
+    /// its own.
+    pub(super) fn number_of(&self, key: SourceKey) -> Option<usize> {
+        (key.0 & ADDED == 0).then_some(key.0 as usize)
+    }
+
     pub(super) fn area(&self, id: SourceId) -> AreaState {
         match self.grid.area(added(id)) {
             Area::Unknown => AreaState::Loading { left: 0 },
@@ -351,9 +357,12 @@ impl LevelGrid {
     }
 }
 
+/// The bit of a key that says it is made of an id.
+const ADDED: u64 = 1 << 63;
+
 /// Its key: apart from those that are only numbered.
 fn added(id: SourceId) -> SourceKey {
-    SourceKey(id.0 | 1 << 63)
+    SourceKey(id.0 | ADDED)
 }
 
 fn frame_in(frames: &mut [Moving], number: usize) -> Option<&mut Moving> {
