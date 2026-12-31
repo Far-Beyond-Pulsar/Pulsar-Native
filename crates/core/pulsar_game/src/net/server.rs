@@ -147,6 +147,10 @@ pub(super) struct Server {
     pub(super) logs: Told,
     /// The players were told of what plugins simulate.
     pub(super) told_states: bool,
+    /// Whether there was a player at this send.
+    pub(super) has_players: bool,
+    /// What play changed in the level's scenery.
+    pub(super) scenery: super::scenery::Told,
     /// It was said that a zone does not tell of that.
     pub(super) said_no_states: bool,
     /// Where the copies of the objects next to this zone were at the last send.
@@ -280,6 +284,8 @@ impl Server {
             owners: None,
             logs: Told::default(),
             told_states: false,
+            has_players: false,
+            scenery: Default::default(),
             said_no_states: false,
             copies: HashMap::new(),
             players: BTreeMap::new(),
@@ -639,6 +645,7 @@ impl Server {
         }
         let start = Instant::now();
         self.tick += 1;
+        self.look_at_scenery(game, now);
         let destroyed = self.capture(game);
         self.capture = start.elapsed();
         game.note_ended(destroyed);

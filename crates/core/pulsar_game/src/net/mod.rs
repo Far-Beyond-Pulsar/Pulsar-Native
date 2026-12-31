@@ -63,6 +63,7 @@ mod post;
 mod protocol;
 mod refused;
 mod remote;
+mod scenery;
 mod server;
 mod session;
 mod shown;
