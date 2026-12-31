@@ -488,6 +488,7 @@ impl EngineFrameSnapshot {
                 };
                 input.look_sensitivity =
                     DEFAULT_LOOK_SENSITIVITY * setting("camera_look_sensitivity", 1.0);
+                input.smoothing = setting("camera_smoothing", 1.0);
                 input.near_clip = setting("camera_near_clip", 0.0);
                 input.far_clip = setting("camera_far_clip", 0.0);
                 input.move_speed = move_speed;

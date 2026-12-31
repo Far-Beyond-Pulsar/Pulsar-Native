@@ -218,6 +218,7 @@ struct FrameTimes {
 }
 
 mod camera_move;
+mod camera_smoothing;
 mod deferred_pick;
 mod flight;
 mod frame;
@@ -989,6 +990,8 @@ pub struct HelioRenderer {
     active_space_traversal: bool,
     // Smoothed local-space velocity: x=right, y=up, z=forward (units/sec).
     cam_local_velocity: Vec3,
+    /// The part of the mouse's turn (yaw, pitch, radians) still to be made.
+    cam_pending_turn: glam::Vec2,
     /// The flight to a pose the camera is on.
     travel: Option<CameraTravel>,
     viewport_size: (u32, u32),
@@ -1274,6 +1277,7 @@ impl HelioRenderer {
             camera_space: 0,
             active_space_traversal: false,
             cam_local_velocity: Vec3::ZERO,
+            cam_pending_turn: glam::Vec2::ZERO,
             travel: None,
             viewport_size: (0, 0),
             drawn_fov_y: std::f32::consts::FRAC_PI_4,
@@ -1366,7 +1370,7 @@ impl HelioRenderer {
         );
         self.view_changed |=
             self.cam.position != before.0 || self.cam.forward().distance(before.1) > SAME_DIRECTION;
-        self.cam_local_velocity = Vec3::ZERO;
+        self.stop_coasting();
 
         if let Ok(mut input) = self.camera_input.lock() {
             input.forward = 0.0;
@@ -1389,6 +1393,7 @@ impl HelioRenderer {
         match travel.filter(|_| !self.active_view.is_orthographic()) {
             Some(travel) => {
                 self.camera_space = 0;
+                self.stop_coasting();
                 self.travel = Some(travel);
             }
             None => self.place_camera(state),
@@ -2843,6 +2848,29 @@ mod camera_sync_tests {
         assert!(usual > 0.01);
         assert!((turned(DEFAULT_LOOK_SENSITIVITY * 2.0) - usual * 2.0).abs() < 1e-4);
         assert!((turned(0.0) - usual).abs() < 1e-4, "unset is the usual");
+    }
+
+    #[test]
+    fn a_smoothed_camera_coasts_and_stops_where_it_is_put() {
+        let mut renderer = renderer();
+        {
+            let mut input = renderer.camera_input.lock().unwrap();
+            input.smoothing = 1.0;
+            input.forward = 1.0;
+        }
+        for _ in 0..30 {
+            renderer.apply_camera_input(1.0 / 60.0);
+        }
+        renderer.camera_input.lock().unwrap().forward = 0.0;
+        let released = renderer.cam.position;
+        renderer.apply_camera_input(1.0 / 60.0);
+        assert!(renderer.cam.position.distance(released) > 0.0, "it coasts");
+
+        let mut put = renderer.editor_camera_state();
+        put.position = [9.0, 2.0, 3.0];
+        renderer.set_editor_camera_state(put);
+        renderer.apply_camera_input(1.0 / 60.0);
+        assert_eq!(renderer.editor_camera_state().position, put.position);
     }
 
     #[test]

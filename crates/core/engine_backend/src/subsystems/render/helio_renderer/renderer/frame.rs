@@ -273,7 +273,8 @@ impl HelioRenderer {
                     || input.pan_delta_y != 0.0
                     || input.zoom_delta != 0.0
                     || input.pad.is_active()
-                    || self.travel.is_some(),
+                    || self.travel.is_some()
+                    || self.cam_pending_turn != glam::Vec2::ZERO,
                 input.needs_resize,
             )
         };
