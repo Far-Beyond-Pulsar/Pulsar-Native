@@ -57,9 +57,9 @@ plugins/vendor/fog/feature/shaders/volumetric_fog.wgsl | Cluster | -
 plugins/vendor/fog/feature/shaders/volumetric_fog.wgsl | RenderSettings | VolumetricFogSettingsRow
 plugins/vendor/foliage/api/src/shaders/foliage_common.wgsl | FoliageChainView | GpuChainView
 plugins/vendor/foliage/api/src/shaders/foliage_pressed.wgsl | Interactors | -
+plugins/vendor/foliage/feature/gbuffer/shaders/foliage_draw.wgsl | FoliageBox | -
+plugins/vendor/foliage/feature/gbuffer/shaders/foliage_draw.wgsl | FoliageLod | FoliageLodUniform
 plugins/vendor/foliage/feature/gbuffer/shaders/foliage_gbuffer.wgsl | BoxState | -
-plugins/vendor/foliage/feature/gbuffer/shaders/foliage_gbuffer.wgsl | FoliageBox | -
-plugins/vendor/foliage/feature/gbuffer/shaders/foliage_gbuffer.wgsl | FoliageLod | FoliageLodUniform
 plugins/vendor/foliage/feature/place/shaders/foliage_cull.wgsl | DrawIndirect | GpuDrawIndirectArgs
 plugins/vendor/foliage/feature/place/shaders/foliage_interactors.wgsl | Gather | -
 plugins/vendor/foliage/feature/place/shaders/foliage_interactors.wgsl | Interactors | -
