@@ -24,6 +24,7 @@ use crate::scripting::test_fixtures::*;
 
 mod across;
 mod directed;
+mod far_squares;
 mod files;
 mod frames;
 mod gateway;
