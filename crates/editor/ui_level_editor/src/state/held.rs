@@ -52,10 +52,21 @@ impl SceneDomain {
     /// into the world, which would replace what was edited, or the copy is not
     /// synced ([`Self::is_out_of_sync`]). The person is told.
     pub(crate) fn refuses_edits(&mut self) -> bool {
+        let why = self.why_no_edits();
+        self.is_refused(why)
+    }
+
+    /// Why an edit has to be refused now, in the editor's language; `None` when
+    /// the level may be edited. For a plugin's tool that edits the world itself,
+    /// without a command: commands ask on their own.
+    pub fn why_edits_are_refused(&self) -> Option<String> {
+        self.why_no_edits().map(RegionsBusy::text)
+    }
+
+    fn why_no_edits(&self) -> Option<RegionsBusy> {
         let loading = self.is_loading().then_some(RegionsBusy::Held);
         let out_of_sync = self.is_out_of_sync().then(|| self.why_read_only());
-        let why = loading.or(self.why_held()).or(out_of_sync);
-        self.is_refused(why)
+        loading.or(self.why_held()).or(out_of_sync)
     }
 
     /// Whether this is a participant's copy of a multi-user project that may not
