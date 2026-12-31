@@ -379,7 +379,7 @@ fn what_lies_ahead_of_a_fast_viewer_comes_in_early() {
 /// listener is told of every cell, and the level's end ends both.
 #[test]
 fn a_far_place_is_ready_before_anyone_goes_there() {
-    use engine_backend::scene::level_streaming::{AreaState, StreamingSource, sources};
+    use engine_backend::scene::level_streaming::{sources, AreaState, StreamingSource};
     let _content = crate::CONTENT_TEST_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
