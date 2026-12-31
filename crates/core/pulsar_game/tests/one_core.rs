@@ -39,7 +39,9 @@ fn run_a_game(ran: &std::sync::Arc<AtomicUsize>) {
     assert_eq!(std::sync::Arc::strong_count(&held), 1, "cancelled");
 }
 
+// Real machine: the process's own thread list, not a project file.
 #[cfg(target_os = "linux")]
+#[expect(clippy::disallowed_methods)]
 fn threads() -> usize {
     std::fs::read_dir("/proc/self/task").unwrap().count()
 }
