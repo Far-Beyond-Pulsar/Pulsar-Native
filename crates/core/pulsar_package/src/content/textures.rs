@@ -1,15 +1,15 @@
 //! The shipped textures, ready for the GPU: decoded, with their mips and
 //! compressed, so that the player's computer does none of it
-//! (`helio_component::shipped_textures`).
+//! (`helio_textures::shipped_textures`).
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use helio_component::cooked_texture::TextureUse;
-use helio_component::shipped_textures::{
-    plan, Prepared, ShippedImage, TextureUseReader, SHIPPED_TEXTURES_DIR,
+use helio_textures::cooked_texture::TextureUse;
+use helio_textures::shipped_textures::{
+    Prepared, SHIPPED_TEXTURES_DIR, ShippedImage, TextureUseReader, plan,
 };
-use helio_component::texture_groups::{self, Overrides};
+use helio_textures::texture_groups::{self, Overrides};
 use plugin_editor_api::CookOptimization;
 use pulsar_content::{AssetKind, BuildProfile, TEXTURE_OVERRIDES_FILE};
 use rayon::prelude::*;
@@ -17,7 +17,7 @@ use rayon::prelude::*;
 use super::Cook;
 use crate::cook;
 use crate::shipped::{Content, ShippedFile};
-use crate::{platform_of, PackageError};
+use crate::{PackageError, platform_of};
 
 /// How many textures are made at once: each holds its decoded image, 85 MiB
 /// for one of 4096 x 4096 with its mips.
@@ -51,7 +51,7 @@ impl Cook<'_> {
         let Some(text) = text else {
             return Overrides::default();
         };
-        let limit = helio_component::texture_policy::current().overrides_max_kb * 1024;
+        let limit = helio_textures::texture_policy::current().overrides_max_kb * 1024;
         if text.len() as u64 > limit {
             self.report.warnings.push(format!(
                 "the game ignores what the project says of single textures: it takes {} bytes, \

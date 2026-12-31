@@ -1,15 +1,15 @@
 //! The Memory Explorer's "Textures" view: how the rows are ordered and
 //! filtered, and how they are written into the exported report.
 //!
-//! The data is `helio_component::texture_report` (one snapshot of every GPU
+//! The data is `helio_textures::texture_report` (one snapshot of every GPU
 //! texture the scenes share). Everything here is plain functions over it, so
 //! the view can run them in an editor task off the UI thread and the tests
 //! need no window or GPU.
 
 use crate::utils::memory_report::fmt_bytes;
-use helio_component::texture_groups::Override;
-use helio_component::texture_report::{ReportUse, TextureRow, TextureSnapshot};
-use helio_component::texture_tiles::TileStats;
+use helio_textures::texture_groups::Override;
+use helio_textures::texture_report::{ReportUse, TextureRow, TextureSnapshot};
+use helio_textures::texture_tiles::TileStats;
 use pulsar_settings::editor::memory_explorer::TexturesView;
 use std::cmp::Ordering;
 use std::fmt::Write as _;
@@ -476,7 +476,7 @@ fn cell(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use helio_component::texture_report::{Demanded, PendingUpload, TextureTotals};
+    use helio_textures::texture_report::{Demanded, PendingUpload, TextureTotals};
     use pulsar_scenedb::AssetId;
 
     const MB: u64 = 1024 * 1024;
@@ -785,7 +785,10 @@ mod tests {
             "| a.png | color | BC7 sRGB | 1024×1024 | 0 / 11 | 16.0 MiB | 64.0 MiB | 3 | 9.0 s | 3 @3 |",
             "1 are resident finer than demanded",
         ] {
-            assert!(section.contains(expected), "missing {expected:?}\n{section}");
+            assert!(
+                section.contains(expected),
+                "missing {expected:?}\n{section}"
+            );
         }
         assert!(
             section.contains("Listing the 4 textures"),
