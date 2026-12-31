@@ -84,6 +84,11 @@ struct Active {
     dependencies: BTreeSet<(String, String)>,
 }
 
+/// Which of `crates` a game build compiles. `root` is the crate a game links.
+pub(super) fn crates_in_game(root: &str, crates: &BTreeMap<String, Manifest>) -> BTreeSet<String> {
+    in_game(root, crates).crates
+}
+
 /// The engine crates that each of `crates` names, by package name. `root` is
 /// the crate a game links.
 pub(super) fn engine_dependencies(

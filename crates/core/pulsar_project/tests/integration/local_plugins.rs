@@ -240,6 +240,31 @@ fn a_plugin_with_an_editor_tool_is_built_into_the_game_without_it() {
     assert_eq!(read(&root), without);
 }
 
+/// The plugin's crate of editor tools is a member of the game's workspace, so
+/// compiling all of it stops at a stand-in, and works without that crate.
+#[test]
+fn the_whole_workspace_compiles_without_the_crates_only_the_editor_has() {
+    let f = fixture();
+    // The fixture's engine is empty, which the generated game does not compile with.
+    let check = |more: &[&str]| {
+        let args = ["check", "--workspace", "--exclude", "star_fall"];
+        let play = ["--exclude", "star_fall_play"];
+        cargo_in(&f.project, &[&args[..], &play, more].concat())
+    };
+    spinner_with_an_editor_tool(&f.project);
+    let editor_only = || local_plugins::editor_only_crates(&f.project, &f.trust);
+    assert!(editor_only().is_empty(), "not allowed, so not a member");
+    f.trust.allow(&f.project).unwrap();
+    f.sync();
+
+    let (ok, text) = check(&[]);
+    assert!(!ok && text.contains("is part of the editor"), "{text}");
+    let names: Vec<String> = editor_only().into_iter().collect();
+    assert_eq!(names, ["spinner_editor"]);
+    let (ok, text) = check(&["--exclude", &names[0]]);
+    assert!(ok, "{text}");
+}
+
 /// What the game would compile has to be there, whatever feature asks for it,
 /// and so has the crate itself in the engine.
 #[test]

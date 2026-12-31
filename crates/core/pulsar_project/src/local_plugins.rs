@@ -36,6 +36,7 @@ use engine_fs::virtual_fs;
 use pulsar_plugins::{PluginDescriptor, ProjectPlugins, DESCRIPTOR_FILE};
 use pulsar_project_trust::{ProjectTrust, TrustList};
 
+use crate::descriptor::ProjectDescriptor;
 use crate::external::{ExternalStore, HOST};
 use crate::{package_plugins, paths};
 
@@ -53,6 +54,8 @@ pub struct LocalPlugin {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalCrate {
     pub name: String,
+    /// Whether a game build compiles it, and not only an editor feature.
+    pub in_game: bool,
     /// Dependencies it takes from the engine (`{ workspace = true }`).
     pub engine_dependencies: Vec<EngineDependency>,
     /// Whether it has default features, which a dedicated server leaves out.
@@ -106,6 +109,23 @@ pub fn in_game(
             && external.lacking(&plugin.descriptor, HOST).is_none()
     });
     plugins
+}
+
+/// The crates of the plugins in the project's game that the game does not
+/// compile. They are members of its workspace, and may use crates of the
+/// editor that only have a stand-in there, so whoever compiles the whole
+/// workspace leaves them out.
+pub fn editor_only_crates(project_root: &Path, trust: &TrustStore) -> BTreeSet<String> {
+    // A project whose descriptor does not read has no generated workspace.
+    let Ok(project) = ProjectDescriptor::read(project_root) else {
+        return BTreeSet::new();
+    };
+    in_game(project_root, &project.plugins, trust)
+        .into_iter()
+        .flat_map(|plugin| plugin.crates)
+        .filter(|krate| !krate.in_game)
+        .map(|krate| krate.name)
+        .collect()
 }
 
 /// The plugins in the project's `extensions/` folder. A folder with neither a
@@ -192,7 +212,9 @@ pub(crate) fn read_plugin(path: &Path, dir: &str) -> Result<LocalPlugin, String>
         ));
     }
     let mut named = reach::engine_dependencies(&descriptor.root, &manifests);
+    let in_game = reach::crates_in_game(&descriptor.root, &manifests);
     for krate in &mut crates {
+        krate.in_game = in_game.contains(&krate.name);
         krate.engine_dependencies = named.remove(&krate.name).unwrap_or_default();
     }
     Ok(LocalPlugin {
@@ -218,8 +240,8 @@ fn package_name(manifest: &toml::Table) -> Option<&str> {
         .filter(|name| is_package_name(name))
 }
 
-/// The crate in `dir` without its engine dependencies, which take the plugin's
-/// other crates to tell ([`reach`]), what its manifest says of them, and the
+/// The crate in `dir` without its engine dependencies and whether a game has
+/// it, which take the plugin's other crates to tell ([`reach`]), what its manifest says of them, and the
 /// folders of its local dependencies.
 fn read_crate(dir: &Path) -> Result<(LocalCrate, reach::Manifest, Vec<PathBuf>), String> {
     let manifest = read_manifest(dir)?;
@@ -297,6 +319,7 @@ fn read_crate(dir: &Path) -> Result<(LocalCrate, reach::Manifest, Vec<PathBuf>),
     Ok((
         LocalCrate {
             name,
+            in_game: false,
             engine_dependencies: Vec::new(),
             default_features: features.contains_key(crate::sdk::index::DEFAULT_FEATURES),
         },
