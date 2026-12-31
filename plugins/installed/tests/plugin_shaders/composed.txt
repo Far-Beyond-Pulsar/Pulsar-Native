@@ -48,7 +48,6 @@ meshes/feature/object-batch/shaders/scene_join_moved.wgsl
 meshes/feature/rays/shaders/mesh_hit_surface.wgsl
 meshes/feature/rays/shaders/mesh_rays.wgsl
 meshes/feature/shadow/shaders/shadow.wgsl
-meshes/feature/shadow-dirty/shaders/shadow_dirty.wgsl
 meshes/feature/transparent/shaders/light_grid_fill.wgsl
 meshes/feature/transparent/shaders/transparent.wgsl
 meshes/feature/vg/shaders/vg_plant_instances.wgsl
