@@ -6,7 +6,11 @@ import sys
 import unittest
 from unittest import mock
 
-import generate_release_notes as notes
+# The tests ask nothing of GitHub, so they run where `requests` is not installed too.
+sys.modules.setdefault("requests", mock.MagicMock())
+
+import generate_release_notes as notes  # noqa: E402
+import upgrade_sections  # noqa: E402
 
 KNOWN = "Known Incompatibilities"
 STEPS = "Migration Steps"
@@ -25,7 +29,7 @@ class RequiredSections(unittest.TestCase):
         result = notes.require_sections("## Features\n\n- A thing.")
         self.assertEqual(notes.missing_sections(result), [])
         self.assertTrue(result.startswith("## Features\n\n- A thing."))
-        self.assertEqual(result.count(notes.NOT_ASSESSED), 2)
+        self.assertEqual(result.count(upgrade_sections.NOT_ASSESSED), 2)
 
     def test_an_empty_section_is_replaced_not_repeated(self):
         text = "## Known Incompatibilities\n\n## Migration Steps\n\n- Reimport."
