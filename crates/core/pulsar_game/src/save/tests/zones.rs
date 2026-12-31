@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use engine_backend::scene::level_streaming::{layers, StreamingClassRegistration};
 use engine_backend::scene::OneServerClassRegistration;
+use pulsar_class::replication::Copied;
 use pulsar_world_store::{Batch, Store, StoreError, Visit};
 
 use super::keep::{keep, Shelf};
@@ -929,6 +930,49 @@ fn whichever_server_crashes_nothing_is_lost_or_doubled() {
     }
     check(&mut land, things);
     println!("{things} things, {moved} moves, {crashes} crashes");
+}
+
+/// A crowd at the border of two zones, most of it on one side, with things
+/// stepping over and back again and again: each stays one thing in one zone.
+#[test]
+fn a_crowd_across_a_border_loses_and_doubles_nothing() {
+    const THINGS: usize = 30;
+    let mut random = Random(0x0B0D_E12A);
+    let mut land = Land::new(land_project(THINGS));
+    // West of x = 0 is one zone and north of z = 0 east of it another. Four
+    // of five are drawn to the west side.
+    let spot = |random: &mut Random| {
+        let deep = 1.0 + random.below(12) as f64;
+        let x = if random.below(5) == 0 { deep } else { -deep };
+        [x, 0.0, -30.0 - random.below(8) as f64]
+    };
+    for _ in 0..60 {
+        for zone in 0..3 {
+            let store = land.game(zone).scene_store.read();
+            let all = store.world.query::<&StableId>();
+            let here: Vec<String> = all
+                .filter(|(object, _)| store.world.get::<Copied>(*object).is_none())
+                .map(|(_, id)| id.0.clone())
+                .filter(|id| id.starts_with("npc") && !id.contains('#'))
+                .collect();
+            for id in here {
+                if random.below(6) == 0 {
+                    move_to(&store.world, &id, spot(&mut random));
+                }
+            }
+        }
+        for _ in 0..4 {
+            land.tick();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    check(&mut land, THINGS);
+    let at = |land: &mut Land, zone: usize| {
+        let ids = (0..THINGS).map(|n| format!("npc{n}"));
+        ids.filter(|id| land.has(zone, id)).count()
+    };
+    let (north, west) = (at(&mut land, 0), at(&mut land, 2));
+    assert!(west > north, "{west} in the west, {north} in the north");
 }
 
 /// Let everything arrive: each thing is there once, and so is every coin.
