@@ -58,9 +58,7 @@ jobs:
           persist-credentials: false
           submodules: recursive
 
-      - uses: ./.github/actions/setup
-        with:
-          packages: "false"
+      - uses: ./.github/actions/setup-rust
 
       # Pulsar-Native's own crates; the submodules' code is checked by their
       # own repositories (#1375).
@@ -312,7 +310,8 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/setup-packages
+      - uses: ./.github/actions/setup-rust
         with:
           cache: "true"
 
@@ -384,7 +383,8 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/setup-packages
+      - uses: ./.github/actions/setup-rust
         with:
           cache: "true"
 
@@ -424,7 +424,8 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/setup-packages
+      - uses: ./.github/actions/setup-rust
         with:
           cache: "true"
 
@@ -505,7 +506,8 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/setup-packages
+      - uses: ./.github/actions/setup-rust
 
       - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
@@ -531,7 +533,8 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/setup-packages
+      - uses: ./.github/actions/setup-rust
 
       # The plugins as a game links them, without the editor. Built first: the
       # test loads the implementation libraries at run time, and they must come

@@ -91,7 +91,9 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/setup-packages
+        if: ${{ !matrix.container }}
+      - uses: ./.github/actions/setup-rust
         if: ${{ !matrix.container }}
         with:
           target: ${{ matrix.target }}
@@ -206,7 +208,9 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/setup-packages
+        if: ${{ !matrix.container }}
+      - uses: ./.github/actions/setup-rust
         if: ${{ !matrix.container }}
         with:
           target: ${{ matrix.target }}

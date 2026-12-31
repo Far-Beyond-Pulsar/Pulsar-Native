@@ -35,9 +35,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup
-        with:
-          packages: "false"
+      - uses: ./.github/actions/setup-rust
 
       - name: clippy
         run: cargo clippy --locked --all-targets -- -D warnings

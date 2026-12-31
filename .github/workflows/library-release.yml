@@ -114,7 +114,8 @@ jobs:
           persist-credentials: false
           path: pulsar/${{ env.MONO_PATH }}
 
-      - uses: ./pulsar/.github/actions/setup
+      - uses: ./pulsar/.github/actions/setup-packages
+      - uses: ./pulsar/.github/actions/setup-rust
         with:
           directory: pulsar
           target: ${{ matrix.target }}
