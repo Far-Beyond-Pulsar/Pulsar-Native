@@ -81,7 +81,7 @@ pub(super) fn build_or_placeholder<T: Panel>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{AppContext as _, TestAppContext};
+    use gpui::TestAppContext;
 
     #[gpui::test]
     fn a_panel_that_cannot_be_built_leaves_a_placeholder(cx: &mut TestAppContext) {
