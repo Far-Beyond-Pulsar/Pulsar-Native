@@ -205,6 +205,8 @@ impl ScriptDriver {
         for object in ends {
             self.stop(world, object, report);
         }
+        // One destroyed before its script started again takes it along.
+        self.coming_back.retain(|object, _| world.is_alive(*object));
         for (object, instance) in constructs {
             self.construct_object(world, object, instance, report);
         }
@@ -415,6 +417,9 @@ impl ScriptDriver {
                     Some(world),
                     report,
                 );
+                if self.go_on(world, entity, &id, report) {
+                    return;
+                }
                 if let Some(starts) = &mut self.starts {
                     starts.push(entity);
                 }

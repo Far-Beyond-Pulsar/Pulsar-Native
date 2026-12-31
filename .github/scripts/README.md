@@ -14,10 +14,10 @@ The script uses GitHub's official Models API to analyze commit messages and gene
 
 ### Required sections
 
-Every set of generated notes has **Known Incompatibilities** and **Migration Steps**. The model is told to
+The body of every release has **Known Incompatibilities** and **Migration Steps**. The model is told to
 base them on the commits, so put anything an upgrade breaks, or asks of the user, in the commit body on a
 line that starts with `BREAKING CHANGE:`, `Migration:`, `Incompatible:` or `Known issue:`. If the model
-leaves a section out, the script adds it and says that it was not assessed.
+leaves a section out, the script adds it and says that it was not assessed. `upgrade_sections.py` holds this.
 
 The tests run with `python -m unittest discover -s .github/scripts`.
 
@@ -41,7 +41,9 @@ By default, the script uses `gpt-4o`. You can change the model by adding `--mode
 
 ### Fallback Behavior
 
-If the GitHub Models API request fails (rate limits, network issues, etc.), the workflow automatically falls back to generating basic release notes from commit messages without AI categorization.
+If the GitHub Models API request fails, `compose_release_body.py` writes the list of commits since the
+previous tag, or a placeholder when there is no such list or it does not fit. Both get the two required
+sections, filled from the same lines of the commit bodies.
 
 ### Dependencies
 

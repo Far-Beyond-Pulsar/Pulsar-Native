@@ -38,7 +38,7 @@ use pulsar_world_registry::pulsar_scene_model::{attachments, camera_cuts};
 
 use crate::view_target::{ViewBlend, ViewTargets, LOCAL_PLAYER};
 
-pub use pulsar_class::code::{classes, export, CodeClass};
+pub use pulsar_class::code::{check, classes, export, CodeClass};
 pub use pulsar_macros::class;
 pub use pulsar_scenedb::component_methods as methods;
 

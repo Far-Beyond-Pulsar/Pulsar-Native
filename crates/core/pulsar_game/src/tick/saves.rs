@@ -202,11 +202,6 @@ impl SaveFlow {
         }
     }
 
-    /// Whether a server writes this world down as it is played.
-    pub(super) fn keeps_world(&self) -> bool {
-        self.keep.is_some()
-    }
-
     /// Bring parts of the level in and out of `world` with `step`: what it does
     /// is not a change of play's. `is_out` says of an object's id that its part
     /// is out afterwards, and `is_changed` that play changed it before.
@@ -250,6 +245,19 @@ impl TickLoop {
             Some(dir) => Some(SaveStore::at(dir)),
             None => Some(SaveStore::of_content(&self.content_for_levels()?)),
         }
+    }
+
+    /// Where a server of this game keeps whom it refuses, also one that has no
+    /// slots; `None` before any content is installed.
+    pub(crate) fn refused_players_file(&self) -> Option<std::path::PathBuf> {
+        let folder = match &self.saves.dir {
+            Some(dir) => dir.clone(),
+            None => {
+                let store = SaveStore::of_content(&self.content_for_levels()?);
+                store.dir().to_path_buf()
+            }
+        };
+        Some(folder.join(crate::net::REFUSED_FILE))
     }
 
     /// Tell the component systems where the player's own files go, once.

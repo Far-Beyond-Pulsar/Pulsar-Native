@@ -1,0 +1,31 @@
+{
+  "descriptor": {
+    "id": "8b05d392-49de-8a35-b28f-38bec4324781",
+    "name": "Mill",
+    "object_type": "Empty",
+    "order": "0001",
+    "parent": "c827ea01-c159-8b45-b0f2-ba48e5edfe18",
+    "transform": {
+      "position": [
+        1.0,
+        0.1,
+        -3.5
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "object": {
+    "locked": false,
+    "props": {},
+    "visible": true
+  }
+}

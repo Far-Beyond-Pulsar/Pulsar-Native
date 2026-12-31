@@ -88,7 +88,7 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
 
       - name: Check formatting
@@ -117,11 +117,11 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
 
       - name: Install nextest
-        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: nextest
 
@@ -144,10 +144,10 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
 
-      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: nextest
 
@@ -164,7 +164,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         continue-on-error: true
         with:
           tool: cargo-audit@0.23.0
@@ -265,36 +265,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The commit list goes through a file: after a long gap it is larger than an environment
-      # variable may be.
-      - name: Generate fallback release notes
-        if: needs.generate-notes.result != 'success'
-        continue-on-error: true
-        run: |
-          previous=$(git tag --list 'v*' --sort=-v:refname | grep -v "v$VERSION" | head -n 1)
-          # Without a previous tag there is no range to list.
-          [ -n "$previous" ] || exit 0
-          git log "$previous..HEAD" --format='* %s (%h)' > commits.txt
-          [ -s commits.txt ] || exit 0
-          { printf '## What'\''s Changed\n\n'; cat commits.txt; } > commit-notes.md
-
-      # The AI notes, else the commit list if it fits a release body (125,000 characters, with room
-      # left for the audit and container sections), else a placeholder.
+      # The AI notes, else the commit list if it fits a release body, else a placeholder. Each of them says
+      # what does not work with the release and how to upgrade.
       - name: Compose release body
         env:
           NOTES_AI: ${{ needs.generate-notes.outputs.notes }}
           NOTES_RESULT: ${{ needs.generate-notes.result }}
           AUDIT_SECTION: ${{ needs.cargo-audit.outputs.audit_section }}
         run: |
-          limit=100000
-          if [ "$NOTES_RESULT" = success ] && [ -n "${NOTES_AI//[[:space:]]/}" ] && [ "${#NOTES_AI}" -le "$limit" ]; then
-            printf '%s\n' "$NOTES_AI" > release-body.md
-          elif [ "$NOTES_RESULT" != success ] && [ -s commit-notes.md ] && [ "$(wc -c < commit-notes.md)" -le "$limit" ]; then
-            cp commit-notes.md release-body.md
-          else
-            echo "::warning::No usable release notes: publishing the placeholder."
-            echo "Release notes coming soon." > release-body.md
-          fi
+          previous=$(git tag --list 'v*' --sort=-v:refname | grep -v "v$VERSION" | head -n 1)
+          python3 .github/scripts/compose_release_body.py --previous "$previous" > release-body.md
           printf '\n%s\n' "$AUDIT_SECTION" >> release-body.md
 
       - name: Create Release

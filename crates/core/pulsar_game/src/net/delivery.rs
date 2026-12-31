@@ -4,7 +4,7 @@
 //! was overtaken is left out.
 
 use crate::clock::Instant;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 use std::net::IpAddr;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
@@ -14,18 +14,23 @@ use engine_backend::scene::level_streaming::layers::LayerState;
 use parking_lot::Mutex;
 use pulsar_net::game::{Channel, Event, Host, Outlet, Socket};
 use pulsar_net::reliable::MAX_MESSAGE;
+use pulsar_scene_model::frames::{FrameKey, LEVEL_FRAME};
 use pulsar_scene_model::helm::MAX_ASK;
-use pulsar_scenedb::cells::{Budget, EncodePart, Fanout, Frame, Parcel, Value, Viewer};
+use pulsar_scenedb::cells::{Anchor, Budget, EncodePart, Fanout, Frame, Parcel, Value, Viewer};
 use rayon::prelude::*;
 
 use crate::logs::{Name, Piece, Said};
 
 use super::allowance::Allowance;
+use super::complaints::Complaints;
+use super::ended::Ended;
+use super::frames::in_world;
 use super::orders::{Heard, Made, Order, Passed, Publication, Speech};
 use super::protocol::{
     decode, encode, read_asks, Answered, Call, ClientMessage, Loose, Report, ServerMessage,
     Steered, Stood, Voice, MAX_ANSWERED, MAX_CALL, MAX_STEERED, PROTOCOL,
 };
+use super::refused::RefusedPlayers;
 use super::states::Row;
 use super::voices::{Voices, MAX_VOICE};
 use super::{id_of, layout, number_of, NetSettings, ServerStats, StepTimes};
@@ -34,8 +39,6 @@ use super::{id_of, layout, number_of, NetSettings, ServerStats, StepTimes};
 const POLL: Duration = Duration::from_millis(1);
 /// Reliable messages go out with every send, and this often when there is none.
 const FLUSH_US: u64 = 20_000;
-/// Destroyed objects of the level a late joiner is told about.
-pub(super) const MAX_DESTROYED: usize = 4096;
 /// Objects and segments one message says left: it has to fit
 /// [`MAX_MESSAGE`], and a player who jumps away leaves thousands behind.
 pub(super) const MAX_LEFT: usize = 4096;
@@ -56,6 +59,8 @@ const STEERS_PER_S: f64 = 240.0;
 /// How long a player may take to say who it is. It is the first thing it says, so
 /// this is for the slowest connection.
 const IDENTIFY_US: u64 = 10_000_000;
+/// How often the list of refused players is read again.
+const FOLLOW_REFUSED_US: u64 = 2_000_000;
 /// What the state of a region needs in one datagram ([`Budget::datagram`]). Where
 /// less goes in one piece, it goes in two.
 const LEAST_DATAGRAM: usize = 1150;
@@ -64,6 +69,9 @@ const LEAST_DATAGRAM: usize = 1150;
 #[derive(Default)]
 pub(super) struct Shown {
     pub players: usize,
+    /// Their numbers, as the game has them, and who they are once they proved
+    /// it.
+    pub who: Vec<(u32, Option<String>)>,
     pub stats: ServerStats,
 }
 
@@ -76,6 +84,8 @@ struct Player {
     viewer: Viewer,
     /// Whether it said where it looks from; nothing is in range before.
     looks: bool,
+    /// Where that is, as it said it: what it is relative to goes on.
+    from: (FrameKey, [f64; 3]),
     /// The game says where it looks from, not the player.
     placed: bool,
     /// It stopped acknowledging.
@@ -89,6 +99,14 @@ struct Player {
     states: u64,
 }
 
+impl Player {
+    /// Whether it is told of what is around where it says it looks from: it said
+    /// who it is, has no character, and the project lets it (`free_view`).
+    fn roams(&self, free_view: bool) -> bool {
+        free_view && !self.placed && self.identity.is_some()
+    }
+}
+
 pub(super) struct Delivery {
     host: Host,
     /// What browsers are shown, if they may join.
@@ -100,10 +118,13 @@ pub(super) struct Delivery {
     shown: Arc<Mutex<Shown>>,
     started: Instant,
     world: Fanout,
+    /// Where things are that objects are relative to.
+    anchors: HashMap<FrameKey, Anchor>,
     /// The fingerprint of how it writes the state of an object.
     layout: u64,
     players: BTreeMap<u32, Player>,
     voices: Voices,
+    complaints: Complaints,
     /// How each object is introduced to a player.
     spawns: HashMap<u32, Vec<u8>>,
     /// The same for those every player has.
@@ -114,7 +135,7 @@ pub(super) struct Delivery {
     log_numbers: HashMap<Name, usize>,
     /// What plugins simulate, as it is now.
     states: Row,
-    destroyed: VecDeque<String>,
+    destroyed: Ended,
     /// The layers of the level that play set.
     layers: BTreeMap<String, LayerState>,
     level: Option<String>,
@@ -135,12 +156,28 @@ pub(super) struct Delivery {
     times: StepTimes,
     /// Set for a gateway: what the servers add to the number of a player here.
     numbers: Option<u32>,
+    /// Who is not let in, and when that was last looked at.
+    refused: Arc<RefusedPlayers>,
+    refused_us: u64,
+    /// Somebody came, left or said who they are since [`Shown::who`].
+    is_who_new: bool,
 }
 
 /// The time since `since`, which becomes now.
 pub(super) fn lap(since: &mut Instant) -> Duration {
     let now = Instant::now();
     now - std::mem::replace(since, now)
+}
+
+/// Where that is in the world; `None`: it is relative to nothing known.
+fn from_world(
+    anchors: &HashMap<FrameKey, Anchor>,
+    (frame, at): (FrameKey, [f64; 3]),
+) -> Option<[f64; 3]> {
+    if frame == LEVEL_FRAME {
+        return Some(at);
+    }
+    Some(in_world(anchors.get(&frame)?, at))
 }
 
 impl Delivery {
@@ -162,15 +199,17 @@ impl Delivery {
             shown,
             started,
             world,
+            anchors: HashMap::new(),
             layout: layout(settings.position_step, settings.cell_size).fingerprint(),
             players: BTreeMap::new(),
             voices: Voices::default(),
+            complaints: Complaints::default(),
             spawns: HashMap::new(),
             everywhere: BTreeMap::new(),
             logs: Vec::new(),
             log_numbers: HashMap::new(),
             states: Row::default(),
-            destroyed: VecDeque::new(),
+            destroyed: Ended::default(),
             layers: BTreeMap::new(),
             level: None,
             since: 0,
@@ -186,7 +225,16 @@ impl Delivery {
             flushed_us: 0,
             times: StepTimes::default(),
             numbers: None,
+            refused: Arc::default(),
+            refused_us: 0,
+            is_who_new: false,
         }
+    }
+
+    /// Let nobody of `refused` in.
+    pub fn refusing(mut self, refused: Arc<RefusedPlayers>) -> Self {
+        self.refused = refused;
+        self
     }
 
     /// Serve the players of a world in zones, whose servers add `base` to
@@ -197,7 +245,7 @@ impl Delivery {
     }
 
     fn now(&self) -> u64 {
-        self.started.elapsed().as_micros() as u64
+        pulsar_net::clock::micros_since(self.started)
     }
 
     /// Serve the players until the game lets go of its end.
@@ -207,7 +255,10 @@ impl Delivery {
             let mut since = Instant::now();
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(shown) = &mut self.certificate {
-                shown.renew(&mut self.host, self.started.elapsed().as_micros() as u64);
+                shown.renew(
+                    &mut self.host,
+                    pulsar_net::clock::micros_since(self.started),
+                );
             }
             self.receive();
             self.times.receive += lap(&mut since);
@@ -216,6 +267,7 @@ impl Delivery {
                 let mut since = Instant::now();
                 self.flushed_us = self.now();
                 self.let_go_of_strangers();
+                self.let_go_of_refused();
                 self.tell_logs();
                 self.tell_states();
                 self.host.flush(self.flushed_us);
@@ -282,6 +334,14 @@ impl Delivery {
                 shown.show(&identity, &mut self.host, now);
                 self.certificate = Some(shown);
             }
+            Order::Remove {
+                player,
+                reason,
+                for_good,
+            } => {
+                let id = player.checked_sub(self.numbers.unwrap_or(0));
+                self.remove(id.unwrap_or(0), &reason, for_good);
+            }
             Order::Say(packets) => {
                 for packet in packets {
                     self.spread(0, packet);
@@ -293,10 +353,7 @@ impl Delivery {
                 }
             }
             Order::Destroyed { stable_id } => {
-                if self.destroyed.len() == MAX_DESTROYED {
-                    self.destroyed.pop_front();
-                }
-                self.destroyed.push_back(stable_id.clone());
+                self.destroyed.insert(stable_id.clone());
                 self.tell_all(&ServerMessage::Destroyed { stable_id });
             }
             Order::Layer {
@@ -307,10 +364,7 @@ impl Delivery {
             } => {
                 let state = to.state;
                 let before = self.layers.insert(layer.clone(), state);
-                if !objects.back.is_empty() {
-                    let back: HashSet<&String> = objects.back.iter().collect();
-                    self.destroyed.retain(|id| !back.contains(id));
-                }
+                self.destroyed.take_back(objects.back);
                 if is_unloaded || before != Some(state) {
                     self.tell_all(&ServerMessage::Layer {
                         layer,
@@ -328,8 +382,19 @@ impl Delivery {
 
     fn publish(&mut self, publication: Publication) {
         let Publication {
-            tick, frame, news, ..
+            tick,
+            frame,
+            frames,
+            news,
+            ..
         } = publication;
+        for (key, anchor) in frames.moved {
+            self.world.set_anchor(key, anchor);
+            match anchor {
+                Some(anchor) => self.anchors.insert(key, anchor),
+                None => self.anchors.remove(&key),
+            };
+        }
         self.due = Some(tick);
         self.tick = tick;
         self.frames.extend(frame);
@@ -339,6 +404,8 @@ impl Delivery {
         }
         let mut ended = news.gone.clone();
         ended.retain(|net| self.everywhere.remove(net).is_some());
+        ended.extend(&frames.ended);
+        self.gone.extend(frames.ended);
         for objects in ended.chunks(MAX_LEFT) {
             self.tell_all(&ServerMessage::Gone {
                 tick,
@@ -381,6 +448,14 @@ impl Delivery {
             }
         }
         self.voices.listen(0, here);
+        let free_view = self.settings.free_view;
+        let players = self.players.iter_mut();
+        for (id, player) in players.filter(|(_, player)| player.looks && player.roams(free_view)) {
+            if let Some(view) = from_world(&self.anchors, player.from) {
+                player.viewer.look_from(view);
+                self.voices.listen(*id, Some(view));
+            }
+        }
         let now = self.now();
         for (player, speaks) in news.speaks {
             if player == 0 || self.players.contains_key(&player) {
@@ -408,6 +483,13 @@ impl Delivery {
     fn show(&mut self, sent: bool) {
         let mut shown = self.shown.lock();
         shown.players = self.players.len();
+        if std::mem::take(&mut self.is_who_new) {
+            let first = self.numbers.unwrap_or(0);
+            let who = self.players.iter();
+            shown.who = who
+                .map(|(id, player)| (first + id, player.identity.clone()))
+                .collect();
+        }
         shown.stats.traffic = self.host.traffic();
         if sent {
             shown.stats.sends += 1;
@@ -433,7 +515,9 @@ impl Delivery {
     fn forget(&mut self, player: u32) -> bool {
         self.world.forget_player(player);
         self.voices.forget(player);
+        self.complaints.forget(player);
         let known = self.players.remove(&player).is_some();
+        self.is_who_new |= known;
         if known {
             self.say(Heard::Left { player });
         }
@@ -466,6 +550,43 @@ impl Delivery {
         }
     }
 
+    /// Turn away who was refused since they came, also by another server or by
+    /// hand.
+    fn let_go_of_refused(&mut self) {
+        let now = self.now();
+        if now < self.refused_us + FOLLOW_REFUSED_US {
+            return;
+        }
+        self.refused_us = now;
+        self.refused.follow();
+        let refused = |player: &Player| self.refused.reason(player.identity.as_ref()?);
+        let players = self.players.iter();
+        let refused = players.filter_map(|(id, player)| Some((*id, refused(player)?)));
+        for (id, reason) in refused.collect::<Vec<_>>() {
+            self.turn_away(id, &reason);
+        }
+    }
+
+    /// The game, or whoever runs it, has the player `id` leave.
+    fn remove(&mut self, id: u32, reason: &str, for_good: bool) {
+        let Some(player) = self.players.get(&id) else {
+            return;
+        };
+        let identity = player.identity.clone();
+        let mut reason = reason.trim().to_owned();
+        if let (true, Some(identity)) = (for_good, &identity) {
+            if let Err(error) = self.refused.refuse(identity, &reason) {
+                tracing::error!("{error}. The player is refused only while this server runs.");
+            }
+            reason = self.refused.reason(identity).unwrap_or(reason);
+        }
+        if reason.is_empty() {
+            reason = "You were removed from the game".to_owned();
+        }
+        tracing::info!(player = id, identity, reason, for_good, "Player removed");
+        self.turn_away(id, &reason);
+    }
+
     fn turn_away_for_version(&mut self, id: u32) {
         self.turn_away(id, "The server runs another version of the game");
     }
@@ -485,8 +606,19 @@ impl Delivery {
         };
         match proven {
             Some(identity) => {
+                if let Some(reason) = self.refused.reason(&identity) {
+                    tracing::info!(
+                        player = id,
+                        identity,
+                        reason,
+                        "A refused player is turned away"
+                    );
+                    self.turn_away(id, &reason);
+                    return;
+                }
                 tracing::info!(player = id, identity, "Player known");
                 player.identity = Some(identity.clone());
+                self.is_who_new = true;
                 // Whoever plays has what is theirs once. The other one is
                 // gone before this one is let in.
                 let others = self.players.iter().filter(|(other, player)| {
@@ -536,6 +668,7 @@ impl Delivery {
                 customer,
                 viewer: Viewer::new([0.0; 3], id),
                 looks: false,
+                from: (LEVEL_FRAME, [0.0; 3]),
                 placed: false,
                 lost: false,
                 calls: Allowance::new(CALLS_PER_S, now),
@@ -545,6 +678,7 @@ impl Delivery {
                 states: 0,
             },
         );
+        self.is_who_new = true;
         tracing::info!(player = id, "Player joined");
         let mut messages = vec![encode(&ServerMessage::Welcome {
             protocol: PROTOCOL,
@@ -603,7 +737,11 @@ impl Delivery {
                     None if self.players.get(&id).is_some_and(|p| p.identity.is_none()) => {
                         self.turn_away_for_version(id);
                     }
-                    None => tracing::warn!(player = id, "Unreadable message"),
+                    None => {
+                        if let Some(times) = self.complaints.about(id, self.now()) {
+                            tracing::warn!(player = id, times, "Unreadable messages");
+                        }
+                    }
                 },
                 Event::Loose(id, bytes) => self.hear_loose(id, &bytes),
                 Event::State(id, bytes) => {
@@ -614,10 +752,15 @@ impl Delivery {
                     };
                     player.viewer.acknowledge(report.ack, self.tick);
                     let is_somewhere = report.view.iter().all(|at| at.is_finite());
-                    if !player.placed && is_somewhere {
-                        player.viewer.look_from(report.view);
+                    let from = (report.frame, report.view);
+                    let view = from_world(&self.anchors, from);
+                    let roams = player.roams(self.settings.free_view);
+                    let view = view.filter(|_| roams && is_somewhere);
+                    if let Some(view) = view {
+                        player.from = from;
+                        player.viewer.look_from(view);
                         player.looks = true;
-                        self.voices.listen(id, Some(report.view));
+                        self.voices.listen(id, Some(view));
                     }
                 }
             }
@@ -724,8 +867,8 @@ impl Delivery {
         };
         if call.args.len() <= MAX_CALL && player.calls.take(now) {
             self.say(Heard::Call { player: id, call });
-        } else {
-            tracing::warn!(player = id, "Too many calls, or too long; one is dropped");
+        } else if let Some(times) = self.complaints.about(id, now) {
+            tracing::warn!(player = id, times, "Too many calls, or too long; dropped");
         }
     }
 
@@ -737,7 +880,8 @@ impl Delivery {
                 continue;
             }
             match message {
-                ServerMessage::Refused { reason } => self.turn_away(player, &reason),
+                ServerMessage::Refused { reason } => self.remove(player, &reason, false),
+                ServerMessage::RefusedForGood { reason } => self.remove(player, &reason, true),
                 message => self.tell(player, &encode(&message)),
             }
         }

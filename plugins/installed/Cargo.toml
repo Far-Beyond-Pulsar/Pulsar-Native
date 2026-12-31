@@ -152,6 +152,8 @@ geometry_kernel = { workspace = true }
 pulsar_findings = { workspace = true }
 vehicles_sim = { workspace = true }
 vehicles_assets = { workspace = true }
+# What the terrain hands its renderer (tests/integration/voxel_sea.rs).
+helio-voxel-world = { workspace = true }
 # Water by the litre (tests/integration/fluids_online.rs).
 fluids_sim = { workspace = true }
 toml = { workspace = true }
@@ -250,6 +252,10 @@ lifecycle_fixture_plugin = { path = "tests/fixtures/lifecycle_plugin" }
 # ticks, the plugin pass lists, the random world Blueprint and the render
 # parity tests.
 pulsar_game = { workspace = true }
+# The keys of an animation that is exported (tests/widget_export.rs).
+pulsar_keyframes = { workspace = true }
+# Whether this machine can encode the video of the same test.
+pulsar_movie = { workspace = true }
 winit = { workspace = true }
 # A planet that pulls (tests/integration/character.rs).
 pulsar_gravity = { workspace = true }
