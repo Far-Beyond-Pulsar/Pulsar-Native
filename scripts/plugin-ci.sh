@@ -1,17 +1,13 @@
 #!/usr/bin/env bash
-# Lint or test one plugin's crates, as its own CI does. Tests need cargo-nextest.
-#
-#   scripts/plugin-ci.sh lint plugins/vendor/fog
-#   scripts/plugin-ci.sh test plugins/vendor/fog
+# Lint or test one plugin as its own CI does: scripts/plugin-ci.sh lint|test plugins/vendor/fog
+# Tests need cargo-nextest.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-dir=${2%/}
+dir=$2
 
-names=$(cargo metadata --no-deps --format-version 1 |
-  jq -r --arg dir "$PWD/$dir/" '.packages[] | select(.manifest_path | startswith($dir)) | .name')
-: "${names:?no crates of the workspace are in $dir}"
-crates=()
-for name in $names; do crates+=(-p "$name"); done
+mapfile -t crates < <(cargo metadata --no-deps --format-version 1 |
+  jq -r --arg dir "/$dir/" '.packages[] | select(.manifest_path | contains($dir)) | "--package=" + .name')
+if [ ${#crates[@]} = 0 ]; then echo "no crates in $dir" >&2; exit 1; fi
 
 # The root crate registers its editor contributions behind its `editor` feature.
 features=()
@@ -25,10 +21,8 @@ if [ "$1" = lint ]; then
   cargo clippy "${crates[@]}" "${features[@]}" --no-deps --lib --bins -- -A warnings -D clippy::disallowed-methods
 else
   # Built first: tests load these libraries at run time, which testing does not build.
+  crates+=(-p profiling_impl -p scenedb_impl -p pulsar_workspace_hack --features "scenedb_impl/gpu,scenedb_impl/telemetry")
+  cargo build "${crates[@]}" "${features[@]}" --lib --tests
   # The `ci` profile leaves out tests that need a graphics card.
-  selection=(-p profiling_impl -p scenedb_impl -p pulsar_workspace_hack "${crates[@]}"
-    --features "scenedb_impl/gpu,scenedb_impl/telemetry" "${features[@]}")
-  cargo build "${selection[@]}" --lib --tests
-  cargo nextest run "${selection[@]}" --profile ci --no-fail-fast --no-tests=pass \
-    -E 'not package(profiling_impl) and not package(scenedb_impl) and not package(pulsar_workspace_hack)'
+  cargo nextest run "${crates[@]}" "${features[@]}" --profile ci --no-fail-fast
 fi
