@@ -20,9 +20,24 @@ export default class Menu extends ScriptClass {
     // 0: borderless, 1: a 1280x720 window, 2: a 1920x1080 window.
     window_choice: int = 0;
     frame_rate: int = 0;
+    // 0: slow, 1: normal, 2: fast.
+    look_speed: int = 1;
+    invert_look: boolean = false;
 
     begin_play(): void {
+        // The look settings are files of the game, so they outlast a restart.
+        if (std.file_exists("look_slow")) {
+            this.look_speed = 0;
+        } else if (std.file_exists("look_fast")) {
+            this.look_speed = 2;
+        }
+        this.invert_look = std.file_exists("look_inverted");
         this.show_title();
+    }
+
+    // A respawned character starts with the default look, so it is set again.
+    tick(delta: number): void {
+        this.apply_look();
     }
 
     // Show one panel, or none while the game is played.
@@ -60,6 +75,7 @@ export default class Menu extends ScriptClass {
         this.show_frame_rate();
         this.show_upscaling();
         this.show_bloom();
+        this.show_look();
     }
 
     // The save slots, to write one or to read one.
@@ -82,6 +98,7 @@ export default class Menu extends ScriptClass {
     }
 
     start(): void {
+        this.apply_look();
         this.paused = false;
         this.show("game");
         this.menu.clear_focus();
@@ -307,6 +324,58 @@ export default class Menu extends ScriptClass {
     toggle_bloom(): void {
         graphics.set_toggle("graphics.bloom_enabled", !graphics.get_toggle("graphics.bloom_enabled"));
         this.show_bloom();
+    }
+
+    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-11-12-63.clicked")
+    next_look_speed(): void {
+        std.file_delete("look_slow");
+        std.file_delete("look_fast");
+        this.look_speed += 1;
+        if (this.look_speed > 2) {
+            this.look_speed = 0;
+            std.file_write("look_slow", "");
+        } else if (this.look_speed == 2) {
+            std.file_write("look_fast", "");
+        }
+        this.apply_look();
+        this.show_look();
+    }
+
+    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-11-12-65.clicked")
+    toggle_invert_look(): void {
+        this.invert_look = !this.invert_look;
+        if (this.invert_look) {
+            std.file_write("look_inverted", "");
+        } else {
+            std.file_delete("look_inverted");
+        }
+        this.apply_look();
+        this.show_look();
+    }
+
+    // Degrees the view turns for one unit of mouse or stick.
+    apply_look(): void {
+        let player: Entity = game.player();
+        if (CharacterComponent.of(player).exists) {
+            let degrees: number = 1.0;
+            if (this.look_speed == 0) {
+                degrees = 0.5;
+            } else if (this.look_speed == 2) {
+                degrees = 2.0;
+            }
+            CharacterComponent.of(player).set_look_speed(degrees, this.invert_look);
+        }
+    }
+
+    show_look(): void {
+        if (this.look_speed == 0) {
+            this.menu.set_text("LookSpeed", "Look speed: Slow");
+        } else if (this.look_speed == 2) {
+            this.menu.set_text("LookSpeed", "Look speed: Fast");
+        } else {
+            this.menu.set_text("LookSpeed", "Look speed: Normal");
+        }
+        this.menu.set_text("InvertY", this.invert_look ? "Invert look: On" : "Invert look: Off");
     }
 
     @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-11-12-24.clicked")

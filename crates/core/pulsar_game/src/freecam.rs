@@ -139,6 +139,13 @@ impl FreeCam {
         camera
     }
 
+    /// Go where a spectator starts, keeping the speeds and the lens.
+    pub fn start_spectating(&mut self, start: crate::game_control::SpectatorStart) {
+        self.pose.set_pose(start.position, start.forward);
+        self.coordinate_space = start.coordinate_space;
+        self.forget_keys();
+    }
+
     /// The camera a level starts with: orthographic when the level's kind is
     /// viewed that way (`level_view_for`), else the free camera at the editor's
     /// saved view.
