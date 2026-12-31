@@ -14771,7 +14771,6 @@ version = "0.1.0"
 dependencies = [
  "dashmap",
  "dirs",
- "insta",
  "parking_lot",
  "toml 1.2.3+spec-1.1.0",
 ]
