@@ -167,7 +167,8 @@ impl HelioRenderer {
             None => (self.cam.forward(), self.cam.frame_up()),
         };
         frame_span!("pulsar: HelioRenderer::frame_prepare");
-        let lens = inner.scene.plain_lens();
+        let mut lens = inner.scene.plain_lens();
+        (lens.near, lens.far) = self.clip_planes();
         let prepared = inner.scene.prepare_frame(
             &FrameView {
                 eye: self.cam.position,
