@@ -11,6 +11,8 @@ pub(crate) fn told_player() -> bool {
 
 pub(crate) fn set_version(_version: &'static str) {}
 
+pub(crate) fn set_engine(_engine: &'static str) {}
+
 pub(crate) fn start_printing() -> pulsar_std::console::Printing {
     pulsar_std::console::start()
 }

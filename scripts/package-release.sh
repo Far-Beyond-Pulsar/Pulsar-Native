@@ -179,7 +179,7 @@ fi
 native() {
   if command -v cygpath > /dev/null; then cygpath -w "$1"; else printf '%s\n' "$1"; fi
 }
-PULSAR_SDK="$(native "$root")" cargo run --locked -p pulsar_project --bin pulsar-sdk-export -- "$(native "$bin/sdk")"
+PULSAR_SDK="$(native "$root")" cargo run --locked -p pulsar_project --bin pulsar-sdk-export -- "$(native "$bin/sdk")" "$(git -C "$root" rev-parse HEAD)"
 
 cp LICENSE.md "$docs/"
 
