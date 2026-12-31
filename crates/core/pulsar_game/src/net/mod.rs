@@ -39,8 +39,12 @@ pub(crate) mod door;
 mod ended;
 mod feed;
 mod fields;
+mod frames;
+#[cfg(test)]
+mod frames_tests;
 mod gateway;
 mod grid;
+mod heard;
 mod identity;
 mod logs;
 #[cfg(test)]
@@ -48,6 +52,7 @@ mod logs_tests;
 #[cfg(test)]
 mod match_tests;
 mod merge;
+mod on;
 mod online;
 #[cfg(test)]
 mod online_tests;
@@ -213,6 +218,8 @@ pub(crate) struct NetSettings {
     pub radius: f32,
     pub margin: f32,
     pub max_entities: usize,
+    /// A player without a character chooses where they look from.
+    pub free_view: bool,
     pub position_step: f64,
     pub cell_size: f64,
     /// How many sends back a player's shot is judged.
@@ -249,6 +256,11 @@ impl NetSettings {
                 0 => usize::MAX,
                 n => n as usize,
             },
+            free_view: engine_state::settings::global_config()
+                .get(keys::NS, keys::OWNER, keys::FREE_VIEW)
+                .ok()
+                .and_then(|value| value.as_bool().ok())
+                .unwrap_or(true),
             position_step: read(keys::POSITION_STEP_MM) as f64 / 1000.0,
             cell_size: read(keys::CELL_M) as f64,
             look_back: (read(keys::LAG_COMPENSATION_MS) * send_hz) as f64 / 1000.0,
@@ -708,6 +720,17 @@ impl TickLoop {
         }
         self.net = self.follow_session(net, now, loading);
         self.note_session();
+    }
+
+    /// The frames went on: what a server moves on them goes along.
+    pub(crate) fn mirrored_go_along(&mut self) {
+        let Some(mut net) = self.net.take() else {
+            return;
+        };
+        if let Side::Client(client) = &mut net.side {
+            client.go_along(self);
+        }
+        self.net = Some(net);
     }
 
     /// Tell the other side this one is leaving.

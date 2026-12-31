@@ -303,10 +303,12 @@ impl ContentRoot {
         }
         let mut unpacked = 0usize;
         // The project's saved settings are files the settings store opens too,
-        // and the id table is what the file index resolves asset ids from.
+        // the id table is what the file index resolves asset ids from, and the
+        // texture loader opens the settings of single textures.
         let wanted = |path: &str| {
             path.starts_with("assets/")
                 || path == engine_fs::ASSET_ID_MANIFEST
+                || path == crate::TEXTURE_OVERRIDES_FILE
                 || path
                     .strip_prefix(crate::ENGINE_SETTINGS_DIR)
                     .is_some_and(|rest| rest.starts_with('/'))

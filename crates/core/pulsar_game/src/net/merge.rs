@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use engine_backend::scene::level_streaming::layers::LayerSetting;
+use pulsar_scene_model::frames::LEVEL_FRAME;
 use pulsar_scenedb::cells::Place;
 use pulsar_state_sync::Schema;
 use pulsar_traits::builtin::GAME_STATE_ROLE;
@@ -32,6 +33,7 @@ use pulsar_traits::builtin::GAME_STATE_ROLE;
 use logs::Logs;
 
 use super::feed::{GatewaySays, ZoneSays};
+use super::frames::Changed;
 use super::grid::{widen, Cells, Complaints};
 use super::orders::{
     Heard, Made, News, Order, Placed, Publication, Speaks, Speech, Steps, To, Unloaded,
@@ -513,7 +515,7 @@ impl Merge {
             return self.cells.take_out(&mut object.place);
         };
         let lanes = widen(&self.schema, &lanes);
-        if let Err(why) = self.cells.set(net, &mut object.place, &lanes) {
+        if let Err(why) = self.cells.set(net, LEVEL_FRAME, &mut object.place, &lanes) {
             let said = &mut object.complained;
             self.complaints.hear(why, &object.stable_id, said);
         }
@@ -590,6 +592,7 @@ impl Merge {
             tick,
             slot: newest,
             frame: Some(self.cells.publish()),
+            frames: Changed::default(),
             news,
         })));
         orders

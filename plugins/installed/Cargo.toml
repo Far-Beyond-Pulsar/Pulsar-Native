@@ -152,6 +152,8 @@ geometry_kernel = { workspace = true }
 pulsar_findings = { workspace = true }
 vehicles_sim = { workspace = true }
 vehicles_assets = { workspace = true }
+# What the terrain hands its renderer (tests/integration/voxel_sea.rs).
+helio-voxel-world = { workspace = true }
 # Water by the litre (tests/integration/fluids_online.rs).
 fluids_sim = { workspace = true }
 toml = { workspace = true }

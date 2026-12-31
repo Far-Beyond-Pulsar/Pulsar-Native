@@ -37,6 +37,7 @@ mod planets;
 mod players;
 mod scripted;
 mod served;
+mod slots;
 mod streaming;
 mod sublevels;
 mod zones;

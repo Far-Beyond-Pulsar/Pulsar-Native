@@ -358,7 +358,7 @@ impl TickLoop {
                 editor_camera,
                 saved,
             },
-            hydration: Box::new(hydration),
+            hydration: Box::new(hydration.taking_ids()),
         };
     }
 

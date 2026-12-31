@@ -34,7 +34,7 @@ runs:
         CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG=0
         ENV
 
-    # Only main saves: other branches can't read a branch's cache, and it pushes out main's (10 GB for all).
+    # Only runs on main save (nightly, or by hand): other branches can't read a branch's cache, and it pushes out main's (10 GB for all).
     # A release never turns `cache` on, so nothing it ships comes from a cache.
     # jactionlint ignore=cache-poisoning
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
