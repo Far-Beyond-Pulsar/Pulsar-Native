@@ -99,7 +99,9 @@ fn heaviest_classes(limit: usize) -> Vec<(String, usize)> {
 }
 
 /// A scene with one selected object carrying `class_names` as components.
-fn scene_with_components(class_names: &[String]) -> Arc<parking_lot::RwLock<LevelEditorState>> {
+pub(super) fn scene_with_components(
+    class_names: &[String],
+) -> Arc<parking_lot::RwLock<LevelEditorState>> {
     use crate::commands::{execute_command, SceneCommand};
 
     let mut state = LevelEditorState::new();
@@ -161,16 +163,16 @@ fn timer_ms(snapshot: &render_stats::Snapshot, name: &str, frames: usize) -> f64
         .unwrap_or(0.0)
 }
 
-struct Fixture {
-    cx: VisualTestContext,
-    panel: Entity<PropertiesPanelWrapper>,
+pub(super) struct Fixture {
+    pub(super) cx: VisualTestContext,
+    pub(super) panel: Entity<PropertiesPanelWrapper>,
 }
 
 fn open_fixture(cx: &mut TestAppContext, class_names: &[String]) -> Fixture {
     open_fixture_on(cx, scene_with_components(class_names))
 }
 
-fn open_fixture_on(
+pub(super) fn open_fixture_on(
     cx: &mut TestAppContext,
     state: Arc<parking_lot::RwLock<LevelEditorState>>,
 ) -> Fixture {
