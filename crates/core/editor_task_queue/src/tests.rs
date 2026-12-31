@@ -876,3 +876,30 @@ fn a_runaway_producer_cannot_grow_the_waiting_list_without_bound() {
     }
     release.send(()).unwrap();
 }
+
+#[test]
+fn the_timeline_shows_what_a_task_waited_behind_and_who_submitted_it() {
+    let (queue, blocker, release) = queue_with_blocked_short_worker();
+    let queued = queue.submit(desc(TaskDuration::Short), |_| Ok(()));
+    let submitter = queue.clone();
+    let child = std::sync::Arc::new(parking_lot::Mutex::new(None));
+    let found = std::sync::Arc::clone(&child);
+    queue.scope(desc(TaskDuration::Short), |_| {
+        *found.lock() = Some(submitter.submit(desc(TaskDuration::Short), |_| Ok(())));
+    });
+    let child = child.lock().unwrap();
+    release.send(()).unwrap();
+    wait_for(&queue, queued, TaskStatus::Succeeded);
+    wait_for(&queue, child, TaskStatus::Succeeded);
+    wait_for(&queue, blocker, TaskStatus::Succeeded);
+
+    let rows = crate::timeline(&queue.snapshots(), crate::clock::SystemTime::now());
+    let row = |id| rows.iter().find(|row| row.id == id).unwrap();
+    assert!(row(queued).ran_meanwhile.contains(&blocker));
+    assert!(row(queued).waited >= row(blocker).waited);
+    assert_eq!(row(queued).parent, None);
+    assert!(row(child).parent.is_some());
+    assert!(rows
+        .windows(2)
+        .all(|pair| pair[0].submitted <= pair[1].submitted));
+}
