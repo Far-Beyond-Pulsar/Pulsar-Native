@@ -61,7 +61,15 @@ impl Run {
         }
         let playing = system::stats(game.session().scope()).map_or(0, |stats| stats.playing);
         self.loudest = self.loudest.max(playing);
-        if game.scripts.as_ref().unwrap().lock().unwrap().match_result() == Some(true) {
+        if game
+            .scripts
+            .as_ref()
+            .unwrap()
+            .lock()
+            .unwrap()
+            .match_result()
+            == Some(true)
+        {
             self.won = true;
         }
         // Stand a while, then go to one beacon after another.

@@ -293,7 +293,9 @@ fn playthrough() -> Vec<Step> {
         press("vsync is turned off", VSYNC, |now, _| {
             now.vsync == Some(false)
         }),
-        press("the view turns faster", LOOK_SPEED, |now, _| now.options_menu),
+        press("the view turns faster", LOOK_SPEED, |now, _| {
+            now.options_menu
+        }),
         press("looking up and down is inverted", INVERT_LOOK, |now, _| {
             now.options_menu
         }),
