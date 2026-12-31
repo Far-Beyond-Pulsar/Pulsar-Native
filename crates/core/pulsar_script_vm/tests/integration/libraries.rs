@@ -124,7 +124,7 @@ fn load_call_reload_unload() {
     // linked keep the code alive and keep working.
     libraries.unload(id, &mut registry).unwrap();
     assert!(registry.get("fixture::double").is_none());
-    let err = Program::link(Arc::new(asm.module.clone()), &registry)
+    let err = Program::link(Arc::new(asm.module), &registry)
         .err()
         .unwrap();
     assert_eq!(

@@ -467,7 +467,7 @@ impl HelioViewport {
     }
 
     fn start_placement_monitor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let this = cx.entity().clone();
+        let this = cx.entity();
         cx.spawn_in(window, async move |_, cx| {
             loop {
                 cx.background_executor()

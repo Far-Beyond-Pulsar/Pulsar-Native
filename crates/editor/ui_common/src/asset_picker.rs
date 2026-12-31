@@ -564,7 +564,7 @@ impl AssetPicker {
             let _ = smol::block_on(tx.send(rgba));
         });
 
-        let path_key = path.clone();
+        let path_key = path;
         cx.spawn(async move |this, cx| {
             let Ok(Some(rgba)) = rx.recv().await else {
                 return;

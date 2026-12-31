@@ -251,7 +251,7 @@ impl Render for CallerSitesPanel {
             });
 
         let item_sizes = Rc::new(vec![size(px(0.0), px(28.0)); row_count]);
-        let view = cx.entity().clone();
+        let view = cx.entity();
         let cached_rows = self.cached_rows.clone();
 
         let live_total_color = if tot_live < 0 {

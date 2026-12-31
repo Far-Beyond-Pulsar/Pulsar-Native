@@ -280,7 +280,7 @@ impl NavSidebar {
                 self.previews.remove(&evict);
             }
         }
-        self.previews.insert(key.clone(), image);
+        self.previews.insert(key, image);
         cx.notify();
     }
 

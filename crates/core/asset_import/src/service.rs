@@ -293,7 +293,7 @@ fn convert(
         })
         .map_err(|problem| {
             failed(
-                problem.to_string(),
+                problem,
                 "The asset is written but not recorded: check that .pulsar/ can be written, \
                  then import it again",
             )

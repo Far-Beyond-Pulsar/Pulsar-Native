@@ -106,7 +106,7 @@ fn a_level_with_an_unknown_component_loads_and_saves_it_unchanged() {
     level["components"][id.as_str()]
         .as_array_mut()
         .unwrap()
-        .push(json!({ "class_name": "StoredFoliageComponent", "enabled": false, "data": data.clone() }));
+        .push(json!({ "class_name": "StoredFoliageComponent", "enabled": false, "data": data }));
     std::fs::write(&path, level.to_string()).unwrap();
 
     level_io::load_from_file(world, &path).expect("an unknown component does not fail a load");

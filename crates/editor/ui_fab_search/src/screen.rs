@@ -505,7 +505,7 @@ impl Render for FabSearchWindow {
         let show_dl_mgr = self.show_download_manager;
 
         let dl_entries = components::build_download_entries(self);
-        let entity_for_drawer = cx.entity().clone();
+        let entity_for_drawer = cx.entity();
 
         let browser_chrome =
             v_flex()

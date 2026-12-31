@@ -105,7 +105,7 @@ fn a_builtin_editor_is_created_with_the_language_servers(cx: &mut TestAppContext
     );
 
     manager.set_editor_services(EditorServices {
-        language_servers: Some(servers.clone()),
+        language_servers: Some(servers),
         ..Default::default()
     });
     assert!(

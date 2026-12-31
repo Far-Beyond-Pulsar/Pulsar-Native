@@ -447,7 +447,7 @@ pub(super) fn execute_tool_calls(
         let ctx = tool_context.clone();
         let tx = tx.clone();
         let (done, result) = smol::channel::bounded(1);
-        let event_id = id.clone();
+        let event_id = id;
         let event_name = name.clone();
         // The request runs on the long pool. Use the separate short pool so
         // requests waiting for tools cannot occupy the workers their tools need.

@@ -694,7 +694,7 @@ mod tests {
     fn the_overlays_layers_survive_in_place_refreshes(cx: &mut TestAppContext) {
         cx.update(ui::init);
         let n = Rc::new(Cell::new(0u32));
-        let counter = n.clone();
+        let counter = n;
         let sampler: Sampler = Rc::new(move |stats: &mut LiveStats| {
             let v = counter.get();
             counter.set(v + 1);

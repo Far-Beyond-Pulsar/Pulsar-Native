@@ -1156,7 +1156,7 @@ impl SessionView {
                     )
                 })
             });
-        let export_entity = this.clone();
+        let export_entity = this;
         let export = style::control("profiler-export", false, &p, cx)
             .child(style::choice("Export".into(), 0.0))
             .dropdown_menu_with_anchor(Corner::TopRight, move |menu, _, _| {

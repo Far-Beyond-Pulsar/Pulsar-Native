@@ -489,7 +489,7 @@ fn class_asset_updates_rebuild_placed_instances() {
 
     // The Blueprint editor saves the class with a new default, then publishes.
     write_lamp_prefab(&dir, 3.0);
-    let event = AssetUpdated::new(AssetKind::Blueprint).with_path(dir.clone());
+    let event = AssetUpdated::new(AssetKind::Blueprint).with_path(dir);
     publish_asset_updated(event.clone());
 
     let st = state.read();
@@ -553,7 +553,7 @@ fn class_color_edit_reaches_live_lights_and_their_render_rows() {
     std::fs::write(dir.join("prefab.json"), prefab.to_string()).unwrap();
     let touched = asset_updates::handle_asset_update(
         &state,
-        &AssetUpdated::new(AssetKind::Blueprint).with_path(dir.clone()),
+        &AssetUpdated::new(AssetKind::Blueprint).with_path(dir),
     );
     assert!(!touched.is_empty());
     assert_ne!(
@@ -802,7 +802,7 @@ fn undoing_a_delete_after_a_class_update_builds_the_updated_class() {
     assert!(result.changed, "{}", result.no_op_reason);
 
     write_lamp_prefab(&dir, 3.0);
-    let update = AssetUpdated::new(AssetKind::Blueprint).with_path(dir.clone());
+    let update = AssetUpdated::new(AssetKind::Blueprint).with_path(dir);
     classes::apply_class_asset_update(&mut state.scene.world_mut(), &update);
 
     assert!(state.scene.undo());
@@ -832,7 +832,7 @@ fn undo_past_a_class_rebuild_keeps_the_current_class() {
 
     // The class is saved with a new default; placed instances rebuild.
     write_lamp_prefab(&dir, 3.0);
-    let update = AssetUpdated::new(AssetKind::Blueprint).with_path(dir.clone());
+    let update = AssetUpdated::new(AssetKind::Blueprint).with_path(dir);
     assert!(!classes::apply_class_asset_update(&mut state.scene.world_mut(), &update).is_empty());
     assert_eq!(light(&state.scene.world(), &a).intensity.intensity, 3.0);
 
@@ -1393,7 +1393,7 @@ fn values_that_no_longer_fit_the_class_are_kept_shown_and_resolved() {
         SceneCommand::MoveClassOverride {
             id: id.clone(),
             place: lost.place.clone(),
-            target: second.clone(),
+            target: second,
         },
     );
     assert!(moved.changed);
@@ -1410,7 +1410,7 @@ fn values_that_no_longer_fit_the_class_are_kept_shown_and_resolved() {
 
     for place in [
         OverridePlace::Slot {
-            slot_id: first.clone(),
+            slot_id: first,
             path: Some("wattage".into()),
         },
         lost.place.clone(),

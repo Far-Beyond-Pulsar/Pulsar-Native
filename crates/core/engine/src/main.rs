@@ -227,7 +227,7 @@ fn main() {
     let skip_notice = parsed.skip_compatibility_notice;
 
     // Create initialization context
-    let mut init_ctx = InitContext::new(parsed.clone());
+    let mut init_ctx = InitContext::new(parsed);
     run_init_graph(&mut init_ctx);
     // After the graph has started the log, which says where to allow it.
     macos_permissions::ask_for_accessibility();

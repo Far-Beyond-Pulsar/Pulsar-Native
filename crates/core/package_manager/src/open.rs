@@ -345,7 +345,7 @@ pub fn overview(cache: &Path, project: &Path) -> Result<Overview> {
                     .map_or_else(|| id.to_owned(), |m| m.name.clone()),
                 version: locked.map(|p| p.version.clone()),
                 repository,
-                local: local.clone(),
+                local: local,
                 published: locals.contains_key(id)
                     && published(&files.descriptor, id).ok().flatten().is_some(),
                 folder: source_folder,

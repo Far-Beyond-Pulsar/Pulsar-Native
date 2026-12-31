@@ -348,7 +348,7 @@ mod tests {
         assert_eq!(plan.root.len(), 1);
         assert_eq!(plan.root[0].overrides, Some(json!({"w": 9})));
         // The template applies it to the slot default.
-        match crate::template::ClassTemplate::build(def.clone())
+        match crate::template::ClassTemplate::build(def)
             .slot_value("A_0", plan.root[0].overrides.as_ref())
         {
             Some(pulsar_world_registry::InstanceValue::Unresolved(unresolved)) => {

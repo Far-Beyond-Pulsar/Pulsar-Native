@@ -32,7 +32,7 @@ pub fn render_plugin_item(
     } else if entry.kind == EntryKind::Engine {
         "Engine".to_string()
     } else if entry.enabled {
-        entry.kind.label().to_string()
+        entry.kind.label()
     } else {
         format!("{} · off", entry.kind.label())
     };

@@ -1596,7 +1596,7 @@ fn the_full_classic_geometry_leaves_the_gpu_and_comes_back() {
         execute_command(
             &mut state,
             SceneCommand::SetComponentProperty {
-                id: id.clone(),
+                id: id,
                 class_name: "StaticMeshComponent".into(),
                 component_index: 0,
                 prop_name: "virtual_geometry".into(),

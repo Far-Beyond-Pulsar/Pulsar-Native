@@ -399,7 +399,7 @@ mod tests {
         names.insert(500, item("/p/Content/Sub"));
         let listing = Rc::new(names);
         let files = {
-            let listing = listing.clone();
+            let listing = listing;
             move |folder: &Path| {
                 if folder == Path::new("/p/Content") {
                     listing.clone()

@@ -340,7 +340,7 @@ pub fn item_context_menu(
     &mut Context<ui::popup_menu::PopupMenu>,
 ) -> ui::popup_menu::PopupMenu
        + 'static {
-    let path_for_submenu = path.clone();
+    let path_for_submenu = path;
 
     move |menu, window, cx| {
         let mut menu = menu;

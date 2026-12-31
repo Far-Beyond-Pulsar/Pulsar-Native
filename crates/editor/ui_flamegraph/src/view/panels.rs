@@ -328,7 +328,7 @@ impl SessionView {
             "CPU scope"
         };
         let mut head = Section::new("Span");
-        head.parts.push(Part::Name(name.clone()));
+        head.parts.push(Part::Name(name));
         head.line(Line::new("Lane", lane_title));
         let meaning = interpret::meaning(&self.recording, span.name, domain);
         head.line(Line::new(

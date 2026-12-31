@@ -436,7 +436,7 @@ impl PluginManager {
         let loaded_plugin = LoadedPlugin {
             plugin,
             library,
-            metadata: metadata.clone(),
+            metadata: metadata,
             editor_factories,
         };
 

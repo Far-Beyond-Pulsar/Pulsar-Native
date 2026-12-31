@@ -142,7 +142,7 @@ mod tests {
         headset.kind = crate::DeviceKind::Quest;
         headset.name = "Meta Quest 3".into();
         headset.platforms = vec![TargetPlatform::MetaQuest];
-        for order in [[phone(), headset.clone()], [headset.clone(), phone()]] {
+        for order in [[phone(), headset.clone()], [headset, phone()]] {
             let mut devices = Devices::default();
             devices.begin_scan(&["a", "b"]);
             for (source, device) in ["a", "b"].into_iter().zip(order) {

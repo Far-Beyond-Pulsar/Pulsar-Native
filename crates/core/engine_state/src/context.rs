@@ -619,7 +619,7 @@ mod tests {
         assert!(project_handle.read().is_none());
 
         let project = ProjectContext::new(PathBuf::from("/test"));
-        context.set_project(project.clone());
+        context.set_project(project);
 
         assert!(project_handle.read().is_some());
         assert_eq!(

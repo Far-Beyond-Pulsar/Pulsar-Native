@@ -336,7 +336,7 @@ fn raw_to(host: &TcpHost) -> TcpStream {
 #[test]
 fn garbage_truncated_and_oversized_input_closes_the_connection_without_harm() {
     let roster = Roster::new(Some(TOKEN));
-    let mut host = listen_secure("127.0.0.1:0", 8, roster.clone(), false).unwrap();
+    let mut host = listen_secure("127.0.0.1:0", 8, roster, false).unwrap();
     let addr = host.local_addr().unwrap().to_string();
     let mut inputs: Vec<Vec<u8>> = vec![
         vec![],

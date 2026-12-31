@@ -222,7 +222,7 @@ fn play_in_editor(
         })
         .detach();
 
-    let shared = shared_state.clone();
+    let shared = shared_state;
     editor_task_queue::global().submit(
         editor_task_queue::TaskDescription::new(
             "Build game for Play In Editor",
@@ -414,7 +414,7 @@ fn play_in_own_window(
             written
         },
     );
-    let stopped = shared_state.clone();
+    let stopped = shared_state;
     window
         .spawn(cx, async move |cx| {
             let Ok(written) = written_rx.recv().await else {

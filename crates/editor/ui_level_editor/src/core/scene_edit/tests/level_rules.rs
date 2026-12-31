@@ -381,7 +381,7 @@ fn a_level_has_one_global_wind() {
     let result = execute_command(
         &mut state,
         SceneCommand::DuplicateComponent {
-            id: found.object_id.clone(),
+            id: found.object_id,
             component_index: 0,
         },
     );
@@ -486,7 +486,7 @@ fn multiple_directional_lights_can_be_added_and_turned_on() {
     let result = execute_command(
         &mut state,
         SceneCommand::AddComponent {
-            id: other.clone(),
+            id: other,
             class_name: "LightComponent".into(),
             value: Some(Box::new(light(LightType::Directional, true))),
         },

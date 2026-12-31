@@ -140,7 +140,7 @@ fn body(root: &Path) -> SkeletalMeshAsset {
         .record_typed_asset_id(kind, skeleton.id.to_ref().as_str(), &path)
         .unwrap();
 
-    let mut mesh = SkeletalMeshAsset::new(Some(skeleton.id.clone()));
+    let mut mesh = SkeletalMeshAsset::new(Some(skeleton.id));
     mesh.joints = (0..WHEELS.len())
         .map(|wheel| Joint {
             bone: id(WHEELS[wheel].0),

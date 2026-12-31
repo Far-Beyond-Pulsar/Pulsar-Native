@@ -115,7 +115,7 @@ pub fn render_status_bar_indicator(cx: &App) -> AnyElement {
                 }
                 MultiuserStatus::Error(message) => {
                     let label = format!("{mode} · Error");
-                    let detail = message.clone();
+                    let detail = message;
                     (
                         IconName::TriangleAlert,
                         cx.theme().danger,

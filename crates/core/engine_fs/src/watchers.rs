@@ -843,7 +843,7 @@ mod tests {
         );
         let (from, to) = (root.join("a.ext"), root.join(new_name));
         std::fs::write(&from, b"asset").unwrap();
-        let index = ProjectFileIndex::open(root.clone()).unwrap();
+        let index = ProjectFileIndex::open(root).unwrap();
         let id = index.ensure_typed_asset_id("test", &from).unwrap();
         std::fs::rename(&from, &to).unwrap();
 
@@ -932,7 +932,7 @@ mod tests {
         let index = Arc::new(ProjectFileIndex::open(root.clone()).unwrap());
         let id = index.ensure_typed_asset_id("test", &kept).unwrap();
         let gone = index.ensure_typed_asset_id("test", &deleted).unwrap();
-        start_file_index_watcher(root.clone(), Arc::clone(&index)).unwrap();
+        start_file_index_watcher(root, Arc::clone(&index)).unwrap();
         let until = |what: &str, done: &dyn Fn() -> bool| {
             let end = Instant::now() + Duration::from_secs(20);
             while !done() {
@@ -977,7 +977,7 @@ mod tests {
         );
         let (old, new) = (root.join("a.ext"), root.join("b.ext"));
         std::fs::write(&old, b"").unwrap();
-        let index = ProjectFileIndex::open(root.clone()).unwrap();
+        let index = ProjectFileIndex::open(root).unwrap();
         index.ensure_typed_asset_id("test", &old).unwrap();
         std::fs::rename(&old, &new).unwrap();
         assert!(!index.holds_same_content(&old, &new));
@@ -992,7 +992,7 @@ mod tests {
         );
         let [a, b, c] = ["a.ext", "b.ext", "c.ext"].map(|name| root.join(name));
         std::fs::write(&a, b"asset").unwrap();
-        let index = ProjectFileIndex::open(root.clone()).unwrap();
+        let index = ProjectFileIndex::open(root).unwrap();
         let id = index.ensure_typed_asset_id("test", &a).unwrap();
         std::fs::rename(&a, &c).unwrap();
 

@@ -807,7 +807,7 @@ mod tests {
         );
 
         let repository = remotes.open(&repo).unwrap();
-        let worker = remotes.clone();
+        let worker = remotes;
         let fetched = watched(
             "acme/pack",
             SHORT,

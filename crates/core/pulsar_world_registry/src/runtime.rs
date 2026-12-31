@@ -285,7 +285,7 @@ fn actor_key(r: &ActorRegistration) -> (&'static str, &'static str) {
 }
 
 fn event_key(r: &ComponentEventRegistration) -> (&'static str, String) {
-    (r.class_name, (r.descriptor)().name.to_string())
+    (r.class_name, (r.descriptor)().name)
 }
 
 fn event_source_key(r: &ComponentEventSourceRegistration) -> &'static str {

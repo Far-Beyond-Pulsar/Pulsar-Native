@@ -975,7 +975,7 @@ fn history_level_replacement_and_viewports_need_no_resync() {
             observe("placed", harness.frames(&mut renderer, || {})),
         );
 
-        execute_command(&mut state, SceneCommand::RemoveObject { id: id.clone() });
+        execute_command(&mut state, SceneCommand::RemoveObject { id: id });
         assert_not_drawn(
             "removed",
             observe("removed", harness.frames(&mut renderer, || {})),
@@ -5932,7 +5932,7 @@ fn a_selected_mesh_is_outlined_in_the_editor_and_the_outline_leaves_with_the_sel
     let mut renderer = harness.renderer(&state);
     let unselected = harness.frames(&mut renderer, || {});
 
-    state.scene.select_object(Some(id.clone()));
+    state.scene.select_object(Some(id));
     let selected = harness.frames(&mut renderer, || {});
     selected.dump("selection_outline_selected");
     let outlined = outline_pixels(&selected, &unselected);
@@ -6013,7 +6013,7 @@ fn what_another_participant_selected_is_outlined_in_their_color_and_ours_stays_y
     );
 
     // We select it as well: ours wins.
-    state.scene.select_object(Some(id.clone()));
+    state.scene.select_object(Some(id));
     let both = harness.frames(&mut renderer, || {});
     assert!(
         outline_pixels(&both, &plain) >= 32,

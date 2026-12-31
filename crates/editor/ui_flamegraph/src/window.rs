@@ -520,7 +520,7 @@ impl FlamegraphWindow {
                         .child("The recorded process stopped responding."),
                 )
             })
-            .when_some(stats.error.clone(), |panel, error| {
+            .when_some(stats.error, |panel, error| {
                 panel.child(div().text_sm().text_color(theme.danger).child(error))
             })
             .when(!saving, |panel| {

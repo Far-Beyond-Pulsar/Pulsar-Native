@@ -225,7 +225,7 @@ fn gizmo_tool_buttons(
                 })
         })
         .child({
-            let state_clone = state_arc.clone();
+            let state_clone = state_arc;
             let pivot = state.editor.gizmo_pivot;
             let label = match pivot {
                 GizmoPivot::Average => t!("LevelEditor.Viewport.PivotAverage"),
@@ -285,7 +285,7 @@ where
         .child(div().h(px(20.0)).w_px().bg(cx.theme().border))
         .child(TransformSnapControls::render(snap_panels, state))
         .child(div().h(px(20.0)).w_px().bg(cx.theme().border))
-        .child(overlay_menu(view_arc.clone(), state_arc.clone()))
+        .child(overlay_menu(view_arc.clone(), state_arc))
         .child(
             Button::new("collapse_viewport_options")
                 .icon(IconName::Close)

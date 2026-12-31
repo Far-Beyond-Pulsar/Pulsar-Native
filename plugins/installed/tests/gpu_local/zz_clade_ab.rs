@@ -2185,7 +2185,7 @@ fn finish(
     }
     let mut ts = toggles.clone();
     ts.sort();
-    let mut lf = landing.clone();
+    let mut lf = landing;
     lf.sort();
     md += &format!(
         "Clade landing after a switch to B, frames: median {}, max {} (n {})

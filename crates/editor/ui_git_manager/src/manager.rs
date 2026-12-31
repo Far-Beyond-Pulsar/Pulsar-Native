@@ -907,7 +907,6 @@ impl GitManager {
         let make_unstaged = || DiffTarget::Unstaged { path: path.clone() };
         let next = if was_staged {
             staged
-                .clone()
                 .map(make_staged)
                 .or_else(|| unstaged.then(make_unstaged))
         } else if unstaged {

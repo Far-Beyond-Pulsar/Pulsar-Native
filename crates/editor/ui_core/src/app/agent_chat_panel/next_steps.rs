@@ -312,7 +312,7 @@ impl AgentChatPanel {
                                         .pb_1p5()
                                         .whitespace_normal()
                                         .line_clamp(5)
-                                        .child(text.clone()),
+                                        .child(text),
                                 )
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.apply_next_step(window, cx)

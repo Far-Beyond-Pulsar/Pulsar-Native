@@ -345,7 +345,7 @@ impl Replica {
                 };
                 match merged {
                     Some(merged) => {
-                        let mut version = held.version.clone();
+                        let mut version = held.version;
                         version.join(&record.version);
                         self.write_merged(&path, &merged, version);
                         self.ack(peer, &path, record.version);

@@ -208,7 +208,7 @@ pub(super) fn render_grid_item(
             ifd.path.clone(),
             ifd.path.clone(),
             ifd.path.clone(),
-            ifd.path.clone(),
+            ifd.path,
         );
         inner = inner
             .on_drag_move(

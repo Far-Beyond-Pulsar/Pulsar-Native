@@ -263,7 +263,7 @@ impl<K: AssetKind> Render for AssetRefEditor<K> {
             .gap_1()
             .items_center()
             .child(AssetPicker::control(
-                picker.clone(),
+                picker,
                 format!("{id}-picker"),
                 Corner::BottomLeft,
                 Button::new(format!("{id}-btn")).xsmall().ghost(),

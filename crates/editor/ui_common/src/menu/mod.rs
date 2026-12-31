@@ -487,8 +487,8 @@ impl AppTitleBar {
                             return;
                         };
                         let pd = this.profile_dropdown.clone();
-                        let handle = cx.entity().clone();
-                        let cid = client_id.clone();
+                        let handle = cx.entity();
+                        let cid = client_id;
                         cx.spawn(async move |_, cx| {
                             let c_id = cid.clone();
                             let flow = cx
