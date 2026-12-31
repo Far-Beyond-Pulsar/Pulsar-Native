@@ -94,7 +94,9 @@ pub use component_status::{component_status_watch, ComponentStatus, ComponentSta
 mod component_warnings;
 pub use component_warnings::{component_warning_check, ComponentWarningRegistration};
 mod object_references;
-pub use object_references::{rename_object_references, ObjectReferenceRegistration};
+pub use object_references::{
+    object_references, rename_object_references, ObjectReferenceRegistration,
+};
 mod gpu_mirror;
 /// The reflected type of the input mode pin.
 pub mod graphics_pins;
@@ -112,6 +114,7 @@ pub mod errors;
 pub mod instances;
 pub mod marshal;
 pub mod object_feed;
+pub mod property_limits;
 pub mod runtime;
 pub mod scene_payloads;
 pub mod scene_subsystems;
@@ -172,7 +175,8 @@ pub use classes::{
     class_problems, component_id_for_class, components_with_method,
     get_world_component_as_engine_class, get_world_component_as_engine_class_mut,
     hydrate_world_component_for_class, registered_world_component_classes,
-    remove_world_component_for_class, required_class, world_component, RequiredClass,
+    remove_world_component_for_class, required_class, unmet_requirements, world_component,
+    RequiredClass,
 };
 pub(crate) use classes::{find, find_by_component_id};
 pub use component_events::{

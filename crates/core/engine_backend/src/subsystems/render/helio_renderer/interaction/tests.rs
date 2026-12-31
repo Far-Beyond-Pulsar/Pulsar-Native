@@ -1457,3 +1457,47 @@ fn a_group_turns_about_the_chosen_pivot() {
         "{left:?}"
     );
 }
+
+/// Drag the +X arrow of the object of [`off_grid`] with the object and the
+/// camera `east` metres from the origin. Returns how far it moved on each axis.
+fn moved_far_from_the_origin(east: f64) -> [f64; 3] {
+    let (mut world, mut interaction, entity) = off_grid(GizmoType::Translate);
+    let camera = DVec3::new(east, 0.0, 0.0);
+    let from = [east, 0.3, -10.25];
+    world
+        .get_mut::<Transform>(entity)
+        .unwrap()
+        .get_mut()
+        .position = from;
+    interaction.set_view(
+        camera,
+        -Vec3::Z,
+        glam::camera::rh::proj::directx::perspective(
+            std::f32::consts::FRAC_PI_4,
+            1.0,
+            0.1,
+            10000.0,
+        ),
+        Vec2::splat(900.0),
+        10_000.0,
+    );
+    let pivot = Vec3::new(0.0, 0.3, -10.25);
+    let length = interaction.view.length(pivot).unwrap();
+    let start = pivot + Vec3::X * length * 0.7;
+    assert!(interaction.try_start_drag(&world, camera, start.normalize()));
+    let away = pivot + Vec3::X * length * 4.0;
+    interaction.update_drag(&world, camera, away.normalize());
+    let to = world.get::<Transform>(entity).unwrap().load().position;
+    std::array::from_fn(|i| to[i] - from[i])
+}
+
+#[test]
+fn a_drag_at_planetary_distance_moves_as_far_as_one_at_the_origin() {
+    TEST_SNAP_OFF.with(|it| it.set(true));
+    let near = moved_far_from_the_origin(0.0);
+    let far = moved_far_from_the_origin(6_400_000.0);
+    TEST_SNAP_OFF.with(|it| it.set(false));
+    assert!(near[0] > 0.5, "{near:?}");
+    assert!((far[0] - near[0]).abs() < 1e-3, "{near:?} {far:?}");
+    assert_eq!([far[1], far[2]], [0.0, 0.0]);
+}

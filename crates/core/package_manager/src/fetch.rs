@@ -135,7 +135,7 @@ impl<'a, 'b> Fetcher<'a, 'b> {
         let mut stored = None;
         if let Some(pin) = &pinned {
             let dir = store::root(self.project).join(pin.folder_name());
-            if trust::is_trusted(self.ctx.remotes.cache(), &dir, &pin.sha256) {
+            if trust::is_trusted(self.ctx.remotes.cache(), &dir, pin) {
                 match inspect_folder(self.ctx, &dir) {
                     Ok(snapshot) if snapshot.sha256 == pin.sha256 => stored = Some(snapshot),
                     Err(Error::Cancelled) => return Err(Error::Cancelled),

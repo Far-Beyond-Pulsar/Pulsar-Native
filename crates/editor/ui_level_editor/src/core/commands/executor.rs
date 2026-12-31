@@ -32,6 +32,13 @@ fn command_scope(world: &pulsar_scenedb::World, cmd: &SceneCommand) -> Vec<Strin
     if let SceneCommand::Extension(command) = cmd {
         return command.scope(world);
     }
+    if let SceneCommand::SetName { id, .. } = cmd {
+        // With the objects whose fields follow the new name.
+        let mut scope = vec![id.clone()];
+        scope.extend(crate::scene_edit::objects::rename_referrers(world, id));
+        scope.dedup();
+        return scope;
+    }
     object::scope(cmd)
         .or_else(|| component::scope(cmd))
         .or_else(|| class::scope(cmd))
