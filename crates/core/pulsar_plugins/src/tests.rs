@@ -577,3 +577,24 @@ fn a_layout_fingerprint_changes_with_the_type_and_its_version() {
         library::fingerprint::<Bumped>()
     );
 }
+
+#[test]
+fn two_registrations_with_one_id_are_found() {
+    let summary = |origin: &'static str, category: &'static str, id: &str| Summary {
+        category,
+        id: id.to_string(),
+        label: id.to_string(),
+        origin,
+        children: Vec::new(),
+    };
+    let all = [
+        summary("a", "classes", "Door"),
+        summary("a", "classes", "Door"),
+        // The same id in another category or plugin is another thing.
+        summary("a", "panels", "Door"),
+        summary("b", "classes", "Door"),
+    ];
+    let found = duplicates(&all);
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].origin, found[0].category), ("a", "classes"));
+}
