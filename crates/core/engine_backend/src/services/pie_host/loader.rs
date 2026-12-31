@@ -149,7 +149,7 @@ pub(super) unsafe fn attach_host_runtimes(lib: &Library) -> Result<(), String> {
     const REBUILD: &str = "Rebuild the game library (its src/lib.rs must call \
                            pulsar_game::export_pie_runtime_attach!()).";
     let parking: parking_lot_core::AttachFn =
-        required(lib, parking_lot_core::ATTACH_SYMBOL.as_bytes())
+        unsafe { required(lib, parking_lot_core::ATTACH_SYMBOL.as_bytes()) }
             .map_err(|error| format!("{error}. {REBUILD}"))?;
     // SAFETY: the symbol is the library's parking lot entry point, and the
     // host never unloads the library.
@@ -159,7 +159,7 @@ pub(super) unsafe fn attach_host_runtimes(lib: &Library) -> Result<(), String> {
         ));
     }
     let helio: helio_core::runtime::AttachFn =
-        required(lib, helio_core::runtime::ATTACH_SYMBOL.as_bytes())
+        unsafe { required(lib, helio_core::runtime::ATTACH_SYMBOL.as_bytes()) }
             .map_err(|error| format!("{error}. {REBUILD}"))?;
     // SAFETY: as above, the library's Helio entry point.
     if !unsafe { helio_core::runtime::share_with(helio) } {
@@ -170,7 +170,7 @@ pub(super) unsafe fn attach_host_runtimes(lib: &Library) -> Result<(), String> {
     // The editor's mounted packages, for the game's reads of `plugins/...`.
     // A game built before the entry point still loads, without them.
     use engine_fs::virtual_fs::mounts;
-    match required::<mounts::AttachFn>(lib, mounts::ATTACH_SYMBOL.as_bytes()) {
+    match unsafe { required::<mounts::AttachFn>(lib, mounts::ATTACH_SYMBOL.as_bytes()) } {
         // SAFETY: the library's mounts entry point; the table lives for the process.
         Ok(attach) if !unsafe { attach(mounts::export_host_mounts()) } => {
             tracing::error!("The game library refused the editor's mounts. {REBUILD}");
@@ -185,10 +185,9 @@ pub(super) unsafe fn attach_host_runtimes(lib: &Library) -> Result<(), String> {
 
 /// Fails when the library was built against another ABI version.
 pub(super) unsafe fn check_abi_version(lib: &Library) -> Result<(), String> {
-    let abi_version: FnAbiVersion = *lib
-        .get(SYM_ABI_VERSION)
+    let abi_version: FnAbiVersion = *unsafe { lib.get(SYM_ABI_VERSION) }
         .map_err(|e| format!("Missing symbol {}: {e}", sym_name(SYM_ABI_VERSION)))?;
-    let lib_abi = abi_version();
+    let lib_abi = unsafe { abi_version() };
     if lib_abi != PIE_ABI_VERSION {
         return Err(if lib_abi < PIE_ABI_VERSION {
             format!(
@@ -207,29 +206,28 @@ pub(super) unsafe fn check_abi_version(lib: &Library) -> Result<(), String> {
 
 /// A required symbol of the library, copied out as a plain `fn` pointer.
 unsafe fn required<T: Copy>(lib: &Library, sym: &[u8]) -> Result<T, String> {
-    Ok(*lib
-        .get::<T>(sym)
+    Ok(*unsafe { lib.get::<T>(sym) }
         .map_err(|e| format!("Missing symbol {}: {e}", sym_name(sym)))?)
 }
 
 /// An optional symbol of the library, copied out as a plain `fn` pointer.
 unsafe fn optional<T: Copy>(lib: &Library, sym: &[u8]) -> Option<T> {
-    lib.get::<T>(sym).ok().map(|symbol| *symbol)
+    unsafe { lib.get::<T>(sym) }.ok().map(|symbol| *symbol)
 }
 
 /// Resolves every entry point after the ABI gate.
 pub(super) unsafe fn resolve_entry_points(lib: &Library) -> Result<EntryPoints, String> {
     Ok(EntryPoints {
-        init: required(lib, SYM_INIT)?,
-        tick: required(lib, SYM_TICK)?,
-        resize: required(lib, SYM_RESIZE)?,
-        input: required(lib, SYM_INPUT)?,
-        shutdown: required(lib, SYM_SHUTDOWN)?,
-        asset_updated: optional(lib, SYM_ASSET_UPDATED),
-        events_snapshot: optional(lib, SYM_EVENTS_SNAPSHOT),
-        control: optional(lib, SYM_CONTROL),
-        take_problems: optional(lib, SYM_TAKE_PROBLEMS),
-        event_bus: optional(lib, SYM_EVENT_BUS),
+        init: unsafe { required(lib, SYM_INIT) }?,
+        tick: unsafe { required(lib, SYM_TICK) }?,
+        resize: unsafe { required(lib, SYM_RESIZE) }?,
+        input: unsafe { required(lib, SYM_INPUT) }?,
+        shutdown: unsafe { required(lib, SYM_SHUTDOWN) }?,
+        asset_updated: unsafe { optional(lib, SYM_ASSET_UPDATED) },
+        events_snapshot: unsafe { optional(lib, SYM_EVENTS_SNAPSHOT) },
+        control: unsafe { optional(lib, SYM_CONTROL) },
+        take_problems: unsafe { optional(lib, SYM_TAKE_PROBLEMS) },
+        event_bus: unsafe { optional(lib, SYM_EVENT_BUS) },
     })
 }
 
@@ -283,15 +281,17 @@ pub(super) fn build_context(params: &ContextParams<'_>) -> Box<PieContext> {
 pub(super) unsafe fn export_session_bus(event_bus: Option<FnEventBus>) -> Option<ForeignBus> {
     event_bus.and_then(|export| {
         let mut raw = std::mem::MaybeUninit::<RawBus>::uninit();
-        let ok = export(
-            raw.as_mut_ptr() as *mut c_void,
-            std::mem::size_of::<RawBus>(),
-        );
+        let ok = unsafe {
+            export(
+                raw.as_mut_ptr() as *mut c_void,
+                std::mem::size_of::<RawBus>(),
+            )
+        };
         if ok != 1 {
             return None;
         }
         // SAFETY: the game wrote a fresh export whose reference we own.
-        match ForeignBus::from_raw(raw.assume_init()) {
+        match unsafe { ForeignBus::from_raw(raw.assume_init()) } {
             Ok(bus) => Some(bus),
             Err(error) => {
                 tracing::warn!(

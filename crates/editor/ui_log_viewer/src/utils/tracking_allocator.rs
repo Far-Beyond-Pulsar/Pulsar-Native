@@ -183,7 +183,7 @@ impl TrackingAllocator {
 // (already valid) and `new_size` that the caller must have made valid.
 unsafe impl GlobalAlloc for TrackingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let ptr = System.alloc(layout);
+        let ptr = unsafe { System.alloc(layout) };
         if !ptr.is_null() {
             self.record_alloc(ptr, layout);
         }
@@ -192,11 +192,11 @@ unsafe impl GlobalAlloc for TrackingAllocator {
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         self.record_dealloc(ptr, layout);
-        System.dealloc(ptr, layout);
+        unsafe { System.dealloc(ptr, layout) };
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        let ptr = System.alloc_zeroed(layout);
+        let ptr = unsafe { System.alloc_zeroed(layout) };
         if !ptr.is_null() {
             self.record_alloc(ptr, layout);
         }
@@ -204,10 +204,10 @@ unsafe impl GlobalAlloc for TrackingAllocator {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        let new_ptr = System.realloc(ptr, layout, new_size);
+        let new_ptr = unsafe { System.realloc(ptr, layout, new_size) };
         if !new_ptr.is_null() {
             self.record_dealloc(ptr, layout);
-            let new_layout = Layout::from_size_align_unchecked(new_size, layout.align());
+            let new_layout = unsafe { Layout::from_size_align_unchecked(new_size, layout.align()) };
             self.record_alloc(new_ptr, new_layout);
         }
         new_ptr
