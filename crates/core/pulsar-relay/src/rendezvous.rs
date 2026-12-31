@@ -2,6 +2,8 @@
 //!
 //! This module wires together protocol types, peer state, and session lifecycle.
 
+#[cfg(test)]
+mod membership_tests;
 mod message_routing;
 mod peer_discovery;
 mod session_manager;
@@ -31,7 +33,7 @@ use pulsar_multiplayer_core::session::Role;
 
 use crate::limits::Limits;
 use crate::metrics::METRICS;
-use peer_discovery::PeerSession;
+use peer_discovery::{PeerSession, RendezvousSession};
 
 /// What a connection needs to create a session: who asks, if that is known, and
 /// how often one may.
@@ -154,7 +156,7 @@ impl RendezvousCoordinator {
 
         // Cleanup on disconnect
         if let (Some(pid), Some(sid)) = (peer_id, session_id) {
-            self.handle_peer_disconnect(&sid, &pid).await;
+            self.handle_peer_disconnect(&sid, &pid, &tx).await;
         }
 
         send_task.abort();
@@ -271,6 +273,18 @@ impl RendezvousCoordinator {
                 anyhow::bail!(
                     "message from peer {claimed_peer} in session {claimed_session} on a connection that joined as {peer_id:?} in {session_id:?}"
                 );
+            }
+        }
+
+        // Somebody who left or was kicked keeps the connection until they close
+        // it, but is no longer one of the session.
+        if let (Some(sid), Some(pid)) = (&session_id, &peer_id) {
+            if !self.is_peer(sid, pid, &tx) {
+                match msg {
+                    ClientMessage::Leave { .. } => return Ok(()),
+                    ClientMessage::Join { .. } | ClientMessage::Ping => {}
+                    _ => anyhow::bail!("You are no longer in this session"),
+                }
             }
         }
 
@@ -400,11 +414,7 @@ impl RendezvousCoordinator {
             }
         }
 
-        let session = self
-            .sessions
-            .get(&sid)
-            .context("Session not found")?
-            .clone();
+        let session = self.session(&sid)?;
 
         // A peer id names one connection. Admitting a second one under the
         // host's id would replace the host's channel in the session and hand
@@ -463,8 +473,24 @@ impl RendezvousCoordinator {
         Ok(())
     }
 
+    /// The session `sid`. Not a guard of the map: sending to a peer waits, and
+    /// a guard held meanwhile would stop everybody who creates a session.
+    fn session(&self, sid: &str) -> Result<Arc<RendezvousSession>> {
+        let session = self.sessions.get(sid).context("Session not found")?;
+        Ok(session.clone())
+    }
+
+    /// Whether the connection that `tx` sends to is the peer `pid` of the
+    /// session. The peer may have left, and come back on another connection.
+    fn is_peer(&self, sid: &str, pid: &str, tx: &mpsc::Sender<ServerMessage>) -> bool {
+        self.session(sid)
+            .ok()
+            .and_then(|session| session.get_peer(pid))
+            .is_some_and(|peer| peer.tx.same_channel(tx))
+    }
+
     async fn handle_leave(&self, sid: &str, pid: &str) -> Result<()> {
-        if let Some(session) = self.sessions.get(sid) {
+        if let Ok(session) = self.session(sid) {
             session.remove_peer(pid);
             info!(session = %sid, peer = %pid, "Peer left session");
 
@@ -476,7 +502,7 @@ impl RendezvousCoordinator {
     }
 
     async fn handle_kick(&self, sid: &str, pid: &str, target_peer_id: String) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         // Verify the kicker is the host. The session records who created it;
         // the peer map's iteration order says nothing about that.
@@ -501,17 +527,13 @@ impl RendezvousCoordinator {
                 "Host kicked user from session"
             );
 
-            // Send Kicked message to the target user
-            let _ = target_peer
-                .tx
-                .send(ServerMessage::Kicked {
-                    session_id: sid.to_string(),
-                    reason: "Kicked by host".to_string(),
-                })
-                .await;
-
-            // Remove the kicked user
+            // Out first: the message may wait on somebody who reads nothing.
             session.remove_peer(&target_peer_id);
+            let kicked = ServerMessage::Kicked {
+                session_id: sid.to_string(),
+                reason: "Kicked by host".to_string(),
+            };
+            Self::deliver(&target_peer, kicked).await;
 
             // Notify other peers that this user left
             self.broadcast_peer_left(sid, &target_peer_id).await?;
@@ -532,7 +554,7 @@ impl RendezvousCoordinator {
     }
 
     async fn relay_chat_message(&self, sid: &str, pid: &str, message: String) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -559,7 +581,7 @@ impl RendezvousCoordinator {
     }
 
     async fn forward_to_host(&self, sid: &str, msg: ServerMessage) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
         let host = session
             .get_peer(&session.host_id)
             .context("Host not found")?;
@@ -578,7 +600,7 @@ impl RendezvousCoordinator {
     }
 
     async fn relay_file_manifest(&self, sid: &str, pid: &str, manifest_json: String) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::FileManifest {
             session_id: sid.to_string(),
@@ -609,7 +631,7 @@ impl RendezvousCoordinator {
         chunk_index: usize,
         total_chunks: usize,
     ) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::FilesChunk {
             session_id: sid.to_string(),
@@ -652,7 +674,7 @@ impl RendezvousCoordinator {
             data.len() <= Self::MAX_COLLAB_FRAME,
             "shared-editing frame too large"
         );
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
         let msg = ServerMessage::CollabFrame {
             session_id: sid.to_string(),
             from_peer_id: pid.to_string(),
@@ -693,7 +715,7 @@ impl RendezvousCoordinator {
         path: String,
         kind: String,
     ) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::FileChanged {
             session_id: sid.to_string(),
@@ -720,7 +742,7 @@ impl RendezvousCoordinator {
         pid: &str,
         profile: Option<PeerProfile>,
     ) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::PeerJoined {
             session_id: sid.to_string(),
@@ -743,7 +765,7 @@ impl RendezvousCoordinator {
     }
 
     async fn broadcast_peer_left(&self, sid: &str, pid: &str) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::PeerLeft {
             session_id: sid.to_string(),
@@ -771,7 +793,7 @@ impl RendezvousCoordinator {
         public_ip: String,
         public_port: u16,
     ) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::P2PConnectionRequest {
             session_id: sid.to_string(),
@@ -801,7 +823,7 @@ impl RendezvousCoordinator {
         public_ip: String,
         public_port: u16,
     ) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::P2PConnectionResponse {
             session_id: sid.to_string(),
@@ -825,7 +847,7 @@ impl RendezvousCoordinator {
     }
 
     async fn relay_binary_proxy_request(&self, sid: &str, pid: &str) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::RequestBinaryProxy {
             session_id: sid.to_string(),
@@ -853,7 +875,7 @@ impl RendezvousCoordinator {
         sequence: u64,
         is_git_protocol: bool,
     ) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::BinaryProxyData {
             session_id: sid.to_string(),
@@ -877,7 +899,7 @@ impl RendezvousCoordinator {
     }
 
     async fn relay_project_tree(&self, sid: &str, pid: &str, tree_json: String) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::ProjectTreeResponse {
             session_id: sid.to_string(),
@@ -908,7 +930,7 @@ impl RendezvousCoordinator {
         data: Vec<u8>,
         is_last: bool,
     ) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::FileChunk {
             session_id: sid.to_string(),
@@ -933,7 +955,10 @@ impl RendezvousCoordinator {
         Ok(())
     }
 
-    async fn handle_peer_disconnect(&self, sid: &str, pid: &str) {
+    async fn handle_peer_disconnect(&self, sid: &str, pid: &str, tx: &mpsc::Sender<ServerMessage>) {
+        if !self.is_peer(sid, pid, tx) {
+            return;
+        }
         info!(session = %sid, peer = %pid, "Peer disconnected");
 
         if let Err(e) = self.handle_leave(sid, pid).await {
@@ -973,7 +998,6 @@ mod collab_frame_tests {
     use super::*;
     use crate::auth::AuthService;
     use crate::config::Config;
-    use crate::rendezvous::peer_discovery::RendezvousSession;
     use std::sync::Arc;
 
     struct Room {

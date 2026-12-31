@@ -743,6 +743,86 @@ mod tests {
         token.unwrap()
     }
 
+    /// GitHub, as far as the relay asks it: one person's token.
+    async fn github() -> String {
+        async fn user(headers: HeaderMap) -> Result<Json<serde_json::Value>, StatusCode> {
+            match bearer_token(&headers) {
+                Some("anns-token") => Ok(Json(serde_json::json!({ "login": "ann", "id": 7 }))),
+                _ => Err(StatusCode::UNAUTHORIZED),
+            }
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let app = Router::new().route("/user", get(user));
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        address
+    }
+
+    #[tokio::test]
+    async fn people_read_their_own_notifications_once_github_knows_them() {
+        crate::init_test_crypto();
+        let mut state = AppState::new(Arc::new(Config::default())).unwrap();
+        let mut store = NotificationStore::new();
+        store.github = github().await;
+        state.notifications = Arc::new(store);
+
+        let sign_in = |token: &str| {
+            let request = GitHubAuthRequest {
+                token: token.to_owned(),
+            };
+            github_auth_handler(State(state.clone()), Json(request))
+        };
+        let read = |token: Option<&str>, username: Option<&str>| {
+            let mut headers = HeaderMap::new();
+            if let Some(token) = token {
+                let bearer = format!("Bearer {token}").parse().unwrap();
+                headers.insert(axum::http::header::AUTHORIZATION, bearer);
+            }
+            let username = username.map(|name| ("username".to_owned(), name.to_owned()));
+            let query = axum::extract::Query(username.into_iter().collect());
+            get_notifications(State(state.clone()), headers, query)
+        };
+
+        assert!(sign_in("another-token").await.is_err());
+        let own = token_of(&state, "ann");
+        assert!(read(Some(&own), None).await.is_err(), "not signed in yet");
+
+        let Ok(Json(signed_in)) = sign_in("anns-token").await else {
+            panic!("GitHub knows the token");
+        };
+        assert_eq!((&*signed_in.github_login, signed_in.github_id), ("ann", 7));
+        let token = signed_in.server_token;
+        assert_eq!(state.auth.verify_token(&token).unwrap().sub, "ann");
+
+        let note = |to: &str| Notification {
+            id: to.into(),
+            notification_type: crate::notifications::NotificationType::FriendRequest,
+            from_username: "carol".into(),
+            to_username: to.into(),
+            from_home_server: None,
+            message: String::new(),
+            created_at: 0,
+        };
+        state.notifications.push_notification(note("ann"));
+        state.notifications.push_notification(note("bob"));
+        for (token, username, status) in [
+            (None, None, 401),
+            (Some("nonsense"), None, 401),
+            (Some(token.as_str()), Some("bob"), 403),
+        ] {
+            let Err(refused) = read(token, username).await else {
+                panic!("{token:?} reads the notifications of {username:?}");
+            };
+            assert_eq!(refused.status, status);
+        }
+        let Ok(Json(notes)) = read(Some(&token), Some("ann")).await else {
+            panic!("ann may read what is theirs");
+        };
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].to_username, "ann");
+        assert_eq!(state.notifications.take_notifications("bob").len(), 1);
+    }
+
     fn invite(from: &str, home: &str, target_home: &str) -> serde_json::Value {
         serde_json::json!({
             "notification_type": "SessionInvite",

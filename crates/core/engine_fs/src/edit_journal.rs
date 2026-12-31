@@ -248,6 +248,18 @@ mod tests {
         open.record = None;
     }
 
+    /// The journal of a job that has ended. On Linux and macOS a program that
+    /// another test starts holds each open lock too until it runs its own code.
+    fn open_after_a_job(journal: &Path) -> (EditJournal, Recovery) {
+        for _ in 0..500 {
+            if let Some(open) = EditJournal::open(journal).unwrap() {
+                return open;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the lock of a job that has ended is still held");
+    }
+
     #[test]
     fn a_killed_jobs_edits_are_restored_by_the_next_open() {
         let temp = tempfile::tempdir().unwrap();
@@ -255,7 +267,7 @@ mod tests {
         let (journal, scratch) = (temp.path().join("journal"), temp.path().join("stage"));
         killed_job(&journal, &files, &scratch);
 
-        let (_, recovered) = EditJournal::open(&journal).unwrap().unwrap();
+        let (_, recovered) = open_after_a_job(&journal);
         assert_eq!(recovered, Recovery::Restored);
         assert_eq!(read(&files[0]).unwrap(), b"manifest");
         assert_eq!(read(&files[1]).unwrap(), b"lock");
@@ -270,7 +282,7 @@ mod tests {
         killed_job(&journal, &files, &scratch);
         write(&files[0], b"the user's edit").unwrap();
 
-        let (_, recovered) = EditJournal::open(&journal).unwrap().unwrap();
+        let (_, recovered) = open_after_a_job(&journal);
         assert_eq!(recovered, Recovery::Changed(files.clone()));
         assert_eq!(read(&files[0]).unwrap(), b"the user's edit");
         assert!(disk().exists(&scratch).unwrap());

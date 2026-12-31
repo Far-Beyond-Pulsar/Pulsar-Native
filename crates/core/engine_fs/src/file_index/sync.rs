@@ -179,9 +179,22 @@ impl ProjectFileIndex {
     #[track_caller]
     pub fn refresh_path(&self, path: &Path) -> Result<()> {
         editor_task_queue::blocking_call("file_index::refresh_path");
+        self.refresh(path, true)
+    }
+
+    /// [`Self::refresh_path`] for a path that had something at it a moment ago.
+    /// If that is gone by now, its row and its ids stay for whatever tells how it
+    /// went: a rename that is still to be reported takes them along.
+    #[track_caller]
+    pub(crate) fn refresh_if_there(&self, path: &Path) -> Result<()> {
+        editor_task_queue::blocking_call("file_index::refresh_if_there");
+        self.refresh(path, false)
+    }
+
+    fn refresh(&self, path: &Path, remove_if_gone: bool) -> Result<()> {
         // A writable package's file is listed once, under `plugins/`.
         if let Some(alias) = crate::virtual_fs::package_alias(path) {
-            return self.refresh_path(&alias);
+            return self.refresh(&alias, remove_if_gone);
         }
         let Some(relative) = self.relative_path(path) else {
             return Ok(());
@@ -191,7 +204,8 @@ impl ProjectFileIndex {
         }
         let metadata = match crate::virtual_fs::metadata(path) {
             Ok(metadata) => metadata,
-            Err(_) => return self.remove_path(path),
+            Err(_) if remove_if_gone => return self.remove_path(path),
+            Err(_) => return Ok(()),
         };
         let entry = ManifestEntry {
             path: relative,
