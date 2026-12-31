@@ -8,6 +8,7 @@ when you walk after it. An object changes servers 4 m beyond the line, not on it
 Build the server and the game. From the Pulsar-Native repository root:
 
 ```bash
+cargo build --release -p pulsar_package -p scenedb_impl -p profiling_impl -p pulsar_workspace_hack --features scenedb_impl/gpu
 cargo run --release -p pulsar_package -- package --project assets/examples/two_zones --out out/two-zones-server --server
 cargo run --release -p pulsar_package -- package --project assets/examples/two_zones --out out/two-zones
 ```
@@ -16,12 +17,12 @@ Then start the gateway and both zone servers, each in a terminal of its own, wit
 characters in `PULSAR_ZONE_SECRET`:
 
 ```bash
-out/two-zones-server/Two-Zones-server --zones assets/examples/two_zones/zones.json --gateway 1 --port 7777
-out/two-zones-server/Two-Zones-server --zones assets/examples/two_zones/zones.json --zone north --world north.world
-out/two-zones-server/Two-Zones-server --zones assets/examples/two_zones/zones.json --zone south --world south.world
+out/two-zones-server/two_zones-server --zones assets/examples/two_zones/zones.json --gateway 1 --port 7777
+out/two-zones-server/two_zones-server --zones assets/examples/two_zones/zones.json --zone north --world north.world
+out/two-zones-server/two_zones-server --zones assets/examples/two_zones/zones.json --zone south --world south.world
 ```
 
-Start the game with `--connect 127.0.0.1:7777`. Walk with WASD and look with the mouse.
+Start the game, `out/two-zones/two_zones_game`, with `--connect 127.0.0.1:7777`. Walk with WASD and look with the mouse.
 
 Each zone keeps what it has in its world file. Delete `north.world` and `south.world` to begin again. How the
 servers hand things over is on the
