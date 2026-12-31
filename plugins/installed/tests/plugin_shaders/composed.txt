@@ -8,6 +8,7 @@ decals/feature/shaders/decal_collect.wgsl
 fog/feature/ray/shaders/ray_fog_march.wgsl
 fog/feature/shaders/fog_rays.wgsl
 fog/feature/shaders/fog_shadow.wgsl
+fog/feature/shaders/fog_sunlight.wgsl
 fog/feature/shaders/live_march.wgsl
 fog/feature/shaders/volumetric_fog.wgsl
 foliage/feature/place/shaders/stored_traced.wgsl
