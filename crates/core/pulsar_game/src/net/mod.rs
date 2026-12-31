@@ -218,6 +218,8 @@ pub(crate) struct NetSettings {
     pub radius: f32,
     pub margin: f32,
     pub max_entities: usize,
+    /// A player without a character chooses where they look from.
+    pub free_view: bool,
     pub position_step: f64,
     pub cell_size: f64,
     /// How many sends back a player's shot is judged.
@@ -254,6 +256,11 @@ impl NetSettings {
                 0 => usize::MAX,
                 n => n as usize,
             },
+            free_view: engine_state::settings::global_config()
+                .get(keys::NS, keys::OWNER, keys::FREE_VIEW)
+                .ok()
+                .and_then(|value| value.as_bool().ok())
+                .unwrap_or(true),
             position_step: read(keys::POSITION_STEP_MM) as f64 / 1000.0,
             cell_size: read(keys::CELL_M) as f64,
             look_back: (read(keys::LAG_COMPENSATION_MS) * send_hz) as f64 / 1000.0,
