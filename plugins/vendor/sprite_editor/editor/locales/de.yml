@@ -31,6 +31,7 @@ Sprite.History.DuplicateFrame: Frame duplizieren
 Sprite.History.DeleteFrame: Frame löschen
 Sprite.History.ReverseFrames: Frames umkehren
 Sprite.History.Import: Importieren
+Sprite.History.Replace: Sprite ersetzen
 Sprite.History.RenameLayer: Ebene umbenennen
 Sprite.History.FrameDuration: Frame-Dauer
 Sprite.History.RenameTag: Tag umbenennen

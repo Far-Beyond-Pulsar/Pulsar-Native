@@ -8,6 +8,7 @@
 //!   layers, animation tags, slices, sprite operations).
 //! - `timeline`: the cel grid, playback and the preview.
 //! - `widgets`: small controls shared by those.
+//! - [`assistant`]: what the asset tools need to read and write a sprite.
 //! - `cook`: what packaging ships with a sprite.
 //!
 //! The document, tools, history and the canvas picture live in
@@ -18,6 +19,7 @@
 
 rust_i18n::i18n!("locales", fallback = "en");
 
+pub mod assistant;
 mod canvas;
 mod cook;
 mod dock;

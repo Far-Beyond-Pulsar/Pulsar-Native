@@ -7,6 +7,9 @@ pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {
         id: sprite_editor::PROVIDER_ID,
         create: sprite_editor::SpriteEditorProvider::create,
     });
+    // Reading and writing the file type with the asset tools.
+    p.add(sprite_editor::assistant::format(p.origin()));
+    p.add(sprite_editor::assistant::companions(p.origin()));
 }
 
 #[cfg(test)]

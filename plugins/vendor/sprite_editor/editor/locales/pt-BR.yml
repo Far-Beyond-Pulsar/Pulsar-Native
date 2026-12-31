@@ -31,6 +31,7 @@ Sprite.History.DuplicateFrame: Duplicar quadro
 Sprite.History.DeleteFrame: Excluir quadro
 Sprite.History.ReverseFrames: Inverter quadros
 Sprite.History.Import: Importar
+Sprite.History.Replace: Substituir o sprite
 Sprite.History.RenameLayer: Renomear camada
 Sprite.History.FrameDuration: Duração do quadro
 Sprite.History.RenameTag: Renomear tag

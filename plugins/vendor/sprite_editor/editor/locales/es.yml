@@ -31,6 +31,7 @@ Sprite.History.DuplicateFrame: Duplicar fotograma
 Sprite.History.DeleteFrame: Eliminar fotograma
 Sprite.History.ReverseFrames: Invertir fotogramas
 Sprite.History.Import: Importar
+Sprite.History.Replace: Reemplazar el sprite
 Sprite.History.RenameLayer: Renombrar capa
 Sprite.History.FrameDuration: Duración del fotograma
 Sprite.History.RenameTag: Renombrar etiqueta

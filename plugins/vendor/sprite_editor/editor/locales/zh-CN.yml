@@ -31,6 +31,7 @@ Sprite.History.DuplicateFrame: 复制帧
 Sprite.History.DeleteFrame: 删除帧
 Sprite.History.ReverseFrames: 反转帧顺序
 Sprite.History.Import: 导入
+Sprite.History.Replace: 替换精灵
 Sprite.History.RenameLayer: 重命名图层
 Sprite.History.FrameDuration: 帧时长
 Sprite.History.RenameTag: 重命名标签

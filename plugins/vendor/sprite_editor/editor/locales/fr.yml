@@ -31,6 +31,7 @@ Sprite.History.DuplicateFrame: Dupliquer l'image
 Sprite.History.DeleteFrame: Supprimer l'image
 Sprite.History.ReverseFrames: Inverser les images
 Sprite.History.Import: Importer
+Sprite.History.Replace: Remplacer le sprite
 Sprite.History.RenameLayer: Renommer le calque
 Sprite.History.FrameDuration: Durée de l'image
 Sprite.History.RenameTag: Renommer l'étiquette

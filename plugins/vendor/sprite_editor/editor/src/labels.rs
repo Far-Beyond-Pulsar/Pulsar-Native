@@ -102,6 +102,7 @@ pub(crate) fn history(name: &str) -> String {
         "Delete frame" => t!("Sprite.History.DeleteFrame").to_string(),
         "Reverse frames" => t!("Sprite.History.ReverseFrames").to_string(),
         "Import" => t!("Sprite.History.Import").to_string(),
+        "Replace sprite" => t!("Sprite.History.Replace").to_string(),
         "Rename layer" => t!("Sprite.History.RenameLayer").to_string(),
         "Frame duration" => t!("Sprite.History.FrameDuration").to_string(),
         "Rename tag" => t!("Sprite.History.RenameTag").to_string(),

@@ -1025,12 +1025,24 @@ impl Document {
     pub fn sheet_path(path: &Path) -> PathBuf {
         path.with_extension("sheet.png")
     }
-    /// The files a save writes: the sheet image and the `.sprite`.
-    pub fn save_files(&self) -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
-        let path = self.path.clone().ok_or("this sprite has no file")?;
-        let bytes = io::to_bytes(&self.sprite).map_err(|e| e.to_string())?;
-        let (png, _) = io::export_sheet(&self.sprite).map_err(|e| e.to_string())?;
-        Ok(vec![(Self::sheet_path(&path), png), (path, bytes)])
+    /// The files a save of `sprite` to `path` writes: the sheet image and the
+    /// `.sprite`, whose `text` is made when it is not at hand. It encodes every
+    /// frame and cel: not for the UI thread.
+    pub fn save_files(
+        path: &Path,
+        sprite: &Sprite,
+        text: Option<String>,
+    ) -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
+        // First, so that a sprite whose sheet is too large costs nothing.
+        let (png, _) = io::export_sheet(sprite).map_err(|e| e.to_string())?;
+        let bytes = match text {
+            Some(text) => text.into_bytes(),
+            None => io::to_bytes(sprite).map_err(|e| e.to_string())?,
+        };
+        Ok(vec![
+            (Self::sheet_path(path), png),
+            (path.to_path_buf(), bytes),
+        ])
     }
 
     /// The exports that sit beside the sprite: `<name>.png` (this frame),

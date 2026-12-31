@@ -31,6 +31,7 @@ Sprite.History.DuplicateFrame: フレームを複製
 Sprite.History.DeleteFrame: フレームを削除
 Sprite.History.ReverseFrames: フレームを逆順にする
 Sprite.History.Import: インポート
+Sprite.History.Replace: スプライトを置き換え
 Sprite.History.RenameLayer: レイヤー名を変更
 Sprite.History.FrameDuration: フレームの表示時間
 Sprite.History.RenameTag: タグ名を変更

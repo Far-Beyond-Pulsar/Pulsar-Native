@@ -41,6 +41,11 @@ pub const EXTENSION: &str = "sprite";
 /// The largest canvas side, in pixels.
 pub const MAX_DIM: u32 = 8192;
 
+/// The most pixels of the sheet with every frame: 512 MB of RGBA, which is
+/// what the engine's image reader takes (the default limit of `image`). A game
+/// could not load a larger one.
+pub const MAX_SHEET_PIXELS: u32 = 512 * 1024 * 1024 / 4;
+
 /// Failures reading, writing or editing a sprite.
 #[derive(Debug, thiserror::Error)]
 pub enum SpriteError {
@@ -50,6 +55,12 @@ pub enum SpriteError {
     Image(String),
     #[error("invalid edit: {0}")]
     Invalid(String),
+    #[error(
+        "the sheet with every frame would be {width} x {height} pixels, and the most a game can \
+         load is {most} pixels: use fewer frames or a smaller canvas",
+        most = MAX_SHEET_PIXELS
+    )]
+    SheetTooLarge { width: u64, height: u64 },
 }
 
 pub type Result<T> = std::result::Result<T, SpriteError>;
