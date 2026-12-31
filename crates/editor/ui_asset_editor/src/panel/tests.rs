@@ -9,7 +9,7 @@ use gpui::{
 use ui::dock::{DockAreaState, PanelInfo, PanelState, PanelView};
 use ui::workspace::Workspace;
 
-use super::{build_workspace, dock_panel, Dock, Layout};
+use super::{build_workspace, Dock, Layout};
 
 macro_rules! test_panel {
     ($ty:ident, $name:expr) => {

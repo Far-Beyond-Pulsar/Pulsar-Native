@@ -7,12 +7,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::{
-    assets_settling, ensure_gpu_mirror, new_scene, pump_assets, textures_settling, SharedScene,
+    SharedScene, assets_settling, ensure_gpu_mirror, new_scene, pump_assets, textures_settling,
 };
-use engine_state::settings::{global_config, NS_PROJECT};
-use helio_component::cooked_texture::TextureUse;
-use helio_component::texture_assets::{
-    decode_image_file, resident_slot_staged, LoadedTexture, TEXTURE_ASSET_KIND,
+use engine_state::settings::{NS_PROJECT, global_config};
+use helio_textures::cooked_texture::TextureUse;
+use helio_textures::texture_assets::{
+    LoadedTexture, TEXTURE_ASSET_KIND, decode_image_file, resident_slot_staged,
 };
 use parking_lot::RwLock;
 use pulsar_scenedb::AssetId;

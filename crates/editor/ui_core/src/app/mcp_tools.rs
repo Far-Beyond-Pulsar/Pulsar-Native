@@ -683,6 +683,7 @@ mod tests {
         let _globals = crate::app::engine_globals();
         engine_state::EngineContext::new().set_global();
         let mut manager = plugin_manager::PluginManager::new();
+        crate::register_all_builtin_editors(manager.builtin_registry_mut());
         manager.register_builtin_editors();
         plugin_manager::initialize_global(manager);
         let call = |arguments: Value| {

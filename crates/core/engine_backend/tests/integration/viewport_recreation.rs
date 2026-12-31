@@ -6,18 +6,18 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::{
-    assets_settling, new_scene, pump_assets, textures_settling, SharedScene,
+    SharedScene, assets_settling, new_scene, pump_assets, textures_settling,
 };
 use engine_backend::services::gpu_renderer::GpuRendererBuilder;
 use engine_backend::services::render_runtimes::{
     self, OffscreenTarget, RuntimeDescription, RuntimeState, UpdateMode,
 };
-use engine_state::settings::{global_config, NS_PROJECT};
-use helio_component::cooked_texture::TextureUse;
-use helio_component::texture_assets::resident_slot_staged;
+use engine_state::settings::{NS_PROJECT, global_config};
+use helio_textures::cooked_texture::TextureUse;
+use helio_textures::texture_assets::resident_slot_staged;
 use parking_lot::RwLock;
 
-use crate::textures_settle::{image, SIZE};
+use crate::textures_settle::{SIZE, image};
 
 const LIMIT: Duration = Duration::from_secs(300);
 const TEXTURES: u32 = 12;
