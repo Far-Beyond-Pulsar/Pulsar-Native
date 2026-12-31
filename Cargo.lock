@@ -13701,6 +13701,7 @@ dependencies = [
  "serde_json",
  "skeletal_assets",
  "tracing",
+ "tracing-subscriber",
  "ui",
  "ui_asset_editor",
  "ui_common",

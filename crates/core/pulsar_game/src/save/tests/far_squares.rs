@@ -123,3 +123,28 @@ fn a_game_with_far_squares_plays_and_saves_as_one_without() {
     assert_eq!(play_through(Some(true)), without, "packaged");
     assert_eq!(play_through(Some(false)), without, "played in the project");
 }
+
+/// The sweep removes the squares that were written longest ago, so those a game
+/// only shows are written too.
+#[test]
+fn playing_marks_the_squares_it_shows_as_used() {
+    let project = streaming_project();
+    bake(project.path(), false);
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(30 * 24 * 60 * 60);
+    let cache = project.path().join(".pulsar/cache/derived/squares");
+    let records: Vec<PathBuf> = std::fs::read_dir(cache)
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join("square.json"))
+        .filter(|record| record.is_file())
+        .collect();
+    assert!(!records.is_empty());
+    for record in &records {
+        let file = std::fs::File::options().write(true).open(record).unwrap();
+        file.set_modified(old).unwrap();
+    }
+    let _game = play(project.path());
+    for record in &records {
+        let modified = std::fs::metadata(record).unwrap().modified().unwrap();
+        assert!(modified > old, "{}", record.display());
+    }
+}
