@@ -131,6 +131,7 @@ fn expand_class(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     let sub_props_assertions = sub_props_assertions(&sub_props_fields);
 
     let json = json_tokens(&markers, name);
+    let schema = crate::history::schema_impl(input)?;
     let generated = engine_class_impl(
         input,
         &property_impls,
@@ -154,6 +155,7 @@ fn expand_class(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
 
     Ok(quote! {
         #generated
+        #schema
         #property_defaults
         #property_access
         #registration
@@ -181,6 +183,11 @@ fn sub_props_assertions(sub_props_fields: &[&Field]) -> Vec<proc_macro2::TokenSt
                     fn _assert_engine_sub_props<T: pulsar_reflection::EngineSubProps>() {}
                     _assert_engine_sub_props::<#field_ty>();
                 };
+                const _: () = assert!(
+                    <#field_ty as pulsar_world_registry::Versioned>::SCHEMA.version == 1,
+                    "a `#[sub_props]` group has no saved version of its own: mark the change \
+                     on the class that holds it"
+                );
             }
         })
         .collect()

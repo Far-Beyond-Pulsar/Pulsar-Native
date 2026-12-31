@@ -12,7 +12,7 @@ use engine_fs::virtual_fs;
 use pulsar_content::CONTENT_DIR_NAME;
 
 use crate::entry::IMPLEMENTATION_LIBRARIES;
-use crate::{PackageRequest, tool};
+use crate::{PackageRequest, notices, tool};
 
 const QUERY_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -187,6 +187,16 @@ pub fn assemble(
     }
     if let Some(content) = &request.content_dir {
         tree(content, &content_parent.join(CONTENT_DIR_NAME))?;
+    }
+    let placed: Vec<PathBuf> = program
+        .libraries
+        .iter()
+        .cloned()
+        .chain(request.game.beside.iter().map(|(file, _)| file.clone()))
+        .collect();
+    // A package without its notices still runs: say so rather than fail the build.
+    if let Err(error) = notices::write(request, &placed, content_parent) {
+        tracing::warn!("The licence notices were not written: {error}");
     }
     Ok(made)
 }

@@ -3,7 +3,13 @@
 use super::common::{pill, placeholder, virtual_panel};
 use crate::{BranchRow, GitManager, ListState};
 use gpui::{prelude::FluentBuilder as _, *};
-use ui::{ActiveTheme as _, Icon, IconName, h_flex, input::TextInput, v_flex};
+use ui::{
+    ActiveTheme as _, Icon, IconName,
+    button::{Button, ButtonVariants as _},
+    h_flex,
+    input::TextInput,
+    v_flex,
+};
 use ui_common::chrome;
 use ui_common::tokens;
 
@@ -22,9 +28,12 @@ fn virtual_rows(
         rows_of(gm).len(),
         cx.processor(move |gm, range: std::ops::Range<usize>, _window, cx| {
             let rows = rows_of(gm).clone();
+            // Nothing can be merged or deleted in the middle of a merge.
+            let actions = gm.repo_state.operation.is_none();
+            let can_merge = actions && !gm.repo_state.detached;
             range
                 .filter_map(|index| rows.get(index).cloned())
-                .map(|row| render_row(row, cx))
+                .map(|row| render_row(row, can_merge, actions, cx))
                 .collect::<Vec<AnyElement>>()
         }),
     );
@@ -113,7 +122,12 @@ pub(crate) fn render_branch_menu(
         )
 }
 
-fn render_row(row: BranchRow, cx: &mut Context<GitManager>) -> AnyElement {
+fn render_row(
+    row: BranchRow,
+    can_merge: bool,
+    can_delete: bool,
+    cx: &mut Context<GitManager>,
+) -> AnyElement {
     let theme = cx.theme();
     let (foreground, muted_fg, list_hover, list_active, primary, success) = (
         theme.foreground,
@@ -219,6 +233,40 @@ fn render_row(row: BranchRow, cx: &mut Context<GitManager>) -> AnyElement {
         } => {
             let target = branch.name.clone();
             let current = branch.is_current;
+            let remote = branch.is_remote;
+            let actions = (!current && (can_merge || (can_delete && !remote))).then(|| {
+                let merge = can_merge.then(|| {
+                    let name = branch.name.clone();
+                    Button::new(SharedString::from(format!(
+                        "merge-{}-{}",
+                        remote, branch.name
+                    )))
+                    .icon(IconName::GitMerge)
+                    .ghost()
+                    .compact()
+                    .tooltip("Merge into the current branch")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.request_merge(name.clone(), remote, window, cx);
+                    }))
+                });
+                let delete = (can_delete && !remote).then(|| {
+                    let name = branch.name.clone();
+                    Button::new(SharedString::from(format!("delete-{}", branch.name)))
+                        .icon(IconName::Trash)
+                        .ghost()
+                        .compact()
+                        .tooltip("Delete branch")
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.request_delete_branch(name.clone(), window, cx);
+                        }))
+                });
+                h_flex()
+                    .flex_shrink_0()
+                    // A press on a button must not also switch to the branch.
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .children(merge)
+                    .children(delete)
+            });
             h_flex()
                 .id(SharedString::from(format!(
                     "branch-{}-{}",
@@ -272,6 +320,7 @@ fn render_row(row: BranchRow, cx: &mut Context<GitManager>) -> AnyElement {
                         .child(label),
                 )
                 .when(current, |this| this.child(pill("current", primary, false)))
+                .children(actions)
                 .into_any_element()
         }
         BranchRow::Create { name } => {
