@@ -2284,7 +2284,7 @@ fn decals_reach_the_frame_and_scripts_set_their_opacity() {
 }
 
 /// Adds a decal whose box is `size` at `parent`, painting its colour alone.
-fn add_blue_decal(state: &mut LevelEditorState, parent: Option<&str>, size: [f32; 3]) -> String {
+fn add_small_decal(state: &mut LevelEditorState, parent: Option<&str>, size: [f32; 3]) -> String {
     use installed_plugins::decals_plugin::decals_component::{DecalComponent, DecalLayers};
     let decal = add_object(state, "Decal", ObjectType::Empty);
     let component = DecalComponent {
@@ -2344,7 +2344,7 @@ fn a_decal_goes_with_the_object_it_is_on() {
         );
         // (No wider than the mesh, which goes farther than that.)
         let parent = goes_along.then_some(mesh.as_str());
-        add_blue_decal(&mut state, parent, [radius * 1.2; 3]);
+        add_small_decal(&mut state, parent, [radius * 1.2; 3]);
         let mut renderer = harness.renderer(&state);
         let (before, middle) = blue(&harness.still_frames(&mut renderer, 0));
         assert!(before > 1000, "the decal is on the mesh: {before}");
@@ -2401,7 +2401,7 @@ fn a_decal_lies_on_voxel_ground() {
     let bare = harness.still_frames(&mut renderer, 0);
     bare.dump("voxel_ground");
     assert_eq!(blue(&bare).0, 0);
-    add_blue_decal(&mut state, None, [1.5, 4.0, 1.5]);
+    add_small_decal(&mut state, None, [1.5, 4.0, 1.5]);
     let painted = harness.still_frames(&mut renderer, 0);
     painted.dump("voxel_ground_decal");
     let change = painted.difference(&bare);

@@ -93,14 +93,15 @@ fn a_low_scenery_distance_leaves_out_lone_meshes_and_lights_only() {
 }
 
 /// A mesh that was bent along a spline reaches over many cells from its object, which is in one:
-/// it is there while any part of it is in range, and what stands at the same place is not.
+/// it is there from one end to the other, and what is small at its beginning is not.
 #[test]
 fn a_mesh_along_a_spline_is_there_from_one_end_to_the_other() {
     use glam::Vec3;
     use installed_plugins::meshes_plugin::meshes_component::components::SplineMeshAxis;
     use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{
-        content_id_for_bytes, encode_asset, load_mesh_asset_upload,
+        content_id_for_bytes, encode_asset,
     };
+    use installed_plugins::meshes_plugin::meshes_component::mesh_files::load_mesh_asset_upload;
     use installed_plugins::meshes_plugin::meshes_component::spline_mesh::{bend, BendSettings};
 
     let project = tempfile::tempdir().unwrap();
@@ -124,19 +125,23 @@ fn a_mesh_along_a_spline_is_there_from_one_end_to_the_other() {
 
     let placed = |id, x: f64, mesh: &str| {
         let mesh = component("StaticMeshComponent", json!({ "mesh_asset": mesh }));
-        let mut object = at(id, x, vec![mesh]);
-        object["transform"]["scale"] = json!([1.0, 1.0, 1.0]);
-        object
+        at(id, x, vec![mesh])
+    };
+    let road = |id, x: f64| {
+        let mut road = placed(id, x, "road.mesh");
+        road["transform"]["scale"] = json!([1.0, 1.0, 1.0]);
+        road
     };
     // A game begins at 0. The road that ends there and the one whose middle is there are
-    // seen, the one that ends 300 m away is not, nor is a cube where they begin.
+    // seen, and a cube where that one begins is not. What is large is seen from farther:
+    // this road from 128 times the range of a small cell, so one beyond that is out.
     let ids = ["ends", "crosses", "far", "cube"];
     let level = json!({
         "version": "2.3", "components": {}, "metadata": {},
         "objects": [
-            placed(ids[0], -620.0, "road.mesh"),
-            placed(ids[1], -300.0, "road.mesh"),
-            placed(ids[2], -900.0, "road.mesh"),
+            road(ids[0], -620.0),
+            road(ids[1], -300.0),
+            road(ids[2], -20_000.0),
             placed(ids[3], -300.0, "cube.mesh"),
         ],
         "world_settings": {
