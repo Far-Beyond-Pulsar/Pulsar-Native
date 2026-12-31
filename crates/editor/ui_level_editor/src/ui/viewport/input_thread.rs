@@ -101,7 +101,7 @@ impl InputPoller {
         // before it reads the camera (see `input_latch`).
         let latch = super::input_latch::register_input_thread();
         tracing::debug!("[INPUT-THREAD] 🚀 Dedicated RAW INPUT processing thread started");
-        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+        #[cfg_attr(not(target_os = "macos"), expect(unused_mut))]
         let mut device_state = open_device_state();
         let mut was_capturing = false;
 

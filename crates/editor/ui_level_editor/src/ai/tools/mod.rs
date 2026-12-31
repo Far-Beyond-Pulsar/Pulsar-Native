@@ -133,6 +133,12 @@ pub fn edit_scene(ctx: &ToolContext) -> Result<StateArc> {
              Stop it with level_editor_play_control {{\"action\": \"stop\"}} or ask the user to."
         );
     }
+    if state.read().scene.is_out_of_sync() {
+        bail!(
+            "This copy of a multi-user project is not synced with its session, so the level \
+             can't be edited or saved. Ask the user to connect to the session again."
+        );
+    }
     Ok(state)
 }
 
