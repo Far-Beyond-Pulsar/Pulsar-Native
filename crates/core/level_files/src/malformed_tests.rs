@@ -95,3 +95,15 @@ fn damaged_object_files_are_left_out_and_named() {
         .all(|problem| matches!(problem, Problem::Unreadable { .. })));
     assert_eq!(read.level["objects"], Value::Array(Vec::new()));
 }
+
+#[test]
+fn a_level_that_cannot_be_read_says_which_and_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("broken.level");
+    let said = |path: &std::path::Path| format!("{:#}", crate::read(path).err().unwrap());
+    assert!(said(&path).contains("broken.level"), "{}", said(&path));
+    std::fs::write(&path, b"{ nope").unwrap();
+    let error = said(&path);
+    assert!(error.contains("broken.level is not valid JSON"), "{error}");
+    assert!(error.contains("line 1"), "{error}");
+}
