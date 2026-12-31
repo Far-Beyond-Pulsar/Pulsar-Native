@@ -43,10 +43,11 @@ pub fn render_status_bar_indicator(cx: &App) -> AnyElement {
             }
 
             let participant_count = participants.len();
+            // Nothing to say where nothing is measured (a host has no lag).
             let ping_label = session
                 .latency_ms
-                .map(|ms| format!("{ms}ms"))
-                .unwrap_or_else(|| "latency unknown".to_string());
+                .map(|ms| format!(" · {ms}ms"))
+                .unwrap_or_default();
             let connection_target = if session.session_id.is_empty() {
                 session.server_url.clone()
             } else {
@@ -64,7 +65,7 @@ pub fn render_status_bar_indicator(cx: &App) -> AnyElement {
                     let role_label = if session.is_host { "Host" } else { "Joined" };
                     let label = format!("{mode} · Connected");
                     let detail = format!(
-                        "{relay_label} · {role_label} · {participant_count} members · {ping_label}"
+                        "{relay_label} · {role_label} · {participant_count} members{ping_label}"
                     );
                     (
                         IconName::User,
@@ -81,8 +82,7 @@ pub fn render_status_bar_indicator(cx: &App) -> AnyElement {
                         RelayConnectionMode::JsonFallback => "JSON fallback",
                     };
                     let label = format!("{mode} · Degraded");
-                    let detail =
-                        format!("{relay_label} · {participant_count} members · {ping_label}");
+                    let detail = format!("{relay_label} · {participant_count} members{ping_label}");
                     (
                         IconName::TriangleAlert,
                         cx.theme().warning,
@@ -93,7 +93,7 @@ pub fn render_status_bar_indicator(cx: &App) -> AnyElement {
                 }
                 MultiuserStatus::Connecting => {
                     let label = format!("{mode} · Connecting");
-                    let detail = format!("Joining {connection_target} · {ping_label}");
+                    let detail = format!("Joining {connection_target}{ping_label}");
                     (
                         IconName::Loader,
                         cx.theme().warning,
