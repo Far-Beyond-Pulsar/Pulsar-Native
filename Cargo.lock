@@ -20434,7 +20434,7 @@ dependencies = [
  "helio-frame-api",
  "parking_lot",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
