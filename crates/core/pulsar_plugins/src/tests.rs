@@ -294,6 +294,20 @@ fn requirements_come_along_unless_the_list_turns_them_off() {
         },
         "a provider dropped for its own requirement is named as disabled"
     );
+    // The direct link alone does not say what to change; the chain does.
+    assert_eq!(
+        resolution.explain(&resolution.problems[1]),
+        "plugin p.other needs contract p.top.rows, provided by p.top, which needs contract \
+         p.base.rows, provided by p.base, which the project disables; p.other is disabled"
+    );
+    assert_eq!(
+        resolution.cause(&resolution.problems[1]),
+        &resolution.problems[0]
+    );
+    assert_eq!(
+        resolution.explain(&resolution.problems[0]),
+        resolution.problems[0].to_string()
+    );
 }
 
 #[test]

@@ -585,7 +585,9 @@ fn build_pie_dylib(
     // Bring the generated crates up to date before deciding whether the last
     // artifact is reusable: a newer engine changes what a game is built from
     // without changing any project source file.
-    let project = pulsar_project::sync(root).map_err(|error| error.to_string())?;
+    let project = pulsar_project::sync(root)
+        .and_then(pulsar_project::SyncReport::ready_to_build)
+        .map_err(|error| error.to_string())?;
     let dylib_path =
         engine_backend::services::PieHost::output_dylib_path(root, &project.lib, release);
 

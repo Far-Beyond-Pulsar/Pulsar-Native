@@ -40,6 +40,12 @@ static GLOBAL_CONFIG: std::sync::LazyLock<ConfigManager> =
     std::sync::LazyLock::new(ConfigManager::new);
 static SETTINGS_FILE_WRITE_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
+/// The project settings files that could not be read when the project was
+/// loaded. What they set is not known here, so a save after the file was
+/// corrected must not take it out as "back at its default".
+static NOT_LOADED: parking_lot::Mutex<std::collections::BTreeSet<PathBuf>> =
+    parking_lot::Mutex::new(std::collections::BTreeSet::new());
+
 /// Return a reference to the application-wide [`ConfigManager`].
 ///
 /// All subsystems share this instance — they register their schemas on startup
@@ -856,8 +862,9 @@ impl ProjectSettings {
                 continue;
             }
             let owner_path = owner_segs.join("/");
+            let table = self.read_table(&owner_path);
             if rendering::is_group(&owner_path) {
-                let Some(table) = self.read_table(&owner_path) else {
+                let Some(table) = table else {
                     continue;
                 };
                 files.extend(table.iter().filter_map(|(key, value)| {
@@ -885,10 +892,15 @@ impl ProjectSettings {
             .store
             .toml_path(NS_PROJECT, &owner_segs_from_path(owner));
         if !engine_fs::virtual_fs::is_file(&path) {
+            NOT_LOADED.lock().remove(&path);
             return None;
         }
         let read = engine_fs::virtual_fs::read_to_string(&path)
             .and_then(|content| Ok(toml::from_str::<toml::Table>(&content)?));
+        match &read {
+            Ok(_) => NOT_LOADED.lock().remove(&path),
+            Err(_) => NOT_LOADED.lock().insert(path.clone()),
+        };
         read.inspect_err(|error| tracing::warn!("project settings: {}: {error:#}", path.display()))
             .ok()
     }
@@ -974,6 +986,7 @@ impl ProjectSettings {
         // Write each owner's changes
         let _write_guard = SETTINGS_FILE_WRITE_LOCK.lock();
         let mut written = Vec::new();
+        let mut unreadable = Vec::new();
 
         for (owner_path, OwnerFile { known, changed }) in owner_files {
             let path = self
@@ -982,9 +995,16 @@ impl ProjectSettings {
 
             // Read existing file to preserve unknown entries
             let mut table = if engine_fs::virtual_fs::is_file(&path) {
-                let content = engine_fs::virtual_fs::read_to_string(&path)?;
-                toml::from_str::<toml::Table>(&content)
-                    .context("failed to parse existing project settings TOML")?
+                let read = engine_fs::virtual_fs::read_to_string(&path)
+                    .and_then(|content| Ok(toml::from_str::<toml::Table>(&content)?));
+                match read {
+                    Ok(table) => table,
+                    // It keeps what it holds, and the others are saved.
+                    Err(error) => {
+                        unreadable.push(format!("{}: {error:#}", path.display()));
+                        continue;
+                    }
+                }
             } else {
                 toml::Table::new()
             };
@@ -993,8 +1013,10 @@ impl ProjectSettings {
             // schema default applies, and an entry left from an earlier value
             // goes away. Keys this build does not know are kept.
             let before = table.clone();
-            for key in &known {
-                table.remove(key);
+            if !NOT_LOADED.lock().contains(&path) {
+                for key in &known {
+                    table.remove(key);
+                }
             }
             for (key, value) in changed {
                 table.insert(key, value);
@@ -1027,6 +1049,11 @@ impl ProjectSettings {
             written.push(owner_path);
         }
 
+        anyhow::ensure!(
+            unreadable.is_empty(),
+            "these project settings were not saved, because their files cannot be read: {}",
+            unreadable.join("; ")
+        );
         Ok(written)
     }
 
@@ -1736,5 +1763,56 @@ unknown_extension = "keep me"
                 .reset_to_default(key);
         }
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A project settings file that was damaged when the project was opened,
+    /// and corrected since, keeps what it sets.
+    #[test]
+    fn a_file_corrected_after_the_project_opened_keeps_its_settings() {
+        let project = tempfile::tempdir().expect("project folder");
+        let settings = ProjectSettings::new(project.path()).expect("project settings");
+        let register = |owner: &str| {
+            let schema = NamespaceSchema::new("Test settings", "")
+                .setting("alpha", SchemaEntry::new("Alpha", 0_i64))
+                .setting("beta", SchemaEntry::new("Beta", 0_i64));
+            let handle = global_config().register(NS_PROJECT, owner, schema);
+            handle.expect("register owner")
+        };
+        let owner = "tests/corrected_later";
+        let handle = register(owner);
+        let other = register("tests/corrected_later_other");
+        let path = |handle: &OwnerHandle| settings.store.toml_path(NS_PROJECT, handle.owner());
+        let read = |handle: &OwnerHandle| -> toml::Table {
+            toml::from_str(&fs::read_to_string(path(handle)).expect("read")).expect("parse")
+        };
+        fs::create_dir_all(path(&handle).parent().unwrap()).unwrap();
+        let damaged = "alpha = 5\nbeta = \n";
+        fs::write(path(&handle), damaged).unwrap();
+        settings.load_all();
+
+        other.set("alpha", 3_i64).unwrap();
+        let error = settings.save_changed().unwrap_err().to_string();
+        assert!(error.contains("corrected_later.toml"), "{error}");
+        assert_eq!(fs::read_to_string(path(&handle)).unwrap(), damaged);
+        assert_eq!(
+            read(&other)["alpha"].as_integer(),
+            Some(3),
+            "the others are saved"
+        );
+
+        fs::write(path(&handle), "alpha = 5\nbeta = 1\n").unwrap();
+        handle.set("beta", 2_i64).unwrap();
+        settings.save_changed().expect("save after the correction");
+        let kept = read(&handle);
+        assert_eq!(kept["alpha"].as_integer(), Some(5), "what was never loaded");
+        assert_eq!(kept["beta"].as_integer(), Some(2), "what was changed");
+
+        // Loaded again, a setting at its default goes from the file as ever.
+        settings.load_all();
+        handle.set("alpha", 0_i64).unwrap();
+        settings.save_changed().unwrap();
+        assert!(!read(&handle).contains_key("alpha"));
+        other.set("alpha", 0_i64).unwrap();
+        handle.set("beta", 0_i64).unwrap();
     }
 }

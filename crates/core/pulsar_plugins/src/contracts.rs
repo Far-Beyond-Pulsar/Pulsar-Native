@@ -161,6 +161,41 @@ impl Problem {
         }
     }
 
+    /// What the consumer needs and does not get, as the words after its name.
+    /// A provider that is off for a reason of its own is left for the caller
+    /// to go on about. Empty for a problem without a consumer.
+    pub(crate) fn need(&self) -> String {
+        match self {
+            Self::Unprovided { contract, .. } => {
+                format!("needs contract {contract}, which no installed plugin provides")
+            }
+            Self::ProviderDisabled {
+                contract,
+                provider,
+                by_project,
+                ..
+            } => format!(
+                "needs contract {contract}, provided by {provider}{}",
+                if *by_project {
+                    ", which the project disables"
+                } else {
+                    ""
+                }
+            ),
+            Self::Incompatible {
+                contract,
+                provider,
+                provided,
+                required,
+                ..
+            } => format!(
+                "needs contract {contract} version {required}, but {provider} provides version \
+                 {provided}"
+            ),
+            Self::NotInstalled { .. } | Self::Conflict { .. } => String::new(),
+        }
+    }
+
     /// Every plugin id the problem names.
     pub fn plugins(&self) -> Vec<&str> {
         match self {
@@ -186,37 +221,21 @@ impl fmt::Display for Problem {
                     "plugin {plugin} is enabled by the project but not installed"
                 )
             }
-            Self::Unprovided { consumer, contract } => write!(
-                f,
-                "plugin {consumer} needs contract {contract}, which no installed plugin provides; \
-                 {consumer} is disabled"
-            ),
-            Self::ProviderDisabled {
-                consumer,
-                contract,
-                provider,
-                by_project,
-            } => write!(
-                f,
-                "plugin {consumer} needs contract {contract}, provided by {provider}, which {}; \
-                 {consumer} is disabled",
-                if *by_project {
-                    "the project disables"
-                } else {
-                    "is disabled"
+            Self::Unprovided { consumer, .. }
+            | Self::ProviderDisabled { consumer, .. }
+            | Self::Incompatible { consumer, .. } => {
+                write!(f, "plugin {consumer} {}", self.need())?;
+                if matches!(
+                    self,
+                    Self::ProviderDisabled {
+                        by_project: false,
+                        ..
+                    }
+                ) {
+                    f.write_str(", which is disabled")?;
                 }
-            ),
-            Self::Incompatible {
-                consumer,
-                contract,
-                provider,
-                provided,
-                required,
-            } => write!(
-                f,
-                "plugin {consumer} needs contract {contract} version {required}, but {provider} \
-                 provides version {provided}; {consumer} is disabled"
-            ),
+                write!(f, "; {consumer} is disabled")
+            }
             Self::Conflict {
                 contract,
                 providers,
