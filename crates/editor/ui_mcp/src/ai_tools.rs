@@ -49,13 +49,21 @@ fn file_context() -> PathBuf {
 }
 
 /// The file a call's `file_path` names: a relative path is one in the open
-/// project, as the chat panel reads it. The bridge's file-system check still
-/// refuses a path that leaves the project.
-fn named_file(path: &str, project: Option<&Path>) -> PathBuf {
+/// project, as the chat panel reads it, and it must exist there. A mistyped one
+/// would otherwise name no level, and the tool would act on the only open one.
+/// The bridge's file-system check still refuses a path that leaves the project.
+fn named_file(path: &str, project: Option<&Path>) -> Result<PathBuf, String> {
     match project {
         // An empty path names no file.
-        Some(root) if !path.is_empty() => root.join(path),
-        _ => PathBuf::from(path),
+        Some(root) if !path.is_empty() && Path::new(path).is_relative() => {
+            let file = root.join(path);
+            if engine_fs::virtual_fs::exists(&file).unwrap_or(false) {
+                Ok(file)
+            } else {
+                Err(format!("'{path}' is not in the project"))
+            }
+        }
+        _ => Ok(PathBuf::from(path)),
     }
 }
 
@@ -130,7 +138,10 @@ impl ToolProvider for AiTools {
         let file = match arguments.get("file_path").and_then(Value::as_str) {
             Some(path) if !declared => {
                 let project = engine_state::get_project_path().map(PathBuf::from);
-                let path = named_file(path, project.as_deref());
+                let path = match named_file(path, project.as_deref()) {
+                    Ok(path) => path,
+                    Err(error) => return Some(ToolResult::error(error)),
+                };
                 if let Some(object) = arguments.as_object_mut() {
                     object.remove("file_path");
                 }
@@ -163,18 +174,22 @@ mod tests {
 
     #[test]
     fn a_relative_file_path_is_in_the_project() {
-        let project = std::env::temp_dir().join("project");
+        let project = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         assert_eq!(
-            named_file("levels/town.level", Some(&project)),
-            project.join("levels/town.level")
+            named_file("src/lib.rs", Some(project)),
+            Ok(project.join("src/lib.rs"))
         );
+        assert!(named_file("src/lbi.rs", Some(project)).is_err());
         let full = std::env::temp_dir().join("elsewhere.level");
         assert_eq!(
-            named_file(full.to_str().expect("a UTF-8 temp dir"), Some(&project)),
-            full
+            named_file(full.to_str().expect("a UTF-8 temp dir"), Some(project)),
+            Ok(full)
         );
-        assert_eq!(named_file("", Some(&project)), PathBuf::new());
-        assert_eq!(named_file("town.level", None), PathBuf::from("town.level"));
+        assert_eq!(named_file("", Some(project)), Ok(PathBuf::new()));
+        assert_eq!(
+            named_file("town.level", None),
+            Ok(PathBuf::from("town.level"))
+        );
     }
 
     #[test]

@@ -8,7 +8,7 @@
 
 use crate::{LoadedPlugin, PluginManager, PluginManagerError, PluginToolBridge};
 use plugin_editor_api::*;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 impl PluginManager {
     /// The loaded plugins by id. The first provider of a tool name keeps it, so
@@ -17,6 +17,15 @@ impl PluginManager {
         let mut plugins: Vec<_> = self.plugins.iter().collect();
         plugins.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
         plugins
+    }
+
+    /// Keep the bridge's calls inside the project. `project_root` is only set
+    /// once an editor opens for a file, so before that the open project counts.
+    fn keep_in_project(&self, bridge: &mut PluginToolBridge) {
+        let open = || engine_state::get_project_path().map(PathBuf::from);
+        if let Some(root) = self.project_root.clone().or_else(open) {
+            bridge.set_fs_context(FsContext::unrestricted(root));
+        }
     }
 
     /// Build a snapshot bridge containing AI tools exposed by all loaded plugins.
@@ -36,10 +45,7 @@ impl PluginManager {
             bridge.discover_plugin_tools(plugin_id.clone(), loaded_plugin.plugin);
         }
 
-        // Set filesystem context from project root, if available.
-        if let Some(root) = &self.project_root {
-            bridge.set_fs_context(FsContext::unrestricted(root.clone()));
-        }
+        self.keep_in_project(&mut bridge);
 
         tracing::debug!(
             tool_count = bridge.tool_names().len(),
@@ -68,10 +74,7 @@ impl PluginManager {
             );
         }
 
-        // Set filesystem context from project root, if available.
-        if let Some(root) = &self.project_root {
-            bridge.set_fs_context(FsContext::unrestricted(root.clone()));
-        }
+        self.keep_in_project(&mut bridge);
 
         tracing::debug!(file = %file_path.display(), tool_count = bridge.tool_names().len(), "build_tool_bridge_for_file end");
         bridge
