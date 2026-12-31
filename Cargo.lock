@@ -15000,6 +15000,7 @@ dependencies = [
  "wgpui_dylib",
  "window_manager",
  "windows 0.62.2",
+ "winreg 0.56.0",
  "winresource",
  "zip",
 ]
@@ -15996,6 +15997,7 @@ dependencies = [
  "futures-sink",
  "futures-task",
  "futures-util",
+ "gen-lsp-types",
  "generic-btree",
  "gethostname",
  "getrandom 0.2.17",
@@ -16237,6 +16239,7 @@ dependencies = [
  "polling",
  "pollster 0.2.5",
  "pollster 0.4.0",
+ "pollster 1.0.3",
  "polycool",
  "portable-atomic",
  "postage",
