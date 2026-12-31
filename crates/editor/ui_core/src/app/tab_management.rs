@@ -7,7 +7,6 @@ use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::{App, AppContext as _, Context, Entity, Window};
 use std::path::{Path, PathBuf};
 use ui::dock::{live_popouts, DockArea, DockPlacement, TabPanel};
-use ui_file_manager::FileSelected;
 
 use super::{open_editors, PulsarApp};
 
@@ -256,17 +255,6 @@ impl PulsarApp {
                 }
             }
         }
-    }
-
-    /// Handle file selected events from the file manager.
-    pub fn handle_file_selected_from_external_window(
-        &mut self,
-        event: &FileSelected,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        tracing::debug!("File selected from external window: {:?}", event.path);
-        self.open_path(event.path.clone(), window, cx);
     }
 }
 
