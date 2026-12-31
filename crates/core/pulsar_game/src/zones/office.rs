@@ -83,6 +83,12 @@ impl Office {
         &self.director
     }
 
+    /// How many were refused because they run another version, or are no servers
+    /// of this world.
+    pub fn refused(&self) -> u64 {
+        self.links.refused
+    }
+
     /// Hear the servers, decide, and tell them.
     pub fn step(&mut self) -> Result<(), OfficeError> {
         let mut events = Vec::new();

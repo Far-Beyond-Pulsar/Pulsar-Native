@@ -377,3 +377,62 @@ fn container_names_parse_back() {
     assert_eq!(container_index("game_00a1.pak"), None);
     assert_eq!(container_index("game.pak"), None);
 }
+
+fn stored() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("src/pak/fixtures/v{PAK_VERSION}"))
+}
+
+/// What the stored set holds. Compressed blocks, a block that is stored raw, several blocks and
+/// containers, and an empty file.
+fn stored_files() -> BTreeMap<String, Vec<u8>> {
+    [
+        ("scene/main.level", b"{\"objects\":[]}".repeat(300)),
+        ("meshes/noise.mesh", payload(7, 6_000)),
+        ("empty.txt", Vec::new()),
+    ]
+    .map(|(path, bytes)| (path.to_owned(), bytes))
+    .into()
+}
+
+/// A game that is out is not packed again: this set was written by an earlier build. When this
+/// fails, content that people have can no longer be read. Raise [`PAK_VERSION`], so that they
+/// are told, and store a set of the new version (the ignored test below).
+#[test]
+fn a_set_an_earlier_build_wrote_still_opens() {
+    let set = PakSet::open(stored(), key()).unwrap();
+    assert!(set.entries().len() == 3 && dir_files(&stored()).len() >= 3);
+    assert_eq!(read_all(&stored()), stored_files());
+}
+
+#[test]
+fn a_set_an_earlier_build_wrote_can_be_updated() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in dir_files(&stored()) {
+        std::fs::copy(stored().join(&name), dir.path().join(&name)).unwrap();
+    }
+    let mut files = stored_files();
+    files.insert("empty.txt".into(), b"no longer".to_vec());
+    let (report, _) = pack(dir.path(), &files, stored_settings());
+    assert_eq!(
+        (report.reused, report.written, report.rewritten),
+        (2, 1, false)
+    );
+    assert_eq!(read_all(dir.path()), files);
+}
+
+fn stored_settings() -> PackSettings {
+    PackSettings {
+        container_size: 2 * 1024,
+        block_size: 1024,
+        ..small()
+    }
+}
+
+#[test]
+#[ignore = "writes into the repository; run it after raising PAK_VERSION"]
+fn write_the_set_of_this_version() {
+    if !stored().exists() {
+        std::fs::create_dir_all(stored()).unwrap();
+        pack(&stored(), &stored_files(), stored_settings());
+    }
+}

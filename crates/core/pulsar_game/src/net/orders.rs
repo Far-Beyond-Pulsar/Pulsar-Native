@@ -49,6 +49,12 @@ pub(super) enum Order {
         /// What is so of its objects since it was.
         objects: Unloaded,
     },
+    /// This player must leave. `for_good`: they are not let in again.
+    Remove {
+        player: u32,
+        reason: String,
+        for_good: bool,
+    },
     /// Packets of what the player on this machine says.
     Say(Vec<Vec<u8>>),
     /// What players at the other gateways of the world say.

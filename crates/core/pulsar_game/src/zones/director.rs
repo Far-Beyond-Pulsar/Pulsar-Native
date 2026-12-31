@@ -87,6 +87,11 @@ pub(crate) struct ZoneStatus {
     pub load: f32,
     pub players: u32,
     pub objects: u32,
+    /// The same as in its [`Report`].
+    pub parcels: u32,
+    pub parcel_bytes: u64,
+    pub full: u32,
+    pub unread: u32,
 }
 
 /// See the module doc.
@@ -545,6 +550,10 @@ impl Director {
                 load: report.map_or(0.0, |report| report.load),
                 players: report.map_or(0, |report| report.players),
                 objects: report.map_or(0, |report| report.objects),
+                parcels: report.map_or(0, |report| report.parcels),
+                parcel_bytes: report.map_or(0, |report| report.parcel_bytes),
+                full: report.map_or(0, |report| report.full),
+                unread: report.map_or(0, |report| report.unread),
             }
         });
         (self.waiting().count(), zones.collect())

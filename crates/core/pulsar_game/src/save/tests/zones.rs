@@ -39,6 +39,8 @@ struct Hub(Arc<Mutex<Switch>>);
 struct Switch {
     up: Vec<Zone>,
     said: BTreeMap<Zone, VecDeque<(Zone, Heard)>>,
+    /// The server of this zone cannot read what comes.
+    cannot_read: Option<Zone>,
 }
 
 struct Line {
@@ -88,8 +90,11 @@ impl Wire for Line {
         said.map(std::mem::take).into_iter().flatten().collect()
     }
 
-    fn say(&mut self, to: Zone, word: Word) {
+    fn say(&mut self, to: Zone, mut word: Word) {
         let mut switch = self.hub.0.lock().unwrap();
+        if let (true, Word::Parcel { bytes, .. }) = (switch.cannot_read == Some(to), &mut word) {
+            *bytes = b"of another game".as_slice().into();
+        }
         if switch.up.contains(&to) {
             let said = switch.said.entry(to).or_default();
             said.push_back((self.me, Heard::Word(word)));
@@ -286,6 +291,80 @@ pub(super) fn land_project(count: usize) -> Project {
     level["objects"].as_array_mut().unwrap().extend(objects);
     std::fs::write(path, level.to_string()).unwrap();
     dir
+}
+
+/// What the server of the next zone cannot read stays with the one it is from,
+/// also when that one ends, and goes on when a server is there that can.
+#[test]
+fn what_the_next_zone_cannot_read_is_not_lost() {
+    let mut land = Land::new(land_project(3));
+    let count = |land: &mut Land, id: &str| (0..3).filter(|zone| land.has(*zone, id)).count();
+    land.hub.0.lock().unwrap().cannot_read = Some(Zone(2));
+    land.put(0, "npc0", INSIDE[2].1);
+    land.until(|land| !land.has(0, "npc0"));
+    land.rest();
+    land.put(0, "npc1", INSIDE[2].1);
+    land.until(|land| !land.has(0, "npc1"));
+    land.rest();
+    assert_eq!(land.game(0).parcels_waiting(), 2, "it lets go of neither");
+    assert_eq!((count(&mut land, "npc0"), count(&mut land, "npc1")), (0, 0));
+    // Others still come and go.
+    land.put(0, "npc2", INSIDE[1].1);
+    land.until(|land| land.has(1, "npc2"));
+    let all_kept = |land: &mut Land| (0..3).for_each(|zone| keep(land.game(zone)));
+    land.until(|land| {
+        all_kept(land);
+        land.game(0).parcels_waiting() == 2
+    });
+
+    for zone in [0, 2] {
+        land.crash(zone);
+        land.start(zone);
+    }
+    land.rest();
+    all_kept(&mut land);
+    land.rest();
+    assert_eq!(land.game(0).parcels_waiting(), 2);
+
+    land.hub.0.lock().unwrap().cannot_read = None;
+    land.crash(2);
+    land.start(2);
+    land.until(|land| land.has(2, "npc0") && land.has(2, "npc1"));
+    land.until(|land| {
+        all_kept(land);
+        land.game(0).parcels_waiting() == 0
+    });
+    for (n, id) in ["npc0", "npc1"].into_iter().enumerate() {
+        assert_eq!(count(&mut land, id), 1);
+        let store = land.game(2).scene_store.read();
+        assert_eq!(vaults(&store.world, id)[0].1.coins, n as i32);
+    }
+}
+
+/// What would go to a zone that is gone for long stays in the world once much
+/// waits for that zone, and goes on by itself when it is back.
+#[test]
+fn what_goes_to_a_zone_that_is_gone_stays_when_much_waits_for_it() {
+    let mut land = Land::new(land_project(3));
+    land.game(0).limit_parcels(1);
+    land.crash(2);
+    land.put(0, "npc0", INSIDE[2].1);
+    land.until(|land| !land.has(0, "npc0"));
+    land.put(0, "npc1", INSIDE[2].1);
+    land.rest();
+    assert!(land.has(0, "npc1"), "it plays on where it was");
+    assert_eq!(land.game(0).parcels_waiting(), 1);
+    // Others still come and go.
+    land.put(0, "npc2", INSIDE[1].1);
+    land.until(|land| land.has(1, "npc2"));
+
+    land.start(2);
+    let keep_all = |land: &mut Land| (0..3).for_each(|zone| keep(land.game(zone)));
+    land.until(|land| {
+        keep_all(land);
+        land.has(2, "npc0") && land.has(2, "npc1")
+    });
+    assert!(!land.has(0, "npc0") && !land.has(0, "npc1"));
 }
 
 #[test]

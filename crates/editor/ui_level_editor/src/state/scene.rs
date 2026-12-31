@@ -13,6 +13,7 @@ use crate::world_settings_data::WorldSettingsData;
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::lock::{WorldReadGuard, WorldWriteGuard};
 use engine_backend::scene::{SceneWorldExt as _, SharedScene};
+use engine_fs::sync_status::SyncStatusStore;
 use parking_lot::RwLock;
 use plugin_editor_api::undo::{lock, DocumentId, History, SharedHistory, UndoEntry, UndoService};
 use pulsar_scenedb::Entity;
@@ -154,6 +155,9 @@ pub struct SceneDomain {
     pub(super) converting: Arc<()>,
     /// See [`Self::have_converted`].
     pub(super) is_converted: bool,
+    /// Whether this copy of a multi-user project may be edited
+    /// ([`Self::is_out_of_sync`]).
+    pub(crate) sync: &'static SyncStatusStore,
 }
 
 /// One undoable change to a level.
@@ -299,6 +303,7 @@ impl Default for SceneDomain {
             held: Arc::default(),
             converting: Arc::default(),
             is_converted: false,
+            sync: engine_fs::sync_status::store(),
         }
     }
 }
@@ -342,6 +347,7 @@ impl SceneDomain {
             held: Arc::default(),
             converting: Arc::default(),
             is_converted: false,
+            sync: self.sync,
         }
     }
 
@@ -1106,6 +1112,12 @@ impl SceneDomain {
         // constructs, once per frame, during Play).
         self.construct_pump.suspend_for_play();
         self.editor_mode = EditorMode::Play;
+    }
+
+    /// Whether a Play has started and nothing has changed the world for it yet
+    /// ([`super::regions::bring_closed_regions`] is the first to).
+    pub(crate) fn play_has_not_the_world(&self) -> bool {
+        self.is_play_mode() && self.lacks_closed_regions
     }
 
     /// Whether a pre-Play snapshot is waiting to be restored.

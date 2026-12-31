@@ -131,6 +131,8 @@ pub mod traits;
 #[cfg(feature = "editor")]
 pub mod undo;
 pub mod version;
+#[cfg(feature = "editor")]
+pub mod world_settings;
 
 // ── Re-exports for plugin convenience ────────────────────────────────────────
 //

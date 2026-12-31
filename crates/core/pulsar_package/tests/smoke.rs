@@ -884,3 +884,101 @@ fn a_servers_content_leaves_out_what_only_a_client_shows() {
     );
     assert!(server.warnings.is_empty(), "{:?}", server.warnings);
 }
+
+/// The textures of a package are ready for the GPU, each as its material
+/// samples it, and the game neither decodes nor compresses one. A build made to
+/// iterate leaves that to the game.
+#[test]
+fn a_packaged_game_has_its_textures_ready_for_the_gpu() {
+    use helio_component::cooked_texture::{CookFormat, TextureUse};
+    use helio_component::shipped_textures::SHIPPED_TEXTURES_DIR;
+    use helio_component::texture_assets::{decode_image_file_for, set_preferred_cook_format};
+    use helio_component::texture_groups::{self, OVERRIDES_FILE};
+    use plugin_editor_api::CookOptimization;
+
+    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    // The game finds its textures by the project path, which the engine holds.
+    engine_state::EngineContext::new().set_global();
+    engine_fs::virtual_fs::serve_packaged_folders(None);
+    engine_fs::virtual_fs::reset_to_local();
+    let work = tempfile::tempdir().unwrap();
+    let project = work.path().join("project");
+    copy_dir(&fixture(), &project);
+    install_modules(&project);
+
+    // Two materials: one samples its texture as a colour, one as a normal map.
+    let graph = Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "../../../plugins/vendor/materials/examples_assets/TexturedTint.material/shader_graph_save.json",
+    );
+    let colour = std::fs::read_to_string(graph).unwrap();
+    let normal = colour
+        .replace("textures/albedo.png", "textures/bumps.png")
+        .replace("\"base_color\"", "\"normal\"");
+    for (name, graph) in [("Wall", &colour), ("Bumps", &normal)] {
+        let folder = project.join(format!("materials/{name}.material"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("shader_graph_save.json"), graph).unwrap();
+    }
+    std::fs::create_dir_all(project.join("textures")).unwrap();
+    for name in ["albedo", "bumps"] {
+        image::RgbImage::from_fn(256, 128, |x, y| image::Rgb([x as u8, y as u8, 200]))
+            .save(project.join(format!("textures/{name}.png")))
+            .unwrap();
+    }
+    let level_path = project.join("scenes/main.level");
+    let mut level: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&level_path).unwrap()).unwrap();
+    level["objects"][1]["props"]["material"] = "materials/Wall.material".into();
+    level["objects"][1]["props"]["other"] =
+        serde_json::json!({ "material": "materials/Bumps.material" });
+    std::fs::write(&level_path, serde_json::to_vec_pretty(&level).unwrap()).unwrap();
+
+    // A rule for the folder, and an entry that adds to it.
+    let overrides = serde_json::json!({
+        "rules": [{ "glob": "textures/**", "max_size": 128 }],
+        "textures": { "textures/bumps.png": { "max_size": 64, "coarse_size": 0 } },
+    });
+    std::fs::create_dir_all(project.join(".pulsar")).unwrap();
+    std::fs::write(project.join(OVERRIDES_FILE), overrides.to_string()).unwrap();
+
+    let mut options = pulsar_package::PackageOptions::new(&project, work.path().join("out"));
+    options.skip_build = true;
+    let prepared = |report: &pulsar_package::PackageReport| {
+        let files = report.files.keys();
+        files
+            .filter(|f| f.starts_with(SHIPPED_TEXTURES_DIR))
+            .count()
+    };
+    let fast = pulsar_package::package(&options).unwrap();
+    assert_eq!(prepared(&fast), 0, "a build made to iterate prepares none");
+    options.optimization = CookOptimization::Optimized;
+    let report = pulsar_package::package(&options).unwrap();
+    // The colour, whether it is opaque, and the normal map.
+    assert_eq!(prepared(&report), 3, "{:#?}", report.files);
+    assert_eq!(report.assets, fast.assets);
+
+    pulsar_game::standalone::install_content_key(
+        pulsar_content::ContentKey::load_or_create(&project).unwrap(),
+    );
+    let content = pulsar_content::ContentRoot::packaged(report.out.join("Content")).unwrap();
+    let root = content.asset_root_in(&work.path().join("cache")).unwrap();
+    engine_state::set_project_path(root.display().to_string());
+    pulsar_scenedb::set_derived_cache_dir(Some(work.path().join("derived")));
+    set_preferred_cook_format(CookFormat::Bc7);
+    let before = pulsar_scenedb::derived_stats().misses;
+    texture_groups::reload_overrides();
+    let textures = [
+        ("albedo", TextureUse::Color, 128),
+        ("bumps", TextureUse::Normal, 64),
+    ];
+    for (name, usage, size) in textures {
+        let path = root.join(format!("assets/textures/{name}.png"));
+        let values = texture_groups::values_for(&path.to_string_lossy(), &[usage], &[]);
+        assert_eq!(values.max_size, size, "the game follows the project's file");
+        let loaded = decode_image_file_for(&path, usage).unwrap();
+        let cooked = loaded.cooked_for(CookFormat::Bc7, usage).unwrap();
+        assert_eq!((cooked.width, cooked.format), (size, CookFormat::Bc7));
+    }
+    assert_eq!(pulsar_scenedb::derived_stats().misses, before);
+    pulsar_scenedb::set_derived_cache_dir(None);
+}
