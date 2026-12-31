@@ -839,6 +839,7 @@ ui_asset_editor       = { path = "crates/editor/ui_asset_editor" }
 ui_common             = { path = "crates/editor/ui_common" }
 ui_loading_screen     = { path = "crates/editor/ui_loading_screen" }
 ui_about              = { path = "crates/editor/ui_about" }
+ui_avatar             = { path = "crates/editor/ui_avatar" }
 ui_build              = { path = "crates/editor/ui_build" }
 ui_mcp                = { path = "crates/editor/ui_mcp" }
 ui_documentation      = { path = "crates/editor/ui_documentation" }

@@ -446,7 +446,7 @@ impl GitManager {
             )
             .owner("ui_git_manager"),
             move || {
-                let result = crate::avatar_loader::fetch_avatar(&url);
+                let result = ui_avatar::fetch(&url);
                 let _ = smol::block_on(tx.send(result.ok()));
             },
         );
