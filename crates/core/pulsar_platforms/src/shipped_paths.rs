@@ -8,10 +8,11 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use engine_fs::virtual_fs;
 
-use crate::TargetPlatform;
+use crate::{TargetPlatform, tool};
 
 /// Set while a Shipping game compiles. A crate that would name a folder of its
 /// own sources (`env!("CARGO_MANIFEST_DIR")`, which the compiler's remapping
@@ -21,11 +22,24 @@ pub const NO_SOURCE_PATHS: &str = "PULSAR_NO_SOURCE_PATHS";
 /// Shorter folders (`/`, `C:\`) name nobody, and are part of everything.
 const SHORTEST: usize = 4;
 
+const QUERY_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The folder of the toolchain that builds the project, which the compiler
+/// knows: it need not be below the home folder.
+fn toolchain_folder(project_root: &Path) -> Option<PathBuf> {
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let args = ["--print", "sysroot"];
+    let said = smol::block_on(tool::run_in(project_root, rustc, &args, QUERY_TIMEOUT)).ok()?;
+    let folder = said.stdout.trim();
+    (said.success && !folder.is_empty()).then(|| folder.into())
+}
+
 /// The folders that say where the game was built, each with what the program
 /// says instead. The compiler uses the last that matches, so a folder inside
 /// another comes after it.
 fn maker_folders(
     project_root: &Path,
+    toolchain: Option<PathBuf>,
     set: &impl Fn(&str) -> Option<OsString>,
 ) -> Vec<(String, &'static str)> {
     let folder = |name: &str| set(name).map(PathBuf::from);
@@ -34,10 +48,7 @@ fn maker_folders(
     let found = [
         (home.clone(), "~"),
         (folder("CARGO_HOME").or_else(|| of_home(".cargo")), "cargo"),
-        (
-            folder("RUSTUP_HOME").or_else(|| of_home(".rustup")),
-            "rustup",
-        ),
+        (toolchain, "toolchain"),
         (Some(project_root.to_path_buf()), "game"),
     ];
     let mut folders: Vec<(String, &'static str)> = found
@@ -62,13 +73,17 @@ pub fn keep_paths_out(
     project_root: &Path,
     envs: &mut Vec<(String, String)>,
 ) -> Vec<String> {
-    keep_paths_out_over(platform, project_root, envs, |name| std::env::var_os(name))
+    let toolchain = toolchain_folder(project_root);
+    keep_paths_out_over(platform, project_root, toolchain, envs, |name| {
+        std::env::var_os(name)
+    })
 }
 
 /// [`keep_paths_out`] over the environment `set` gives.
 fn keep_paths_out_over(
     platform: TargetPlatform,
     project_root: &Path,
+    toolchain: Option<PathBuf>,
     envs: &mut Vec<(String, String)>,
     set: impl Fn(&str) -> Option<OsString>,
 ) -> Vec<String> {
@@ -79,7 +94,7 @@ fn keep_paths_out_over(
     let Some(triple) = platform.triple() else {
         return Vec::new();
     };
-    let mut flags: Vec<String> = maker_folders(project_root, &set)
+    let mut flags: Vec<String> = maker_folders(project_root, toolchain, &set)
         .into_iter()
         .map(|(folder, instead)| format!("--remap-path-prefix={folder}={instead}"))
         .collect();
@@ -168,7 +183,9 @@ fn folder_in<'a>(bytes: &[u8], folders: &'a [String]) -> Option<&'a str> {
 /// What of the built game in `folder` names a folder of the machine that built
 /// it, one line for each file. Its content is not read.
 pub fn maker_paths_in(folder: &Path, project_root: &Path) -> Vec<String> {
-    let folders: Vec<String> = maker_folders(project_root, &|name| std::env::var_os(name))
+    let toolchain = toolchain_folder(project_root);
+    let set = |name: &str| std::env::var_os(name);
+    let folders: Vec<String> = maker_folders(project_root, toolchain, &set)
         .into_iter()
         .map(|(folder, _)| folder)
         .collect();
@@ -226,7 +243,13 @@ mod tests {
     #[test]
     fn the_compiler_is_told_to_leave_the_makers_folders_out() {
         let mut envs = Vec::new();
-        let args = keep_paths_out_over(LINUX, Path::new("/work/star"), &mut envs, environment);
+        let args = keep_paths_out_over(
+            LINUX,
+            Path::new("/work/star"),
+            Some("/opt/tools/stable".into()),
+            &mut envs,
+            environment,
+        );
         assert_eq!(envs, [(NO_SOURCE_PATHS.to_owned(), "1".to_owned())]);
         assert_eq!(args[0], "--config");
         let list = args[1]
@@ -238,18 +261,21 @@ mod tests {
             "{flags:?}"
         );
         assert!(flags.contains(&"--remap-path-prefix=/work/star=game".to_owned()));
+        assert!(flags.contains(&"--remap-path-prefix=/opt/tools/stable=toolchain".to_owned()));
         // The home folder first: the compiler takes the last that matches.
-        assert!(
-            flags
-                .last()
-                .is_some_and(|flag| flag.ends_with("=cargo") || flag.ends_with("=rustup"))
-        );
+        assert!(flags.last().is_some_and(|flag| flag.ends_with("=cargo")));
     }
 
     #[test]
     fn flags_already_in_the_environment_are_kept() {
         let mut envs = vec![("CARGO_ENCODED_RUSTFLAGS".to_owned(), "-Ca=b".to_owned())];
-        let args = keep_paths_out_over(LINUX, Path::new("/work/star"), &mut envs, environment);
+        let args = keep_paths_out_over(
+            LINUX,
+            Path::new("/work/star"),
+            Some("/opt/tools/stable".into()),
+            &mut envs,
+            environment,
+        );
         assert!(args.is_empty(), "{args:?}");
         let (_, flags) = envs
             .iter()
