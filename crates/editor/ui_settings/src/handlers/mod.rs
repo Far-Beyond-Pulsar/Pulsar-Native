@@ -20,7 +20,7 @@ pub fn rebuild(screen: &mut SettingsScreen) {
     screen.plugin_generation = pulsar_plugins::generation();
     screen.all_pages = screen.build_pages();
     screen.fields.clear();
-    screen.typed_numbers.clear();
+    screen.forget_typing();
     // The pickers list what the project holds now.
     screen.game_pickers.clear();
     refilter(screen);
@@ -290,6 +290,7 @@ pub fn reset_setting(
     }
     screen.fields.remove(id);
     screen.typed_numbers.remove(id);
+    screen.waiting.remove(id);
 }
 
 /// The settings the pages show that differ from their default: what "Reset all"
