@@ -49,6 +49,8 @@ pub(super) struct Link {
     newest_state: u64,
     pub heard_us: u64,
     spoke_us: u64,
+    /// Bytes of the datagrams sent, without IP and UDP headers.
+    pub sent_bytes: u64,
     /// The datagram being made, to use its memory again.
     datagram: Vec<u8>,
 }
@@ -70,6 +72,7 @@ impl Link {
             newest_state: 0,
             heard_us: now_us,
             spoke_us: now_us,
+            sent_bytes: 0,
             datagram: Vec::new(),
         }
     }
@@ -175,6 +178,7 @@ impl Link {
         if let Some(number) = sealed {
             // One that the system does not take is lost like any other.
             let _ = io.send_to(&datagram, self.addr);
+            self.sent_bytes += datagram.len() as u64;
             let bytes = datagram.len() + io.headers();
             self.spoke_us = now_us;
             self.congestion.spend(bytes);
