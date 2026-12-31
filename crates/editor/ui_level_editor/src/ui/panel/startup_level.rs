@@ -186,7 +186,7 @@ mod tests {
         let root = project.path();
         let starter = embedded_starter();
         let open = |saved: Option<PathBuf>| {
-            let level = choose(root, saved, None, |path| {
+            let level = choose(root, saved, None, None, &[], |path| {
                 engine_fs::virtual_fs::is_file(path)
             });
             seed(&level, &starter, |_| Err("there is a starter level".into())).unwrap();

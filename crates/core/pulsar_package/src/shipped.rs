@@ -149,6 +149,7 @@ impl ShippedFile {
         Ok(Self {
             len: bytes.len() as u64,
             hash: content_hash(&bytes),
+            secret: secret_in(&bytes),
             source: Source::Texture(texture),
         })
     }
