@@ -99,6 +99,14 @@ struct Player {
     states: u64,
 }
 
+impl Player {
+    /// Whether it is told of what is around where it says it looks from: it said
+    /// who it is, has no character, and the project lets it (`free_view`).
+    fn roams(&self, free_view: bool) -> bool {
+        free_view && !self.placed && self.identity.is_some()
+    }
+}
+
 pub(super) struct Delivery {
     host: Host,
     /// What browsers are shown, if they may join.
@@ -237,7 +245,7 @@ impl Delivery {
     }
 
     fn now(&self) -> u64 {
-        self.started.elapsed().as_micros() as u64
+        pulsar_net::clock::micros_since(self.started)
     }
 
     /// Serve the players until the game lets go of its end.
@@ -247,7 +255,10 @@ impl Delivery {
             let mut since = Instant::now();
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(shown) = &mut self.certificate {
-                shown.renew(&mut self.host, self.started.elapsed().as_micros() as u64);
+                shown.renew(
+                    &mut self.host,
+                    pulsar_net::clock::micros_since(self.started),
+                );
             }
             self.receive();
             self.times.receive += lap(&mut since);
@@ -441,8 +452,9 @@ impl Delivery {
             }
         }
         self.voices.listen(0, here);
-        let unplaced = self.players.iter_mut();
-        for (id, player) in unplaced.filter(|(_, player)| player.looks && !player.placed) {
+        let free_view = self.settings.free_view;
+        let players = self.players.iter_mut();
+        for (id, player) in players.filter(|(_, player)| player.looks && player.roams(free_view)) {
             if let Some(view) = from_world(&self.anchors, player.from) {
                 player.viewer.look_from(view);
                 self.voices.listen(*id, Some(view));
@@ -746,7 +758,8 @@ impl Delivery {
                     let is_somewhere = report.view.iter().all(|at| at.is_finite());
                     let from = (report.frame, report.view);
                     let view = from_world(&self.anchors, from);
-                    let view = view.filter(|_| !player.placed && is_somewhere);
+                    let roams = player.roams(self.settings.free_view);
+                    let view = view.filter(|_| roams && is_somewhere);
                     if let Some(view) = view {
                         player.from = from;
                         player.viewer.look_from(view);
