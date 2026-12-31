@@ -17,7 +17,8 @@
 //! definitions and dispatch read the same refreshed registry.
 //!
 //! Collisions: a name already taken by a chat-registered tool wins; the catalog
-//! entry is skipped (logged once, never an error). Risk: catalog tools are
+//! entry is skipped (logged once, unless the entry is the engine's own, which
+//! offers some chat tools to MCP clients; never an error). Risk: catalog tools are
 //! deliberately absent from the curated table in [`crate::policy`] — their
 //! classification comes from their MCP annotations (`read_only` → ReadOnly,
 //! everything else Mutating/asks), consulted by `risk_for` for every name the
@@ -192,7 +193,7 @@ fn warn_once(message: String) {
 /// Bring `registry` in step with the engine's MCP tool catalog: register every
 /// catalog tool the registry does not have yet, drop bridge entries the catalog
 /// no longer lists, and skip names a chat-registered tool already owns (the
-/// chat's own tools win; the skip is logged once, never an error).
+/// chat's own tools win; see "Collisions" above).
 pub fn refresh_catalog_tools(registry: &mut ToolRegistry) {
     let catalog: Arc<Vec<ToolInfo>> = Arc::new(pulsar_mcp::catalog::list());
     *LAST_CATALOG.lock() = Some(Arc::clone(&catalog));
@@ -221,7 +222,9 @@ fn sync_with(registry: &mut ToolRegistry, catalog: &[ToolInfo], owned: &mut BTre
         if registry.contains(&info.name) {
             // Present already: either this bridge's own entry from an earlier
             // sync of this registry, or a chat-registered tool — which wins.
-            if !owned.contains(&info.name) {
+            // The editor offers some of the chat's tools to MCP clients under the
+            // same name: a clash with the engine's own is meant, and not logged.
+            if !owned.contains(&info.name) && info.source != "engine" {
                 warn_once(format!(
                     "[agent_chat] chat tool `{}` keeps its name; the engine catalog \
                      entry was skipped",
