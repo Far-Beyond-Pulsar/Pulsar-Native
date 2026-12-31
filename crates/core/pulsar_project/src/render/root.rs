@@ -17,6 +17,7 @@ use crate::toml_out::Doc;
 
 pub(crate) struct RootManifest {
     members: Vec<String>,
+    exclude: Vec<String>,
     /// Name → spec (paths rebased into the mirror), sorted.
     pub(crate) dependencies: BTreeMap<String, toml::Value>,
     patches: BTreeMap<String, BTreeMap<String, toml::Value>>,
@@ -49,6 +50,10 @@ impl RootManifest {
             }
         }
 
+        for name in model.editor_crates.keys() {
+            dependencies.insert(name.clone(), super::editor::dependency(name));
+        }
+
         let mut patches = BTreeMap::new();
         for (source, entries) in &index.workspace.patch {
             let Some(entries) = entries.as_table() else {
@@ -75,8 +80,17 @@ impl RootManifest {
                 .map(|s| format!("{}/{}", paths::SCRIPTS_DIR, s.dir)),
         );
 
+        let mut exclude = vec![paths::SDK_DIR.to_owned()];
+        if !model.editor_crates.is_empty() {
+            // A member would be compiled by whoever builds the whole workspace. A
+            // plugin's own editor crate stays one, since it inherits from the
+            // workspace: building all of it stops at the stand-in's error.
+            exclude.push(paths::EDITOR_DIR.to_owned());
+        }
+
         Self {
             members,
+            exclude,
             dependencies,
             patches,
             profiles: profiles_for_graph(&index.workspace.profile, index),
@@ -95,7 +109,7 @@ impl RootManifest {
             .entry("members", &strings(&self.members))
             // A plain `cargo build` builds the game, not the Play library.
             .entry("default-members", &strings(&[paths::GAME_DIR.to_owned()]))
-            .entry("exclude", &strings(&[paths::SDK_DIR.to_owned()]));
+            .entry("exclude", &strings(&self.exclude));
 
         doc.section(&["workspace", "dependencies"]);
         for (name, spec) in &self.dependencies {
