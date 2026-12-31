@@ -176,7 +176,7 @@ pub fn build_scripts(
     project: &Path,
     profile: BuildProfile,
 ) -> Result<compile::CompileOutput, PackageError> {
-    pulsar_plugins::activate_project(project, engine_state::project_plugins(project));
+    activate_plugins(project)?;
     let settings = project_settings(project, profile)?;
     let output = project_natives::compile_scripts(
         project,
@@ -197,7 +197,7 @@ pub fn build_scripts_with_natives(
     profile: BuildProfile,
     natives: &pulsar_script_vm::NativeManifest,
 ) -> Result<compile::CompileOutput, PackageError> {
-    pulsar_plugins::activate_project(project, engine_state::project_plugins(project));
+    activate_plugins(project)?;
     let settings = project_settings(project, profile)?;
     let output = compile::compile_project(
         project,
@@ -209,6 +209,15 @@ pub fn build_scripts_with_natives(
         return Err(PackageError::Scripts(output.problems));
     }
     Ok(output)
+}
+
+/// Make the project's plugins the ones in use. A list that cannot be read stops
+/// the build: a game without some of its plugins is not the project's.
+pub(crate) fn activate_plugins(project: &Path) -> Result<(), PackageError> {
+    let list = engine_state::project_plugins(project)
+        .map_err(|error| PackageError::Project(error.to_string()))?;
+    pulsar_plugins::activate_project(project, Ok(list));
+    Ok(())
 }
 
 fn project_settings(
