@@ -1,5 +1,5 @@
 {
-  "$schema": "https://github.com/longbridge/gpui-component/raw/refs/heads/main/.theme-schema.json",
+  "$schema": "https://github.com/Far-Beyond-Pulsar/Pulsar-Native/raw/refs/heads/main/.theme-schema.json",
   "name": "Mandarin Square",
   "author": "huacnlee",
   "url": "https://en.wikipedia.org/wiki/Mandarin_square",
@@ -23,7 +23,6 @@
         "list.even.background": "#28282899",
         "muted.background": "#3c3836",
         "muted.foreground": "#878787",
-        "panel.background": "#282828",
         "popover.background": "#110D10",
         "popover.foreground": "#e3dbd3",
         "primary.active.background": "#324a8f99",

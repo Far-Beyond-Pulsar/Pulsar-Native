@@ -91,6 +91,7 @@ pub(crate) fn report(session: Option<&Arc<Session>>) -> Value {
     out["endpoint"] = json!(status.endpoint);
     if status.host {
         out["token"] = json!(status.token);
+        out["newcomers_view_only"] = json!(status.newcomers_view_only);
     }
     out["me"] = json!(status.me);
     out["people"] = json!(status.people);
@@ -143,7 +144,12 @@ fn session_host(text: &str) -> ToolResult {
     .and_then(crate::host);
     match started {
         Ok(session) => {
-            settle(&session, || session.status().sync_open);
+            let view_only = args["newcomers_view_only"].as_bool().unwrap_or(false);
+            session.set_newcomers_view_only(view_only);
+            settle(&session, || {
+                let status = session.status();
+                status.sync_open && status.newcomers_view_only == view_only
+            });
             answer(&session)
         }
         Err(error) => ToolResult::error(error),
@@ -220,7 +226,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "session_status",
         title: "Editing session status",
-        description: "Where this editor's project-wide editing session stands: role, connection, participants, file sync phase and progress, whether the project may be edited (may_edit), open levels and who holds them, and, while a join is being reviewed, the plan.",
+        description: "Where this editor's project-wide editing session stands: role, connection, participants (and whether each may only look: view_only), file sync phase and progress, whether the project may be edited (may_edit), open levels and who holds them, and, while a join is being reviewed, the plan.",
         input_schema: r#"{"type":"object","properties":{},"required":[]}"#,
         annotations: Annotations::READ_ONLY,
         call: session_status,
@@ -233,7 +239,7 @@ pulsar_plugins::inventory::submit! {
         name: "session_host",
         title: "Host an editing session",
         description: "Host a project-wide editing session on the open project. This editor's files become the authority's. Returns the status with the join token; give participants the address of this machine with the port, and the token.",
-        input_schema: r#"{"type":"object","properties":{"port":{"type":"integer","description":"TCP and UDP port to listen on (default 7777; 0 picks one)."},"token":{"type":"string","description":"The join token; empty makes one."},"name":{"type":"string","description":"Name shown to others (default: the Editor Settings display name)."}},"required":[]}"#,
+        input_schema: r#"{"type":"object","properties":{"port":{"type":"integer","description":"TCP and UDP port to listen on (default 7777; 0 picks one)."},"token":{"type":"string","description":"The join token; empty makes one."},"name":{"type":"string","description":"Name shown to others (default: the Editor Settings display name)."},"newcomers_view_only":{"type":"boolean","description":"Those who join may look at the project but not change it, until the host allows each (default false)."}},"required":[]}"#,
         annotations: Annotations::WRITES,
         call: session_host,
     }

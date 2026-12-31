@@ -13,10 +13,12 @@ use pulsar_world_store::{Batch, Store, StoreError, Visit};
 use super::keep::{keep, Shelf};
 use super::killed::Random;
 use super::left::world_of;
+use super::logs::{with_a_diary, WALL};
 use super::players::{
     assert_has, begin, play_as, project, put_under, roles_of, seat, set_coins, theirs, ticks,
 };
 use super::*;
+use crate::logs::diary::{lines, write};
 use crate::zones::moves::Word;
 use crate::zones::{Heard, Wire, Zone, ZoneError, ZoneMap};
 
@@ -759,6 +761,41 @@ fn a_thing_goes_on_in_the_next_zone() {
     );
 }
 
+/// What was written while a server was away is there before anyone comes to it.
+#[test]
+fn who_comes_to_a_server_that_was_away_finds_its_logs_as_elsewhere() {
+    let mut land = Land::new(with_a_diary(land_project(2)));
+    land.rest();
+    keep(land.game(1));
+    land.crash(1);
+    write(land.game(0), WALL, 5, 0..500);
+    land.put(0, "npc0", INSIDE[1].1);
+    for _ in 0..100 {
+        land.tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(!land.has(0, "npc0"), "it is on its way");
+    land.start(1);
+    assert!(lines(land.game(1), WALL).is_empty());
+    let give_up = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        land.tick();
+        let known = lines(land.game(1), WALL).len();
+        if land.has(1, "npc0") {
+            assert_eq!(known, 500);
+            break;
+        }
+        assert!(std::time::Instant::now() < give_up, "it never came");
+    }
+    // It counts as arrived only now, and is there once.
+    keep(land.game(1));
+    land.until(|land| {
+        keep(land.game(0));
+        land.game(0).parcels_waiting() == 0
+    });
+    assert!(!land.has(0, "npc0") && land.has(1, "npc0"));
+}
+
 #[test]
 fn a_player_goes_on_in_the_next_zone_with_what_is_theirs() {
     let mut land = Land::new(land_project(1));
@@ -870,7 +907,7 @@ fn whichever_server_crashes_nothing_is_lost_or_doubled() {
     let number = |name: &str| std::env::var(name).ok()?.parse::<u64>().ok();
     let things = number("PULSAR_ZONE_THINGS").unwrap_or(60) as usize;
     let moves = number("PULSAR_ZONE_MOVES").unwrap_or(1000);
-    let mut random = Random(number("PULSAR_ZONE_SEED").unwrap_or(0x5EED_0F20_11E5));
+    let mut random = Random::seeded("PULSAR_ZONE_SEED", 0x5EED_0F20_11E5);
     let mut land = Land::new(land_project(things));
     // Where each was last seen: one that is elsewhere now arrived there.
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();

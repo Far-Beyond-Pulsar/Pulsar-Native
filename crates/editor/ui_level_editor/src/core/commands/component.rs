@@ -21,6 +21,7 @@ pub(super) fn label(cmd: &SceneCommand) -> Option<&'static str> {
         SceneCommand::RemoveComponent { .. } => "LevelEditor.Undo.RemoveComponent",
         SceneCommand::SetComponentProperty { .. }
         | SceneCommand::SetComponentPropertyOnMany { .. }
+        | SceneCommand::SetComponentPropertiesOnMany { .. }
         | SceneCommand::RevertComponentProperty { .. }
         | SceneCommand::SetComponentEnabled { .. }
         | SceneCommand::ReorderComponent { .. }
@@ -44,6 +45,15 @@ pub(super) fn scope(cmd: &SceneCommand) -> Option<Vec<String>> {
         | SceneCommand::SetComponentParent { id, .. }
         | SceneCommand::SetComponentData { id, .. } => vec![id.clone()],
         SceneCommand::SetMovability { ids, .. } => ids.clone(),
+        SceneCommand::SetComponentPropertiesOnMany { edits } => {
+            let mut ids: Vec<String> = edits
+                .iter()
+                .flat_map(|edit| edit.targets.iter().map(|(id, _)| id.clone()))
+                .collect();
+            ids.sort();
+            ids.dedup();
+            ids
+        }
         SceneCommand::SetComponentPropertyOnMany { targets, .. }
         | SceneCommand::RevertComponentProperty { targets, .. } => {
             targets.iter().map(|(id, _)| id.clone()).collect()
@@ -65,6 +75,28 @@ pub(super) fn apply(
             prop_name,
             value,
         } => set_component_property(state, &id, &class_name, component_index, &prop_name, value),
+        SceneCommand::SetComponentPropertiesOnMany { edits } => {
+            let mut changed = Vec::new();
+            for edit in edits {
+                changed.extend(
+                    set_component_property_on_many(
+                        state,
+                        &edit.targets,
+                        &edit.class_name,
+                        &edit.prop_name,
+                        edit.value,
+                    )
+                    .affected_ids,
+                );
+            }
+            changed.sort();
+            changed.dedup();
+            if changed.is_empty() {
+                CommandResult::noop("No property changed")
+            } else {
+                CommandResult::ok(changed)
+            }
+        }
         SceneCommand::SetComponentPropertyOnMany {
             targets,
             class_name,

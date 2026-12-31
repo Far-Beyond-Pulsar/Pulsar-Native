@@ -662,6 +662,8 @@ pub struct PulsarApp {
     /// The entity the local player's view follows (possession sets it to the
     /// pawn); read by the camera selection.
     view_targets: crate::view_target::ViewTargets,
+    /// Told where the first window's free camera is, for the ticks.
+    free_view: crate::host_view::HostView,
     /// Mouse motion and key arrivals taken on the OS-side input thread; the
     /// tick drains the motion where it reads input ([`crate::pointer`]).
     pointer: Arc<crate::pointer::PointerSampler>,
@@ -718,6 +720,7 @@ impl PulsarApp {
         let events = tick_loop.events.clone();
         let possession = tick_loop.possession_gate();
         let view_targets = tick_loop.view_targets();
+        let free_view = tick_loop.free_view();
         let control = tick_loop.control();
         let primary_window = initial_windows.first().map(|(handle, _)| *handle);
         let pacer = crate::frame_pacer::FramePacer::new();
@@ -741,6 +744,7 @@ impl PulsarApp {
             events,
             possession,
             view_targets,
+            free_view,
             pointer,
             late_look: pulsar_content::SimulationSettings::default().late_look,
             project_hdr: false,
@@ -1639,6 +1643,8 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     && self.control.input_mode() == InputMode::Game
                     && !self.control.input_locked();
                 let time_scale = self.control.time_scale();
+                // A spectator sees through the free camera.
+                let spectating = self.control.is_spectating();
                 // The first window, or any once that is closed.
                 let tells_picture = self
                     .primary_window
@@ -1686,6 +1692,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                             view,
                             look.as_ref(),
                         );
+                        let camera = camera.filter(|_| !spectating);
                         if look.is_some() {
                             crate::latency::look_shown(pointer.take_unshown_motion());
                         }
@@ -1746,15 +1753,28 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
         // A menu suspends it too.
         let suspended = self.control.input_mode() == InputMode::Ui
             || (self.control.input_locked() && !self.control.is_ejected())
-            || (self.possession.is_possessed()
+            || (!self.control.is_spectating()
+                && self.possession.is_possessed()
                 && view_target_drives_camera(
                     &self.scene_store.read_traced(),
                     self.view_targets.local(),
                 ));
         let work = GpuWork::new(self.gpu.loss(), &self.scene_store);
-        for gw in self.windows.values_mut() {
+        let spectator = self.control.take_spectator_start();
+        for (handle, gw) in &mut self.windows {
+            if let Some(start) = spectator {
+                gw.freecam.start_spectating(start);
+            }
             gw.freecam.set_suspended(suspended);
             gw.freecam.fly(dt, &gw.renderer);
+            if self.primary_window == Some(*handle) {
+                let pushed = self
+                    .bridge
+                    .camera(*handle)
+                    .filter(|_| !self.control.is_spectating());
+                let camera = pushed.unwrap_or_else(|| gw.freecam.to_render_camera());
+                self.free_view.set(camera.pose());
+            }
             // A surface that could not be made on the way back to the
             // foreground: a redraw would only spin without it.
             if gw.surface.is_none() && now >= gw.next_redraw {

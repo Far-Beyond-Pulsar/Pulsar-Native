@@ -815,3 +815,103 @@ impl Replica {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fetch(peer: PeerId, size: u64, purpose: Purpose) -> Fetch {
+        Fetch {
+            peer,
+            record: Record {
+                size,
+                ..Record::default()
+            },
+            purpose,
+            staged: PathBuf::new(),
+            chunks: Vec::new(),
+            total: 0,
+            missing: VecDeque::new(),
+            asked: HashMap::new(),
+            list_asked: None,
+            left: 0,
+            done: 0,
+            body: None,
+            out: None,
+        }
+    }
+
+    /// In the order they are asked for.
+    fn queued(transfers: &Transfers) -> Vec<&str> {
+        let queued = transfers.queued.iter();
+        queued.map(|(_, _, path)| path.as_str()).collect()
+    }
+
+    /// One file of each peer waits, one comes in and one has arrived.
+    fn of_two_peers() -> Transfers {
+        let mut transfers = Transfers::default();
+        for peer in [1, 2] {
+            for (name, size) in [("waits", 10), ("comes", 20)] {
+                let path = format!("{name} {peer}");
+                transfers.insert(path, fetch(peer, size + u64::from(peer), Purpose::Live));
+            }
+            let comes = format!("comes {peer}");
+            transfers
+                .queued
+                .remove(&(true, 20 + u64::from(peer), comes.clone()));
+            transfers.active.insert(comes);
+            let landed = fetch(peer, 30, Purpose::Live);
+            transfers.landed.push((format!("landed {peer}"), landed));
+        }
+        transfers
+    }
+
+    #[test]
+    fn nothing_more_is_brought_from_a_peer_who_left() {
+        let mut transfers = of_two_peers();
+        assert_eq!(transfers.current(), Some("comes 1"));
+        transfers.forget_peer(1);
+        for name in ["waits", "comes", "landed"] {
+            assert!(transfers.record(&format!("{name} 1")).is_none(), "{name}");
+            assert!(transfers.record(&format!("{name} 2")).is_some(), "{name}");
+        }
+        assert_eq!(queued(&transfers), ["waits 2"]);
+        assert_eq!(transfers.current(), Some("comes 2"));
+        assert_eq!(transfers.landed.len(), 1);
+    }
+
+    #[test]
+    fn a_file_that_is_cancelled_is_neither_asked_for_nor_put_to_use() {
+        let mut transfers = of_two_peers();
+        for name in ["waits 1", "comes 1", "landed 1"] {
+            transfers.cancel(name);
+            assert!(transfers.record(name).is_none(), "{name}");
+        }
+        assert_eq!(queued(&transfers), ["waits 2"]);
+        assert_eq!(transfers.current(), Some("comes 2"));
+        assert_eq!(transfers.landed.len(), 1);
+        // A newer version of a file takes the place of the one before.
+        transfers.insert("waits 2".into(), fetch(2, 5, Purpose::Live));
+        assert_eq!(transfers.queued.len(), 1);
+        assert_eq!(transfers.record("waits 2").unwrap().size, 5);
+    }
+
+    #[test]
+    fn what_somebody_waits_for_comes_first_then_what_is_small() {
+        let mut transfers = Transfers::default();
+        for (path, size) in [("large", 30), ("small", 10), ("middle", 20)] {
+            transfers.insert(path.into(), fetch(1, size, Purpose::Live));
+        }
+        assert_eq!(queued(&transfers), ["small", "middle", "large"]);
+        transfers.prioritize("large".into());
+        assert_eq!(queued(&transfers), ["large", "small", "middle"]);
+        transfers.cancel("large");
+        assert_eq!(queued(&transfers), ["small", "middle"]);
+        // Also of the version that is announced next.
+        transfers.insert("large".into(), fetch(1, 40, Purpose::Live));
+        assert_eq!(queued(&transfers), ["large", "small", "middle"]);
+        // What is only looked at is no version of the project's.
+        transfers.insert("seen".into(), fetch(1, 1, Purpose::Preview));
+        assert!(transfers.record("seen").is_none());
+    }
+}

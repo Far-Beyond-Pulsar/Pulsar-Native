@@ -35,7 +35,7 @@ on:
 permissions:
   contents: read
 
-# jactionlint ignore=missing-timeout,pipeline-without-pipefail,shellcheck,superfluous-actions
+# arbitre ignore=missing-timeout,pipeline-without-pipefail,shellcheck,superfluous-actions
 jobs:
   gate:
     name: version gate

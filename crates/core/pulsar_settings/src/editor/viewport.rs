@@ -30,9 +30,45 @@ pub fn register(cfg: &'static ConfigManager) {
                 })),
         )
         .setting(
+            "camera_look_sensitivity",
+            SchemaEntry::new("How far the view turns as you move the mouse with the right button held: 1 is the usual amount", 1.0_f64)
+                .label("Look Sensitivity")
+                .page("Viewport")
+                .field_type(FieldType::NumberInput {
+                    min: Some(0.1),
+                    max: Some(5.0),
+                    step: Some(0.1),
+                })
+                .validator(Validator::float_range(0.1, 5.0)),
+        )
+        .setting(
+            "camera_near_clip",
+            SchemaEntry::new("The nearest distance the free camera draws, in metres. Raise it if far surfaces flicker", 0.1_f64)
+                .label("Near Clip")
+                .page("Viewport")
+                .field_type(FieldType::NumberInput {
+                    min: Some(0.01),
+                    max: Some(100.0),
+                    step: Some(0.1),
+                })
+                .validator(Validator::float_range(0.01, 100.0)),
+        )
+        .setting(
+            "camera_far_clip",
+            SchemaEntry::new("The farthest distance the free camera draws, in metres", 10000.0_f64)
+                .label("Far Clip")
+                .page("Viewport")
+                .field_type(FieldType::NumberInput {
+                    min: Some(100.0),
+                    max: Some(1000000.0),
+                    step: Some(100.0),
+                })
+                .validator(Validator::float_range(100.0, 1000000.0)),
+        )
+        .setting(
             "gizmo_space",
             SchemaEntry::new(
-                "The axes the move and rotate handles follow: the selected object's, or the world's (X in the level editor)",
+                "The axes the move and rotate handles follow: the selected object's, the world's or its parent's (X in the level editor)",
                 "local",
             )
             .label("Gizmo Orientation")
@@ -41,20 +77,38 @@ pub fn register(cfg: &'static ConfigManager) {
                 options: vec![
                     DropdownOption::new("Local", "local"),
                     DropdownOption::new("World", "world"),
+                    DropdownOption::new("Parent", "parent"),
+                ],
+            }),
+        )
+        .setting(
+            "gizmo_pivot",
+            SchemaEntry::new(
+                "Where the handles stand when several objects are selected",
+                "average",
+            )
+            .label("Gizmo Pivot")
+            .page("Viewport")
+            .field_type(FieldType::Dropdown {
+                options: vec![
+                    DropdownOption::new("Average", "average"),
+                    DropdownOption::new("Bounds centre", "bounds"),
+                    DropdownOption::new("Active object", "active"),
+                    DropdownOption::new("Individual pivots", "individual"),
                 ],
             }),
         )
         .setting(
             "location_snap",
-            SchemaEntry::new("Translation snap increment", 1.0_f64)
+            SchemaEntry::new("Translation snap increment. 0 turns snapping off", 1.0_f64)
                 .label("Location Snap")
                 .page("Viewport")
                 .field_type(FieldType::NumberInput {
-                    min: Some(0.01),
+                    min: Some(0.0),
                     max: Some(1000.0),
                     step: Some(0.1),
                 })
-                .validator(Validator::float_range(0.01, 1000.0)),
+                .validator(Validator::float_range(0.0, 1000.0)),
         )
         .setting(
             "snap_typed_values",
@@ -68,27 +122,27 @@ pub fn register(cfg: &'static ConfigManager) {
         )
         .setting(
             "rotation_snap",
-            SchemaEntry::new("Rotation snap increment in degrees", 15.0_f64)
+            SchemaEntry::new("Rotation snap increment in degrees. 0 turns snapping off", 15.0_f64)
                 .label("Rotation Snap")
                 .page("Viewport")
                 .field_type(FieldType::NumberInput {
-                    min: Some(0.1),
+                    min: Some(0.0),
                     max: Some(360.0),
                     step: Some(1.0),
                 })
-                .validator(Validator::float_range(0.1, 360.0)),
+                .validator(Validator::float_range(0.0, 360.0)),
         )
         .setting(
             "scale_snap",
-            SchemaEntry::new("Scale snap increment", 0.1_f64)
+            SchemaEntry::new("Scale snap increment. 0 turns snapping off", 0.1_f64)
                 .label("Scale Snap")
                 .page("Viewport")
                 .field_type(FieldType::NumberInput {
-                    min: Some(0.01),
+                    min: Some(0.0),
                     max: Some(10.0),
                     step: Some(0.01),
                 })
-                .validator(Validator::float_range(0.01, 10.0)),
+                .validator(Validator::float_range(0.0, 10.0)),
         )
         .setting(
             "max_fps",

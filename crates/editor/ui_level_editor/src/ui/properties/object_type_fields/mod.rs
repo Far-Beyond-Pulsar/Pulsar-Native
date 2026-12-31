@@ -4,6 +4,7 @@
 //!
 //! | Module               | Responsibility                                              |
 //! |----------------------|-------------------------------------------------------------|
+//! | [`conflicts`]        | Overrides that no longer fit their class.                   |
 //! | [`icon_picker`]      | Object-level icon-asset picker (stored as a plain prop).   |
 //! | [`property_renderer`]| Per-component property rows from the reflection registry. |
 //!
@@ -34,8 +35,10 @@ use ui_common::{AssetPicker, PropertyStateManager};
 use crate::state::LevelEditorState;
 
 mod apply_class;
+pub(crate) mod conflicts;
 mod icon_picker;
-pub(crate) mod property_renderer;
+mod mixed;
+pub(super) mod property_renderer;
 
 /// Cached property metadata + default instance for a single component class.
 /// Populated lazily on first encounter and reused across frames to avoid the
@@ -165,7 +168,7 @@ pub struct ObjectTypeFieldsSection {
 
     // ── Class instances ──────────────────────────────────────────────
     /// The variables of the selected instance's class, read off the UI thread.
-    class_variables: Option<(ClassVariablesKey, Vec<pulsar_class::ClassVariable>)>,
+    class_variables: Option<(ClassVariablesKey, pulsar_class::ClassVariables)>,
     /// What the last read of them was asked for.
     class_variables_asked: Option<ClassVariablesKey>,
     /// The project's classes, for an instance that was never built.
@@ -182,8 +185,12 @@ pub struct ObjectTypeFieldsSection {
     /// Per card, whether each property differs from its default, found out when
     /// its row is first drawn and kept until the card's values or defaults change.
     pub(super) changed_values: HashMap<(String, usize), Vec<Option<bool>>>,
+    /// Which rows differ across a selection edited as one.
+    pub(super) mixed: mixed::MixedValues,
+    /// The fields that last drew a held value: `((class, card), property)`.
+    pub(super) showing_held: std::collections::HashSet<((String, usize), usize)>,
     /// The class variables card data, when this object is a class root.
-    pub(super) class_view: Option<crate::scene_edit::classes::ClassInstanceView>,
+    pub(crate) class_view: Option<crate::scene_edit::classes::ClassInstanceView>,
     /// Re-read `slot_defaults` / `class_view` on the next render.
     pub(super) class_cache_dirty: bool,
     /// `classes::class_defs_generation()` the class caches were read at.
@@ -294,11 +301,31 @@ impl ObjectTypeFieldsSection {
             slot_defaults: HashMap::new(),
             card_defaults: HashMap::new(),
             changed_values: HashMap::new(),
+            mixed: Default::default(),
+            showing_held: Default::default(),
             class_view: None,
             class_cache_dirty: true,
             class_defs_generation: 0,
             class_view_revision: 0,
         }
+    }
+
+    /// How many fields drew a held value in place of the object's.
+    #[cfg(test)]
+    pub(crate) fn held_fields(&self) -> usize {
+        self.showing_held.len()
+    }
+
+    /// The text the card of `class_name` shows for its string property `name`.
+    #[cfg(test)]
+    pub(crate) fn shown_text(&self, class_name: &str, name: &str) -> Option<String> {
+        let entry = self.property_metadata_cache.get(class_name)?;
+        let index = entry.properties.iter().position(|p| p.name == name)?;
+        let (_, values) = self
+            .world_value_cache
+            .iter()
+            .find(|((class, _), _)| class == class_name)?;
+        values.get(index)?.downcast_ref::<String>().cloned()
     }
 
     /// Invalidate ALL per-card state -- next render rebinds and re-pulls
@@ -406,7 +433,6 @@ impl ObjectTypeFieldsSection {
         };
         match &self.class_variables {
             Some((held, variables)) if held.is_of(&key) => {
-                let variables = variables.clone();
                 let world = self.scene_db.read_traced();
                 self.class_view =
                     classes::built_instance_view(&world.world, &self.object_id, variables);
@@ -442,7 +468,7 @@ impl ObjectTypeFieldsSection {
         self.class_variables_asked = Some(key.clone());
         self.class_variables_task = Some(cx.in_task(
             TaskDescription::new("Read a class's variables", "classes", TaskDuration::Short),
-            move |_| definition.variables(),
+            move |_| definition.class_variables(),
             move |this: &mut Self, variables, cx| {
                 this.class_variables_task = None;
                 let changed = this
@@ -652,14 +678,18 @@ impl ObjectTypeFieldsSection {
                 let Some(class) = pulsar_world_registry::value_engine_class(&card.0, value) else {
                     return;
                 };
-                if let Some(check) = pulsar_world_registry::component_warning_check(&card.0) {
-                    let note = property_renderer::card_note(&card.0, check(class.as_any()));
-                    if self
-                        .inspector
-                        .set_card_note(&format!("{}#{}", card.0, card.1), note)
-                    {
-                        cx.notify();
-                    }
+                let warning = property_renderer::warning_about(&card.0, class);
+                let warning = property_renderer::with_link_problems(
+                    warning,
+                    &self.scene_db.read_traced().world,
+                    &self.object_id,
+                    &card.0,
+                    card.1,
+                );
+                let note = property_renderer::card_note(&card.0, warning);
+                let key = format!("{}#{}", card.0, card.1);
+                if self.inspector.set_card_note(&key, note) {
+                    cx.notify();
                 }
                 if let Some(watch) = pulsar_world_registry::component_status_watch(&card.0) {
                     let key = format!("{}#{}", card.0, card.1);

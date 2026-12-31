@@ -1,9 +1,15 @@
 use anyhow::Result;
+use opentelemetry::trace::TracerProvider as _;
 use opentelemetry::{global, KeyValue};
 use opentelemetry_otlp::WithExportConfig;
-use opentelemetry_sdk::{trace::SdkTracerProvider, Resource};
+use opentelemetry_sdk::{
+    trace::{SdkTracer, SdkTracerProvider},
+    Resource,
+};
 use parking_lot::Mutex; // cannot poison: a panic while holding the slot never wedges shutdown
 use std::sync::OnceLock;
+use tracing::Subscriber;
+use tracing_subscriber::{filter::filter_fn, registry::LookupSpan, Layer};
 
 use crate::config::Config;
 
@@ -13,8 +19,25 @@ fn tracer_provider_slot() -> &'static Mutex<Option<SdkTracerProvider>> {
     TRACER_PROVIDER.get_or_init(|| Mutex::new(None))
 }
 
-/// Initialize OpenTelemetry tracing with OTLP exporter
-pub fn init_telemetry(config: &Config) -> Result<()> {
+/// The layer that hands the relay's spans to `tracer`. Only spans: the log
+/// lines inside them name peers' addresses, which must not leave the server.
+pub fn layer<S>(tracer: SdkTracer) -> impl Layer<S>
+where
+    S: Subscriber + for<'a> LookupSpan<'a>,
+{
+    tracing_opentelemetry::layer()
+        .with_tracer(tracer)
+        .with_location(false)
+        .with_threads(false)
+        .with_filter(filter_fn(|metadata| {
+            metadata.is_span() && metadata.target().starts_with("pulsar_relay")
+        }))
+}
+
+/// Initialize the OTLP exporter. Returns the tracer to hand to [`layer`], or
+/// `None` without an endpoint.
+pub fn init_telemetry(config: &Config) -> Result<Option<SdkTracer>> {
+    let mut tracer = None;
     if let Some(otlp_endpoint) = &config.otlp_endpoint {
         tracing::debug!(
             endpoint = %otlp_endpoint,
@@ -38,6 +61,7 @@ pub fn init_telemetry(config: &Config) -> Result<()> {
             .build();
 
         global::set_tracer_provider(provider.clone());
+        tracer = Some(provider.tracer("pulsar-relay"));
         *tracer_provider_slot().lock() = Some(provider);
 
         tracing::debug!("OpenTelemetry initialized successfully");
@@ -45,7 +69,7 @@ pub fn init_telemetry(config: &Config) -> Result<()> {
         tracing::debug!("OpenTelemetry disabled (no OTLP endpoint configured)");
     }
 
-    Ok(())
+    Ok(tracer)
 }
 
 /// Shutdown telemetry gracefully

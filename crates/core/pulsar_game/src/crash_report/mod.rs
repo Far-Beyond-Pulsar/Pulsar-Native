@@ -18,7 +18,6 @@
 //! report), and one without a window, as tests are. [`FOLDER`] changes that.
 
 mod panics;
-mod private;
 pub(crate) mod run_log;
 mod text;
 
@@ -30,12 +29,14 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use editor_task_queue::{ThreadRole, ThreadSpec};
+#[cfg(feature = "client")]
+use engine_backend::services::device_loss::OUT_OF_GPU_MEMORY;
 use engine_fs::disk_budget::{self, Budget};
+use engine_fs::private_paths::Private;
 use pulsar_content::ContentRoot;
 use pulsar_settings::project::crash_reports::CrashReports;
 
 use crate::standalone::{self, LaunchOptions};
-use private::Private;
 use text::{About, Ending};
 
 /// Names a folder to write the log and reports in, whatever kind of run it is
@@ -237,7 +238,9 @@ fn begin_as(name: String, settings: CrashReports) {
     tracing::info!(
         game = run.name,
         version = VERSION.get().copied().unwrap_or("unknown"),
-        build = program.as_ref().map_or("unknown", text::build_of),
+        build = program
+            .as_ref()
+            .map_or("unknown", pulsar_crash::Module::build_name),
         engine = ENGINE.get().copied().unwrap_or("unknown"),
         system = pulsar_crash::system_name(),
         "This run"
@@ -285,6 +288,11 @@ pub(crate) fn watch_tick<R>(quit: impl FnOnce(), tick: impl FnOnce() -> R) -> R 
 
 /// Write the report, and have the player told.
 fn report(ending: &Ending) {
+    // What ran out and what helps say more than that there is a report.
+    #[cfg(feature = "client")]
+    if ending.what.contains(OUT_OF_GPU_MEMORY) {
+        cannot_draw(OUT_OF_GPU_MEMORY);
+    }
     let Some(run) = current().filter(|run| run.settings.write_reports) else {
         return;
     };
@@ -298,6 +306,7 @@ fn report(ending: &Ending) {
         _ => format!("crash_{}_{}.txt", run.file, number + 1),
     };
     let when = chrono::Local::now().format("%Y-%m-%d %H:%M:%S %:z");
+    let gpu = engine_fs::crash_reports::gpu();
     let program = pulsar_crash::program();
     let about = About {
         name: &run.name,
@@ -307,8 +316,9 @@ fn report(ending: &Ending) {
         when: &when.to_string(),
         ran_for: run.started.elapsed(),
         send_to: &run.settings.send_to,
+        gpu: gpu.as_ref(),
     };
-    let private = Private::of_this_player();
+    let private = Private::of_this_user();
     let path = folder.join(&file);
     let write = |log: &(String, String)| {
         let text = private.without_in(&text::report(&about, ending, log));
@@ -339,11 +349,13 @@ fn report(ending: &Ending) {
 
 /// The game is about to end because there is no graphics card it can draw with:
 /// tell the player `why`, whatever the project's settings say of crashes, since
-/// they see nothing else.
+/// they see nothing else. Told once.
 #[cfg(feature = "client")]
 pub(crate) fn cannot_draw(why: &str) {
     if let Some(run) = current().filter(|run| run.tell) {
-        TOLD_WHY.store(true, Ordering::Release);
+        if TOLD_WHY.swap(true, Ordering::AcqRel) {
+            return;
+        }
         tell_player(&[TELL_NO_GPU.as_ref(), run.name.as_ref(), why.as_ref()]);
     }
 }
@@ -400,6 +412,9 @@ pub(crate) fn told_player() -> bool {
 
 #[cfg(feature = "client")]
 fn no_gpu(name: &str, why: &str) -> String {
+    if why == OUT_OF_GPU_MEMORY {
+        return format!("{name} stopped working. {why}");
+    }
     let advice = engine_backend::services::render_runtimes::no_gpu_advice();
     format!("{name} cannot draw with this computer's graphics card. {advice}\n\nReason: {why}")
 }
@@ -413,4 +428,18 @@ fn question(name: &str, send_to: &str) -> String {
         "{name} stopped working.\n\nA crash report was saved on this computer. \
          Nothing was sent.\n\n{send}Open its folder now?"
     )
+}
+
+#[cfg(all(test, feature = "client"))]
+mod tests {
+    use super::{no_gpu, OUT_OF_GPU_MEMORY};
+
+    #[test]
+    fn a_full_graphics_card_is_not_said_to_be_unusable() {
+        let told = no_gpu("Pond", OUT_OF_GPU_MEMORY);
+        assert!(told.starts_with("Pond stopped working. The graphics card ran out of memory."));
+        assert!(!told.contains("cannot draw"));
+        let told = no_gpu("Pond", "no card");
+        assert!(told.contains("cannot draw") && told.ends_with("Reason: no card"));
+    }
 }

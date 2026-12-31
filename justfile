@@ -257,7 +257,9 @@ clippy-all:
 # std::fs is in architecture/std-fs-allowed.txt. Then the plugin gate: how plugins
 # use each other, with architecture/plugin-access-allowed.txt. Then the SDK gate:
 # a game has every file its crates embed. Then the design gate: editor panels follow
-# the design system, with architecture/design-allowed.txt. All are tools/repo_check.
+# the design system, with architecture/design-allowed.txt. Then the shader row gate: a
+# shader's buffer structs have the layout of their Rust ones, with
+# architecture/shader-rows.txt. All are tools/repo_check.
 arch *args:
     cargo repo-check arch {{args}}
 
@@ -275,10 +277,10 @@ fmt:
 fmt-check:
     cargo repo-check fmt
 
-# Lint GitHub Actions workflows, actions and Dependabot config with jactionlint.
-# Requires jactionlint and shellcheck on PATH; shellcheck checks `run:` scripts.
-jactionlint:
-    jactionlint
+# Lint GitHub Actions workflows, actions and Dependabot config with arbitre.
+# Requires arbitre and shellcheck on PATH; shellcheck checks `run:` scripts.
+arbitre:
+    arbitre
 
 # ── Codegen drift guard (#652) ────────────────────────────────────────────────
 # Fast always-on probe: generated blueprint actors compiled against the

@@ -28,7 +28,7 @@ system packages (written for Ubuntu 24.04).
 | `just build` | build `pulsar_engine` |
 | `just test` | this repository's tests, as CI runs them; `just test-all` adds the submodules' |
 | `just clippy` | lint this repository's crates, as CI does; `just clippy-all` adds the submodules' |
-| `just arch` | layer gate: core and editor depend on no plugin or tool and name no kind beyond `architecture/kind-names.txt`; file access; plugins use each other only through contracts they require, and never by name in a frame (`docs/public/docs/engine-dev/foundations/plugin-system.md`, "Using another plugin"); a game has every file its crates embed (`Cargo.toml`, `sdk-files`); editor panels follow the design system (`.claude/commands/design-system.md`) |
+| `just arch` | layer gate: core and editor depend on no plugin or tool and name no kind beyond `architecture/kind-names.txt`; file access; plugins use each other only through contracts they require, and never by name in a frame (`docs/public/docs/engine-dev/foundations/plugin-system.md`, "Using another plugin"); a game has every file its crates embed (`Cargo.toml`, `sdk-files`); editor panels follow the design system (`.claude/commands/design-system.md`); shaders read buffers as Rust lays them out (`architecture/shader-rows.txt`) |
 | `just check-submodule-pins` | every submodule is pinned to a commit on its upstream main |
 | `just fmt-check` | check formatting in Pulsar-Native's own crates, excluding submodules |
 | `just fmt` | apply the same formatting changes |
@@ -121,6 +121,6 @@ gain in. The rules, the limits and how to fix each are in
   context belongs in commits and pull requests. A TODO is
   `TODO(#NNNN): what and why`;
 - no `println!` in libraries (use `tracing`); no `Result<_, String>` in
-  public APIs (use `pulsar_error`);
+  public APIs (use a `thiserror` type or `anyhow`);
 - no bare `.unwrap()` in non-test code: use `?` or `expect("why this cannot fail")`;
 - prefer `foo.rs` plus `foo/` over `foo/mod.rs` for new modules.

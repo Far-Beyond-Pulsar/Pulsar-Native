@@ -7,6 +7,7 @@
 //! level/<n>/about             how many objects play spawned, where it was seen from, the layers
 //!                             play set
 //! level/<n>/object/<id>       ObjectState
+//! level/<n>/log/...            the entries of components' logs ([`blocks`])
 //! level/<n>/gone/<id>         an object of the level that is gone
 //! level/<n>/script/<id>       SavedState
 //! level/<n>/sublevel/<id>     the level a display showed
@@ -34,6 +35,7 @@
 //! ([`run`]). The tick loop's side is `tick::saves::keep`.
 
 mod away;
+pub(super) mod blocks;
 mod packed;
 mod zone;
 
@@ -48,6 +50,7 @@ use pulsar_content::ContentRoot;
 use pulsar_world_store::{Batch, Store, StoreError};
 use serde::{Deserialize, Serialize};
 
+use blocks::{read_block, Blocks, Logs};
 use packed::{damaged, hash_of, parse, plain, Encode};
 pub(crate) use packed::{pack, unpack};
 use zone::{went_key, went_when};
@@ -64,8 +67,10 @@ use crate::zones::moves::{Kept, MovesCut};
 use crate::zones::Zone;
 
 /// The version of the keys and values. 2: a layer that was unloaded is an object,
-/// not a word.
-const FORMAT_VERSION: u32 = 2;
+/// not a word. 3: the entries of logs are values of their own.
+const FORMAT_VERSION: u32 = 3;
+/// The version of a world that has no such entries: an older game reads it.
+const FORMAT_WITHOUT_LOGS: u32 = 2;
 
 const SESSION: &str = "session";
 #[derive(Debug, thiserror::Error)]
@@ -211,6 +216,8 @@ pub(crate) struct Keeper {
     /// The hash of every value of the levels, and of the players seen since the
     /// server started, as they are in the store once `pending` is.
     written: BTreeMap<String, u128>,
+    /// The same of components' logs.
+    logs: Logs,
     /// The levels left, as they were last written.
     left: Vec<Arc<SaveData>>,
     /// What the store does not have yet.
@@ -245,6 +252,7 @@ impl Keeper {
             store,
             session: Session::default(),
             written: BTreeMap::new(),
+            logs: Logs::new(),
             left: Vec::new(),
             pending: Batch::default(),
             level: Capture::default(),
@@ -284,18 +292,25 @@ impl Keeper {
         let prefix = format!("level/{number}/");
         let mut save = SaveData::default();
         let mut damaged = None;
+        let mut blocks = Blocks::new();
         let written = &mut self.written;
         self.store.scan(&prefix, &mut |key, value| {
-            let read = read_value(&mut save, &key[prefix.len()..], &value);
+            let short = &key[prefix.len()..];
+            let read = match short.strip_prefix("log/") {
+                Some(block) => read_block(&mut blocks, block, &value).map(|()| None),
+                None => read_value(&mut save, short, &value).map(Some),
+            };
             match read {
-                Ok(hash) => {
-                    written.insert(key.to_owned(), hash);
-                }
+                Ok(hash) => written.extend(hash.map(|hash| (key.to_owned(), hash))),
                 Err(error) => damaged = Some(error),
             }
         })?;
         save.level = level.to_owned();
-        damaged.map_or(Ok(save), Err)
+        if let Some(error) = damaged {
+            return Err(error);
+        }
+        self.fill_logs(number, &mut save, blocks)?;
+        Ok(save)
     }
 
     /// `level` begins. `anew`: whatever is known of it is over.
@@ -321,6 +336,7 @@ impl Keeper {
         };
         self.session.levels.retain(|_, other| *other != number);
         self.left.retain(|left| !same_level(&left.level, level));
+        self.logs.retain(|(of, _), _| *of != number);
         for prefix in [format!("level/{number}/"), format!("player/{number}/")] {
             self.written.retain(|key, _| !key.starts_with(&prefix));
             (self.pending.values).retain(|key, _| !key.starts_with(&prefix));
@@ -337,7 +353,10 @@ impl Keeper {
         self.hear(cut.news);
         let file = self.level_file(&cut.content, &level, cut.source)?;
         self.write_played(&level, file)?;
-        self.session.format = FORMAT_VERSION;
+        self.session.format = match self.logs.is_empty() {
+            true => FORMAT_WITHOUT_LOGS,
+            false => FORMAT_VERSION,
+        };
         self.session.played = cut.info;
         let session = self.session.clone();
         self.put(SESSION.to_owned(), &session)?;
@@ -378,9 +397,10 @@ impl Keeper {
             self.write_level(number, &save, &[""])?;
         } else {
             let gone = self.unwritten.left.iter().chain(&same);
-            let gone: Vec<String> = gone.map(|id| format!("{prefix}object/{id}")).collect();
-            for key in gone {
-                self.remove(key);
+            let gone: Vec<String> = gone.cloned().collect();
+            for id in gone {
+                self.remove(format!("{prefix}object/{id}"));
+                self.forget_logs(number, &id);
             }
             // These are all there; the others are the ones that changed.
             self.write_level(number, &save, &["gone/", "script/"])?;
@@ -411,7 +431,7 @@ impl Keeper {
         if let Some((_, file)) = self.file.as_ref().filter(|(name, _)| name == level) {
             return Ok(file.clone());
         }
-        let (_, file) = read_level(content, level, source)
+        let file = read_level(content, level, source)
             .map_err(|error| KeepError::Level(format!("its level could not be read: {error}")))?;
         self.file = Some((level.to_owned(), file.clone()));
         Ok(file)
@@ -478,6 +498,7 @@ impl Keeper {
         write(self, format!("{prefix}about"), &about)?;
         for (id, object) in &save.objects {
             write(self, format!("{prefix}object/{id}"), object)?;
+            self.write_logs(number, id, object)?;
         }
         for id in &save.destroyed {
             write(self, format!("{prefix}gone/{id}"), &true)?;
@@ -491,7 +512,11 @@ impl Keeper {
         for (identity, player) in &save.players {
             write(self, player_key(number, identity), player)?;
         }
+        let objects = format!("{prefix}object/");
         for key in stale {
+            if let Some(id) = key.strip_prefix(&objects) {
+                self.forget_logs(number, id);
+            }
             self.remove(key);
         }
         Ok(())
@@ -551,6 +576,12 @@ impl Keeper {
             None => self.store.get(key),
         }
     }
+}
+
+/// The value `value` of `key`, as it was before it was packed.
+#[cfg(test)]
+pub(super) fn plain_bytes(key: &str, value: &[u8]) -> Vec<u8> {
+    plain(key, value).unwrap().into_owned()
 }
 
 fn player_key(number: u32, identity: &str) -> String {

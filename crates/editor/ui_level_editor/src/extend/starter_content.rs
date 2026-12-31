@@ -541,6 +541,12 @@ mod tests {
     /// Serves `body` once per connection on a loopback port, slowly when
     /// `slow` (so a cancel can land mid-download).
     fn serve(body: Vec<u8>, slow: bool) -> String {
+        serve_cutting(body, slow, 0)
+    }
+
+    /// [`serve`], dropping the first `cuts` connections half way through.
+    fn serve_cutting(body: Vec<u8>, slow: bool, cuts: usize) -> String {
+        let mut left_to_cut = cuts;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/pack.bin", listener.local_addr().unwrap());
         editor_task_queue::spawn_named(
@@ -553,6 +559,8 @@ mod tests {
                 for stream in listener.incoming() {
                     let Ok(mut stream) = stream else { continue };
                     let body = body.clone();
+                    let cut = left_to_cut > 0;
+                    left_to_cut = left_to_cut.saturating_sub(1);
                     editor_task_queue::spawn_named(
                         editor_task_queue::ThreadSpec::new(
                             "ui level editor: serve",
@@ -567,7 +575,13 @@ mod tests {
                         body.len()
                     );
                             let _ = stream.write_all(head.as_bytes());
-                            for chunk in body.chunks(64 << 10) {
+                            // The length above promised all of it.
+                            let sent = if cut {
+                                &body[..body.len() / 2]
+                            } else {
+                                &body[..]
+                            };
+                            for chunk in sent.chunks(64 << 10) {
                                 if stream.write_all(chunk).is_err() {
                                     return;
                                 }
@@ -686,6 +700,24 @@ mod tests {
             Err(InstallError::Failed(_))
         ));
         assert!(matches!(job.phase(), Phase::Failed(_)));
+    }
+
+    #[test]
+    fn a_download_cut_off_part_way_installs_nothing_and_can_be_tried_again() {
+        let body = vec![5u8; 300_000];
+        let url = leak(serve_cutting(body.clone(), false, 1));
+        let pack = pack(url, leak(sha256_hex(&body)), 1 << 20);
+        let root = tempfile::tempdir().unwrap();
+
+        let job = InstallJob::new();
+        assert!(matches!(
+            run(&pack, root.path(), &job),
+            Err(InstallError::Failed(_))
+        ));
+        assert!(matches!(job.phase(), Phase::Failed(_)));
+        assert!(!root.path().join("assets").exists());
+
+        run(&pack, root.path(), &InstallJob::new()).unwrap();
     }
 
     #[test]

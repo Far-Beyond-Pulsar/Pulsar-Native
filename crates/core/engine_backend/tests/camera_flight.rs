@@ -151,6 +151,7 @@ fn a_flight_measures_its_path_and_puts_the_viewport_back() {
         assert!((height - (2.0 + step as f64)).abs() < 1e-6, "{heights:?}");
     }
     assert!(report.frames.iter().all(|f| f.interval_ms > 0.0));
+    assert!(report.frames.iter().all(|f| f.render_scale > 0.0));
     let kept: Vec<usize> = report.captures.iter().map(|c| c.frame).collect();
     assert_eq!(kept, [2, 5]);
     assert!(report.captures.iter().all(|c| c.settled));

@@ -220,10 +220,8 @@ pub(super) fn record(
     let is_known = missing.is_empty() || found.is_some();
 
     let file = part_of(before.level, objects, Value::Object(components));
-    let (now, streams) = extent(&file, &from_files);
-    let (then, _) = extent(&before.unit, &from_files);
-    let near = then.grown(settings.cell_size * MOVED_AT_MOST);
-    if !streams || !(from_anywhere || near.has(now)) {
+    let (is_near, streams) = is_near(&file, &before.unit, &from_files, settings);
+    if !streams || !(from_anywhere || is_near) {
         return Leaving::Stays;
     }
     if !is_known && !from_anywhere {
@@ -234,6 +232,39 @@ pub(super) fn record(
         trees,
         is_unasked: from_anywhere,
     })
+}
+
+/// [`record`] from anywhere, and whether the unit is too far from where the
+/// level has it to leave with its cell.
+pub(super) fn as_left(
+    world: &World,
+    here: &[Vec<(&SceneObject, Entity)>],
+    before: Before,
+    settings: StreamingSettings,
+) -> (Leaving, bool) {
+    let unit = before.unit.clone();
+    let left = record(world, here, before, settings, true);
+    let is_far = match &left {
+        Leaving::As(now) if !now.file.objects.is_empty() => {
+            !is_near(&now.file, &unit, &reach_assets(), settings).0
+        }
+        _ => false,
+    };
+    (left, is_far)
+}
+
+/// Whether `now` is about where the unit is that the level has as `then`, and
+/// whether all of it streams.
+fn is_near(
+    now: &SceneFile,
+    then: &SceneFile,
+    from_files: &HashMap<&str, ReachAssets>,
+    settings: StreamingSettings,
+) -> (bool, bool) {
+    let (now, streams) = extent(now, from_files);
+    let (then, _) = extent(then, from_files);
+    let near = then.grown(settings.cell_size * MOVED_AT_MOST);
+    (near.has(now), streams)
 }
 
 /// Whether how far the component `instance` goes is read from files.
