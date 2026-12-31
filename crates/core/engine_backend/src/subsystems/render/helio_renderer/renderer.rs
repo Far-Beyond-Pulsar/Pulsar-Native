@@ -2158,6 +2158,25 @@ impl HelioRenderer {
             // The drag writes existing transforms only (shared writes), so it
             // runs beside the frame instead of holding the scene exclusively.
             let store = self.scene_store.read_traced();
+            // A move resting on surfaces: what is under it, past what it
+            // drags. Never waits for the disk.
+            let probe = inner
+                .interaction
+                .surface_probe(&store.world, ray_origin, ray_direction)
+                .map(|(origin, direction, dragged)| {
+                    let query = inner.interaction.placement_query_without(
+                        &store.world,
+                        origin,
+                        direction,
+                        &|entity| dragged.contains(&entity),
+                    );
+                    (origin, direction, query)
+                });
+            let hit = probe.and_then(|(origin, direction, query)| {
+                let distance = self.placement_rays.distance(query)?;
+                Some(origin + direction.normalize_or_zero().as_dvec3() * f64::from(distance))
+            });
+            inner.interaction.set_surface_hit(hit);
             inner
                 .interaction
                 .update_drag(&store.world, ray_origin, ray_direction);

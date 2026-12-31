@@ -12,6 +12,15 @@ The script uses GitHub's official Models API to analyze commit messages and gene
 - Focuses on user-facing changes
 - Outputs clean markdown for GitHub releases
 
+### Required sections
+
+Every set of generated notes has **Known Incompatibilities** and **Migration Steps**. The model is told to
+base them on the commits, so put anything an upgrade breaks, or asks of the user, in the commit body on a
+line that starts with `BREAKING CHANGE:`, `Migration:`, `Incompatible:` or `Known issue:`. If the model
+leaves a section out, the script adds it and says that it was not assessed.
+
+The tests run with `python -m unittest discover -s .github/scripts`.
+
 ### Authentication
 
 The script requires a Personal Access Token (PAT) with GitHub Copilot access. Set up:
