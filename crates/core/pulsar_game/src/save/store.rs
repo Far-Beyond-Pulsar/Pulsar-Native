@@ -350,6 +350,9 @@ fn header(bytes: &[u8]) -> Result<Header, SaveError> {
     if version > FORMAT_VERSION {
         return Err(SaveError::Newer(version));
     }
+    if version == 0 {
+        return Err(SaveError::Damaged("it has no version".into()));
+    }
     let info = u32::from_le_bytes(fixed[12..16].try_into().expect("4 bytes")) as usize;
     if info > MAX_INFO {
         return Err(SaveError::Damaged("its description is too long".into()));
@@ -389,7 +392,8 @@ fn decode(bytes: &[u8]) -> Result<(SlotInfo, SaveData), SaveError> {
     let damaged = |what: String| SaveError::Damaged(what);
     let header = header(bytes)?;
     let rest = &bytes[HEADER..];
-    if rest.len() as u64 != header.info as u64 + header.body {
+    // Any number may stand there in a damaged file.
+    if (header.info as u64).checked_add(header.body) != Some(rest.len() as u64) {
         return Err(damaged("it is cut short".into()));
     }
     let (info, body) = rest.split_at(header.info);
@@ -499,6 +503,64 @@ mod tests {
         bytes[8..12].copy_from_slice(&(FORMAT_VERSION + 1).to_le_bytes());
         std::fs::write(&file, bytes).unwrap();
         assert!(matches!(store.read("s"), Err(SaveError::Newer(_))));
+    }
+
+    /// Each field of the header, wrong by itself: the save before it is loaded,
+    /// and nothing of the file is taken for a length to allocate.
+    #[test]
+    fn each_field_of_a_save_is_checked() {
+        let (_dir, store) = store();
+        store.write(&info("s", 1), &data("one")).unwrap();
+        store.write(&info("s", 2), &data("two")).unwrap();
+        let file = store.dir().join("s.save");
+        let good = std::fs::read(&file).unwrap();
+        let with = |at: usize, bytes: &[u8]| {
+            let mut broken = good.clone();
+            broken[at..at + bytes.len()].copy_from_slice(bytes);
+            broken
+        };
+        // A body whose checksum is right, but that is no save.
+        let sealed = |json: &[u8], length: u64| {
+            let mut body = length.to_le_bytes().to_vec();
+            body.extend(zstd::bulk::compress(json, 3).unwrap());
+            let about = serde_json::to_vec(&info("s", 2)).unwrap();
+            let mut bytes = good[..12].to_vec();
+            bytes.extend((about.len() as u32).to_le_bytes());
+            bytes.extend((body.len() as u64).to_le_bytes());
+            bytes.extend(checksum(&about, &body).to_le_bytes());
+            bytes.extend(about);
+            bytes.extend(body);
+            bytes
+        };
+        let other_schema = br#"{"level": 7}"#;
+        let cases = [
+            ("the mark", with(0, b"X")),
+            ("no version", with(8, &0u32.to_le_bytes())),
+            ("a long description", with(12, &u32::MAX.to_le_bytes())),
+            ("a short description", with(12, &1u32.to_le_bytes())),
+            ("a long body", with(16, &u64::MAX.to_le_bytes())),
+            ("a short body", with(16, &1u64.to_le_bytes())),
+            ("the checksum", with(24, &[0; 16])),
+            ("more after it", [good.as_slice(), b"x"].concat()),
+            ("no JSON", sealed(b"level", 5)),
+            (
+                "other fields",
+                sealed(other_schema, other_schema.len() as u64),
+            ),
+            ("a body that says it is huge", sealed(b"{}", u64::MAX)),
+            ("a body that says it is small", sealed(b"{}", 1)),
+        ];
+        for (what, broken) in cases {
+            std::fs::write(&file, broken).unwrap();
+            assert!(
+                matches!(read_file(&file), Err(SaveError::Damaged(_))),
+                "{what}: {:?}",
+                read_file(&file).map(|_| ())
+            );
+            assert_eq!(store.read("s").unwrap().1, data("one"), "{what}");
+        }
+        std::fs::write(&file, sealed(b"{}", 2)).unwrap();
+        assert!(read_file(&file).is_ok(), "the cases above are sealed right");
     }
 
     #[test]

@@ -189,7 +189,8 @@ pub mod scene {
     /// `attach_class(world, cube, "StaticMeshComponent",
     /// &[("mesh_asset", "\"meshes/primitives/SM_Cube.fbx\"")])`).
     /// Refused when no enabled plugin registers the class or a property does
-    /// not take its value; the instance is removed again then.
+    /// not take its value; the instance is removed again then, with those that
+    /// came because it requires them.
     pub fn attach_class(
         world: &mut pulsar_scenedb::World,
         owner: pulsar_scenedb::Entity,
@@ -203,7 +204,7 @@ pub mod scene {
             .count() as u32;
         // Placed as the editor's Add Component places it: the classes it
         // requires come with it.
-        let instance = pulsar_world_registry::place_component(
+        let placed = pulsar_world_registry::instances::place_with_required(
             world,
             owner,
             pulsar_world_registry::pulsar_scene_model::NewInstance::new(class_name),
@@ -220,11 +221,11 @@ pub mod scene {
                     .map_err(|error| error.to_string())
                 });
             if let Err(error) = set {
-                world.despawn(instance);
+                pulsar_world_registry::instances::unplace(world, &placed);
                 return Err(error);
             }
         }
-        Ok(instance)
+        Ok(placed[0])
     }
 
     /// Whether `owner` has an enabled component of the class `class_name`.
