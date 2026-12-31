@@ -9110,6 +9110,7 @@ dependencies = [
  "sprites_api",
  "sprites_plugin",
  "tempfile",
+ "tint_example_plugin",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "tracing-subscriber",
@@ -20408,6 +20409,43 @@ checksum = "7e689342a48d2ea927c87ea50cabf8594854bf940e9310208848d680d668ed85"
 dependencies = [
  "num-conv",
  "time-core",
+]
+
+[[package]]
+name = "tint_example_api"
+version = "0.1.0"
+dependencies = [
+ "pulsar_world_registry",
+]
+
+[[package]]
+name = "tint_example_plugin"
+version = "0.1.0"
+dependencies = [
+ "default_pipelines_plugin",
+ "engine_backend",
+ "engine_class_derive",
+ "engine_state",
+ "glam 0.33.12",
+ "helio",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "parking_lot",
+ "plugin_editor_api",
+ "pollster 0.4.0",
+ "pulsar_plugins",
+ "pulsar_reflection",
+ "pulsar_scene_model",
+ "pulsar_world_registry",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tint_example_api",
+ "tracing",
+ "ui_level_editor",
+ "wgpu",
 ]
 
 [[package]]

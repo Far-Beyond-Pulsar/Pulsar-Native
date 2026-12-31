@@ -218,11 +218,14 @@ struct Project {
 
 impl Project {
     fn over(dir: tempfile::TempDir) -> Self {
+        let no_content = crate::CONTENT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // What a test before this one left there.
+        pulsar_content::set_current(None);
         Self {
             dir,
-            _no_content: crate::CONTENT_TEST_LOCK
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            _no_content: no_content,
         }
     }
 

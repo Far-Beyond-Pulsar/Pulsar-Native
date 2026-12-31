@@ -388,6 +388,7 @@ fn prepare(
         let cooked = open_cooked(content, &level).filter(|(_, cells)| is_usable(cells));
         if let Some((mut prepared, cells)) = cooked {
             prepared.read_classes();
+            prepared.validate().map_err(|e| e.to_string())?;
             let settings = serde_json::json!({ "world_settings": prepared.world_settings() });
             let settings = settings.to_string();
             return Ok(Prepared {
