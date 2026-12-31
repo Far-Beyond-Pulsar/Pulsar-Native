@@ -19,6 +19,7 @@
 // The tests write files of their own.
 #![cfg_attr(test, expect(clippy::disallowed_methods))]
 
+pub mod alpha;
 pub mod driver;
 pub mod job;
 pub mod progress;

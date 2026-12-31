@@ -58,7 +58,9 @@ fn serve(far: Option<Ipv4Addr>) -> Server {
     let started = Instant::now();
     let ends = (receiver, hear);
     let delivery = Delivery::new(host, settings, world, ends, shown.clone(), started);
-    std::thread::spawn(move || delivery.run(|| {}));
+    let spec = editor_task_queue::ThreadSpec::new("test server", editor_task_queue::ThreadRole::Io)
+        .owner("pulsar_game");
+    editor_task_queue::spawn_thread(spec, move || delivery.run(|| {})).expect("a thread");
     Server {
         address,
         shown,
