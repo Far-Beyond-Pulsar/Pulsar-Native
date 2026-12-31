@@ -449,11 +449,17 @@ mod tests {
         offsets: [f32; 3],
     }
 
-    /// A field type with no serializer.
+    /// A variant with a value has no serializer.
+    #[derive(Clone, pulsar_reflection::Reflectable)]
+    enum Order {
+        Any,
+        Given(#[expect(dead_code)] u32),
+    }
+
     #[derive(Clone, pulsar_reflection::Reflectable)]
     struct Partly {
         stiffness: f32,
-        order: Vec<u32>,
+        order: Order,
     }
 
     #[test]
@@ -464,7 +470,7 @@ mod tests {
             entity,
             Partly {
                 stiffness: 1.0,
-                order: Default::default(),
+                order: Order::Given(1),
             },
         );
         let target = ComponentRef {

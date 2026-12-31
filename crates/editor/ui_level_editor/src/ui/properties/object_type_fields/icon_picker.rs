@@ -28,6 +28,9 @@ impl ObjectTypeFieldsSection {
 
     /// Persists an icon asset path into the object's prop map.
     pub(super) fn write_object_icon_path(&self, path: String) {
+        if self.state_arc.write().scene.refuses_edits() {
+            return;
+        }
         let mut world = self.scene_db.write_traced();
         let Some(mut obj) = crate::scene_edit::objects::get_object(&world.world, &self.object_id)
         else {

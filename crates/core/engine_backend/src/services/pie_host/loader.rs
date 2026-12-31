@@ -136,7 +136,8 @@ fn load_error_text(os_message: &str, absent: &[String], stale: &[MissingSymbols]
     out
 }
 
-/// Connects the game library to this process, before any of its code runs.
+/// Connects the game library to this process, before any of its code but the
+/// version it reports ([`check_abi_version`]) runs.
 ///
 /// The library is a second copy of the engine's crates working on the
 /// editor's GPU device and world. It shares this process's parking lot, so a

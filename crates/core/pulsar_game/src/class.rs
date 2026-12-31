@@ -28,17 +28,25 @@
 //! Methods Blueprints and scripts can call go in a `#[pulsar::methods]` block
 //! with `#[reflect_method]`, as on any component.
 //!
+//! A method that panics stops that one instance: it is not called again in the
+//! session, the other objects go on, and the host is given a script problem that
+//! names the class and the method. What the method had changed stays.
+//!
 //! Limit: [`Class::end_play`] runs when the class's component is still there
 //! (disabled, or the session ending). An object that is despawned takes its
 //! component with it, so nothing is left to call.
 
+use std::collections::HashSet;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
 use pulsar_component_lifecycle::ActorCx;
+use pulsar_events::ScriptProblem;
 use pulsar_scenedb::{Component, Entity, World};
 use pulsar_world_registry::pulsar_scene_model::{attachments, camera_cuts};
 
 use crate::view_target::{ViewBlend, ViewTargets, LOCAL_PLAYER};
 
-pub use pulsar_class::code::{classes, export, CodeClass};
+pub use pulsar_class::code::{check, classes, export, CodeClass};
 pub use pulsar_macros::class;
 pub use pulsar_scenedb::component_methods as methods;
 
@@ -124,47 +132,90 @@ impl Cx<'_, '_> {
     }
 }
 
+/// The instances of this session whose code panicked, and what to tell of it.
+#[derive(Default)]
+pub(crate) struct ClassFaults {
+    stopped: HashSet<Entity>,
+    problems: Vec<ScriptProblem>,
+}
+
+impl ClassFaults {
+    pub(crate) fn take_problems(&mut self) -> Vec<ScriptProblem> {
+        std::mem::take(&mut self.problems)
+    }
+}
+
 /// Run `call` on the `T` of `instance` with the world free for it to use: the
-/// value is taken out of its row and put back afterwards.
+/// value is taken out of its row and put back afterwards, whether or not the
+/// call panicked.
 fn with_instance<T: Class>(
     world: &mut World,
     lifecycle: &mut ActorCx<'_>,
     instance: Entity,
+    function: &str,
     call: impl FnOnce(&mut T, &mut Cx),
 ) {
     let entity = lifecycle.entity;
+    let faults = lifecycle.session.resource::<ClassFaults>();
+    if faults.is_some_and(|faults| faults.stopped.contains(&instance)) {
+        return;
+    }
     let Some(mut row) = world.get_mut::<T>(instance) else {
         return;
     };
     let mut object = std::mem::take(&mut *row);
     drop(row);
-    call(
-        &mut object,
-        &mut Cx {
-            world,
-            entity,
-            lifecycle,
-        },
-    );
+    let called = catch_unwind(AssertUnwindSafe(|| {
+        call(
+            &mut object,
+            &mut Cx {
+                world: &mut *world,
+                entity,
+                lifecycle: &mut *lifecycle,
+            },
+        )
+    }));
     // Gone if the class removed itself during the call.
     if let Some(mut row) = world.get_mut::<T>(instance) {
         *row = object;
+    }
+    if let Err(payload) = called {
+        let path = std::any::type_name::<T>();
+        let class = path.rsplit("::").next().unwrap_or(path);
+        let message = editor_task_queue::panic_message(&*payload);
+        editor_task_queue::report_survived_panic(&format!(
+            "{class}::{function} panicked, and that instance was stopped: {message}"
+        ));
+        let faults = lifecycle.session.get_or_insert_with(ClassFaults::default);
+        faults.stopped.insert(instance);
+        faults.problems.push(ScriptProblem {
+            class: Some(class.to_string()),
+            function: Some(function.to_string()),
+            message: format!("panicked, and this instance was stopped: {message}"),
+            ..Default::default()
+        });
     }
 }
 
 #[doc(hidden)]
 pub fn begin_play<T: Class>(world: &mut World, cx: &mut ActorCx<'_>, instance: Entity) {
-    with_instance::<T>(world, cx, instance, |object, cx| object.begin_play(cx));
+    with_instance::<T>(world, cx, instance, "begin_play", |object, cx| {
+        object.begin_play(cx)
+    });
 }
 
 #[doc(hidden)]
 pub fn tick<T: Class>(world: &mut World, cx: &mut ActorCx<'_>, instance: Entity, delta: f32) {
-    with_instance::<T>(world, cx, instance, |object, cx| object.tick(cx, delta));
+    with_instance::<T>(world, cx, instance, "tick", |object, cx| {
+        object.tick(cx, delta)
+    });
 }
 
 #[doc(hidden)]
 pub fn end_play<T: Class>(world: &mut World, cx: &mut ActorCx<'_>) {
     if let Some(instance) = cx.instance {
-        with_instance::<T>(world, cx, instance, |object, cx| object.end_play(cx));
+        with_instance::<T>(world, cx, instance, "end_play", |object, cx| {
+            object.end_play(cx)
+        });
     }
 }

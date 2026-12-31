@@ -81,8 +81,8 @@ pub use native::{
     NativeRegistration, NativeRegistry, Origin, PolyNative, PolyProvider,
 };
 pub use types::{
-    ComponentAddressing, ComponentProvider, Obj, Outcome, ProvidedComponent, ScriptKey,
-    ScriptValue, Type, TypeRegistry, ValueOpsRegistration,
+    ComponentAddressing, ComponentProvider, Obj, Outcome, PlainValueRegistration,
+    ProvidedComponent, ScriptKey, ScriptValue, Type, TypeRegistry, ValueOpsRegistration,
 };
 pub use value::{MapKey, Object, Value};
 

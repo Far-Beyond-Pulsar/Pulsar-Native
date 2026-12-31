@@ -195,6 +195,9 @@ fn wait(mut command: Command, limit: Option<Duration>) -> Result<Ran> {
             break status.code();
         }
         if limit.is_some_and(|limit| started.elapsed() > limit) {
+            // What the case started holds its pipes open: the lock script's renderer outlives the
+            // script, and reading to the end would then wait for it.
+            kill_tree(child.id());
             let _ = child.kill();
             let _ = child.wait();
             break None;
@@ -216,6 +219,44 @@ fn wait(mut command: Command, limit: Option<Duration>) -> Result<Ran> {
         seconds: (ended - began).as_secs_f64(),
         log,
     })
+}
+
+/// Ends every process started by `root`, and by those, before `root` itself is killed. They stay in
+/// this process's group, so Ctrl-C still reaches them.
+#[cfg(unix)]
+fn kill_tree(root: u32) {
+    let Ok(listed) = Command::new("ps").args(["-A", "-o", "pid=,ppid="]).output() else {
+        return;
+    };
+    let pairs: Vec<(u32, u32)> = String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace().map(|word| word.parse().ok());
+            Some((words.next()??, words.next()??))
+        })
+        .collect();
+    let mut found = vec![root];
+    let mut next = 0;
+    while next < found.len() {
+        let parent = found[next];
+        next += 1;
+        found.extend(pairs.iter().filter(|(_, p)| *p == parent).map(|(c, _)| *c));
+    }
+    if found.len() > 1 {
+        let _ = Command::new("kill")
+            .arg("-KILL")
+            .args(found[1..].iter().map(u32::to_string))
+            .status();
+    }
+}
+
+#[cfg(windows)]
+fn kill_tree(root: u32) {
+    let _ = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &root.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 /// Copies the folder `from` to `to` (replacing it).
@@ -280,4 +321,36 @@ pub fn lock_shell() -> PathBuf {
         }
     }
     PathBuf::from("bash")
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_timed_out_run_ends_what_it_started_too() {
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", "sleep 30 & echo $!; wait"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let started = Instant::now();
+        let ran = wait(command, Some(Duration::from_secs(1))).unwrap();
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "waited for the grandchild"
+        );
+        assert_eq!(ran.code, None);
+        let grandchild = ran.log.trim();
+        // Gone, or dead and not yet collected by the process that adopted it.
+        let state = Command::new("ps")
+            .args(["-o", "stat=", "-p", grandchild])
+            .output()
+            .unwrap();
+        let state = String::from_utf8_lossy(&state.stdout).trim().to_owned();
+        assert!(
+            state.is_empty() || state.starts_with('Z'),
+            "still running: {state}"
+        );
+    }
 }

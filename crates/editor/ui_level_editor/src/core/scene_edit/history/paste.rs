@@ -122,6 +122,18 @@ impl SceneHistorySnapshot {
             objects.extend(pulsar_class::world::generated_children(world, root));
             held.carry_into(world, &objects);
         }
+        let copied: Vec<objects::Copied> = self
+            .objects
+            .iter()
+            .filter_map(|object| {
+                Some(objects::Copied {
+                    id: object.id.clone(),
+                    name: object.name.clone(),
+                    copy: ids.get(&object.id)?.clone(),
+                })
+            })
+            .collect();
+        objects::relink_copies(world, &copied);
         engine_backend::scene::frames::sync_spaces(world);
         outcome
     }

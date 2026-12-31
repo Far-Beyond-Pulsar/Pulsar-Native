@@ -100,6 +100,98 @@ inventory::submit! {
     }
 }
 
+inventory::submit! {
+    WorldComponentRegistration {
+        origin: env!("CARGO_PKG_NAME"),
+        class_name: "TestNeedsBroken",
+        component_type: pulsar_scenedb::component_id::<TestComponent>,
+        default_value: test_default,
+        decode: test_decode,
+        clone_value: test_clone,
+        value_as_engine_class: |_| None,
+        value_as_engine_class_mut: |_| None,
+        register_erased: pulsar_scenedb::register_component::<TestComponent>,
+        remove: test_remove,
+        get_as_engine_class: test_get,
+        get_as_engine_class_mut: test_get_mut,
+        property_written: test_property_written,
+        properties: crate::PropertyAccess::NONE,
+        carry_over: None,
+        requires: &["TestFine", "TestBroken"],
+        presentation: Presentation::Component,
+        schema: &crate::Schema::NONE,
+    }
+}
+
+inventory::submit! {
+    WorldComponentRegistration {
+        origin: env!("CARGO_PKG_NAME"),
+        class_name: "TestFine",
+        component_type: pulsar_scenedb::component_id::<TestComponent>,
+        default_value: test_default,
+        decode: test_decode,
+        clone_value: test_clone,
+        value_as_engine_class: |_| None,
+        value_as_engine_class_mut: |_| None,
+        register_erased: pulsar_scenedb::register_component::<TestComponent>,
+        remove: test_remove,
+        get_as_engine_class: test_get,
+        get_as_engine_class_mut: test_get_mut,
+        property_written: test_property_written,
+        properties: crate::PropertyAccess::NONE,
+        carry_over: None,
+        requires: &[],
+        presentation: Presentation::Component,
+        schema: &crate::Schema::NONE,
+    }
+}
+
+inventory::submit! {
+    WorldComponentRegistration {
+        origin: env!("CARGO_PKG_NAME"),
+        class_name: "TestBroken",
+        component_type: pulsar_scenedb::component_id::<TestComponent>,
+        default_value: || Box::new(0_u8),
+        decode: test_decode,
+        clone_value: test_clone,
+        value_as_engine_class: |_| None,
+        value_as_engine_class_mut: |_| None,
+        register_erased: pulsar_scenedb::register_component::<TestComponent>,
+        remove: test_remove,
+        get_as_engine_class: test_get,
+        get_as_engine_class_mut: test_get_mut,
+        property_written: test_property_written,
+        properties: crate::PropertyAccess::NONE,
+        carry_over: None,
+        requires: &[],
+        presentation: Presentation::Component,
+        schema: &crate::Schema::NONE,
+    }
+}
+
+/// A class whose second requirement cannot be attached leaves nothing.
+#[test]
+fn a_component_that_cannot_be_placed_whole_is_not_placed() {
+    let mut world = World::new();
+    let owner = world.spawn();
+    let spec = |class: &str| pulsar_scene_model::NewInstance::new(class);
+    let place = |world: &mut World, class: &str| {
+        crate::place_component(world, owner, spec(class), crate::ComponentPayload::Default)
+    };
+    let own = place(&mut world, "TestComponent").unwrap();
+    assert!(place(&mut world, "TestNeedsBroken").is_err());
+    assert_eq!(
+        pulsar_scene_model::attachments::instances(&world, owner),
+        [own]
+    );
+    let left = world.query::<&TestComponent>().map(|(entity, _)| entity);
+    assert_eq!(
+        left.collect::<Vec<_>>(),
+        [own],
+        "no value without an object"
+    );
+}
+
 #[test]
 fn registered_test_component_is_discoverable() {
     assert!(registered_world_component_classes().any(|c| c == "TestComponent"));

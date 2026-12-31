@@ -22,6 +22,7 @@ use crate::utils::hex::HexLayout;
 use crate::utils::index::SceneIndex;
 use crate::utils::outline::{self, Expansion, Mode, Row};
 use crate::utils::query::Query;
+use crate::utils::usage::Usage;
 
 /// How long a changed value stays highlighted.
 const FLASH: Duration = Duration::from_millis(1500);
@@ -98,6 +99,7 @@ pub struct SceneInspectorView {
     pub(crate) refresh: Refresh,
 
     pub(crate) index: Option<Arc<SceneIndex>>,
+    pub(crate) usage: Usage,
     pub(crate) mode: Mode,
     pub(crate) search: Entity_<InputState>,
     pub(crate) query: Query,
@@ -189,6 +191,7 @@ impl SceneInspectorView {
             followed: None,
             refresh: Refresh::default(),
             index: None,
+            usage: Usage::default(),
             mode: Mode::default(),
             search,
             query: Query::default(),
@@ -235,6 +238,7 @@ impl SceneInspectorView {
     /// Forget everything read from the previous scene.
     pub(crate) fn reset_scene(&mut self, cx: &mut Context<Self>) {
         self.index = None;
+        self.usage = Usage::default();
         self.rows = Arc::default();
         self.expansion = Expansion::default();
         self.selected = None;

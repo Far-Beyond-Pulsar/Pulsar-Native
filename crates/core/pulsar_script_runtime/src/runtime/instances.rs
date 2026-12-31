@@ -154,10 +154,15 @@ impl ScriptRuntime {
         } else {
             Ok(())
         };
+        self.forget(object_id);
+        result
+    }
+
+    /// Remove the instance without running anything.
+    pub(crate) fn forget(&mut self, object_id: &str) {
         self.instances.shift_remove(object_id);
         self.order.retain(|id| id != object_id);
         self.pending_begin_play.retain(|id| id != object_id);
-        result
     }
 
     pub fn bind(

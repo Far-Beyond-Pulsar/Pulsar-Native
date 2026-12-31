@@ -4,8 +4,11 @@ One car to drive, among shapes made from the engine's own primitives: a ramp wit
 the right, grass, sand and ice to the left, a 25 % hill behind.
 
 ```
-cargo run --release -p pulsar_engine -- --project-path assets/examples/vehicle_yard
+just run-linked --project-path assets/examples/vehicle_yard
 ```
+
+`just run-linked` builds the editor with every plugin linked into it, so it needs
+[`just`](https://github.com/casey/just). A plain `cargo run` does not build the plugins.
 
 Press Play.
 

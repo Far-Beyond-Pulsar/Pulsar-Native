@@ -8,8 +8,11 @@ use std::time::Instant;
 use pulsar_settings::project::multiplayer as keys;
 
 use super::host::ZONE_IN_WORLD;
-use super::{stop_signal, ServerOptions, STATUS_EVERY};
-use crate::net::{setting, Gateway};
+use super::stop::stop_signal_and_lines;
+use super::{ServerOptions, STATUS_EVERY};
+use crate::net::door::Command;
+use crate::net::{setting, Gateway, RefusedPlayers};
+use crate::save::SaveStore;
 use crate::zones::world::WorldFile;
 use crate::zones::{Zone, ZoneMap};
 
@@ -144,6 +147,7 @@ impl ServerOptions {
             ("--port", self.port.is_some()),
             ("--max-players", self.max_players.is_some()),
             ("--password-file", self.password_file.is_some()),
+            ("--refused-players", self.refused_players.is_some()),
             ("--browsers", self.browsers),
             ("--certificate", self.certificate.is_some()),
         ];
@@ -172,13 +176,24 @@ impl ServerOptions {
     }
 }
 
+/// Whom a gateway does not let in.
+fn refused_players(options: &ServerOptions) -> Result<RefusedPlayers, String> {
+    let beside_the_saves = || {
+        let store = SaveStore::of_content(&pulsar_content::current()?);
+        Some(store.dir().join(crate::net::REFUSED_FILE))
+    };
+    let file = options.refused_players.clone().or_else(beside_the_saves);
+    file.map_or_else(|| Ok(RefusedPlayers::default()), RefusedPlayers::open)
+}
+
 /// Be the gateway `number` of the world on `ground` until told to stop.
 pub(super) fn run_gateway(
     options: &ServerOptions,
     ground: &Ground,
     number: u8,
 ) -> Result<(), String> {
-    let stop = stop_signal(options.stdin);
+    let (stop, lines) = stop_signal_and_lines(options.stdin);
+    let refused = refused_players(options)?;
     let port = options.port.unwrap_or_else(|| setting(keys::PORT) as u16);
     let password = options.password()?;
     let secret = options.zone_secret()?;
@@ -186,11 +201,11 @@ pub(super) fn run_gateway(
     let (password, most) = (password.as_deref(), options.max_players);
     let gateway = match ground {
         Ground::Stays(map) => {
-            Gateway::open(number, map, &secret, address, password, most).map(Some)
+            Gateway::open(number, map, &secret, address, password, most, refused).map(Some)
         }
         Ground::Changes(file) => {
             let director = (file.director.as_str(), secret.as_str());
-            Gateway::open_directed(number, director, address, password, most, &stop)
+            Gateway::open_directed(number, director, address, password, most, refused, &stop)
         }
     };
     let Some(mut gateway) = gateway.map_err(|error| error.to_string())? else {
@@ -204,6 +219,10 @@ pub(super) fn run_gateway(
     while !stop.load(Ordering::Relaxed) {
         if !gateway.step() {
             return Err("The network thread ended".to_owned());
+        }
+        for line in lines.try_iter() {
+            let said = Command::read(&line).and_then(|command| gateway.obey(command));
+            super::answer(&line, said);
         }
         if Instant::now() >= status {
             let now = gateway.status();

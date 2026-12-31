@@ -105,17 +105,54 @@ pub fn attach_component(
 /// requirement the class may not attach ([`crate::required_class`]) is
 /// skipped and logged; an optional one whose plugin is absent is skipped.
 /// Loading saved records never places: a saved object has its instances
-/// already ([`attach_records`]).
+/// already ([`attach_records`]). When one of them cannot be attached, none is:
+/// the object is as it was.
 pub fn place_component(
     world: &mut World,
     owner: Entity,
     spec: NewInstance,
     payload: ComponentPayload,
 ) -> Result<Entity, AttachError> {
+    place_with_required(world, owner, spec, payload).map(|placed| placed[0])
+}
+
+/// [`place_component`], for a caller that may have to take it back
+/// ([`unplace`]): the new instance, then those placed because it requires them.
+pub fn place_with_required(
+    world: &mut World,
+    owner: Entity,
+    spec: NewInstance,
+    payload: ComponentPayload,
+) -> Result<Vec<Entity>, AttachError> {
+    let mut placed = Vec::new();
+    match place_into(world, owner, spec, payload, &mut placed) {
+        Ok(()) => Ok(placed),
+        Err(error) => {
+            unplace(world, &placed);
+            Err(error)
+        }
+    }
+}
+
+/// Take back what [`place_with_required`] placed.
+pub fn unplace(world: &mut World, placed: &[Entity]) {
+    for &instance in placed.iter().rev() {
+        attachments::detach(world, instance);
+    }
+}
+
+fn place_into(
+    world: &mut World,
+    owner: Entity,
+    spec: NewInstance,
+    payload: ComponentPayload,
+    placed: &mut Vec<Entity>,
+) -> Result<(), AttachError> {
     let class = spec.class_name.clone();
     let instance = attach_component(world, owner, spec, payload)?;
+    placed.push(instance);
     let Some(registration) = crate::find(&class) else {
-        return Ok(instance);
+        return Ok(());
     };
     let parent = attachments::meta(world, instance).map(|meta| meta.id);
     for required in registration.requires {
@@ -137,9 +174,9 @@ pub fn place_component(
         }
         let mut member = NewInstance::new(*required);
         member.parent = parent;
-        place_component(world, owner, member, ComponentPayload::Default)?;
+        place_into(world, owner, member, ComponentPayload::Default, placed)?;
     }
-    Ok(instance)
+    Ok(())
 }
 
 /// Attach typed `value` to `owner` as a new instance of its class `T`.
@@ -684,6 +721,12 @@ fn spec_of(record: &ComponentRecord, split: &SplitRecord, index: Option<usize>) 
         class_slot: split.class_slot.clone(),
         index,
     }
+}
+
+/// The instance id that a record's data names; `None` when it gets a new one
+/// as it is attached.
+pub fn record_id(data: &Value) -> Option<ComponentInstanceId> {
+    data.get(INSTANCE_ID_KEY)?.as_str()?.parse().ok()
 }
 
 /// Whether a record's data decodes, without a world: `Err` for a registered

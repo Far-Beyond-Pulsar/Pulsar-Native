@@ -9,7 +9,7 @@ cd "$(git rev-parse --show-toplevel)"
 paths=$(git config -f .gitmodules --get-regexp '\.path$' | cut -d ' ' -f 2)
 if [ "${1:-}" = --untested ]; then
   paths=$(for path in $paths; do
-    if [[ "$path" == plugins/vendor/* ]] && ! grep -qsE 'cargo (nextest|test)' "$path"/.github/workflows/*.yml; then
+    if [[ "$path" == plugins/vendor/* ]] && ! grep -qsE 'cargo (nextest|test)|plugin-ci\.yml' "$path"/.github/workflows/*.yml; then
       echo "$path"
     fi
   done)

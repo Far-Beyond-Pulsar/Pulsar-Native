@@ -17,12 +17,16 @@ pub const CONSTRUCT: &str = "construct";
 pub const BEGIN_PLAY: &str = "begin_play";
 pub const TICK: &str = "tick";
 pub const END_PLAY: &str = "end_play";
+/// Runs on an instance that was away, in place of `begin_play`
+/// (`crate::away`).
+pub const ON_RETURN: &str = "on_return";
 
 pub(crate) struct Entries {
     pub(crate) construct: Option<FuncId>,
     pub(crate) begin_play: Option<FuncId>,
     pub(crate) tick: Option<FuncId>,
     pub(crate) end_play: Option<FuncId>,
+    pub(crate) on_return: Option<FuncId>,
 }
 
 pub(crate) struct Class {
@@ -69,6 +73,11 @@ impl Class {
             begin_play: entry(BEGIN_PLAY, &[], "fn begin_play()")?,
             tick: entry(TICK, &[Type::Float], "fn tick(delta_time: float)")?,
             end_play: entry(END_PLAY, &[], "fn end_play()")?,
+            on_return: entry(
+                ON_RETURN,
+                &[Type::Float],
+                "fn on_return(away_seconds: float)",
+            )?,
         };
         Ok(Self { program, entries })
     }

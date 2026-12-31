@@ -16,6 +16,7 @@ use pulsar_settings::project::{SceneryDistance, Watch};
 use super::pace::Who;
 use super::{Incoming, STREAMING_BUDGET};
 use crate::save::sublevels;
+use crate::scripting::driver::StreamedScripts;
 use crate::tick::TickLoop;
 use crate::view_target::ViewTargets;
 
@@ -216,11 +217,10 @@ impl TickLoop {
         let mut streaming = LevelStreaming::new(cells);
         // Before the surroundings come in, which are not to bring in more.
         follow_scenery_distance(&mut streaming);
-        // Who shares a world, or keeps it on disk as it is played, knows its
-        // changed objects by the ones that are in it.
-        if self.net.is_none() && !self.saves.keeps_world() {
-            streaming.let_changed_leave();
-        }
+        // What players share is kept in the world one by one
+        // (`Self::keep_from_streaming`), and a kept world asks for what is out.
+        streaming.let_changed_leave();
+        streaming.leave_with_scripts(StreamedScripts::new(self.scripts.clone()));
         let scripts = self.scripts.clone();
         streaming.ask_what_is_held(move |world| {
             let driver = scripts.as_ref().map(|driver| driver.lock());

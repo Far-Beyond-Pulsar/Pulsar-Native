@@ -43,7 +43,7 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::any::TypeId;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 #[cfg(not(target_arch = "wasm32"))]
 use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
@@ -343,8 +343,8 @@ impl NativeLibraries {
     }
 
     /// Load the current build of library `id` from its original path and
-    /// swap its natives. If the new build fails to load, the old natives
-    /// stay registered.
+    /// swap its natives. If the new build fails to load, or one of its
+    /// names is taken, the old natives stay registered.
     pub fn reload(
         &mut self,
         id: LibraryId,
@@ -357,8 +357,7 @@ impl NativeLibraries {
             .source
             .clone();
         let natives = self.open(&source, id)?;
-        registry.remove_origin(Origin::Library(id));
-        let names = Self::install(registry, natives)?;
+        let names = Self::replace(registry, id, natives)?;
         self.loaded.get_mut(&id).expect("checked above").natives = names;
         Ok(())
     }
@@ -386,15 +385,46 @@ impl NativeLibraries {
         registry: &mut NativeRegistry,
         natives: Vec<NativeFn>,
     ) -> Result<Vec<String>, LibraryError> {
-        if let Some(dup) = natives.iter().find(|n| registry.get(&n.name).is_some()) {
-            return Err(DuplicateNative(dup.name.clone()).into());
-        }
+        Self::check_names(registry, &natives, None)?;
         let mut names = Vec::with_capacity(natives.len());
         for native in natives {
             names.push(native.name.clone());
             registry.register(native)?;
         }
         Ok(names)
+    }
+
+    /// Put `natives` in the place of library `id`'s. The old ones are only
+    /// removed once every new name is known to be free.
+    fn replace(
+        registry: &mut NativeRegistry,
+        id: LibraryId,
+        natives: Vec<NativeFn>,
+    ) -> Result<Vec<String>, LibraryError> {
+        Self::check_names(registry, &natives, Some(Origin::Library(id)))?;
+        registry.remove_origin(Origin::Library(id));
+        Self::install(registry, natives)
+    }
+
+    /// Fail on a name that `natives` uses twice, or that the registry holds
+    /// for anything but `replacing`.
+    fn check_names(
+        registry: &NativeRegistry,
+        natives: &[NativeFn],
+        replacing: Option<Origin>,
+    ) -> Result<(), DuplicateNative> {
+        let mut seen = HashSet::new();
+        let taken = natives.iter().find(|n| {
+            let held = registry.poly(&n.name).is_some()
+                || registry
+                    .get(&n.name)
+                    .is_some_and(|old| Some(old.origin) != replacing);
+            held || !seen.insert(n.name.as_str())
+        });
+        match taken {
+            Some(dup) => Err(DuplicateNative(dup.name.clone())),
+            None => Ok(()),
+        }
     }
 
     /// Map a shadow copy of `path` and collect its natives.
@@ -485,5 +515,40 @@ impl NativeLibraries {
         Err(LibraryError::Unsupported {
             path: path.to_owned(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn native(name: &str, origin: Origin) -> NativeFn {
+        let mut native = NativeFn::builder(name).build(|| 0i64);
+        native.origin = origin;
+        native
+    }
+
+    #[test]
+    fn a_reload_that_clashes_keeps_the_old_natives() {
+        let id = LibraryId(1);
+        let own = Origin::Library(id);
+        let mut registry = NativeRegistry::new();
+        registry
+            .register(native("other::taken", Origin::Library(LibraryId(2))))
+            .unwrap();
+        NativeLibraries::install(&mut registry, vec![native("game::old", own)]).unwrap();
+
+        for clash in [["game::new", "other::taken"], ["game::new", "game::new"]] {
+            let new = clash.iter().map(|name| native(name, own)).collect();
+            let err = NativeLibraries::replace(&mut registry, id, new).unwrap_err();
+            assert!(matches!(err, LibraryError::Duplicate(_)), "{err}");
+            assert!(registry.get("game::old").is_some(), "{clash:?}");
+            assert!(registry.get("game::new").is_none(), "{clash:?}");
+        }
+
+        // Its own names are free for the new build to take again.
+        let new = vec![native("game::old", own), native("game::new", own)];
+        NativeLibraries::replace(&mut registry, id, new).unwrap();
+        assert_eq!(registry.len(), 3);
     }
 }

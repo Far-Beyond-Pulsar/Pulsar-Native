@@ -36,6 +36,9 @@ use crate::{hash, paths};
 /// rebuilt (checkout) or refused (exported SDK).
 pub const INDEX_FORMAT: u32 = 5;
 
+/// Where a checkout says which version it is.
+pub(super) const ENGINE_MANIFEST: &str = "crates/core/engine/Cargo.toml";
+
 /// Features of the engine's crates that a build of a game may turn on, as
 /// Cargo takes them: what they need is part of the SDK.
 const GAME_FEATURES: [&str; 1] = ["pulsar_game/hot-reload"];
@@ -66,6 +69,10 @@ pub struct SdkIndex {
     /// The Rust version the engine pins (`rust-toolchain.toml`'s channel),
     /// which a game is built with too.
     pub toolchain: Option<String>,
+    /// The engine's version, and the commit an exported SDK was made from:
+    /// `0.3.3 (0123abcd...)`. For a game's log and crash reports.
+    #[serde(default)]
+    pub engine: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -208,6 +215,7 @@ impl SdkIndex {
         let lock = read(&root.join("Cargo.lock"))?;
         let toolchain = toolchain_channel(root)?;
         Ok(Self {
+            engine: engine_version(root)?,
             toolchain,
             files,
             format: INDEX_FORMAT,
@@ -227,6 +235,18 @@ impl SdkIndex {
             .get_key_value(package.workspace.as_deref()?)?;
         Some((dir.as_str(), workspace))
     }
+}
+
+/// The version in the engine's own manifest, which no game links.
+fn engine_version(root: &Path) -> Result<Option<String>, SdkError> {
+    let path = root.join(ENGINE_MANIFEST);
+    if !is_file(&path) {
+        return Ok(None);
+    }
+    let manifest: toml::Table =
+        toml::from_str(&read(&path)?).map_err(|e| format!("{}: {e}", path.display()))?;
+    let version = manifest.get("package").and_then(|p| p.get("version"));
+    Ok(version.and_then(toml::Value::as_str).map(str::to_owned))
 }
 
 /// The channel the engine's `rust-toolchain.toml` pins, if it has one.

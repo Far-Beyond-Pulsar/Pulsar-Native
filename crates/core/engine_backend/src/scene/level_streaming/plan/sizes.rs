@@ -304,7 +304,10 @@ impl PreparedLevelFile {
         if !in_order {
             return;
         }
-        self.set_streaming_sizes(sizes.settle(&Tree::of(&self.file, &own_reaches())));
+        // The sizes are those of a level that is split.
+        let mut built = self.clone();
+        built.build_classes();
+        self.set_streaming_sizes(sizes.settle(&Tree::of(&built.file, &own_reaches())));
     }
 
     fn set_streaming_sizes(&mut self, settings: StreamingSettings) {

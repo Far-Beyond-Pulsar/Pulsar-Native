@@ -172,6 +172,7 @@ impl ScriptDriver {
                 .script_errors
                 .extend(self.runtime.dispatch_pending_begin_play(world));
         }
+        self.run_returns(world, report);
         self.overrule_mirrored();
         self.run_arrived(world, report);
         for id in &report.started {

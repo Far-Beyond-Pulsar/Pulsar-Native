@@ -9,15 +9,19 @@ Rust code, so **Play** runs it without building anything first.
 From the Pulsar-Native repository root, open it in the editor and press **Play**:
 
 ```bash
-cargo run --release -p pulsar_engine -- --project-path assets/examples/coin_run
+just run-linked --project-path assets/examples/coin_run
 ```
+
+`just run-linked` builds the editor with every plugin linked into it, so it needs
+[`just`](https://github.com/casey/just). A plain `cargo run` does not build the plugins.
 
 Each round starts at a menu. Choose **Play**, then move with WASD, look with
 the mouse, jump with Space and sprint with Shift. The menu also works with the
 arrow keys and Enter, or with a gamepad.
 
 Press Escape, P or a gamepad's Start button to pause. The pause menu saves to
-and loads from three slots, and the title menu loads them too. In the editor's
+and loads from three slots, and the title menu loads them too. Each slot shows when it
+was saved, and saving over a save asks first. In the editor's
 **Play** the saves are in `.pulsar/saves/` of the project.
 
 **Options** changes the window, vsync, the frame rate cap, upscaling and bloom.
@@ -36,7 +40,8 @@ copy.
 | `classes/Player.class` | The default player character with a `HealthComponent` and a `ScoreComponent` added |
 | `src/classes/Rules/class.ts` | Counts coins and lives, wins or loses the match, restarts, drives the HUD |
 | `src/classes/Menu/class.ts` | The title, pause, options and save menus, with the `graphics`, `game` and `save` nodes |
-| `src/classes/Coin/class.ts` | Gives a point to what touches it and goes away |
+| `src/classes/Coin/class.ts` | Turns the coin, rings, gives a point to what touches it and goes away |
+| `audio/coin.wav` | The sound of a coin, made for this sample |
 | `src/classes/Hazard/class.ts` | Damages what steps into it |
 | `ui/HUD.widget` | Coins, lives, health and the message in the middle |
 | `ui/Menu.widget` | The buttons of the menus |
