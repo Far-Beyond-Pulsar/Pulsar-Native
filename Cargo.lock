@@ -22366,8 +22366,10 @@ version = "0.1.0"
 dependencies = [
  "editor_task_queue",
  "engine_backend",
+ "engine_fs",
  "engine_state",
  "gpui-ce",
+ "package_manager",
  "parking_lot",
  "plugin_manager",
  "pulsar_findings",
