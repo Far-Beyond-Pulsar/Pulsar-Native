@@ -250,6 +250,8 @@ fn a_packaged_games_compressed_sounds_are_decoded_out_of_its_pak() {
         ..pulsar_package::PackageOptions::new(root, out.path())
     };
     pulsar_package::package(&options).expect("packaging");
+    // The game's binary carries the project's key; here the test stands in for it.
+    pulsar_content::install_content_key(pulsar_content::ContentKey::load_or_create(root).unwrap());
     let content = out.path().join("Content");
     assert!(content.join("game.toc").is_file(), "a pak");
     assert!(
