@@ -15,6 +15,7 @@ mod autosave;
 pub(in crate::ui::panel) use autosave::discard_unsaved as discard_recovery;
 pub(crate) mod layout_presets;
 mod lifecycle;
+mod main_loop;
 pub(crate) mod pie;
 mod playback_host;
 pub(crate) mod split_viewports;
@@ -123,8 +124,11 @@ pub struct LevelEditorPanel {
     /// A level kind's panels, by the kind's id (cached like the modes').
     level_panels: std::collections::HashMap<&'static str, Vec<Arc<dyn ui::dock::PanelView>>>,
 
-    // Keeps the polling task alive for the lifetime of the panel.
-    _root_input_poller: gpui::Task<()>,
+    /// What the editor asks of the panel through its state ([`main_loop`]).
+    main_loop: main_loop::Shared,
+    /// The window whose change watches run it.
+    pumped_window: Option<gpui::WindowId>,
+    _main_loop_backstop: gpui::Task<()>,
 
     /// A gizmo drag on a Static/Stationary object, handed over by the
     /// poller and shown as a notification on the next render.
@@ -278,6 +282,7 @@ impl Render for LevelEditorPanel {
         gpui::render_stats::count("level editor root: render");
         let _t = gpui::render_stats::scope("level editor root: render");
 
+        self.pump_main_loop(window, cx);
         // Initialize workspace on first render
         self.initialize_workspace(window, cx);
         ai_sessions::mark_shown(&self.shared_state);
