@@ -7147,12 +7147,18 @@ name = "helio-pass-forward-lit"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam 0.33.12",
+ "helio",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-light-host",
  "helio-mats",
  "helio-mesh-api",
+ "helio-mesh-host",
+ "helio-pass-sky",
+ "helio-presets",
  "log",
  "naga",
  "pollster 0.4.0",
