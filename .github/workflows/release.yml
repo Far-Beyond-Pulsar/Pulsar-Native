@@ -323,6 +323,12 @@ jobs:
       contents: write # upload release assets
       id-token: write # sign release checksums with cosign
     steps:
+      # For scripts/pack-symbols.sh. First, since a checkout empties the workspace.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+
       - name: Download all release artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -363,21 +369,24 @@ jobs:
 
       # What reads the crash dumps of this version, for as long as the release is there. The names leave out
       # the engine's platform words, which an old Hub looks for (docs/public/docs/engine-dev/building/ci.md).
-      - name: Download the Windows debug symbols
+      # One step for each, by name. A pattern that finds only one artifact unpacks it without its folder.
+      # A step fails when there is no such artifact, and pack-symbols.sh decides whether that matters.
+      - name: Download the Windows x86_64 debug symbols
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: symbols-engine-*
-          path: symbols
+          name: symbols-engine-windows-x86_64
+          path: symbols/symbols-engine-windows-x86_64
+
+      - name: Download the Windows arm64 debug symbols
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: symbols-engine-windows-arm64
+          path: symbols/symbols-engine-windows-arm64
 
       - name: Pack the debug symbols
-        run: |
-          for folder in symbols/symbols-engine-windows-*; do
-            [ -d "$folder" ] || continue
-            architecture=${folder##*-}
-            asset="pulsar-symbols-win-${architecture/x86_64/x64}.zip"
-            (cd "$folder" && zip -q "$GITHUB_WORKSPACE/all-artifacts/$asset" ./*.pdb ./builds.txt)
-            (cd all-artifacts && sha256sum "$asset" > "$asset.sha256")
-          done
+        run: scripts/pack-symbols.sh symbols all-artifacts
 
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4

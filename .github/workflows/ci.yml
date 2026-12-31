@@ -534,8 +534,9 @@ jobs:
           cargo build $PROFILE -p pulsar_game $IMPL --all-targets
           cargo test $PROFILE -p pulsar_game $IMPL --test integration generated_project_compiles:: -- --ignored
 
-  # A plugin's repository tests its crates, but some have no workflow that does. They are tested here every
-  # night, and before each release (release.yml). Not on pull requests: it compiles most of the engine again.
+  # A plugin's repository tests its crates, but some have no workflow that does. They are tested here when
+  # CI is started by hand, and before each release (release.yml). Not on pull requests: it compiles most of
+  # the engine again.
   untested-plugins:
     name: plugins whose repository runs no tests
     if: ${{ github.event_name == 'workflow_dispatch' }}

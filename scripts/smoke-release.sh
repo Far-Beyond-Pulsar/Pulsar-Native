@@ -103,8 +103,9 @@ fail() {
 
 # The level opens within seconds. A machine without a graphics card is slow, so it gets minutes. Then the
 # editor has to live for a while with it, drawing.
-level_wait=300
-alive_after=30
+# The test of this script shortens both.
+level_wait=${PULSAR_SMOKE_LEVEL_WAIT:-300}
+alive_after=${PULSAR_SMOKE_ALIVE_AFTER:-30}
 opened_at=""
 SECONDS=0
 while :; do

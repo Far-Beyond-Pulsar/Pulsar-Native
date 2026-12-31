@@ -30,6 +30,16 @@ class CiSetup(unittest.TestCase):
         ci = read(GITHUB / "workflows" / "ci.yml")
         self.assertIn("git status --porcelain --untracked-files=no", ci)
 
+    def test_nothing_is_released_before_a_packaged_editor_opened_a_project(self):
+        package = read(GITHUB / "workflows" / "package-engine.yml")
+        # A package is uploaded only after the smoke test, which no condition of its own skips on failure.
+        smoke = package.index("scripts/smoke-release.sh")
+        self.assertLess(smoke, package.index("name: release-engine-${{ matrix.platform }}"))
+        release = read(GITHUB / "workflows" / "release.yml")
+        self.assertIn("test -f all-artifacts/pulsar_engine-windows-x86_64.zip", release)
+        self.assertIn("needs: [check-version, upload-release]\n", release)
+        self.assertIn("needs: [check-version, upload-release, docker-release]\n", release)
+
 
 if __name__ == "__main__":
     unittest.main()
