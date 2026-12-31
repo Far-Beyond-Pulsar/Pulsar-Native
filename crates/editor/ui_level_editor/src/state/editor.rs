@@ -45,8 +45,11 @@ pub struct EditorDomain {
     pub current_tool: TransformTool,
     /// Viewport camera projection / orientation.
     pub camera_mode: CameraMode,
-    /// Camera movement speed (shared between UI and input thread).
+    /// The fly camera's speed, mirrored from the viewport's controls.
     pub camera_move_speed: f32,
+    /// A speed asked for without the viewport at hand (the AI tools), applied
+    /// by the panel.
+    pub camera_speed_request: Option<f32>,
     pub location_snap: f32,
     /// Whether positions typed into the properties panel are rounded to
     /// [`Self::location_snap`] (`viewport/snap_typed_values`).
@@ -57,17 +60,15 @@ pub struct EditorDomain {
     /// selected object's (`viewport/gizmo_space`). Set with
     /// [`Self::set_world_gizmo`].
     pub world_gizmo: bool,
+    /// Whether a move rests what it drags on the surface under it. Set with
+    /// [`Self::set_surface_snap`].
+    pub surface_snap: bool,
 
     // ── Viewport rendering toggles ────────────────────────────────────────
-    pub show_wireframe: bool,
-    pub show_lighting: bool,
     pub show_grid: bool,
 
     // ── Helio feature toggles ─────────────────────────────────────────────
-    pub feature_lighting_enabled: bool,
-    pub feature_shadows_enabled: bool,
     pub feature_bloom_enabled: bool,
-    pub feature_materials_enabled: bool,
     /// The viewport's Realtime toggle: animation (foliage
     /// wind, particles, shader-graph `time`) runs on wall time while it is
     /// on, and the viewport keeps rendering while such content is live; off,
@@ -132,18 +133,15 @@ impl Default for EditorDomain {
             current_tool: TransformTool::Move,
             camera_mode: CameraMode::Perspective,
             camera_move_speed: setting_float("camera_move_speed", 10.0).max(1.0),
+            camera_speed_request: None,
             location_snap: setting_float("location_snap", 1.0).clamp(0.01, 1000.0),
             snap_typed_values,
             rotation_snap: setting_float("rotation_snap", 15.0).clamp(0.1, 360.0),
             scale_snap: setting_float("scale_snap", 0.1).clamp(0.01, 10.0),
             world_gizmo,
-            show_wireframe: false,
-            show_lighting: true,
+            surface_snap: false,
             show_grid: true,
-            feature_lighting_enabled: true,
-            feature_shadows_enabled: true,
             feature_bloom_enabled: true,
-            feature_materials_enabled: true,
             realtime_viewport: true,
             viewport_debug_mode: 0,
             tool_mode_registry,
@@ -164,18 +162,15 @@ impl EditorDomain {
             current_tool: self.current_tool,
             camera_mode: self.camera_mode,
             camera_move_speed: self.camera_move_speed,
+            camera_speed_request: None,
             location_snap: self.location_snap,
             snap_typed_values: self.snap_typed_values,
             rotation_snap: self.rotation_snap,
             scale_snap: self.scale_snap,
             world_gizmo: self.world_gizmo,
-            show_wireframe: self.show_wireframe,
-            show_lighting: self.show_lighting,
+            surface_snap: self.surface_snap,
             show_grid: self.show_grid,
-            feature_lighting_enabled: self.feature_lighting_enabled,
-            feature_shadows_enabled: self.feature_shadows_enabled,
             feature_bloom_enabled: self.feature_bloom_enabled,
-            feature_materials_enabled: self.feature_materials_enabled,
             realtime_viewport: self.realtime_viewport,
             viewport_debug_mode: self.viewport_debug_mode,
             tool_mode_registry: self.tool_mode_registry.clone(),
@@ -206,19 +201,16 @@ impl EditorDomain {
         }
     }
 
+    pub fn set_surface_snap(&mut self, on: bool) {
+        self.surface_snap = on;
+        engine_backend::subsystems::render::helio_renderer::set_surface_snap(on);
+    }
+
     pub fn set_camera_mode(&mut self, mode: CameraMode) {
         self.camera_mode = mode;
     }
 
     pub fn toggle_grid(&mut self) {
         self.show_grid = !self.show_grid;
-    }
-
-    pub fn toggle_wireframe(&mut self) {
-        self.show_wireframe = !self.show_wireframe;
-    }
-
-    pub fn toggle_lighting(&mut self) {
-        self.show_lighting = !self.show_lighting;
     }
 }

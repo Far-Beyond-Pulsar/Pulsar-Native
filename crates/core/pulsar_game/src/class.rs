@@ -42,7 +42,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use pulsar_component_lifecycle::ActorCx;
 use pulsar_events::gamma::{Event, SyncSubscription};
 use pulsar_scenedb::{Component, Entity, World};
-use pulsar_world_registry::pulsar_scene_model::attachments;
+use pulsar_world_registry::pulsar_scene_model::{attachments, camera_cuts};
 
 use crate::game_control::{GameControl, HostRequest};
 use crate::view_target::{ViewBlend, ViewTargets, LOCAL_PLAYER};
@@ -117,6 +117,19 @@ impl Cx<'_, '_> {
             return false;
         };
         views.follow(self.world, LOCAL_PLAYER, target, blend)
+    }
+
+    /// Say that the camera jumped: the next frame starts without the history
+    /// of the frames before it, so nothing smears across the jump. Call it
+    /// with a teleport of the object the player looks through. A change of
+    /// view target is a cut by itself.
+    ///
+    /// ```ignore
+    /// cx.edit::<Transform, _>(|t| t.position = exit);
+    /// cx.cut_camera();
+    /// ```
+    pub fn cut_camera(&mut self) {
+        camera_cuts::cut(self.world);
     }
 
     /// Hear every `E` published for the whole game from now on. Keep what

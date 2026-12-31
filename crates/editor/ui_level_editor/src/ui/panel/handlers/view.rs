@@ -41,18 +41,69 @@ impl LevelEditorPanel {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.shared_state.write().editor.toggle_wireframe();
-        cx.notify();
+        self.toggle_named_view("Wireframe", cx);
     }
 
+    /// Unlit is the renderer's albedo view.
     pub(in crate::ui::panel) fn on_toggle_lighting(
         &mut self,
         _: &ToggleLighting,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.shared_state.write().editor.toggle_lighting();
-        cx.notify();
+        self.toggle_named_view("Albedo Only", cx);
+    }
+
+    /// Switches between the lit image and the renderer's view called `name`.
+    /// The renderer's features offer the views, so a build without one that
+    /// draws it says so instead of doing nothing.
+    fn toggle_named_view(&mut self, name: &str, cx: &mut Context<Self>) {
+        let view = self.helio_mailbox.as_ref().and_then(|mailbox| {
+            mailbox
+                .viewport_debug_views()
+                .into_iter()
+                .find(|view| view.name == name)
+        });
+        let Some(view) = view else {
+            tracing::warn!("The renderer offers no \"{name}\" view on this machine");
+            return;
+        };
+        {
+            let mut state = self.shared_state.write();
+            let mode = if state.editor.viewport_debug_mode == view.debug_mode {
+                0
+            } else {
+                view.debug_mode
+            };
+            state.set_view_mode(mode);
+        }
+        self.notify_tool_views(cx);
+    }
+
+    pub(in crate::ui::panel) fn on_toggle_realtime(
+        &mut self,
+        _: &ToggleRealtime,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        {
+            let mut state = self.shared_state.write();
+            state.editor.realtime_viewport = !state.editor.realtime_viewport;
+        }
+        self.notify_tool_views(cx);
+    }
+
+    pub(in crate::ui::panel) fn on_toggle_bloom(
+        &mut self,
+        _: &ToggleBloom,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        {
+            let mut state = self.shared_state.write();
+            state.editor.feature_bloom_enabled = !state.editor.feature_bloom_enabled;
+        }
+        self.notify_tool_views(cx);
     }
 
     pub(in crate::ui::panel) fn on_toggle_performance_overlay(
@@ -88,103 +139,6 @@ impl LevelEditorPanel {
         cx: &mut Context<Self>,
     ) {
         self.shared_state.write().overlays.toggle_viewport_options();
-        cx.notify();
-    }
-
-    pub(in crate::ui::panel) fn on_toggle_fps_graph_type(
-        &mut self,
-        _: &ToggleFpsGraphType,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.shared_state.write().overlays.toggle_fps_graph_type();
-        cx.notify();
-    }
-
-    // Performance metrics toggles
-    pub(in crate::ui::panel) fn on_toggle_fps_graph(
-        &mut self,
-        _: &ToggleFpsGraph,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.shared_state.write().overlays.toggle_fps_graph();
-        cx.notify();
-    }
-
-    pub(in crate::ui::panel) fn on_toggle_tps_graph(
-        &mut self,
-        _: &ToggleTpsGraph,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.shared_state.write().overlays.toggle_tps_graph();
-        cx.notify();
-    }
-
-    pub(in crate::ui::panel) fn on_toggle_frame_time_graph(
-        &mut self,
-        _: &ToggleFrameTimeGraph,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.shared_state.write().overlays.toggle_frame_time_graph();
-        cx.notify();
-    }
-
-    pub(in crate::ui::panel) fn on_toggle_memory_graph(
-        &mut self,
-        _: &ToggleMemoryGraph,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.shared_state.write().overlays.toggle_memory_graph();
-        cx.notify();
-    }
-
-    pub(in crate::ui::panel) fn on_toggle_draw_calls_graph(
-        &mut self,
-        _: &ToggleDrawCallsGraph,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.shared_state.write().overlays.toggle_draw_calls_graph();
-        cx.notify();
-    }
-
-    pub(in crate::ui::panel) fn on_toggle_vertices_graph(
-        &mut self,
-        _: &ToggleVerticesGraph,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.shared_state.write().overlays.toggle_vertices_graph();
-        cx.notify();
-    }
-
-    pub(in crate::ui::panel) fn on_toggle_input_latency_graph(
-        &mut self,
-        _: &ToggleInputLatencyGraph,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.shared_state
-            .write()
-            .overlays
-            .toggle_input_latency_graph();
-        cx.notify();
-    }
-
-    pub(in crate::ui::panel) fn on_toggle_ui_consistency_graph(
-        &mut self,
-        _: &ToggleUiConsistencyGraph,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.shared_state
-            .write()
-            .overlays
-            .toggle_ui_consistency_graph();
         cx.notify();
     }
 }

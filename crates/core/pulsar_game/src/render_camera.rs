@@ -21,6 +21,10 @@ pub struct RenderCamera {
     pub identity: Option<engine_backend::scene::CameraIdentity>,
     /// The cameras this one is mixed from while the view blends between some.
     pub blend: engine_backend::scene::CameraShares,
+    /// The camera cuts the world had asked for when this camera was chosen
+    /// (`Cx::cut_camera`, `game::camera_cut`). Choosing the frame's camera
+    /// sets it; leave it 0 in a camera you make.
+    pub cuts: u64,
     /// The coordinate space whose content alone the view shows, after a passage
     /// into it. `None` and 0 (the world) show everything.
     pub coordinate_space: Option<u32>,
@@ -49,6 +53,7 @@ impl RenderCamera {
             position,
             identity: None,
             blend: Default::default(),
+            cuts: 0,
             coordinate_space: None,
             forward: (target - position)
                 .as_vec3()
@@ -69,6 +74,7 @@ impl RenderCamera {
             coordinate_space: self.coordinate_space,
             identity: self.identity,
             blend: self.blend,
+            cuts: self.cuts,
             eye: self.position,
             forward: self.forward.normalize_or(glam::Vec3::NEG_Z),
             up: self.up.normalize_or(glam::Vec3::Y),
