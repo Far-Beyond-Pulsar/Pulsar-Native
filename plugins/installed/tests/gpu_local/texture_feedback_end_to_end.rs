@@ -2,10 +2,10 @@
 //! level is loaded as the editor loads it, its textures stream in, and the
 //! frames the editor's renderer draws (`HelioRenderer::render_frame`) run the
 //! materials' host part, the kinds' feedback passes, the readback ring, the
-//! engine's decode and `helio_component::texture_demand::submit`, which trims
+//! engine's decode and `helio_textures::texture_demand::submit`, which trims
 //! a texture the views do not need in its own slot. The test shows the result
 //! the whole way down: textures a view named are held from a level past the
-//! budget's detail bias (the texture table's own rows, `helio_component::texture_report`),
+//! budget's detail bias (the texture table's own rows, `helio_textures::texture_report`),
 //! so only demand can have done it.
 //!
 //! It needs a project with textured meshes: `FEEDBACK_PROJECT` and
@@ -167,7 +167,7 @@ fn demand_measured_by_the_feedback_passes_trims_resident_textures() {
                 now.native_bytes >> 20,
                 now.resident_bytes >> 20,
                 peak_resident >> 20,
-                helio_component::texture_detail::detail_bias(),
+                helio_textures::texture_detail::detail_bias(),
             );
         }
     }
@@ -215,7 +215,7 @@ fn demand_measured_by_the_feedback_passes_trims_resident_textures() {
     // The totals are not comparable here (native bytes are counted as the cook's format
     // at the base level, resident bytes as the GPU texture with its chain), so the check
     // is the table's own: a texture some view named is held from a level past the first.
-    let report = helio_component::texture_report::snapshot();
+    let report = helio_textures::texture_report::snapshot();
     let demanded = report
         .rows
         .iter()
@@ -223,13 +223,16 @@ fn demand_measured_by_the_feedback_passes_trims_resident_textures() {
         .count();
     // Strict: the budget's detail bias drops the same levels from every texture; a texture
     // held from a level past it was trimmed by what a view needs.
-    let bias = helio_component::texture_detail::detail_bias();
+    let bias = helio_textures::texture_detail::detail_bias();
     let trimmed = report
         .rows
         .iter()
         .filter(|row| row.first_level.unwrap_or(0) > bias)
         .count();
-    eprintln!("FEEDBACK_TABLE textures={} demanded={demanded} trimmed_past_the_bias={trimmed} bias={bias}", report.rows.len());
+    eprintln!(
+        "FEEDBACK_TABLE textures={} demanded={demanded} trimmed_past_the_bias={trimmed} bias={bias}",
+        report.rows.len()
+    );
     assert!(
         demanded > 0,
         "no texture was named by a view: the feedback measured nothing"

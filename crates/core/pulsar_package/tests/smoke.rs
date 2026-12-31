@@ -934,10 +934,10 @@ fn a_servers_content_leaves_out_what_only_a_client_shows() {
 /// iterate leaves that to the game.
 #[test]
 fn a_packaged_game_has_its_textures_ready_for_the_gpu() {
-    use helio_component::cooked_texture::{CookFormat, TextureUse};
-    use helio_component::shipped_textures::SHIPPED_TEXTURES_DIR;
-    use helio_component::texture_assets::{decode_image_file_for, set_preferred_cook_format};
-    use helio_component::texture_groups::{self, OVERRIDES_FILE};
+    use helio_textures::cooked_texture::{CookFormat, TextureUse};
+    use helio_textures::shipped_textures::SHIPPED_TEXTURES_DIR;
+    use helio_textures::texture_assets::{decode_image_file_for, set_preferred_cook_format};
+    use helio_textures::texture_groups::{self, OVERRIDES_FILE};
     use plugin_editor_api::CookOptimization;
 
     let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();

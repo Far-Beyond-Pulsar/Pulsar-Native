@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use engine_fs::virtual_fs;
-use helio_component::shipped_textures::Prepared;
+use helio_textures::shipped_textures::Prepared;
 use plugin_editor_api::file_types::{CookCallback, CookOutput, CookedFile};
 use plugin_editor_api::{CookContext, CookOptimization};
 use pulsar_content::pak::content_hash;

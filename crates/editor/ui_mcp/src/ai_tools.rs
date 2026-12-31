@@ -16,15 +16,27 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use plugin_editor_api::{AiToolDefinition, AiToolEffect};
 use pulsar_mcp::{Annotations, ToolInfo, ToolProvider, ToolResult};
 use serde_json::{Value, json};
 
 struct AiTools;
 
-/// What a tool name says about its effects. The tools carry no annotations of
-/// their own, so this is a conservative reading of the verb: an unknown verb is
+/// What the tool declares about its effects, or, when it declares nothing, what
+/// its name says.
+fn annotations_for(tool: &AiToolDefinition) -> Annotations {
+    match tool.effect {
+        Some(AiToolEffect::ReadOnly) => Annotations::READ_ONLY,
+        Some(AiToolEffect::Writes) => Annotations::WRITES,
+        Some(AiToolEffect::WritesIdempotent) => Annotations::WRITES_IDEMPOTENT,
+        Some(AiToolEffect::Destructive) => Annotations::DESTRUCTIVE,
+        None => guess_from_name(&tool.name),
+    }
+}
+
+/// A conservative reading of the verb in a tool's name: an unknown verb is
 /// treated as a write.
-fn annotations_for(name: &str) -> Annotations {
+fn guess_from_name(name: &str) -> Annotations {
     let words: Vec<&str> = name.split('_').collect();
     let has = |verbs: &[&str]| words.iter().any(|word| verbs.contains(word));
     if has(&["delete", "remove", "destroy", "overwrite", "save", "clear"]) {
@@ -86,7 +98,7 @@ impl ToolProvider for AiTools {
                     });
                 }
                 ToolInfo {
-                    annotations: annotations_for(&tool.definition.name),
+                    annotations: annotations_for(&tool.definition),
                     title: tool.definition.name.clone(),
                     description: tool.definition.description.clone(),
                     input_schema: schema,
@@ -151,24 +163,44 @@ mod tests {
     #[test]
     fn effects_are_read_from_the_verb() {
         assert_eq!(
-            annotations_for("level_editor_list_objects"),
+            guess_from_name("level_editor_list_objects"),
             Annotations::READ_ONLY
         );
         assert_eq!(
-            annotations_for("level_editor_delete_objects"),
+            guess_from_name("level_editor_delete_objects"),
             Annotations::DESTRUCTIVE
         );
         assert_eq!(
-            annotations_for("level_editor_save_scene"),
+            guess_from_name("level_editor_save_scene"),
             Annotations::DESTRUCTIVE
         );
         assert_eq!(
-            annotations_for("level_editor_spawn_object"),
+            guess_from_name("level_editor_spawn_object"),
             Annotations::WRITES
         );
         assert_eq!(
-            annotations_for("level_editor_set_transform"),
+            guess_from_name("level_editor_set_transform"),
             Annotations::WRITES
         );
+    }
+
+    #[test]
+    fn a_declared_effect_goes_before_the_guess_from_the_name() {
+        let tool = |name: &str| AiToolDefinition::new(name, "", json!({}));
+        assert_eq!(annotations_for(&tool("npc_why")), Annotations::WRITES);
+        for (effect, annotations) in [
+            (AiToolEffect::ReadOnly, Annotations::READ_ONLY),
+            (AiToolEffect::Writes, Annotations::WRITES),
+            (
+                AiToolEffect::WritesIdempotent,
+                Annotations::WRITES_IDEMPOTENT,
+            ),
+            (AiToolEffect::Destructive, Annotations::DESTRUCTIVE),
+        ] {
+            for name in ["npc_why", "level_editor_get_object", "blueprint_save"] {
+                let tool = tool(name).with_effect(effect);
+                assert_eq!(annotations_for(&tool), annotations, "{name}");
+            }
+        }
     }
 }

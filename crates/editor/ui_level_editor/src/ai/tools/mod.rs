@@ -77,14 +77,7 @@ pub fn ai_tools() -> Vec<AiToolDefinition> {
     tool_registry()
         .definitions()
         .into_iter()
-        .map(|def| {
-            let mut ai_def =
-                AiToolDefinition::new(def.name, def.description, def.parameters_schema);
-            if let Some(category) = def.category {
-                ai_def = ai_def.with_category(category);
-            }
-            ai_def
-        })
+        .map(AiToolDefinition::from)
         .collect()
 }
 
@@ -474,6 +467,13 @@ mod tests {
     fn every_tool_is_collected_with_an_object_schema() {
         let definitions = ai_tools();
         assert!(definitions.len() >= 30, "only {} tools", definitions.len());
+        let status = definitions
+            .iter()
+            .find(|def| def.name == "level_editor_collab_status");
+        assert_eq!(
+            status.unwrap().effect,
+            Some(plugin_editor_api::AiToolEffect::ReadOnly)
+        );
         for def in &definitions {
             assert!(def.name.starts_with("level_editor_"), "{}", def.name);
             assert!(
