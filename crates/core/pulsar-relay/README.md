@@ -29,7 +29,7 @@ Each option is a flag, an environment variable or a key of the JSON or TOML file
 | `PULSAR_SERVER_ED25519_KEY` | the server's identity, 32 bytes in hex | made at start |
 | `PULSAR_DATABASE_URL` | PostgreSQL, to keep sessions (`schema.sql`) | none: sessions are in memory |
 | `PULSAR_STORAGE_DIR` | folder for snapshots | none |
-| `PULSAR_LOG_LEVEL`, `PULSAR_OTLP_ENDPOINT` | logging, OpenTelemetry | `info`, none |
+| `PULSAR_LOG_LEVEL`, `PULSAR_OTLP_ENDPOINT` | logging; an OpenTelemetry collector (OTLP over gRPC) that gets a span for each connection, with its session id and no tokens or addresses | `info`, none |
 
 ## HTTP
 

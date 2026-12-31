@@ -52,6 +52,7 @@ colored = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true, features = ["rt-tokio"] }
 opentelemetry-otlp = { workspace = true, features = ["grpc-tonic"] }
+tracing-opentelemetry = { workspace = true }
 
 # Metrics
 prometheus = { workspace = true }
@@ -80,6 +81,9 @@ once_cell = { workspace = true }
 parking_lot = { workspace = true }
 dashmap = { workspace = true }
 base64 = { workspace = true }
+
+[dev-dependencies]
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
 
 # [[bench]]
 # name = "relay_throughput"
