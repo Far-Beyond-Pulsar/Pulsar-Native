@@ -2,7 +2,7 @@
 //! so `ui_common` registers their pickers.
 
 pulsar_world_registry::asset_path_type! {
-    /// An image file, project-relative: what [`crate::texture_assets`] loads.
+    /// An image file, project-relative: what `helio_textures::texture_assets` loads.
     pub TexturePath,
     editor = elsewhere,
     extensions = ["png", "jpg", "jpeg", "tga", "bmp", "gif", "webp"]

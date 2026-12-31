@@ -542,6 +542,16 @@ pub fn texture_source_for_file(abs: &std::path::Path) -> String {
     normal.to_string_lossy().into_owned()
 }
 
+// A changed image reloads its texture asset.
+inventory::submit! {
+    helio_component::asset_component::AssetReloadRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "textures",
+        kind: ui_types_common::AssetKind::Texture,
+        sources_for_file: |path| vec![texture_source_for_file(path)],
+    }
+}
+
 /// The asset id of the image `path` names, without declaring it.
 /// [`AssetId::ZERO`] for an empty path.
 pub fn texture_asset_id_of(path: &str) -> AssetId {

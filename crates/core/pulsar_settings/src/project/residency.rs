@@ -1,7 +1,7 @@
 //! How a texture group's textures are held in video memory: the project's `<group>_residency`
 //! keys of the Texture Quality owner, and what the renderer needs to know of them.
 //!
-//! The keys are the Texture Quality page's (`helio_component::texture_groups` registers and reads
+//! The keys are the Texture Quality page's (`helio_textures::texture_groups` registers and reads
 //! them, with the group registry); this module holds only their names and the one question
 //! two crates ask without owning the groups: *is the tiled read needed?* The shader that reads
 //! the scene texture table is built with the tiled path only when it is (the table's read is
