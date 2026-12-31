@@ -1,5 +1,6 @@
 //! Properties dock panel.
 
+use rust_i18n::t;
 use crate::state::LevelEditorState;
 use crate::ui::{ObjectHeaderSection, ObjectTypeFieldsSection, PropertiesPanel, TransformSection};
 use gpui::*;
@@ -471,7 +472,7 @@ impl Panel for PropertiesPanelWrapper {
     }
 
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "Properties".into_any_element()
+        t!("LevelEditor.Panels.Properties").to_string().into_any_element()
     }
 }
 

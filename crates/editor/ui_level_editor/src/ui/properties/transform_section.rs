@@ -3,6 +3,7 @@
 //! This component provides a clean UI for editing position, rotation, and scale
 //! of scene objects using the field binding system for automatic sync and undo/redo.
 
+use rust_i18n::t;
 use engine_backend::scene::lock::SceneLockExt as _;
 use gpui::{prelude::*, *};
 use pulsar_reflection::prims::style;
@@ -420,7 +421,7 @@ impl Render for TransformSection {
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(cx.theme().foreground)
-                            .child("Transform"),
+                            .child(t!("LevelEditor.Properties.Transform").to_string()),
                     ),
             )
             .when(!self.collapsed, |this| {
@@ -430,21 +431,21 @@ impl Render for TransformSection {
                         v_flex()
                             .gap_1p5()
                             .child(self.render_vector3_field(
-                                "Position",
+                                &t!("LevelEditor.Properties.Position"),
                                 &self.position_x,
                                 &self.position_y,
                                 &self.position_z,
                                 cx,
                             ))
                             .child(self.render_vector3_field(
-                                "Rotation",
+                                &t!("LevelEditor.Properties.Rotation"),
                                 &self.rotation_x,
                                 &self.rotation_y,
                                 &self.rotation_z,
                                 cx,
                             ))
                             .child(self.render_vector3_field(
-                                "Scale",
+                                &t!("LevelEditor.Properties.Scale"),
                                 &self.scale_x,
                                 &self.scale_y,
                                 &self.scale_z,

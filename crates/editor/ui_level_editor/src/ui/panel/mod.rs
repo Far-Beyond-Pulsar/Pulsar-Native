@@ -483,7 +483,7 @@ impl Render for LevelEditorPanel {
                 if let Some(ref workspace) = self.workspace {
                     workspace.clone().into_any_element()
                 } else {
-                    div().child("Loading workspace...").into_any_element()
+                    div().child(t!("LevelEditor.Viewport.LoadingWorkspace").to_string()).into_any_element()
                 },
             );
         content = Self::on_camera_bookmarks(content, cx);

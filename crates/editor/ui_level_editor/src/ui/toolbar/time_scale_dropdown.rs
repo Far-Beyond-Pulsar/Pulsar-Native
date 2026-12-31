@@ -1,4 +1,5 @@
 use gpui::*;
+use rust_i18n::t;
 use ui::{
     button::{Button, ButtonVariants as _},
     popup_menu::PopupMenuExt,
@@ -39,7 +40,7 @@ impl TimeScaleDropdown {
                         div()
                             .text_xs()
                             .text_color(theme.muted_foreground)
-                            .child("Speed"),
+                            .child(t!("LevelEditor.Viewport.Speed").to_string()),
                     ),
             )
             .child(
