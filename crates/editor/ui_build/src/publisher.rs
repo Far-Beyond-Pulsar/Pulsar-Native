@@ -13,26 +13,27 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+use ui_common::menu::OpenProjectSettingsPage;
 use ui_common::tokens;
 
-use engine_state::build_config::{BuildConfiguration, BuildConfigurations, build_configurations};
+use engine_state::build_config::{build_configurations, BuildConfiguration, BuildConfigurations};
 use engine_state::playback::{PlayPhase, PlaybackState};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AsyncApp, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
-    Image, ImageFormat, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
-    ParentElement as _, Render, SharedString, Styled as _, StyledImage as _, Task, Window, div,
-    img, px,
+    div, img, px, AnyElement, App, AsyncApp, Context, DismissEvent, Entity, EventEmitter,
+    FocusHandle, Focusable, Image, ImageFormat, InteractiveElement as _, IntoElement, MouseButton,
+    ObjectFit, ParentElement as _, Render, SharedString, Styled as _, StyledImage as _, Task,
+    Window,
 };
-use pulsar_platforms::{PublisherState, Publishers, check_publishers, publisher, publishers};
+use pulsar_platforms::{check_publishers, publisher, publishers, PublisherState, Publishers};
 use pulsar_settings::project::Watch;
 use rust_i18n::t;
 use ui::button::{Button, ButtonVariants as _};
 use ui::modal::ModalButtonProps;
 use ui::popover::Popover;
 use ui::{
-    ActiveTheme as _, ContextModal as _, Disableable as _, Icon, IconName, Sizable as _, h_flex,
-    v_flex,
+    h_flex, v_flex, ActiveTheme as _, ContextModal as _, Disableable as _, Icon, IconName,
+    Sizable as _,
 };
 
 use crate::button::shorten;
@@ -153,10 +154,9 @@ fn destination(state: &PublisherState) -> String {
 
 /// Open the project settings page of the publisher's plugin.
 fn configure(state: &PublisherState, cx: &mut App) {
-    let project = engine_state::get_project_path().map(PathBuf::from);
     let page = pulsar_plugins::plugin_of(state.origin)
         .map_or_else(|| state.label.to_owned(), |plugin| plugin.name.clone());
-    ui_settings::ProjectSettingsWindow::open_page(project, page, cx);
+    cx.dispatch_action(&OpenProjectSettingsPage { page });
 }
 
 /// Ask, then build the configuration and upload it.

@@ -130,7 +130,7 @@ pub(crate) enum TaskStatus {
 
 pub(crate) enum LoadingEvent {
     /// Whom the project's plugins credit.
-    Credits(ui_common::credits::Credits),
+    Credits(ui_about::credits::Credits),
     /// Emitted when a task finishes.
     TaskDone {
         idx: usize,

@@ -131,7 +131,7 @@ fn icon_image(icon: &'static pulsar_plugins::PluginIcon) -> std::sync::Arc<Image
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, OnceLock};
     static IMAGES: OnceLock<Mutex<HashMap<usize, Arc<Image>>>> = OnceLock::new();
-    let format = ui_common::credits::image_format(icon.format);
+    let format = ui_common::image_format(icon.format);
     let mut images = IMAGES
         .get_or_init(Default::default)
         .lock()
