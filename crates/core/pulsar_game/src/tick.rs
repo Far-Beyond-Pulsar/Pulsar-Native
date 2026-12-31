@@ -783,18 +783,20 @@ impl TickLoop {
         time
     }
 
-    /// What scripts asked of the host: level loads go to the level flow, the
+    /// What scripts and Rust classes asked of the host: level loads go to the level flow, the
     /// input mode and quitting to the host's shared [`GameControl`].
     ///
     /// [`GameControl`]: crate::game_control::GameControl
     pub(super) fn apply_host_requests(&mut self) {
-        let Some(driver) = &self.scripts else {
-            return;
-        };
-        let requests = driver
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take_host_requests();
+        let mut requests = self.control.take_asked();
+        if let Some(driver) = &self.scripts {
+            requests.extend(
+                driver
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .take_host_requests(),
+            );
+        }
         for request in requests {
             match request {
                 HostRequest::LoadLevel(level) => self.request_level(level),
