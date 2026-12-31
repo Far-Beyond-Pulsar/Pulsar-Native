@@ -19,6 +19,7 @@ use npcs_plugin::npcs_component::{
 };
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
+use pulsar_game::save::SaveStore;
 use pulsar_game::standalone::HEADLESS_STEP;
 use pulsar_game::tick::TickLoop;
 use pulsar_scenedb::{Component, Entity, World};
@@ -834,8 +835,6 @@ fn a_crowd_does_not_jam_at_a_door() {
         assert_eq!(count, 50, "through after 40 s, with bodies: {with_bodies}");
     }
 }
-<<<<<<< HEAD
-=======
 
 // ── Loose things in the way ─────────────────────────────────────────────────
 
@@ -1170,4 +1169,3 @@ fn a_saved_game_keeps_npcs_mid_patrol_and_mid_chase() {
         assert_eq!(made(world).len(), 2, "all three were made already");
     });
 }
->>>>>>> origin/main
