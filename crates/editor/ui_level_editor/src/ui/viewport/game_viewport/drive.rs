@@ -96,6 +96,15 @@ impl GameViewport {
         // One that arrives after this check is taken by the next frame, so
         // none is loaded without having been checked.
         let take_start = self.start_may_proceed();
+        // The game's thread skips a tick when it cannot read this state, so
+        // lock it for writing only when there is something to take.
+        {
+            let st = self.shared_state.read();
+            let has_start = take_start && st.play.pie.pending_start.is_some();
+            if !st.play.pie.stop_requested && !has_start {
+                return (false, None);
+            }
+        }
         let mut st = self.shared_state.write();
         let stop = std::mem::take(&mut st.play.pie.stop_requested);
         let pending = if take_start || stop {
