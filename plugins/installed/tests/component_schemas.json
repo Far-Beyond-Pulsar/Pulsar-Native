@@ -252,6 +252,14 @@
       "control_yaw_deg: f32"
     ]
   },
+  "CameraArmComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "probe_radius: f32",
+      "layers: String"
+    ]
+  },
   "CameraCraneComponent": {
     "version": 1,
     "fields": [
