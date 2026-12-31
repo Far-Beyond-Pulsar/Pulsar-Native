@@ -41,9 +41,7 @@ fn drawer<'a>(
     let drawer = built.expect("the drawer");
     drawer.update(cx, |drawer, _| {
         drawer.selected_folder = Some(root.to_path_buf());
-        let items = drawer
-            .folder_reader()
-            .read_items_for_folder(root);
+        let items = drawer.folder_reader().read_items_for_folder(root);
         drawer.directory_cache = Some((root.to_path_buf(), items));
     });
     (drawer, cx)
@@ -177,4 +175,58 @@ fn a_dragged_file_moves_into_a_folder_and_a_folder_not_into_itself(cx: &mut Test
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear());
     cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_type_filter_leaves_folders_and_one_type(cx: &mut TestAppContext) {
+    let dir = project();
+    std::fs::write(dir.path().join("d.png"), [0u8]).unwrap();
+    let (drawer, cx) = drawer(dir.path(), false, cx);
+    drawer.update(cx, |drawer, _| {
+        drawer.sort_by = SortBy::Name;
+        drawer.sort_order = SortOrder::Ascending;
+        let png = shown(drawer)
+            .into_iter()
+            .find(|item| item.name == "c.png")
+            .expect("the picture")
+            .display_name()
+            .to_owned();
+        assert!(drawer.shown_types().contains(&png));
+        drawer.type_filter = Some(png.clone());
+        let items = shown(drawer);
+        assert_eq!(items[0].name, "z folder");
+        assert!(items[1..].iter().all(|item| item.display_name() == png));
+        assert!(names(&items).contains(&"c.png"));
+        // The name filter narrows it further.
+        drawer.file_filter_query = "d.".into();
+        assert_eq!(names(&shown(drawer)), ["d.png"]);
+        // A type with no file here stays on offer, so that it can be seen.
+        drawer.type_filter = Some("Nothing".into());
+        assert!(drawer.shown_types().contains(&"Nothing".to_owned()));
+    });
+}
+
+#[gpui::test]
+fn a_picture_gets_a_thumbnail_and_a_text_file_none(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let dir = project();
+    let cache = tempfile::tempdir().unwrap();
+    let picture = dir.path().join("real.png");
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 30, 30, 255]))
+        .save(&picture)
+        .unwrap();
+    let text = dir.path().join("a.txt");
+    let (drawer, cx) = drawer(dir.path(), false, cx);
+    drawer.update(cx, |drawer, cx| {
+        drawer.set_thumbnail_cache_root(cache.path().to_path_buf());
+        drawer.ensure_thumbnail(&picture, cx);
+        drawer.ensure_thumbnail(&text, cx);
+    });
+    let give_up = Instant::now() + Duration::from_secs(20);
+    while drawer.read_with(cx, |drawer, _| drawer.thumbnails[&picture].is_none()) {
+        assert!(Instant::now() < give_up, "no thumbnail");
+        std::thread::sleep(Duration::from_millis(5));
+        cx.run_until_parked();
+    }
+    drawer.read_with(cx, |drawer, _| assert!(drawer.thumbnails[&text].is_none()));
 }

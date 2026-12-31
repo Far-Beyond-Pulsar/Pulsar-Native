@@ -13,6 +13,9 @@ FileManager.EmptyFolderDesc: "Kliknij prawym przyciskiem myszy, aby utworzyć pl
 FileManager.ViewMode: "Tryb Podglądu"
 FileManager.SortBy: "Sortuj według"
 FileManager.Refresh: "Odśwież"
+FileManager.FilterByType: "Filtruj według typu"
+FileManager.AllTypes: "Wszystkie typy"
+FileManager.ShowingType: "Tylko %{kind}"
 
 # Context Menu Items
 FileManager.NewFile: "Nowy Plik"
