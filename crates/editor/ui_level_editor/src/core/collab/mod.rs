@@ -124,6 +124,30 @@ pub struct Pump {
     pub remote_moves: bool,
 }
 
+/// What the editor redraws after a pump.
+#[derive(Debug, Default, PartialEq)]
+pub struct Redraw {
+    /// The level editor itself. Its panels follow the level on their own.
+    pub editor: bool,
+    /// The text fields, which show the others' carets.
+    pub text_fields: bool,
+    /// Every window.
+    pub everything: bool,
+}
+
+impl Pump {
+    /// Another person's selection or caret redraws the level editor and the
+    /// text fields only. Their edits, other than moves, still redraw
+    /// everything.
+    pub fn redraw(&self) -> Redraw {
+        Redraw {
+            editor: self.remote_changed || self.presence_changed || self.views_changed,
+            text_fields: self.presence_changed,
+            everything: self.remote_changed && !self.moves_only,
+        }
+    }
+}
+
 /// Shortest gap between two "the scene changed" notices while objects move.
 const NOTICE_GAP: Duration = Duration::from_millis(100);
 
