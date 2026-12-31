@@ -1176,7 +1176,7 @@ impl Cook<'_> {
         registry_out: AssetRegistry,
         asset_files: Content,
     ) -> Result<Content, PackageError> {
-        let prepared = helio_component::shipped_textures::SHIPPED_TEXTURES_DIR;
+        let prepared = helio_textures::shipped_textures::SHIPPED_TEXTURES_DIR;
         let assets = asset_files.keys().filter(|id| !id.starts_with(prepared));
         self.report.assets = assets.count();
         self.files.insert(

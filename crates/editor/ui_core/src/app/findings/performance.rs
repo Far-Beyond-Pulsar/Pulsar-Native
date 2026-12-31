@@ -33,12 +33,12 @@ pub(super) struct Performance {
 impl Performance {
     pub(super) fn collect(&mut self) -> Vec<Finding> {
         let mut out = Vec::new();
-        let bias = helio_component::texture_detail::detail_bias();
+        let bias = helio_textures::texture_detail::detail_bias();
         if bias > 0 {
             out.push(texture_detail(
                 bias,
-                helio_component::texture_detail::balanced_native_bytes(),
-                helio_component::texture_detail::vram_budget_bytes(),
+                helio_textures::texture_detail::balanced_native_bytes(),
+                helio_textures::texture_detail::vram_budget_bytes(),
             ));
         }
         out.extend(load_budget(&pulsar_scenedb::load_budget_use()));

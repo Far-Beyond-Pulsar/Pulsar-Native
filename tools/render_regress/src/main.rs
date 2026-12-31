@@ -559,3 +559,63 @@ fn measure_dir(dir: &Path) -> Result<i32> {
     }
     Ok(0)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn opts() -> RunOpts {
+        RunOpts {
+            target_dir: None,
+            profile: "release".into(),
+            exe_dir: None,
+            lock: None,
+            who: "test".into(),
+            env: Vec::new(),
+            out: None,
+            keep_frames: false,
+            gpu_times: false,
+            retakes: 0,
+            exact: false,
+        }
+    }
+
+    fn run(dir: &Path, args: &[&str]) {
+        let done = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=test", "-c", "user.email=test@invalid"])
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(done.success(), "git {args:?}");
+    }
+
+    /// A new reference must never hide a change that nobody can check out again.
+    #[test]
+    fn bless_refuses_a_build_that_is_not_committed() {
+        let repo = tempfile::tempdir().unwrap();
+        let dir = repo.path();
+        let file = dir.join("shader.wgsl");
+        run(dir, &["init", "-q"]);
+        virtual_fs::write_file(&file, b"one").unwrap();
+        run(dir, &["add", "shader.wgsl"]);
+        run(dir, &["commit", "-qm", "one"]);
+        assert!(uncommitted(dir).is_empty());
+
+        virtual_fs::write_file(&file, b"two").unwrap();
+        let refused = bless_cases(dir, &[], &[], None, &opts()).unwrap_err();
+        assert!(
+            refused
+                .to_string()
+                .contains("uncommitted changes in: the repository itself"),
+            "{refused}"
+        );
+
+        let kept = RunOpts {
+            exe_dir: Some(dir.to_path_buf()),
+            ..opts()
+        };
+        assert!(bless_cases(dir, &[], &[], None, &kept).is_err());
+    }
+}

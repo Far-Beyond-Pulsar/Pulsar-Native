@@ -202,6 +202,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "agent_openai_wire"
+version = "0.1.0"
+dependencies = [
+ "agent_chat_core",
+ "anyhow",
+ "reqwest",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "agent_provider_anthropic"
 version = "0.1.0"
 dependencies = [
@@ -237,10 +248,14 @@ name = "agent_provider_docker_model_runner"
 version = "0.1.0"
 dependencies = [
  "agent_chat_core",
+ "agent_openai_wire",
  "anyhow",
  "reqwest",
+ "rustls",
  "serde_json",
+ "tokio",
  "tracing",
+ "wiremock",
 ]
 
 [[package]]
@@ -248,9 +263,13 @@ name = "agent_provider_gemini"
 version = "0.1.0"
 dependencies = [
  "agent_chat_core",
+ "agent_openai_wire",
  "anyhow",
  "reqwest",
+ "rustls",
  "serde_json",
+ "tokio",
+ "wiremock",
 ]
 
 [[package]]
@@ -258,10 +277,14 @@ name = "agent_provider_github_copilot"
 version = "0.1.0"
 dependencies = [
  "agent_chat_core",
+ "agent_openai_wire",
  "anyhow",
  "reqwest",
+ "rustls",
  "serde_json",
+ "tokio",
  "tracing",
+ "wiremock",
 ]
 
 [[package]]
@@ -269,6 +292,7 @@ name = "agent_provider_openai"
 version = "0.1.0"
 dependencies = [
  "agent_chat_core",
+ "agent_openai_wire",
  "anyhow",
  "reqwest",
  "rustls",
@@ -283,10 +307,14 @@ name = "agent_provider_opencode"
 version = "0.1.0"
 dependencies = [
  "agent_chat_core",
+ "agent_openai_wire",
  "anyhow",
  "reqwest",
+ "rustls",
  "serde_json",
+ "tokio",
  "tracing",
+ "wiremock",
 ]
 
 [[package]]
@@ -763,7 +791,7 @@ dependencies = [
  "gpui-ce",
  "helio-core",
  "helio-mats",
- "helio_component",
+ "helio_textures",
  "image",
  "log",
  "materials_component",
@@ -1734,21 +1762,18 @@ name = "blueprint_editor_plugin"
 version = "0.7.1"
 dependencies = [
  "anyhow",
- "arboard",
  "blueprint_api",
  "blueprint_compiler",
  "chrono",
  "editor_task_queue",
  "engine_backend",
  "engine_fs",
- "futures",
  "glam 0.33.12",
  "gpui-ce",
  "graphy",
  "graphy-blueprint",
  "graphy-gpui",
  "graphy-render",
- "graphy-render-wgpu",
  "log",
  "parking_lot",
  "plugin_editor_api",
@@ -1768,7 +1793,6 @@ dependencies = [
  "pulsar_traits",
  "rust-i18n",
  "scenedb_api",
- "schemars",
  "serde",
  "serde_json",
  "smol",
@@ -1783,7 +1807,6 @@ dependencies = [
  "ui_keybindings",
  "ui_types_common",
  "uuid",
- "wgpu",
  "windows 0.62.2",
 ]
 
@@ -1910,7 +1933,7 @@ dependencies = [
  "helio-mesh-api",
  "helio-pass-cables",
  "helio-scene-join",
- "helio_component",
+ "helio_textures",
  "pulsar_air",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -1934,6 +1957,7 @@ dependencies = [
  "helio",
  "helio-pass-cables",
  "helio_component",
+ "helio_textures",
  "plugin_editor_api",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -3346,7 +3370,6 @@ dependencies = [
  "helio",
  "helio-bake",
  "helio-bake-host",
- "helio-components",
  "helio-feature-api",
  "helio-light-api",
  "helio-light-host",
@@ -3355,13 +3378,12 @@ dependencies = [
  "helio-mesh-host",
  "helio-pass-debug-overlay",
  "helio-pass-decal",
- "helio-pass-forward-lit",
  "helio-pass-gi",
  "helio-pass-perf-overlay",
  "helio-pass-sky",
  "helio-presets",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb-inspector-agent",
@@ -3384,6 +3406,7 @@ dependencies = [
  "helio-pass-decal",
  "helio-scene-join",
  "helio_component",
+ "helio_textures",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "pulsar_world_registry",
@@ -3406,15 +3429,15 @@ dependencies = [
  "gpui-ce",
  "helio",
  "helio-core",
- "helio-feature-api",
  "helio-graph-asset",
  "helio-pass-decal",
  "helio-presets",
  "helio-scene-join",
  "helio_component",
+ "helio_textures",
  "image",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
@@ -4038,6 +4061,7 @@ dependencies = [
  "helio-scene-derivations",
  "helio-scene-join",
  "helio_component",
+ "helio_textures",
  "inventory",
  "level_files",
  "libc",
@@ -6330,9 +6354,7 @@ dependencies = [
  "helio-mesh-api",
  "helio-mesh-host",
  "helio-pass-materials",
- "helio-presets",
  "helio-wasm",
- "log",
  "scenedb_api",
  "wgpu",
  "winit",
@@ -6343,17 +6365,13 @@ name = "helio-asset-compat"
 version = "0.1.0"
 dependencies = [
  "bevy_mikktspace",
- "bytemuck",
  "engine_fs",
  "glam 0.33.12",
- "helio",
  "helio-light-api",
  "helio-mats",
  "helio-mesh-api",
- "helio-pass-forward-lit",
  "image",
  "log",
- "scenedb_api",
  "serde_json",
  "solid-fbx",
  "solid-gltf",
@@ -6460,7 +6478,7 @@ name = "helio-clade-format"
 version = "0.1.0"
 dependencies = [
  "helio-core",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -6719,11 +6737,9 @@ dependencies = [
  "glam 0.33.12",
  "helio",
  "helio-asset-compat",
- "helio-components",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
- "helio-light-api",
  "helio-light-host",
  "helio-mats",
  "helio-mesh-api",
@@ -6739,10 +6755,7 @@ dependencies = [
  "helio-presets",
  "helio-vg-stream",
  "log",
- "pulsar_reflection",
- "pulsar_scenedb_derive",
  "scenedb_api",
- "serde_json",
  "twox-hash",
  "wgpu",
 ]
@@ -6830,7 +6843,7 @@ dependencies = [
  "helio-scene-join",
  "helio-settings",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "scenedb_api",
  "wgpu",
@@ -6853,7 +6866,6 @@ dependencies = [
  "bytemuck",
  "glam 0.33.12",
  "helio",
- "helio-components",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
@@ -6863,9 +6875,8 @@ dependencies = [
  "helio-presets",
  "helio-scene-join",
  "helio-settings",
- "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -6999,10 +7010,7 @@ dependencies = [
  "helio-mesh-api",
  "log",
  "naga",
- "pollster 0.4.0",
- "pulsar_reflection",
- "scenedb_api",
- "serde_json",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7022,7 +7030,6 @@ name = "helio-pass-gbuffer"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "glam 0.33.12",
  "helio-bake-api",
  "helio-core",
  "helio-feature-api",
@@ -7034,10 +7041,7 @@ dependencies = [
  "image",
  "log",
  "naga",
- "pollster 0.4.0",
- "pulsar_reflection",
- "scenedb_api",
- "serde_json",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7128,7 +7132,7 @@ dependencies = [
  "helio-settings",
  "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "wgpu",
 ]
@@ -7142,7 +7146,7 @@ dependencies = [
  "helio-core",
  "helio-mesh-api",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7160,11 +7164,10 @@ dependencies = [
  "helio-mesh-api",
  "helio-pass-gbuffer",
  "helio-pass-vg-cull",
- "helio-pass-vg-shade",
  "helio-scene-join",
  "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7318,7 +7321,7 @@ dependencies = [
  "helio-presets",
  "helio-settings",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "wgpu",
 ]
@@ -7358,7 +7361,6 @@ dependencies = [
  "bytemuck",
  "glam 0.33.12",
  "helio",
- "helio-components",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
@@ -7370,8 +7372,7 @@ dependencies = [
  "helio-scene-join",
  "log",
  "naga",
- "pollster 0.4.0",
- "scenedb_api",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7390,7 +7391,7 @@ dependencies = [
  "helio-pass-indirect-dispatch",
  "helio-portal-api",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7549,7 +7550,6 @@ dependencies = [
  "bytemuck",
  "glam 0.33.12",
  "helio",
- "helio-components",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
@@ -7560,10 +7560,8 @@ dependencies = [
  "helio-mesh-host",
  "helio-pass-gbuffer",
  "helio-pass-shadow-dirty",
- "helio-pass-shadow-matrix",
- "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "wgpu",
 ]
@@ -7579,7 +7577,7 @@ dependencies = [
  "helio-light-api",
  "helio-mesh-api",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7719,13 +7717,10 @@ dependencies = [
  "helio-light-api",
  "helio-mats",
  "helio-mesh-api",
- "helio-pass-occlusion-cull",
  "helio-portal-api",
  "helio-settings",
- "log",
  "naga",
- "pollster 0.4.0",
- "scenedb_api",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7761,7 +7756,6 @@ dependencies = [
  "bytemuck",
  "glam 0.33.12",
  "helio",
- "helio-components",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
@@ -7782,7 +7776,7 @@ dependencies = [
  "helio-vg-stream",
  "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "wgpu",
 ]
@@ -7796,9 +7790,8 @@ dependencies = [
  "helio-core",
  "helio-mesh-api",
  "helio-vg-format",
- "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7819,7 +7812,7 @@ dependencies = [
  "helio-vg-stream",
  "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7839,7 +7832,7 @@ dependencies = [
  "helio-vg-format",
  "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7859,9 +7852,8 @@ dependencies = [
  "helio-pass-vg-raster",
  "helio-vg-format",
  "helio-vg-stream",
- "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "wgpu",
 ]
@@ -7903,7 +7895,6 @@ dependencies = [
  "bytemuck",
  "glam 0.33.12",
  "helio",
- "helio-components",
  "helio-core",
  "helio-feature-api",
  "helio-foliage-api",
@@ -7916,7 +7907,6 @@ dependencies = [
  "helio-mesh-host",
  "helio-pass-foliage-gbuffer",
  "helio-pass-foliage-place",
- "helio-pass-forward-lit",
  "helio-pass-gi",
  "helio-pass-mesh-rays",
  "helio-pass-portal-instances",
@@ -7934,13 +7924,11 @@ dependencies = [
  "helio-water-api",
  "image",
  "log",
- "miniz_oxide",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "rayon",
  "rustc-hash 2.1.5",
  "scenedb_api",
- "serde",
  "serde_json",
  "wgpu",
 ]
@@ -7965,7 +7953,7 @@ dependencies = [
  "helio-settings",
  "helio-water-api",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "rayon",
@@ -8062,22 +8050,19 @@ version = "0.1.0"
 name = "helio-snapshot"
 version = "0.1.0"
 dependencies = [
- "bytemuck",
  "env_logger",
  "futures-channel",
  "glam 0.33.12",
  "helio",
  "helio-asset-compat",
- "helio-components",
  "helio-light-api",
  "helio-light-host",
  "helio-mats",
  "helio-mesh-api",
  "helio-mesh-host",
- "helio-presets",
  "image",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "thiserror 2.0.27",
  "wgpu",
@@ -8155,7 +8140,7 @@ dependencies = [
  "helio-vg-format",
  "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "wgpu",
 ]
@@ -8172,7 +8157,6 @@ dependencies = [
 name = "helio-voxel-examples"
 version = "0.1.0"
 dependencies = [
- "bytemuck",
  "env_logger",
  "glam 0.33.12",
  "helio",
@@ -8191,7 +8175,6 @@ dependencies = [
  "helio-pass-flare",
  "helio-pass-foliage-gbuffer",
  "helio-pass-foliage-place",
- "helio-pass-forward-lit",
  "helio-pass-gi",
  "helio-pass-lens",
  "helio-pass-portal-instances",
@@ -8208,7 +8191,7 @@ dependencies = [
  "helio-xr",
  "image",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "profiling_api",
  "pulsar_gravity",
  "scenedb-inspector-agent",
@@ -8271,16 +8254,12 @@ dependencies = [
 name = "helio-web-demos"
 version = "0.1.0"
 dependencies = [
- "bytemuck",
  "crossterm",
- "env_logger",
  "getrandom 0.2.17",
  "getrandom 0.3.4",
  "glam 0.33.12",
  "helio",
  "helio-asset-compat",
- "helio-components",
- "helio-core",
  "helio-feature-api",
  "helio-light-api",
  "helio-light-host",
@@ -8290,7 +8269,6 @@ dependencies = [
  "helio-pass-fxaa",
  "helio-pass-materials",
  "helio-pass-postprocess",
- "helio-presets",
  "helio-wasm",
  "log",
  "ratatui",
@@ -8318,27 +8296,16 @@ dependencies = [
 name = "helio_component"
 version = "0.1.0"
 dependencies = [
- "bytemuck",
- "editor_task_queue",
  "engine_class_derive",
  "engine_fs",
  "engine_state",
  "glam 0.33.12",
  "helio",
- "helio-core",
- "helio-tasks",
- "image",
- "image_dds",
- "intel_tex_2",
+ "helio_textures",
  "inventory",
- "pollster 1.0.3",
- "profiling_api",
- "pulsar_events",
- "pulsar_findings",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
- "pulsar_settings",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
@@ -8346,8 +8313,6 @@ dependencies = [
  "tempfile",
  "tracing",
  "ui_types_common",
- "web-time",
- "wgpu",
 ]
 
 [[package]]
@@ -8406,6 +8371,36 @@ dependencies = [
  "profiling_api",
  "scenedb_api",
  "serde_json",
+ "wgpu",
+]
+
+[[package]]
+name = "helio_textures"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "editor_task_queue",
+ "engine_fs",
+ "engine_state",
+ "helio-core",
+ "helio-tasks",
+ "image",
+ "image_dds",
+ "intel_tex_2",
+ "inventory",
+ "pollster 1.0.3",
+ "profiling_api",
+ "pulsar_events",
+ "pulsar_findings",
+ "pulsar_plugins",
+ "pulsar_settings",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "ui_types_common",
+ "web-time",
  "wgpu",
 ]
 
@@ -9046,6 +9041,7 @@ dependencies = [
  "helio-water-api",
  "helio-xr",
  "helio_component",
+ "helio_textures",
  "image",
  "input_plugin",
  "inventory",
@@ -10116,6 +10112,7 @@ name = "loose_ground_component"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "editor_task_queue",
  "engine_backend",
  "engine_class_derive",
  "engine_state",
@@ -10510,6 +10507,7 @@ dependencies = [
  "helio-mats",
  "helio-pass-materials",
  "helio_component",
+ "helio_textures",
  "image",
  "linkme",
  "plugin_editor_api",
@@ -10554,7 +10552,7 @@ dependencies = [
  "graphy-gpui",
  "graphy-render",
  "helio-mats",
- "helio_component",
+ "helio_textures",
  "image",
  "materials_component",
  "naga",
@@ -10593,6 +10591,7 @@ dependencies = [
  "helio-mats",
  "helio-presets",
  "helio_component",
+ "helio_textures",
  "image",
  "materials_component",
  "materials_editor",
@@ -10716,32 +10715,25 @@ dependencies = [
  "helio-pass-billboard",
  "helio-pass-debug-overlay",
  "helio-pass-deferred-light",
- "helio-pass-forward-lit",
- "helio-pass-fxaa",
- "helio-pass-gbuffer",
  "helio-pass-gi",
- "helio-pass-light-cull",
  "helio-pass-mesh-rays",
  "helio-pass-perf-overlay",
  "helio-pass-postprocess",
  "helio-pass-reference",
  "helio-pass-sky",
- "helio-pass-transparent",
  "helio-pass-tsr",
  "helio-pass-vg",
  "helio-pass-vg-bvh",
  "helio-pass-vg-cull",
  "helio-pass-vg-raster",
  "helio-presets",
- "helio-scene-derivations",
  "helio-vg-build",
  "helio-vg-format",
  "helio-vg-stream",
  "image",
  "log",
  "microfont",
- "openxr",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "rapier3d",
  "rayon",
  "rusqlite",
@@ -10801,15 +10793,15 @@ dependencies = [
  "helio-vg-format",
  "helio-vg-stream",
  "helio_component",
+ "helio_textures",
  "image",
  "meshopt",
  "naga",
  "parking_lot",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "profiling_api",
  "pulsar-config",
- "pulsar_class",
  "pulsar_content",
  "pulsar_events",
  "pulsar_findings",
@@ -10848,6 +10840,7 @@ dependencies = [
  "helio-mesh-api",
  "helio-snapshot",
  "helio_component",
+ "helio_textures",
  "image",
  "meshes_component",
  "plugin_editor_api",
@@ -10860,7 +10853,6 @@ dependencies = [
  "tempfile",
  "tracing",
  "ui",
- "ui_common",
  "ui_level_editor",
 ]
 
@@ -10882,7 +10874,6 @@ dependencies = [
  "helio-asset-compat",
  "helio-clade-format",
  "helio-core",
- "helio-feature-api",
  "helio-frame-api",
  "helio-graph-asset",
  "helio-mats",
@@ -10893,10 +10884,10 @@ dependencies = [
  "helio-pass-transparent",
  "helio-pass-vg-shade",
  "helio-presets",
- "helio-vg-build",
  "helio-vg-format",
  "helio-vg-stream",
  "helio_component",
+ "helio_textures",
  "image",
  "lights_plugin",
  "meshes_component",
@@ -10905,10 +10896,9 @@ dependencies = [
  "parking_lot",
  "plugin_editor_api",
  "plugin_manager",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_class",
  "pulsar_content",
- "pulsar_game",
  "pulsar_mcp",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -13252,8 +13242,6 @@ dependencies = [
  "glam 0.33.12",
  "helio",
  "helio-capture",
- "helio-components",
- "helio-core",
  "helio-feature-api",
  "helio-light-api",
  "helio-light-host",
@@ -13261,14 +13249,13 @@ dependencies = [
  "helio-mesh-api",
  "helio-mesh-host",
  "helio-pass-corona",
- "helio-pass-forward-lit",
  "helio-pass-gi",
  "helio-pass-sky",
  "helio-presets",
  "helio_component",
  "log",
  "particles_component",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb-inspector-agent",
@@ -13293,6 +13280,7 @@ dependencies = [
  "helio-scene-join",
  "helio-tasks",
  "helio_component",
+ "helio_textures",
  "profiling_api",
  "pulsar_air",
  "pulsar_findings",
@@ -13352,7 +13340,7 @@ dependencies = [
  "particles_editor",
  "plugin_editor_api",
  "plugin_manager",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_findings",
  "pulsar_gravity",
  "pulsar_plugins",
@@ -14297,6 +14285,7 @@ dependencies = [
  "helio-pass-postprocess",
  "helio-scene-join",
  "helio_component",
+ "helio_textures",
  "image",
  "pulsar_findings",
  "pulsar_reflection",
@@ -14723,7 +14712,6 @@ dependencies = [
  "ed25519-dalek",
  "futures-util",
  "jsonwebtoken",
- "libc",
  "once_cell",
  "opentelemetry",
  "opentelemetry-otlp",
@@ -14745,6 +14733,7 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "tower-http 0.7.0",
  "tracing",
+ "tracing-opentelemetry",
  "tracing-subscriber",
  "uuid",
  "webpki-roots",
@@ -14976,14 +14965,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pulsar_error"
-version = "0.1.0"
-dependencies = [
- "thiserror 2.0.27",
- "tracing",
-]
-
-[[package]]
 name = "pulsar_events"
 version = "0.1.0"
 dependencies = [
@@ -15172,6 +15153,7 @@ dependencies = [
  "pulsar_settings",
  "serde",
  "serde_json",
+ "toml 1.2.3+spec-1.1.0",
  "tracing",
 ]
 
@@ -15300,6 +15282,7 @@ dependencies = [
  "git2",
  "globset",
  "helio_component",
+ "helio_textures",
  "image",
  "installed_plugins",
  "level_files",
@@ -17277,6 +17260,7 @@ dependencies = [
  "image",
  "plugin_builder",
  "serde",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
 ]
 
@@ -19450,6 +19434,7 @@ dependencies = [
  "helio-pass-sprite-batch",
  "helio-scene-join",
  "helio_component",
+ "helio_textures",
  "image",
  "parking_lot",
  "pulsar_reflection",
@@ -19504,6 +19489,7 @@ dependencies = [
  "helio-presets",
  "helio-scene-join",
  "helio_component",
+ "helio_textures",
  "image",
  "meshes_component",
  "plugin_editor_api",
@@ -20960,6 +20946,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tracing-opentelemetry"
+version = "0.34.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0a904802a1b902f43638b677ff2a650847e3b4404101b6c586d648e8c1e3e8fe"
+dependencies = [
+ "js-sys",
+ "opentelemetry",
+ "tracing",
+ "tracing-core",
+ "tracing-subscriber",
+ "web-time",
+]
+
+[[package]]
 name = "tracing-serde"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -21704,7 +21704,7 @@ dependencies = [
  "futures",
  "gpui-ce",
  "graphy-gpui",
- "helio_component",
+ "helio_textures",
  "image",
  "plugin_editor_api",
  "plugin_manager",
@@ -22170,7 +22170,6 @@ version = "0.1.0"
 dependencies = [
  "backtrace",
  "chrono",
- "crossbeam-channel",
  "dashmap",
  "editor_task_queue",
  "engine_backend",
@@ -22179,14 +22178,13 @@ dependencies = [
  "futures",
  "gpui-ce",
  "helio_component",
+ "helio_textures",
  "inventory",
  "once_cell",
  "parking_lot",
  "pulsar_mcp",
  "pulsar_plugins",
  "pulsar_settings",
- "rand 0.10.5",
- "rusqlite",
  "rust-i18n",
  "scenedb_api",
  "serde_json",
@@ -22209,8 +22207,10 @@ version = "0.1.0"
 dependencies = [
  "editor_task_queue",
  "engine_backend",
+ "engine_fs",
  "engine_state",
  "gpui-ce",
+ "package_manager",
  "parking_lot",
  "plugin_manager",
  "pulsar_findings",
@@ -22980,11 +22980,11 @@ dependencies = [
  "helio-feature-api",
  "helio-mats",
  "helio-pass-voxel-planet",
- "helio-settings",
  "helio-tasks",
  "helio-voxel-data",
  "helio-voxel-world",
  "helio_component",
+ "helio_textures",
  "pulsar_air",
  "pulsar_class",
  "pulsar_events",
@@ -23047,7 +23047,6 @@ dependencies = [
  "gpui-ce",
  "helio",
  "helio-core",
- "helio-feature-api",
  "helio-graph-asset",
  "helio-mats",
  "helio-pass-foliage-place",
@@ -23066,7 +23065,7 @@ dependencies = [
  "parking_lot",
  "physics_plugin",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "post_component",
  "post_plugin",
  "pulsar_class",
@@ -23216,7 +23215,6 @@ dependencies = [
  "helio-bake",
  "helio-bake-host",
  "helio-capture",
- "helio-components",
  "helio-core",
  "helio-feature-api",
  "helio-light-api",
@@ -23226,7 +23224,6 @@ dependencies = [
  "helio-mesh-host",
  "helio-pass-debug-overlay",
  "helio-pass-flare",
- "helio-pass-forward-lit",
  "helio-pass-gi",
  "helio-pass-lens",
  "helio-pass-perf-overlay",
@@ -23242,7 +23239,7 @@ dependencies = [
  "helio-vg-stream",
  "image",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb-inspector-agent",
  "scenedb_api",
  "wgpu",
@@ -23325,10 +23322,9 @@ dependencies = [
  "helio_component",
  "lights_component",
  "lights_plugin",
- "meshes_component",
  "meshes_plugin",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_class",
  "pulsar_liquids",
  "pulsar_plugins",
@@ -23867,6 +23863,7 @@ dependencies = [
  "helio-pass-ui",
  "helio-ui-api",
  "helio_component",
+ "helio_textures",
  "inventory",
  "physics_api",
  "plugin_editor_api",

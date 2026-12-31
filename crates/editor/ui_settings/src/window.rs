@@ -58,8 +58,7 @@ fn guard_close(
         move |cx| {
             let screen = reported.upgrade()?;
             let screen = screen.read(cx);
-            (screen.has_pending_changes || screen.is_typing())
-                .then(|| SharedString::from(name))
+            (screen.has_pending_changes || screen.is_typing()).then(|| SharedString::from(name))
         },
         cx,
     );
