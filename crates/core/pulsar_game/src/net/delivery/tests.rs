@@ -364,7 +364,7 @@ impl Sea {
                         (
                             player,
                             Spot {
-                                on: LEVEL_FRAME,
+                                on: LEVEL_FRAME.0,
                                 at,
                             },
                         )
