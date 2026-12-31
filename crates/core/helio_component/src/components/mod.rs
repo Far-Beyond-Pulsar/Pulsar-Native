@@ -4,7 +4,7 @@
 mod camera_component;
 mod ground_materials;
 mod movability;
-pub mod reflected_list;
+pub use pulsar_world_registry::reflected_list;
 mod sublevel_display_component;
 
 pub use camera_component::*;
