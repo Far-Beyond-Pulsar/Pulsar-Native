@@ -17,17 +17,24 @@ use pulsar_scene_model::ComponentInstance;
 use super::streaming::{despawn, go_to, present, streaming_project};
 use super::*;
 
-struct Baker;
+/// The file of a project whose vaults are to be seen from far away. A game that is
+/// played in one makes what is missing, so the projects of other tests have none.
+const HAS_SQUARES: &str = "has_squares";
+
+struct Baker {
+    is_on: bool,
+}
 
 impl SquareBaker for Baker {
     fn assets(&self, component: &ComponentInstance) -> Option<Vec<PathBuf>> {
-        (component.class_name == "VaultComponent").then(Vec::new)
+        (self.is_on && component.class_name == "VaultComponent").then(Vec::new)
     }
 
     fn bake(&self, job: &SquareJob) -> Result<BakedSquare, String> {
         std::fs::write(job.folder.join("square.mesh"), "").map_err(|e| e.to_string())?;
         Ok(BakedSquare {
             asset: Some("square.mesh".into()),
+            owners: None,
             problems: Vec::new(),
         })
     }
@@ -39,7 +46,7 @@ pulsar_plugins::inventory::submit! {
         name: "test.vaults",
         version: 1,
         quality: || serde_json::Value::Null,
-        open: |_| Box::new(Baker),
+        open: |project| Box::new(Baker { is_on: project.join(HAS_SQUARES).exists() }),
     }
 }
 
@@ -63,6 +70,7 @@ pulsar_plugins::inventory::submit! {
 /// Make the squares of the level, and if it is `packaged` list them beside it and
 /// split it, as packaging does.
 fn bake(project: &Path, packaged: bool) {
+    std::fs::write(project.join(HAS_SQUARES), "").unwrap();
     let level = project.join("test.level");
     let bytes = std::fs::read(&level).unwrap();
     let made = bake_level(&bytes, &ClassRegistry::default(), project, &|| false);

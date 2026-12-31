@@ -118,6 +118,7 @@ impl LevelStreaming {
             }
             self.unloads.news.objects.insert(id);
         }
+        self.far_is_old();
         self.unloads.now[layer - 1] = true;
         self.layers[layer - 1] = LayerState::Off;
         self.grid.set_layer(layer, LayerState::Off, Keep::Nothing);
@@ -227,6 +228,7 @@ impl LevelStreaming {
         self.unloads.news.objects.remove(&stable_id);
         self.unloads.news.missing.retain(|id| *id != stable_id);
         self.destroyed.insert(stable_id.clone());
+        self.far_is_old();
         self.unloads.elsewhere.insert(stable_id);
     }
 
