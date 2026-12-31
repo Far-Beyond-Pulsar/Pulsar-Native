@@ -834,6 +834,7 @@ impl SceneRenderer {
             aspect: 1.0,
             eye: glam::DVec3::ZERO,
             forward: glam::Vec3::NEG_Z,
+            shares: Default::default(),
         };
         let store = self.scene.read_traced();
         super::render_features::view_field_of_view_override(&store.world, &view, drawn)
@@ -1003,6 +1004,7 @@ impl SceneRenderer {
             aspect: view.aspect,
             eye: view.eye,
             forward: view.forward,
+            shares: view.blend,
         };
         self.view_object = view_camera.object;
         super::render_features::view_selections(
