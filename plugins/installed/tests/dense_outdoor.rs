@@ -26,7 +26,7 @@ use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::HEADLESS_STEP;
 use pulsar_game::tick::TickLoop;
-use pulsar_world_registry::set_component_property;
+use pulsar_world_registry::{get_component_property, set_component_property};
 use serde_json::{json, Value};
 
 mod common;
@@ -164,6 +164,10 @@ fn write_project(root: &Path, streams: bool) {
     // The wood is made of objects that stream, not of the ground's own trees,
     // which would stand in front of what the test looks at.
     all.data("voxel_ground", "VoxelTerrainComponent")["features"] = json!([]);
+    // The ground's own air would keep putting back the sky and the fog it
+    // makes (`VoxelAir`), over the fog set here and over what the test turns
+    // off. With this one both are as the level has them.
+    all.data("voxel_ground", "VoxelTerrainComponent")["air"] = json!("Custom");
     // One sees the fog between the trees, and the sky over them.
     let fog = all.data("voxel_ground", "GlobalFogComponent");
     fog["extinction"] = json!(0.01);
@@ -171,6 +175,9 @@ fn write_project(root: &Path, streams: bool) {
     // Exposure that follows the picture would change all of it with any part.
     let look = all.data("post_process", "PostProcessVolumeComponent");
     look["exposure_mode"] = json!("Manual");
+    // The level takes a stop off an exposure that adds one to four by itself.
+    // Without that it is so dark that little is left of any difference.
+    look["exposure_compensation"] = json!(1.0);
     // Grass in the ground's colour would not show in a mean of a tile.
     let meadow = all.data("meadow", "FoliageVolume");
     for plant in meadow["plants"].as_array_mut().expect("its plants") {
@@ -318,6 +325,18 @@ impl Played {
             set_component_property(world, object, system.class, 0, system.property, json!(on))
                 .expect("it can be turned off");
         }
+    }
+
+    /// Whether all of it still is as [`Self::turn`] left it: something else in
+    /// the level may put a setting back.
+    fn is_turned(&self, system: &System, on: bool) -> bool {
+        let world = &self.scene.read().world;
+        system.objects.iter().all(|id| {
+            let object = world.entity_for(id).expect("it is in the level");
+            get_component_property(world, object, system.class, 0, system.property)
+                .expect("it can be read")
+                == json!(on)
+        })
     }
 
     fn show(&self, id: &str, visible: bool) {
@@ -486,6 +505,7 @@ fn a_dense_outdoor_scene_streams_and_layers_as_one() {
         let part = system.seen_in(&whole);
         whole.turn(system, false);
         let without = whole.picture(&screen, &format!("without_{name}"));
+        assert!(whole.is_turned(system, false), "{name} was turned on again");
         whole.turn(system, true);
         let again = whole.picture(&screen, &format!("with_{name}_again"));
         check(format!("without {name}"), off(full, &without, part), false);
