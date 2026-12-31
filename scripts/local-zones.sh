@@ -6,7 +6,8 @@
 #   scripts/local-zones.sh [options]
 #     --server FILE    the server to run: a game's `<project>-server`.
 #                      Default: the engine's own, built from this repository
-#     --content DIR    what it serves. Default: assets
+#     --content DIR    what it serves; the server may write into it. Default:
+#                      a folder with the engine's default level
 #     --level LEVEL    a level in the content. Default: default.level
 #     --zones N        how many zones, 2 to 8. Default: 2
 #     --port PORT      where players connect. Default: 7777
@@ -19,7 +20,7 @@
 set -euo pipefail
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 
-server= content=assets level=default.level zones=2 port=7777 dir= seconds=
+server= content= level=default.level zones=2 port=7777 dir= seconds=
 while [ $# -gt 0 ]; do
   case $1 in
     --server) server=$2 ;;
@@ -48,6 +49,11 @@ fi
 
 [ -n "$dir" ] || dir=$(mktemp -d)
 mkdir -p "$dir"
+if [ -z "$content" ]; then
+  content=$dir/content
+  mkdir -p "$content"
+  cp "assets/$level" "$content/"
+fi
 (umask 077; od -An -tx1 -N24 /dev/urandom | tr -d ' \n' > "$dir/secret")
 
 # Zone `z0` has all below x = 0, `z1` the next 200 m, and the last all beyond.
