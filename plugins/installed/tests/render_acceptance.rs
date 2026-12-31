@@ -43,6 +43,8 @@ use common::settled_frames;
 mod lens_picking;
 #[path = "render_acceptance/masked_motion.rs"]
 mod masked_motion;
+#[path = "render_acceptance/overlay_stage.rs"]
+mod overlay_stage;
 #[path = "render_acceptance/portal_views.rs"]
 mod portal_views;
 
