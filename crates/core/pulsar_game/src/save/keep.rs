@@ -460,7 +460,7 @@ impl Keeper {
             }
             let number = self.number_of(&save.level);
             if let Err(error) = self.write_level(number, save, &[""]) {
-                tracing::error!("How '{}' was left is not kept: {error}", save.level);
+                tracing::error!("Not all of how '{}' was left is kept: {error}", save.level);
             }
         }
         self.left.clone_from(&cut.left);
@@ -486,6 +486,9 @@ impl Keeper {
             stale.remove(&key);
             keeper.put(key, value)
         };
+        // An object whose log cannot be written is left out: its record would
+        // count entries that are not there.
+        let mut failed = None;
         let about = SaveData {
             viewed_from: save.viewed_from.clone(),
             layers: save.layers.clone(),
@@ -497,8 +500,13 @@ impl Keeper {
         };
         write(self, format!("{prefix}about"), &about)?;
         for (id, object) in &save.objects {
-            write(self, format!("{prefix}object/{id}"), object)?;
-            self.write_logs(number, id, object)?;
+            let key = format!("{prefix}object/{id}");
+            write(self, key.clone(), object)?;
+            if let Err(error) = self.write_logs(number, id, object) {
+                self.remove(key);
+                self.forget_logs(number, id);
+                failed = Some(error);
+            }
         }
         for id in &save.destroyed {
             write(self, format!("{prefix}gone/{id}"), &true)?;
@@ -519,7 +527,7 @@ impl Keeper {
             }
             self.remove(key);
         }
-        Ok(())
+        failed.map_or(Ok(()), Err)
     }
 
     fn put(&mut self, key: String, value: &dyn Encode) -> Result<(), KeepError> {
