@@ -16,6 +16,8 @@ LevelEditor.Hierarchy.Title: "Иерархия"
 LevelEditor.Hierarchy.AddObject: "Добавить объект"
 LevelEditor.Hierarchy.AddFolder: "Добавить папку"
 LevelEditor.Hierarchy.DeleteSelected: "Удалить выбранное"
+LevelEditor.Hierarchy.Search: "Поиск объектов по имени"
+LevelEditor.Hierarchy.NoMatches: "Нет объектов с таким текстом в имени"
 LevelEditor.Hierarchy.DropHere: "Перетащите сюда, чтобы переместить в корень"
 
 LevelEditor.Properties.Title: "Свойства"
