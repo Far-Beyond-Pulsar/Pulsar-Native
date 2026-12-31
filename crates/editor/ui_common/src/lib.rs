@@ -88,8 +88,8 @@ pub use file_utils::{find_openable_files, FileInfo, FileType};
 pub use menu::{AppTitleBar, AppTitleBarEvent};
 pub use panel::{PanelBase, PanelEvent};
 pub use reflected_properties_panel::{
-    decorate_property_override, render_property_row_runtime, PropertyOverride,
-    PropertyStateManager, ReflectedPropertiesPanelConfig,
+    decorate_property_override, render_limited_property_row, render_property_row_runtime,
+    PropertyOverride, PropertyStateManager, ReflectedPropertiesPanelConfig,
 };
 pub use ui_shell::ThemePicker;
 pub use ui_shell::{editor_tools, profile_dropdown, theme_dropdown};

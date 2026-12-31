@@ -11,7 +11,7 @@ use engine_backend::scene::level_streaming::{ClassStays, KeptGroup, KeptReason, 
 use engine_backend::scene::{PreparedLevelFile, RuntimeLevel};
 use pulsar_findings::{Action, Callback, Category, Finding, Severity};
 
-use super::level_file_findings;
+use super::{level_file_findings, limit_findings};
 use crate::LevelEditorState;
 
 type StateArc = Arc<parking_lot::RwLock<LevelEditorState>>;
@@ -101,6 +101,7 @@ fn source(level: &Path) -> String {
 fn take_down(level: &Path) {
     pulsar_findings::publish(&source(level), Vec::new());
     pulsar_findings::publish(&level_file_findings::source(level), Vec::new());
+    pulsar_findings::publish(&limit_findings::source(level), Vec::new());
 }
 
 fn report(state: StateArc, path: PathBuf, asked: u64, latest: Arc<AtomicU64>) {
@@ -112,8 +113,10 @@ fn report(state: StateArc, path: PathBuf, asked: u64, latest: Arc<AtomicU64>) {
         ),
         move |task| {
             task.set_phase("Reading the level");
+            let mut of_limits = Vec::new();
             let findings = match RuntimeLevel::prepare_for_project(&path) {
                 Ok(level) => {
+                    of_limits = limit_findings::findings(&path, &level);
                     let report = level.streaming_report();
                     if let Some(report) = &report {
                         let scene = &mut state.write().scene;
@@ -132,6 +135,9 @@ fn report(state: StateArc, path: PathBuf, asked: u64, latest: Arc<AtomicU64>) {
             };
             if latest.load(Ordering::Relaxed) == asked {
                 pulsar_findings::publish(&source(&path), findings);
+            }
+            if latest.load(Ordering::Relaxed) == asked {
+                pulsar_findings::publish(&limit_findings::source(&path), of_limits);
             }
             let of_files = level_file_findings::findings(&path);
             if latest.load(Ordering::Relaxed) == asked {
