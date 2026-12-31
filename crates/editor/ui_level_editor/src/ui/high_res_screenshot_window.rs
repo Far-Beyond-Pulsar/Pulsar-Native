@@ -1,5 +1,6 @@
 //! Small configuration window for high-resolution viewport captures.
 
+use rust_i18n::t;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -221,7 +222,7 @@ impl Render for HighResScreenshotWindow {
                         h_flex()
                             .gap_2()
                             .items_center()
-                            .child(div().text_sm().child("Scale"))
+                            .child(div().text_sm().child(t!("LevelEditor.Properties.Scale").to_string()))
                             .child(
                                 NumberInput::new(&self.multiplier)
                                     .size(Size::Small)

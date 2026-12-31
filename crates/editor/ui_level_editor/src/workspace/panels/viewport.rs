@@ -123,7 +123,7 @@ impl Panel for ViewportPanelWrapper {
 
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
         let Some(mode) = self.viewport_panel.own_camera_mode() else {
-            return "Viewport".into_any_element();
+            return t!("LevelEditor.Panels.Viewport").to_string().into_any_element();
         };
         match mode {
             CameraMode::Perspective => t!("LevelEditor.Camera.PerspectiveView"),

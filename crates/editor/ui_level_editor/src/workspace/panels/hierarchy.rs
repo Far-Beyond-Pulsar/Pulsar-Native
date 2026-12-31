@@ -226,7 +226,7 @@ impl Panel for HierarchyPanelWrapper {
     }
 
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "Hierarchy".into_any_element()
+        t!("LevelEditor.Panels.Hierarchy").to_string().into_any_element()
     }
 }
 
