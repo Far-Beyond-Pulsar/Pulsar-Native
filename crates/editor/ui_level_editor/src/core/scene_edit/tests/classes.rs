@@ -38,6 +38,10 @@ impl Drop for FallbackProjectRoot {
     }
 }
 
+/// Held by tests that publish or follow class updates: a class is known by its
+/// path in the project, so the Lamp of another test's project is the same one.
+static CLASS_UPDATES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 fn project_with_lamp(intensity: f32) -> (tempfile::TempDir, PathBuf) {
     let project = tempfile::tempdir().unwrap();
     let dir = project.path().join("src").join("classes").join("Lamp");
@@ -459,6 +463,7 @@ fn class_asset_updates_rebuild_placed_instances() {
     use crate::state::LevelEditorState;
     use plugin_editor_api::{publish_asset_updated, AssetKind, AssetUpdated};
 
+    let _alone = CLASS_UPDATES.lock();
     let (_project, dir) = project_with_lamp(1.0);
     let state = std::sync::Arc::new(parking_lot::RwLock::new(LevelEditorState::new()));
     let (a, b) = {
@@ -1237,6 +1242,7 @@ fn applying_an_override_to_the_class_is_one_undo_step() {
     use crate::state::LevelEditorState;
     use pulsar_class::ApplySelection;
 
+    let _alone = CLASS_UPDATES.lock();
     let (_project, dir) = project_with_lamp(1.0);
     // A class of components alone: two languages of this test binary claim the
     // graph file (this crate's test language and the linked Blueprints).
