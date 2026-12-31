@@ -183,6 +183,16 @@ page-player *args:
 test:
     bash scripts/run-tests.sh
 
+# Run only the tests that your change can affect: the changed crates and those that use them directly, in one
+# build and one test run. `just test-affected --dry-run` names them first. What goes to staging gets `just test-all`.
+[windows]
+test-affected *args:
+    python scripts/test-affected.py {{args}}
+
+[unix]
+test-affected *args:
+    python3 scripts/test-affected.py {{args}}
+
 # Run the submodules' tests too.
 test-all:
     bash scripts/run-tests.sh --all
