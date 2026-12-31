@@ -61,6 +61,7 @@ mod integration {
     mod vehicles_zones;
     mod voxel_asteroids;
     mod voxel_hidden;
+    mod voxel_kept;
     mod voxel_online;
     mod voxel_physics;
     mod voxel_rocks_zones;

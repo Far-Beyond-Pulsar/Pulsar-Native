@@ -340,7 +340,7 @@ fn diff_json(
         // The filter names a real path (globs are not accepted here); validating it
         // keeps `..` from widening the diff beyond the repository.
         let rel = validate_rel_path(filter)?;
-        options.pathspec(to_posix(&rel));
+        options.pathspec(to_posix(&rel))?;
     }
 
     let (diff, base_label, target_label) = match (
@@ -958,7 +958,7 @@ mod tests {
             ));
             std::fs::create_dir_all(&dir).unwrap();
             let mut options = git2::RepositoryInitOptions::new();
-            options.initial_head("main");
+            options.initial_head("main").unwrap();
             let repo = git2::Repository::init_opts(&dir, &options).unwrap();
             let mut config = repo.config().unwrap();
             config.set_str("user.name", "Test").unwrap();
