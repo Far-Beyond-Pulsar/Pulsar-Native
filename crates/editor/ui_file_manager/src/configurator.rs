@@ -22,12 +22,14 @@ use crate::utils::actions::{CloseImportWindow, StartImport};
 
 mod files;
 mod presets;
+mod preview;
 mod results;
 mod settings;
 
 use files::SourceFile;
 pub(crate) use presets::save_presets;
 use presets::NewPreset;
+use preview::Preview;
 use results::Results;
 pub(crate) use results::{tell_host, Ended};
 use settings::{FieldInput, Format};
@@ -236,6 +238,8 @@ pub struct ImportConfigurator {
     contested: HashSet<PathBuf>,
     /// The preset that is given a name, if one is.
     new_preset: Option<NewPreset>,
+    /// What the last preview that was asked for says.
+    preview: Option<Preview>,
     /// How the import goes, once it started.
     results: Option<Results>,
     focus_handle: FocusHandle,
@@ -253,6 +257,7 @@ impl ImportConfigurator {
             rows: Vec::new(),
             contested: HashSet::new(),
             new_preset: None,
+            preview: None,
             results: None,
             focus_handle: cx.focus_handle(),
             host: params.host,

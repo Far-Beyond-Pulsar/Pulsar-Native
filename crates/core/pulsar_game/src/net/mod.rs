@@ -37,10 +37,17 @@ mod copies;
 mod delivery;
 pub(crate) mod door;
 mod ended;
+mod failure;
+#[cfg(test)]
+mod failure_tests;
 mod feed;
 mod fields;
+mod frames;
+#[cfg(test)]
+mod frames_tests;
 mod gateway;
 mod grid;
+mod heard;
 mod identity;
 mod logs;
 #[cfg(test)]
@@ -48,6 +55,7 @@ mod logs_tests;
 #[cfg(test)]
 mod match_tests;
 mod merge;
+mod on;
 mod online;
 #[cfg(test)]
 mod online_tests;
@@ -63,6 +71,9 @@ mod session;
 mod shown;
 mod slots;
 mod states;
+mod status;
+#[cfg(test)]
+mod status_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -72,6 +83,7 @@ mod voices;
 pub use bot::{Bot, Seen};
 #[cfg(not(target_arch = "wasm32"))]
 pub use browsers::{AdmitBrowsersError, Certificate};
+pub use failure::FailureKind;
 pub use gateway::{Gateway, GatewayStatus, OpenGatewayError};
 pub(crate) use identity::HeldKey;
 pub(crate) use online::{found, FoundGames, Searching};
@@ -80,6 +92,7 @@ pub use refused::RefusedPlayers;
 pub(crate) use refused::FILE as REFUSED_FILE;
 pub use session::{standing, SessionState, Standing};
 pub use slots::InStep;
+pub(crate) use status::Asking;
 
 use crate::clock::Instant;
 use engine_backend::scene::lock::SceneLockExt as _;
@@ -174,6 +187,18 @@ pub struct ServerStats {
     pub traffic: pulsar_net::game::Traffic,
 }
 
+/// What one player's connection has to carry.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlayerLoad {
+    /// The number they go by.
+    pub player: u32,
+    /// Bytes of reliable messages that have not arrived yet. It grows while a
+    /// connection cannot take what it is sent.
+    pub queued_bytes: usize,
+    /// Bytes sent to them so far, without IP and UDP headers.
+    pub sent_bytes: u64,
+}
+
 /// Where the time of one send went.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StepTimes {
@@ -213,6 +238,8 @@ pub(crate) struct NetSettings {
     pub radius: f32,
     pub margin: f32,
     pub max_entities: usize,
+    /// A player without a character chooses where they look from.
+    pub free_view: bool,
     pub position_step: f64,
     pub cell_size: f64,
     /// How many sends back a player's shot is judged.
@@ -249,6 +276,11 @@ impl NetSettings {
                 0 => usize::MAX,
                 n => n as usize,
             },
+            free_view: engine_state::settings::global_config()
+                .get(keys::NS, keys::OWNER, keys::FREE_VIEW)
+                .ok()
+                .and_then(|value| value.as_bool().ok())
+                .unwrap_or(true),
             position_step: read(keys::POSITION_STEP_MM) as f64 / 1000.0,
             cell_size: read(keys::CELL_M) as f64,
             look_back: (read(keys::LAG_COMPENSATION_MS) * send_hz) as f64 / 1000.0,
@@ -506,9 +538,10 @@ impl TickLoop {
         let (way, online) = self.announce(socket, game, (password.is_some(), dedicated))?;
         let host = pulsar_net::game::Host::new(way, password, settings.timeout_us)
             .map_err(|e| e.to_string())?;
-        let started = Instant::now();
+        let started = pulsar_net::clock::now();
         let refused = Arc::new(self.refused_players()?);
-        let mut server = server::Server::new(host, settings, started, refused)
+        let about = status::ServerStatus::here(settings.max_players, password.is_some());
+        let mut server = server::Server::new(host, settings, started, refused, about)
             .map_err(|e| format!("Cannot start the network thread: {e}"))?;
         server.someone_plays = !dedicated;
         if let Some(driver) = &self.scripts {
@@ -555,7 +588,9 @@ impl TickLoop {
         password: Option<&str>,
         link: Option<LinkQuality>,
     ) -> Result<(), String> {
-        let (client, online) = self.open_client(address, password, link)?;
+        let (client, online) = self
+            .open_client(address, password, link)
+            .map_err(|(_, why)| why)?;
         if let Some(driver) = &self.scripts {
             let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
             driver.set_authority(false);
@@ -564,7 +599,7 @@ impl TickLoop {
         pulsar_class::replication::mirror_server(&mut self.scene_store.write_traced().world, 0);
         self.net = Some(Box::new(NetSession {
             side: Side::Client(Box::new(client)),
-            started: Instant::now(),
+            started: pulsar_net::clock::now(),
             told: session::Told::Nothing,
             was_playing: None,
             online,
@@ -579,22 +614,23 @@ impl TickLoop {
         address: &str,
         password: Option<&str>,
         link: Option<LinkQuality>,
-    ) -> Result<(client::Client, Option<online::Online>), String> {
+    ) -> Result<(client::Client, Option<online::Online>), (FailureKind, String)> {
+        use FailureKind::{Address, Identity, Service, Setup};
         let settings = NetSettings::load();
         let (socket, server, online) = match self.way_through_service(address) {
             Some(found) => {
-                let (way, host, online) = found?;
+                let (way, host, online) = found.map_err(|why| (Service, why))?;
                 (online::over(way, link), host, Some(online))
             }
             None => {
-                let (socket, server) = way_to(address)?;
+                let (socket, server) = way_to(address).map_err(|why| (Address, why))?;
                 (online::over(socket, link), server, None)
             }
         };
         let connection =
             pulsar_net::game::Client::new(socket, server, password, settings.timeout_us)
-                .map_err(|e| e.to_string())?;
-        let key = self.player_key()?;
+                .map_err(|e| (Setup, e.to_string()))?;
+        let key = self.player_key().map_err(|why| (Identity, why))?;
         Ok((client::Client::new(connection, key), online))
     }
 
@@ -672,6 +708,15 @@ impl TickLoop {
         }
     }
 
+    /// What each player's connection has to carry, as of the latest send
+    /// (empty when this game is not a server).
+    pub fn server_player_loads(&self) -> Vec<PlayerLoad> {
+        match self.net.as_ref().map(|net| &net.side) {
+            Some(Side::Server { server, .. }) => server.player_loads(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Replicate `entity` (server): clients it is relevant to get it, its
     /// moves and its destruction.
     pub fn replicate(&mut self, entity: pulsar_scenedb::Entity) {
@@ -696,11 +741,12 @@ impl TickLoop {
     /// connections are only kept alive.
     pub(crate) fn run_net(&mut self, loading: bool) {
         self.follow_services();
+        self.follow_question();
         let Some(mut net) = self.net.take() else {
             return;
         };
         profiling::profile_scope!("TickLoop::net");
-        let now = net.started.elapsed().as_micros() as u64;
+        let now = pulsar_net::clock::micros_since(net.started);
         match &mut net.side {
             Side::Server { server, .. } => server.tick(self, now, loading),
             Side::Client(client) => client.tick(self, now, loading),
@@ -710,12 +756,23 @@ impl TickLoop {
         self.note_session();
     }
 
+    /// The frames went on: what a server moves on them goes along.
+    pub(crate) fn mirrored_go_along(&mut self) {
+        let Some(mut net) = self.net.take() else {
+            return;
+        };
+        if let Side::Client(client) = &mut net.side {
+            client.go_along(self);
+        }
+        self.net = Some(net);
+    }
+
     /// Tell the other side this one is leaving.
     pub(crate) fn end_net(&mut self) {
         let Some(mut net) = self.net.take() else {
             return;
         };
-        let now = net.started.elapsed().as_micros() as u64;
+        let now = pulsar_net::clock::micros_since(net.started);
         match &mut net.side {
             Side::Server { server, .. } => server.close(),
             Side::Client(client) | Side::Joining(client) => client.close(now),

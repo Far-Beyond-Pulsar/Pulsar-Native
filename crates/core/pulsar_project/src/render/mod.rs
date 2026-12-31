@@ -76,7 +76,7 @@ pub fn render(model: &ProjectModel, index: &SdkIndex) -> Result<FileSet, SyncErr
             crate::toolchain::render(channel).into_bytes(),
         );
     }
-    for (rel, content) in game::render(model, &root)? {
+    for (rel, content) in game::render(model, &root, index.engine.as_deref())? {
         files.insert(rel, content.into_bytes());
     }
     Ok(files)

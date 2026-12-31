@@ -95,6 +95,7 @@ mod report;
 mod restore;
 mod returning;
 mod roles;
+mod streamed;
 mod world_commands;
 
 pub use away::AwayScript;
@@ -114,12 +115,13 @@ pub(crate) use possession::PossessionAttachment;
 pub use report::{DriverReport, LockTimes};
 #[cfg(test)]
 pub(crate) use restore::KEPT_CLOCK_STEP;
+pub(crate) use streamed::StreamedScripts;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use pulsar_class::{ClassDefinition, ClassId, ClassInbox, ClassRegistry};
+use pulsar_class::{ClassDefinition, ClassEvent, ClassId, ClassInbox, ClassRegistry};
 use pulsar_project_trust::ProjectTrust;
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_runtime::{InstanceRuntimeStats, ScriptRuntime};
@@ -177,10 +179,23 @@ pub struct ScriptDriver {
     /// tool or test driving `run_frame` directly). `None` once a tick loop
     /// attached its session ([`attach_session`](Self::attach_session)).
     own_lifecycle: Option<reconcile::OwnLifecycle>,
+    /// The host's component session and hub while it runs the driver
+    /// ([`lend_components`](Self::lend_components)), so that an object's
+    /// components end before the object is despawned.
+    lent_components: Option<(
+        pulsar_world_registry::ComponentRuntimeState,
+        pulsar_events::EventHub,
+    )>,
     /// The objects whose class the driver runs (a script, or a class
     /// without a compiled module), by object entity.
     tracked: HashMap<Entity, Tracked>,
     by_instance: HashMap<String, Entity>,
+    /// The scripts of the level's objects that are out, by stable id
+    /// (`streamed`).
+    away: HashMap<String, AwayScript>,
+    /// What the lifecycle said of objects that do not have all their components
+    /// yet.
+    arriving: Vec<ClassEvent>,
     /// Objects that are back and whose scripts have not started (`away`).
     coming_back: HashMap<Entity, AwayScript>,
     /// Instances that came back and are due their `on_return`, with the
@@ -203,6 +218,9 @@ pub struct ScriptDriver {
     level_loaded_pending: bool,
     /// The level that begins was played before, up to this save (`restore`).
     saved_level: Option<restore::SavedLevel>,
+    /// What of a save the scripts could not take back, until the tick loop
+    /// asks.
+    pub(crate) not_restored: Vec<String>,
     /// The players who left this level, by who they are, each as they left.
     records: BTreeMap<String, Arc<SaveData>>,
     /// The records are in a store, and only some of them here (`kept`).
@@ -360,8 +378,11 @@ impl ScriptDriver {
             debug_cursor: Default::default(),
             debug_classes: Vec::new(),
             own_lifecycle: Some(reconcile::OwnLifecycle::new()),
+            lent_components: None,
             tracked: HashMap::new(),
             by_instance: HashMap::new(),
+            away: HashMap::new(),
+            arriving: Vec::new(),
             coming_back: HashMap::new(),
             returns_due: Vec::new(),
             loaded: HashMap::new(),
@@ -373,6 +394,7 @@ impl ScriptDriver {
             roles_held: false,
             level_loaded_pending: false,
             saved_level: None,
+            not_restored: Vec::new(),
             records: BTreeMap::new(),
             kept: None,
             zone: None,

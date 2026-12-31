@@ -21,6 +21,7 @@
 //! | [`migrate`] | level-file migration from `ScriptComponent`/`blueprint_bindings` |
 //! | [`records`] | component-record migrations at load (legacy shapes, projected props) |
 //! | [`save_rule`] | which objects a saved game keeps ([`SaveGameComponent`]) |
+//! | [`streaming_rule`] | which placed classes may leave a streaming level ([`LevelStreamingComponent`]) |
 //! | [`replication`] | which objects players of a multiplayer game have ([`ReplicationComponent`]) |
 //! | [`native_script`] | [`NativeScriptComponent`]: binds an object to a Rust script actor |
 //!
@@ -51,6 +52,7 @@ pub mod records;
 pub mod registry;
 pub mod replication;
 pub mod save_rule;
+pub mod streaming_rule;
 pub mod template;
 pub mod world;
 
@@ -77,6 +79,7 @@ pub use registry::{
 };
 pub use replication::{ReplicationComponent, SeenBy};
 pub use save_rule::SaveGameComponent;
+pub use streaming_rule::LevelStreamingComponent;
 pub use template::{template, ClassTemplate};
 pub use world::{ClassPlacement, SlotHandle};
 

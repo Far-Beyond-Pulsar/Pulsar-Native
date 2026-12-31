@@ -221,13 +221,26 @@ fn convert(
     if task.is_cancelled() {
         return Err(ImportError::Cancelled);
     }
-    let importer = importer_of(source)?;
+    let key = relative_key(project_root, source);
+    // Every error says which file, what went wrong and what to do about it.
+    let failed =
+        |problem: String, remedy: &str| ImportError::Failed(format!("{key}: {problem}. {remedy}"));
+    let importer = importer_of(source).map_err(|problem| {
+        failed(
+            problem,
+            "Convert it to a format an enabled importer reads, or enable the plugin that imports it",
+        )
+    })?;
     let dir = source.parent().unwrap_or(project_root);
     let asset = importer.asset_path(dir, source);
-    let key = relative_key(project_root, source);
 
     task.report_progress(0.1, "Reading source");
-    let (source_hash, source_size) = hash_file(source).map_err(|error| format!("{error:#}"))?;
+    let (source_hash, source_size) = hash_file(source).map_err(|error| {
+        failed(
+            format!("{error:#}"),
+            "Check that the file is still there and can be read, then import it again",
+        )
+    })?;
     // The last chance to stop: from here on, assets are written.
     if task.is_cancelled() {
         return Err(ImportError::Cancelled);
@@ -241,15 +254,18 @@ fn convert(
         .unwrap_or_default();
     let ext = source.extension().and_then(|e| e.to_str()).unwrap_or("");
     let options = importer.stored_options(&asset, ext, Some(&request.options));
-    let mut imported = importer.import(
-        source,
-        &asset,
-        &options,
-        &Previous {
-            project_root,
-            outputs: &earlier,
-        },
-    )?;
+    let previous = Previous {
+        project_root,
+        outputs: &earlier,
+    };
+    let mut imported = importer
+        .import(source, &asset, &options, &previous)
+        .map_err(|problem| {
+            let remedy = importer.remedy(&problem).unwrap_or_else(|| {
+                "Export it again from the program that made it, then import the new file".into()
+            });
+            failed(problem, &remedy)
+        })?;
     let stored_options = importer.serialize_options(&options);
     run_companions(
         project_root,
@@ -267,7 +283,7 @@ fn convert(
     match mode {
         ImportMode::Link => with_db(project_root, |db| {
             db.upsert(ImportRecord {
-                source: key,
+                source: key.clone(),
                 source_hash,
                 source_size,
                 asset: relative_key(project_root, &imported.asset),
@@ -276,6 +292,13 @@ fn convert(
                 outputs: imported.outputs,
                 companions: companions.to_vec(),
             })
+        })
+        .map_err(|problem| {
+            failed(
+                problem.to_string(),
+                "The asset is written but not recorded: check that .pulsar/ can be written, \
+                 then import it again",
+            )
         })?,
         ImportMode::ConvertInPlace => {
             // The asset is written; only now is the source expendable. It goes
@@ -633,8 +656,29 @@ mod tests {
         };
         assert_eq!(outcomes[0].result, whole("a.mesh"));
         assert_eq!(outcomes[1].result, whole("c.mesh"));
-        assert!(matches!(outcomes[2].result, Err(ImportError::Failed(_))));
+        let Err(ImportError::Failed(error)) = &outcomes[2].result else {
+            panic!("{:?}", outcomes[2].result);
+        };
+        assert!(error.starts_with("missing.fbx: "), "{error}");
+        assert!(error.contains("still there"), "{error}");
         assert_eq!(ImportDb::load(root).records.len(), 2);
+    }
+
+    #[test]
+    fn a_file_nothing_imports_says_which_and_what_to_do() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("notes.xyz"), b"n").unwrap();
+        let (tx, rx) = mpsc::channel();
+        submit(
+            request(dir.path(), &["notes.xyz"]),
+            Arc::new(move |outcome| tx.send(outcome).unwrap()),
+        );
+        let outcome: ImportOutcome = rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        let Err(ImportError::Failed(error)) = outcome.result else {
+            panic!("{:?}", outcome.result);
+        };
+        assert!(error.starts_with("notes.xyz: "), "{error}");
+        assert!(error.contains("enable the plugin"), "{error}");
     }
 
     #[test]

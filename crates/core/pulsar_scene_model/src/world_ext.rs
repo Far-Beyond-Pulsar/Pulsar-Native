@@ -156,6 +156,12 @@ pub fn set_unique_ids(world: &World, unique: bool) {
     ids.0.store(unique, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Give `object` an id that `world` does not have yet, in place of its own.
+pub fn give_new_id(world: &mut World, object: Entity) {
+    let id = generated_id(world);
+    world.insert(object, StableId(id));
+}
+
 /// `requested` when it is free, a fresh `object_N` id when `None`, or a unique
 /// one ([`set_unique_ids`]).
 fn unique_stable_id(world: &World, requested: Option<String>) -> Result<String, SceneError> {
@@ -166,22 +172,26 @@ fn unique_stable_id(world: &World, requested: Option<String>) -> Result<String, 
             }
             Ok(id)
         }
-        None => Ok(loop {
-            let unique = world.extension::<UniqueIds>();
-            if unique.0.load(std::sync::atomic::Ordering::Relaxed) {
-                break uuid::Uuid::new_v4().to_string();
-            }
-            let namespace = world.extension::<IdNamespace>();
-            let prefix = namespace
-                .0
-                .read()
-                .map(|ns| ns.1.clone())
-                .unwrap_or_default();
-            let candidate = format!("{prefix}object_{}", next_ordinal());
-            if world.entity_for(&candidate).is_none() {
-                break candidate;
-            }
-        }),
+        None => Ok(generated_id(world)),
+    }
+}
+
+fn generated_id(world: &World) -> String {
+    loop {
+        let unique = world.extension::<UniqueIds>();
+        if unique.0.load(std::sync::atomic::Ordering::Relaxed) {
+            break uuid::Uuid::new_v4().to_string();
+        }
+        let namespace = world.extension::<IdNamespace>();
+        let prefix = namespace
+            .0
+            .read()
+            .map(|ns| ns.1.clone())
+            .unwrap_or_default();
+        let candidate = format!("{prefix}object_{}", next_ordinal());
+        if world.entity_for(&candidate).is_none() {
+            break candidate;
+        }
     }
 }
 

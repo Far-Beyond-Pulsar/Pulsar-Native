@@ -1,6 +1,7 @@
-//! `pulsar-sdk-export <destination>`: export the engine SDK of the checkout
+//! `pulsar-sdk-export <destination> [<commit>]`: export the engine SDK of the checkout
 //! this runs in (or of `PULSAR_SDK`) to `destination`, which an install ships
-//! as its `sdk/` folder. The release packaging runs it
+//! as its `sdk/` folder. The commit is the checkout's, which the crash reports of
+//! games built with this SDK name. The release packaging runs it
 //! (`scripts/package-release.sh`).
 
 use std::path::PathBuf;
@@ -9,12 +10,13 @@ use std::process::ExitCode;
 use pulsar_project::EngineSdk;
 
 fn main() -> ExitCode {
-    let mut args = std::env::args_os().skip(1).map(PathBuf::from);
-    let (Some(destination), None) = (args.next(), args.next()) else {
-        eprintln!("usage: pulsar-sdk-export <destination>");
+    let mut args = std::env::args().skip(1);
+    let (Some(destination), commit, None) = (args.next(), args.next(), args.next()) else {
+        eprintln!("usage: pulsar-sdk-export <destination> [<commit>]");
         return ExitCode::from(2);
     };
-    match EngineSdk::locate().and_then(|sdk| sdk.export(&destination)) {
+    let destination = PathBuf::from(destination);
+    match EngineSdk::locate().and_then(|sdk| sdk.export(&destination, commit.as_deref())) {
         Ok(index) => {
             println!(
                 "exported {} engine packages to {}",

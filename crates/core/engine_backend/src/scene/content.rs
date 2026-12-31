@@ -74,11 +74,18 @@ pub(super) fn clear_incomplete(world: &World) {
     world.extension::<Incomplete>().0.lock().clear();
 }
 
+/// Whether `object` came in with a cell of a streaming level that does not have
+/// all its components yet.
+pub fn is_incomplete(world: &World, object: Entity) -> bool {
+    let incomplete = world.extension::<Incomplete>();
+    let cells = incomplete.0.lock();
+    cells.values().any(|cell| cell.contains(&object))
+}
+
 /// Whether something of what `top` and the objects under it show is still on
 /// its way. It walks all of them: ask about a few objects, not about a level.
 pub fn is_arriving(world: &World, top: Entity) -> bool {
-    let incomplete = world.extension::<Incomplete>();
-    if incomplete.0.lock().values().any(|cell| cell.contains(&top)) {
+    if is_incomplete(world, top) {
         return true;
     }
     let mut objects = [top].into_iter().chain(world.descendants_of(Some(top)));

@@ -65,7 +65,7 @@ pub(super) fn choose(
 
 #[cfg(test)]
 // The test makes and reads a throwaway project on disk.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 mod tests {
     use super::*;
 

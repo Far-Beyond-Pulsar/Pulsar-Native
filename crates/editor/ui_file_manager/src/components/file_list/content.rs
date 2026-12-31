@@ -59,6 +59,8 @@ pub(super) fn render_file_content(
         .and_then(std::path::Path::file_name)
         .and_then(|name| name.to_str())
     {
+        // The type of the file to reveal is not known yet: show every type.
+        d.type_filter = None;
         if crate::utils::state::HiddenFiles::current().contains(name, false) {
             d.show_hidden_files = true;
         }

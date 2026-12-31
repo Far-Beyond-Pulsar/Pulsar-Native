@@ -26,6 +26,7 @@ use pulsar_content::ContentRoot;
 use serde::{Deserialize, Serialize};
 
 use super::format::SaveData;
+use super::report::SaveReport;
 
 const MAGIC: &[u8; 8] = b"PULSAVE\0";
 /// 2: a layer that was unloaded is an object, not a word.
@@ -161,14 +162,29 @@ impl SaveStore {
         if virtual_fs::is_file(&file) && !matches!(read_file(&file), Err(SaveError::Damaged(_))) {
             virtual_fs::rename(&file, &previous).map_err(disk)?;
         }
-        virtual_fs::write_file_atomically(&file, &bytes).map_err(disk)
+        virtual_fs::write_file_atomically(&file, &bytes).map_err(disk)?;
+        tracing::info!(
+            slot = %info.slot,
+            bytes = bytes.len(),
+            objects = data.objects.len(),
+            scripts = data.scripts.len(),
+            not_saved = data.not_saved.len(),
+            "Save written"
+        );
+        Ok(())
     }
 
     /// Read `slot`, or the save before it when its file is damaged or missing.
     pub fn read(&self, slot: &str) -> Result<(SlotInfo, SaveData), SaveError> {
-        let named = |(mut info, data): (SlotInfo, SaveData)| {
+        let (info, data, _) = self.read_sized(slot)?;
+        Ok((info, data))
+    }
+
+    /// [`read`](Self::read), and the size of the file it was in.
+    fn read_sized(&self, slot: &str) -> Result<(SlotInfo, SaveData, u64), SaveError> {
+        let named = |(mut info, data, length): (SlotInfo, SaveData, u64)| {
             info.slot = slot.to_owned();
-            (info, data)
+            (info, data, length)
         };
         let error = match self.read_one(slot, EXTENSION) {
             Ok(save) => return Ok(named(save)),
@@ -184,6 +200,13 @@ impl SaveStore {
             }
             Err(_) => Err(error),
         }
+    }
+
+    /// What the save that [`read`](Self::read) finds in `slot` consists of.
+    /// Reads the whole file.
+    pub fn report(&self, slot: &str) -> Result<SaveReport, SaveError> {
+        let (info, data, length) = self.read_sized(slot)?;
+        Ok(SaveReport::of(info, &data, length))
     }
 
     /// What `slot` says of itself, or the save before it. Reads only the head
@@ -206,12 +229,18 @@ impl SaveStore {
         Ok(info)
     }
 
-    fn read_one(&self, slot: &str, extension: &str) -> Result<(SlotInfo, SaveData), SaveError> {
+    fn read_one(
+        &self,
+        slot: &str,
+        extension: &str,
+    ) -> Result<(SlotInfo, SaveData, u64), SaveError> {
         let file = self.file(slot, extension)?;
         if !virtual_fs::is_file(&file) {
             return Err(SaveError::Missing(slot.to_owned()));
         }
-        read_file(&file)
+        let bytes = virtual_fs::read_file(&file).map_err(disk)?;
+        let (info, data) = decode(&bytes)?;
+        Ok((info, data, bytes.len() as u64))
     }
 
     /// Delete `slot` and the save before it. Nothing to delete is no error.
@@ -350,6 +379,9 @@ fn header(bytes: &[u8]) -> Result<Header, SaveError> {
     if version > FORMAT_VERSION {
         return Err(SaveError::Newer(version));
     }
+    if version == 0 {
+        return Err(SaveError::Damaged("it has no version".into()));
+    }
     let info = u32::from_le_bytes(fixed[12..16].try_into().expect("4 bytes")) as usize;
     if info > MAX_INFO {
         return Err(SaveError::Damaged("its description is too long".into()));
@@ -389,7 +421,8 @@ fn decode(bytes: &[u8]) -> Result<(SlotInfo, SaveData), SaveError> {
     let damaged = |what: String| SaveError::Damaged(what);
     let header = header(bytes)?;
     let rest = &bytes[HEADER..];
-    if rest.len() as u64 != header.info as u64 + header.body {
+    // Any number may stand there in a damaged file.
+    if (header.info as u64).checked_add(header.body) != Some(rest.len() as u64) {
         return Err(damaged("it is cut short".into()));
     }
     let (info, body) = rest.split_at(header.info);
@@ -455,6 +488,24 @@ mod tests {
     }
 
     #[test]
+    fn a_save_damaged_in_any_way_is_refused_and_not_read_as_another() {
+        let (_dir, store) = store();
+        store.write(&info("s", 1), &data("one")).unwrap();
+        let good = std::fs::read(store.dir().join("s.save")).unwrap();
+        let mut state = fuzz_seed();
+        for round in 0..3000 {
+            let broken = damaged(&good, &mut state);
+            if broken == good {
+                continue;
+            }
+            // The header is not sealed: a change there may leave the data as it was.
+            if let Ok((_, read)) = decode(&broken) {
+                assert_eq!(read, data("one"), "round {round}");
+            }
+        }
+    }
+
+    #[test]
     fn a_damaged_save_falls_back_to_the_one_before_it_and_never_replaces_it() {
         let (_dir, store) = store();
         store.write(&info("s", 1), &data("one")).unwrap();
@@ -499,6 +550,64 @@ mod tests {
         bytes[8..12].copy_from_slice(&(FORMAT_VERSION + 1).to_le_bytes());
         std::fs::write(&file, bytes).unwrap();
         assert!(matches!(store.read("s"), Err(SaveError::Newer(_))));
+    }
+
+    /// Each field of the header, wrong by itself: the save before it is loaded,
+    /// and nothing of the file is taken for a length to allocate.
+    #[test]
+    fn each_field_of_a_save_is_checked() {
+        let (_dir, store) = store();
+        store.write(&info("s", 1), &data("one")).unwrap();
+        store.write(&info("s", 2), &data("two")).unwrap();
+        let file = store.dir().join("s.save");
+        let good = std::fs::read(&file).unwrap();
+        let with = |at: usize, bytes: &[u8]| {
+            let mut broken = good.clone();
+            broken[at..at + bytes.len()].copy_from_slice(bytes);
+            broken
+        };
+        // A body whose checksum is right, but that is no save.
+        let sealed = |json: &[u8], length: u64| {
+            let mut body = length.to_le_bytes().to_vec();
+            body.extend(zstd::bulk::compress(json, 3).unwrap());
+            let about = serde_json::to_vec(&info("s", 2)).unwrap();
+            let mut bytes = good[..12].to_vec();
+            bytes.extend((about.len() as u32).to_le_bytes());
+            bytes.extend((body.len() as u64).to_le_bytes());
+            bytes.extend(checksum(&about, &body).to_le_bytes());
+            bytes.extend(about);
+            bytes.extend(body);
+            bytes
+        };
+        let other_schema = br#"{"level": 7}"#;
+        let cases = [
+            ("the mark", with(0, b"X")),
+            ("no version", with(8, &0u32.to_le_bytes())),
+            ("a long description", with(12, &u32::MAX.to_le_bytes())),
+            ("a short description", with(12, &1u32.to_le_bytes())),
+            ("a long body", with(16, &u64::MAX.to_le_bytes())),
+            ("a short body", with(16, &1u64.to_le_bytes())),
+            ("the checksum", with(24, &[0; 16])),
+            ("more after it", [good.as_slice(), b"x"].concat()),
+            ("no JSON", sealed(b"level", 5)),
+            (
+                "other fields",
+                sealed(other_schema, other_schema.len() as u64),
+            ),
+            ("a body that says it is huge", sealed(b"{}", u64::MAX)),
+            ("a body that says it is small", sealed(b"{}", 1)),
+        ];
+        for (what, broken) in cases {
+            std::fs::write(&file, broken).unwrap();
+            assert!(
+                matches!(read_file(&file), Err(SaveError::Damaged(_))),
+                "{what}: {:?}",
+                read_file(&file).map(|_| ())
+            );
+            assert_eq!(store.read("s").unwrap().1, data("one"), "{what}");
+        }
+        std::fs::write(&file, sealed(b"{}", 2)).unwrap();
+        assert!(read_file(&file).is_ok(), "the cases above are sealed right");
     }
 
     #[test]
@@ -641,5 +750,44 @@ mod tests {
             bytes[8..12].copy_from_slice(&version.to_le_bytes());
             std::fs::write(stored(version), bytes).unwrap();
         }
+    }
+
+    /// `bytes` damaged in a way `state` chooses: cut short, a few bits flipped, or
+    /// a run of it overwritten.
+    fn damaged(bytes: &[u8], state: &mut u64) -> Vec<u8> {
+        let mut next = |below: usize| {
+            *state ^= *state << 13;
+            *state ^= *state >> 7;
+            *state ^= *state << 17;
+            (*state % below.max(1) as u64) as usize
+        };
+        let mut bytes = bytes.to_vec();
+        match next(3) {
+            0 => bytes.truncate(next(bytes.len())),
+            1 => {
+                for _ in 0..=next(4) {
+                    let at = next(bytes.len());
+                    bytes[at] ^= 1 << next(8);
+                }
+            }
+            _ => {
+                let at = next(bytes.len());
+                let end = (at + 1 + next(16)).min(bytes.len());
+                let with = next(256) as u8;
+                bytes[at..end].fill(with);
+            }
+        }
+        bytes
+    }
+
+    /// The seed of the damage: `PULSAR_FUZZ_SEED`, printed so a failure can be run again.
+    fn fuzz_seed() -> u64 {
+        let seed = std::env::var("PULSAR_FUZZ_SEED")
+            .ok()
+            .and_then(|seed| seed.parse().ok())
+            .filter(|seed| *seed != 0)
+            .unwrap_or(0x9e37_79b9_7f4a_7c15);
+        println!("rerun with PULSAR_FUZZ_SEED={seed}");
+        seed
     }
 }
