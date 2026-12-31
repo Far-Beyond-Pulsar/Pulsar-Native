@@ -1,10 +1,9 @@
 use super::autosave;
+use super::main_loop;
 use super::startup_level;
 use super::*;
 use crate::hand_over;
-use crate::ui::viewport::components::camera_selector::CameraSpeedControl;
 use engine_backend::scene::lock::SceneLockExt as _;
-use engine_backend::subsystems::render::ViewportEdit;
 
 /// How long the loader holds the scene's write lock before it lets readers in.
 const HYDRATION_SLICE: std::time::Duration = std::time::Duration::from_millis(8);
@@ -522,20 +521,6 @@ impl LevelEditorPanel {
             )
         });
 
-        // Poll for changes to the inputs this panel itself displays, at
-        // 50 ms intervals. Sub-panels do NOT ride on this loop — each has
-        // its own frame pump watching its own signature, so a scene edit
-        // invalidates only the views that actually render scene data.
-        //
-        // This loop covers exactly three things:
-        // - Play-In-Editor state (set by the build thread / GameViewport):
-        //   `sync_game_tab` opens/closes the Game tab. Applied on the next
-        //   render, guarded by `applied_pie_signature`.
-        // - Title inputs (`current_scene`, `has_unsaved_changes`): re-render
-        //   so the dock's tab title/icon/unsaved marker update.
-        // - Selection + tool: pushed to Helio here rather than in `render`,
-        //   which used to take a renderer lock several times a second for a
-        //   change that happens once per click.
         // Fetched once here, not re-acquired via `gpu_engine.lock()` per
         // command -- see `HelioEditorMailbox`'s doc. `GpuRendererBuilder::build`
         // always sets `helio_renderer: Some(...)` synchronously, so this is
@@ -551,41 +536,38 @@ impl LevelEditorPanel {
         Self::spawn_autosave(window, cx);
 
         let playback_host_id = engine_state::playback::new_playback_host_id();
-        let poll_state = Arc::clone(&shared_state);
         // Text fields show the other participants' carets of a shared session.
         crate::core::collab::carets::SessionCarets::install(&shared_state, cx);
-        let poll_gpu = gpu_engine.clone();
-        let poll_mailbox = helio_mailbox.clone();
         let viewport_input_state = Arc::new(InputState::new());
-        let poll_input = viewport_input_state.clone();
         let extra_viewports = split_viewports::ExtraViewports::default();
-        let poll_extras = extra_viewports.clone();
         // A shared editing session runs on its own net thread; this only takes
-        // what it left for the editor (flags, no I/O, no waiting). The net thread
-        // wakes it when there is something, and it sleeps otherwise (a slow
-        // fallback tick notices a session being opened or closed). It never waits for
+        // what it left for the editor (flags, no I/O, no waiting). It sleeps
+        // until woken: by the net thread, by a session opening or closing, or
+        // by the main loop while a project session runs. It never waits for
         // the state lock: a busy frame is retried in 2 ms. Detached: it ends
         // with the panel.
         let collab_state = Arc::clone(&shared_state);
+        let wake = collab_state.read().scene.collab_wake.clone();
+        // A closed tab wakes it once more, to give the level up.
+        let closing = wake.clone();
+        cx.on_release(move |_, _| closing.wake()).detach();
         cx.spawn(async move |this, cx| {
             loop {
                 let open = collab_state.read().scene.collab.is_some();
-                let wake = crate::core::collab::wake_channel().1.clone();
-                {
+                if open {
+                    // A lost wake of the net thread is made up for.
                     let timer = cx
                         .background_executor()
-                        .timer(std::time::Duration::from_millis(if open {
-                            100
-                        } else {
-                            250
-                        }));
-                    smol::future::or(
-                        async {
-                            let _ = wake.recv().await;
-                        },
-                        timer,
-                    )
+                        .timer(std::time::Duration::from_millis(100));
+                    smol::future::or(wake.woken(), async {
+                        timer.await;
+                    })
                     .await;
+                } else {
+                    wake.woken().await;
+                }
+                if this.upgrade().is_none() {
+                    break;
                 }
                 let (notify, refresh, reload) = loop {
                     let project = project_session::current();
@@ -647,256 +629,15 @@ impl LevelEditorPanel {
             }
         })
         .detach();
-        let poller = cx.spawn(async move |this, cx| {
-            let mut last: Option<(
-                (bool, bool, bool, bool, u64),
-                (Option<std::path::PathBuf>, bool),
-                (Option<String>, TransformTool),
-                Option<(u64, bool)>,
-            )> = None;
-            let mut shown_levels = engine_backend::scene::sublevel_display::applied_generation();
-            let mut streaming = crate::ui::streaming_findings::StreamingFindings::default();
-            let mut missing = crate::ui::missing_files::MissingFiles::default();
-            let mut outside = crate::ui::outside_changes::OutsideChanges::default();
-            loop {
-                // A shared session moves presence (carets, cameras, selections)
-                // through this loop: a frame, not three, between a key press
-                // and the other editor drawing it. Alone, 50 ms is plenty.
-                let tick = if poll_state.read().scene.collab.is_some() {
-                    16
-                } else {
-                    50
-                };
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(tick))
-                    .await;
-                // A sublevel's file is read by a worker and lands in some
-                // frame's sync: the hierarchy shows it from the next revision.
-                let applied = engine_backend::scene::sublevel_display::applied_generation();
-                if applied != shown_levels {
-                    shown_levels = applied;
-                    poll_state.write().scene.bump_revision(false);
-                }
-                // What the editor asked of this loop, read under one lock: the
-                // renderer and the UI wait for the same one.
-                let (interacting, restore, camera_asked, asked_speed, mirrored_speed) = {
-                    let s = poll_state.read();
-                    // Report Play-In-Editor status to the engine-global playback state.
-                    super::playback_host::publish_playback_status(playback_host_id, &s);
-                    (
-                        crate::extend::interaction_in_progress(&s),
-                        s.play.pie.restore_after_stop,
-                        s.editor.camera_request.is_some(),
-                        s.editor.camera_speed_request,
-                        s.editor.camera_move_speed,
-                    )
-                };
-                // A plugin's interaction that ended (a released sculpt
-                // stroke) becomes one undo step once the render thread
-                // applied its last samples.
-                if interacting {
-                    let mut s = poll_state.write();
-                    crate::extend::finish_interactions(&mut s, false);
-                }
-                // A Stop the Game viewport did not process in time still
-                // restores the editor world.
-                if restore {
-                    let mut s = poll_state.write();
-                    crate::ui::panel::pie::finish_stop(&mut s, false);
-                }
-                // An edit asked for the camera elsewhere (a new voxel
-                // world's view of its ground).
-                let camera = camera_asked
-                    .then(|| poll_state.write().editor.camera_request.take())
-                    .flatten();
-                if let (Some(camera), Some(mailbox)) = (camera, &poll_mailbox) {
-                    mailbox.queue_camera(EditorCameraState {
-                        position: camera.position,
-                        yaw: camera.yaw,
-                        pitch: camera.pitch,
-                    });
-                }
-                // The fly speed belongs to the viewport's controls: apply one
-                // asked for without them, and mirror theirs back.
-                let speed = poll_input.get_move_speed();
-                if let Some(asked) = asked_speed {
-                    poll_state.write().editor.camera_speed_request = None;
-                    poll_input.adjust_move_speed(asked - speed);
-                } else if mirrored_speed != speed {
-                    poll_state.write().editor.camera_move_speed = speed;
-                }
-                // What a streaming level keeps loaded, and a finding's
-                // "Select these objects".
-                if let Some(ids) = streaming.follow(&poll_state) {
-                    let mut s = poll_state.write();
-                    s.scene.select_objects(&ids);
-                    s.scene.pending_selection_sync = true;
-                    s.scene.bump_revision(false);
-                    drop(s);
-                    cx.update(|cx| {
-                        let _ = this.update(cx, |_, cx| cx.notify());
-                    });
-                }
-                // Files that its objects name and that are not there.
-                missing.follow(&poll_state);
-                // Another program changed the level's files.
-                outside.follow(&poll_state);
-                // Viewports added by the split buttons (dropped ones pruned).
-                let extras = poll_extras.live();
-                // A shared editing session is pumped by its own, faster loop
-                // (below): a drag is shared and shown frame by frame.
-                // Finished moves become undo steps, whichever viewport made
-                // them, and the controller's undo and redo run after the
-                // moves queued before them.
-                let edits: Vec<_> = poll_mailbox
-                    .iter()
-                    .chain(extras.iter().map(|extra| &extra.mailbox))
-                    .flat_map(|mailbox| mailbox.take_edits())
-                    .collect();
-                if !edits.is_empty() {
-                    let mut stepped = false;
-                    let step = |redo| {
-                        let executor = cx.background_executor();
-                        crate::ui::regions::step_history(&poll_state, redo, executor)
-                    };
-                    for edit in edits {
-                        match edit {
-                            ViewportEdit::Moved(drag) => {
-                                let mut s = poll_state.write();
-                                if s.scene.takes_back_drag(&drag.moved) {
-                                    continue;
-                                }
-                                crate::extend::tool_handles_moved(&mut s, &drag.moved);
-                                s.scene.record_gizmo_drag(&drag.moved);
-                            }
-                            ViewportEdit::Undo => stepped |= step(false),
-                            ViewportEdit::Redo => stepped |= step(true),
-                        }
-                    }
-                    // The step may have changed the selection.
-                    poll_state.write().scene.pending_selection_sync |= stepped;
-                    if stepped {
-                        cx.update(|cx| {
-                            let _ = this.update(cx, |_, cx| cx.notify());
-                        });
-                    }
-                }
-                // A gizmo drag on a Static/Stationary object; the
-                // notification needs a window, so render shows it.
-                if let Some(warning) = poll_mailbox
-                    .iter()
-                    .chain(extras.iter().map(|extra| &extra.mailbox))
-                    .find_map(|mailbox| mailbox.take_static_drag_warning())
-                {
-                    cx.update(|cx| {
-                        let _ = this.update(cx, |panel, cx| {
-                            panel.pending_static_drag_warning = Some(warning);
-                            cx.notify();
-                        });
-                    });
-                }
-                // The rest of what this pass shows, again under one lock.
-                let (sync_selection, pipeline, wants_window, snapshot) = {
-                    let s = poll_state.read();
-                    let failed = s.scene.write_failure.lock().is_some();
-                    (
-                        s.scene.pending_selection_sync,
-                        s.scene.render_pipeline(),
-                        // A refused command's notice needs a window, whichever
-                        // panel ran it, and so does Play: render starts it.
-                        failed
-                            || s.scene.pending_notice.is_some()
-                            || s.scene.pending_ask.is_some()
-                            || s.play.pie.play_requested,
-                        (
-                            (
-                                s.play.pie.building,
-                                s.play.pie.active,
-                                s.play.pie.pending_start.is_some(),
-                                s.play.pie.last_error.is_some(),
-                                // Class updates rebuilt placed instances.
-                                s.scene.class_updates,
-                            ),
-                            (s.scene.current_scene.clone(), s.scene.has_unsaved_changes),
-                            (s.scene.selected_object(), s.editor.current_tool),
-                            // A box select of sub-objects changes no object's selection.
-                            s.scene.sub_object_selection(),
-                        ),
-                    )
-                };
-                // Undo/redo from a caller without a renderer handle (the AI
-                // tools) may have changed the selection. Cleared only once
-                // the gizmo follows it.
-                if sync_selection {
-                    if let Ok(mut engine) = poll_gpu.try_lock() {
-                        poll_state.write().scene.pending_selection_sync = false;
-                        engine.sync_selection_to_helio();
-                        for extra in &extras {
-                            if let Ok(mut engine) = extra.gpu.try_lock() {
-                                engine.sync_selection_to_helio();
-                            }
-                        }
-                    }
-                }
-                // The level's render pipeline (World Settings) reaches every
-                // viewport's renderer; a change rebuilds it at a frame boundary.
-                if let Some(pipeline) = pipeline {
-                    for mailbox in poll_mailbox
-                        .iter()
-                        .chain(extras.iter().map(|extra| &extra.mailbox))
-                    {
-                        mailbox.set_render_pipeline(pipeline.clone());
-                    }
-                }
-                if wants_window {
-                    cx.update(|cx| {
-                        let _ = this.update(cx, |_, cx| cx.notify());
-                    });
-                }
-
-                let (pie_changed, title_changed, selection_changed) = match &last {
-                    Some(last) => (
-                        snapshot.0 != last.0,
-                        snapshot.1 != last.1,
-                        snapshot.2 != last.2,
-                    ),
-                    None => (true, true, true),
-                };
-
-                if selection_changed {
-                    // Selection or tool changed: sync both into the renderer.
-                    // `.try_lock()`, never a blocking lock — this runs on the
-                    // UI thread; a missed tick is corrected by the next one.
-                    if let Ok(mut engine) = poll_gpu.try_lock() {
-                        let (_, tool) = &snapshot.2;
-                        let (_, helio_mode) = Self::tool_to_gizmo(*tool);
-                        engine.queue_gizmo_mode(helio_mode);
-                        engine.sync_selection_to_helio();
-                    }
-                    for extra in &extras {
-                        if let Ok(mut engine) = extra.gpu.try_lock() {
-                            let (_, tool) = &snapshot.2;
-                            let (_, helio_mode) = Self::tool_to_gizmo(*tool);
-                            engine.queue_gizmo_mode(helio_mode);
-                            engine.sync_selection_to_helio();
-                        }
-                    }
-                }
-
-                if pie_changed || title_changed {
-                    cx.update(|cx| {
-                        let _ = this.update(cx, |_, cx| cx.notify());
-                    });
-                }
-
-                // The inspector shows the count and whether the box select's limit cut it.
-                if last.as_ref().is_some_and(|last| last.3 != snapshot.3) {
-                    cx.update(|cx| cx.refresh_windows());
-                }
-
-                last = Some(snapshot);
-            }
+        let main_loop = main_loop::MainLoop::new(main_loop::Wired {
+            state: Arc::clone(&shared_state),
+            gpu: gpu_engine.clone(),
+            mailbox: helio_mailbox.clone(),
+            input: viewport_input_state.clone(),
+            extras: extra_viewports.clone(),
+            playback_host: playback_host_id,
         });
+        let backstop = main_loop::MainLoop::backstop(&main_loop, cx);
 
         let playback_host = Self::bind_playback_host(playback_host_id, window, cx);
 
@@ -917,7 +658,7 @@ impl LevelEditorPanel {
 
         let key_watch = Self::watch_keys(cx);
 
-        Self {
+        let mut panel = Self {
             focus_handle: cx.focus_handle(),
             pressed_key: None,
             _key_watch: key_watch,
@@ -943,11 +684,15 @@ impl LevelEditorPanel {
             applied_mode_layout: None,
             mode_panels: std::collections::HashMap::new(),
             level_panels: std::collections::HashMap::new(),
-            _root_input_poller: poller,
+            main_loop,
+            pumped_window: None,
+            _main_loop_backstop: backstop,
             pending_static_drag_warning: None,
             pending_recovery: None,
             warned_static_drags: Default::default(),
-        }
+        };
+        panel.pump_main_loop(window, cx);
+        panel
     }
 }
 
