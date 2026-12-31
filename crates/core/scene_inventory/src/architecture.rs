@@ -253,6 +253,11 @@ pub const WORLD_RUNTIME_ROOTS: &[&str] = &[
 /// `runtime` module, or a plugin's registrations never reach the editor.
 pub const WORLD_STATE_SITES: &[(&str, usize, &str)] = &[
     (
+        "crates/core/pulsar_scene_model/src/aboard.rs",
+        1,
+        "the plugins' list of rooms, read through pulsar_plugins::registered (the plugin gate; a plugin library's copy reads the host's store)",
+    ),
+    (
         "crates/core/pulsar_scene_model/src/frames.rs",
         1,
         "the SpaceDefiner inventory list: kinds that define coordinate spaces, statically linked plugins only (a DLL plugin defines none)",
