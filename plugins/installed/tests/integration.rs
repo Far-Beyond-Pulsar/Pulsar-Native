@@ -20,6 +20,7 @@ mod integration {
     mod game_loop;
     mod gameplay_framework;
     mod geometry;
+    mod health_multiplayer;
     mod level_streaming_physics;
     mod loose_ground;
     mod loose_ground_saved;
@@ -53,6 +54,7 @@ mod integration {
     mod vehicles_bones;
     mod vehicles_multiplayer;
     mod vehicles_package;
+    mod vehicles_zones;
     mod voxel_asteroids;
     mod voxel_hidden;
     mod voxel_online;

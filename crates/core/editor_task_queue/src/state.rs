@@ -2,7 +2,7 @@
 
 use crate::clock::SystemTime;
 use parking_lot::{Condvar, Mutex};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::future::Future;
 use std::panic::Location;
 use std::pin::Pin;
@@ -30,12 +30,16 @@ pub(crate) type Work = Box<dyn FnOnce(TaskContext) -> LocalFuture + Send + 'stat
 pub(crate) struct QueuedWork {
     pub(crate) id: TaskId,
     pub(crate) duration: TaskDuration,
+    /// At most one task of a series runs at a time
+    /// ([`TaskQueue::submit_in_series`](crate::TaskQueue::submit_in_series)).
+    pub(crate) series: Option<&'static str>,
     pub(crate) shared: Arc<TaskShared>,
     pub(crate) work: Work,
 }
 
 pub(crate) struct TaskRecord {
     pub(crate) snapshot: TaskSnapshot,
+    pub(crate) series: Option<&'static str>,
     pub(crate) shared: Arc<TaskShared>,
 }
 
@@ -77,7 +81,9 @@ impl TaskRecord {
         let stall = |kind, message: String| Some(Stall { kind, message });
         match snapshot.status {
             TaskStatus::Queued if shared.pooled => {
-                if waited < thresholds.queue_wait {
+                // Waiting for its turn is by design; the one that holds the
+                // series reports its own stall.
+                if waited < thresholds.queue_wait || self.series.is_some() {
                     return None;
                 }
                 let (pool, count) = match snapshot.duration {
@@ -169,6 +175,8 @@ impl TaskRecord {
 pub(crate) struct QueueState {
     pub(crate) records: BTreeMap<TaskId, TaskRecord>,
     pub(crate) pending: Vec<QueuedWork>,
+    /// The series that have a task running.
+    pub(crate) busy_series: HashSet<&'static str>,
     pub(crate) on_demand_workers: usize,
     pub(crate) dedicated_workers: usize,
 }
@@ -281,6 +289,7 @@ impl QueueInner {
                 id,
                 TaskRecord {
                     snapshot,
+                    series: None,
                     shared: Arc::clone(&shared),
                 },
             );

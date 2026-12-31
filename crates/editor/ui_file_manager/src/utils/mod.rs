@@ -15,7 +15,7 @@ pub(crate) mod import_state;
 mod moves;
 pub(crate) mod open_tabs;
 pub mod operations;
-mod project_files;
+pub(crate) mod project_files;
 pub(crate) mod references;
 mod rename;
 pub(crate) mod state;

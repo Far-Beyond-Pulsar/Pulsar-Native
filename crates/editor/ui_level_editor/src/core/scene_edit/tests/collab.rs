@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use collab::host::ConnId;
 use collab::Lane;
 use engine_backend::scene::{new_scene, ObjectType, SceneWorldExt};
+use engine_fs::sync_status::SyncStatusStore;
 use installed_plugins::lights_plugin::lights_component::LightComponent;
 use parking_lot::RwLock;
 use serde_json::{json, Value};
@@ -1364,4 +1365,49 @@ fn a_writer_and_a_frame_reader_see_whole_transforms() {
 
 fn node_position(scene: &LiveScene, id: &str) -> Value {
     node(scene, id)["transform"]["position"].clone()
+}
+
+#[test]
+fn a_view_only_member_receives_the_level_and_sends_nothing_of_its_own() {
+    let mut id = String::new();
+    let mut other = String::new();
+    let mut p = pair(|w| {
+        id = objects::add_object(w, object("cube", None), None);
+        other = objects::add_object(w, object("sphere", None), None);
+    });
+    let store: &'static SyncStatusStore = Box::leak(Box::default());
+    store.begin(std::path::Path::new("/project"));
+    store.set_ready(true);
+    store.set_view_only(true);
+    p.guest.set_edit_gate(store);
+    let untouched = node(&p.host_scene, &id);
+
+    // A property edit, recorded and not (as a drag leaves the world).
+    let i = id.clone();
+    p.guest_edit(&[&id], |w| {
+        objects::set_name(w, &i, "guest name".into());
+    });
+    let i = id.clone();
+    p.guest_scene.with_world_mut(|w| {
+        objects::set_transform(w, &i, Some([9.0, 0.0, 0.0]), None, None);
+    });
+    p.settle();
+    assert!(!p.guest.undo().unwrap());
+    let i = id.clone();
+    p.guest_edit(&[&id], |w| {
+        objects::remove_object(w, &i);
+    });
+    p.settle();
+    assert_eq!(node(&p.host_scene, &id), untouched);
+
+    let i = other.clone();
+    p.host_edit(&[&other], |w| {
+        objects::set_name(w, &i, "from the host".into());
+    });
+    p.settle();
+    assert_eq!(
+        node(&p.guest_scene, &other)["name"],
+        json!("from the host"),
+        "what the others do still arrives"
+    );
 }

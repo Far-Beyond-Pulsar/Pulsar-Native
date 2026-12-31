@@ -554,6 +554,7 @@ impl TickLoop {
                 .duration_since(crate::clock::UNIX_EPOCH)
                 .map_or(0, |now| now.as_secs()),
             play_seconds: self.saves.played.as_secs_f64(),
+            newer: false,
         }
     }
 

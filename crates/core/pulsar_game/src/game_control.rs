@@ -160,6 +160,8 @@ struct State {
     window: window_options::WindowOptions,
     graphics: Mutex<crate::player_graphics::PlayerGraphics>,
     levels: Mutex<VecDeque<LevelEvent>>,
+    /// What a Rust class asked of the host; scripts ask through their driver.
+    asked: Mutex<Vec<HostRequest>>,
 }
 
 fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -173,6 +175,16 @@ fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct GameControl(Arc<State>);
 
 impl GameControl {
+    /// Have the tick loop do `request` after the script phase, as it does
+    /// what scripts ask.
+    pub(crate) fn ask(&self, request: HostRequest) {
+        lock(&self.0.asked).push(request);
+    }
+
+    pub(crate) fn take_asked(&self) -> Vec<HostRequest> {
+        std::mem::take(&mut *lock(&self.0.asked))
+    }
+
     pub(crate) fn player_graphics(&self) -> MutexGuard<'_, crate::player_graphics::PlayerGraphics> {
         lock(&self.0.graphics)
     }

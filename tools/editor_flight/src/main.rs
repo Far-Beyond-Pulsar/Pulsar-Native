@@ -189,6 +189,16 @@ fn lines(name: &str, answer: &Value) -> Vec<String> {
         "[{name}] internal {} output {} upscaling {}",
         resolution["internal"], resolution["output"], resolution["upscaling"]
     ));
+    lines.push(format!(
+        "[{name}] fps_limit {} present_mode {}",
+        answer["fps_limit"], answer["present_mode"]
+    ));
+    for reason in answer["suspect"].as_array().into_iter().flatten() {
+        lines.push(format!(
+            "[{name}] WARNING: suspect run, {}",
+            reason.as_str().unwrap_or_default()
+        ));
+    }
     if answer["start"]["settled"] == false {
         lines.push(format!(
             "[{name}] WARNING: its first view never came to rest"
@@ -197,6 +207,10 @@ fn lines(name: &str, answer: &Value) -> Vec<String> {
     for (i, leg) in answer["legs"].as_array().into_iter().flatten().enumerate() {
         let at = format!("[{name}.{i}]");
         lines.push(format!("{at} fps {}", leg["fps"]));
+        let scale = &leg["render_scale"];
+        lines.push(format!("{at} render_scale_min {}", scale["min"]));
+        lines.push(format!("{at} render_scale_max {}", scale["max"]));
+        lines.push(format!("{at} compiling_frames {}", leg["compiling_frames"]));
         for (label, times) in [
             ("frame", &leg["interval_ms"]),
             ("cpu", &leg["cpu_ms"]),
@@ -381,16 +395,28 @@ mod tests {
         let spread = json!({ "mean": 10.5, "p50": 10.0, "p95": 14.0, "max": 30.0 });
         let answer = json!({
             "resolution": { "internal": [960, 540], "output": [1920, 1080], "upscaling": "performance" },
+            "fps_limit": 60.0,
+            "present_mode": "fifo",
+            "suspect": ["capped: by a test"],
             "start": { "settled": true },
             "legs": [{ "fps": 95.2, "interval_ms": spread, "cpu_ms": spread, "gpu_ms": null,
-                       "gpu_passes": [{ "pass": "Direct: temporal", "gpu_ms": 0.5 }] }],
+                       "gpu_passes": [{ "pass": "Direct: temporal", "gpu_ms": 0.5 }],
+                       "render_scale": { "min": 0.5, "max": 0.75 }, "compiling_frames": 0 }],
             "captures": [{ "settled": true }, { "settled": false }],
         });
         let lines = lines("walk", &answer);
         assert!(lines.contains(&"[walk.0] fps 95.2".to_owned()), "{lines:?}");
         assert!(lines.contains(&"[walk.0] frame_p95_ms 14.0".to_owned()));
+        assert!(lines.contains(&"[walk] fps_limit 60.0 present_mode \"fifo\"".to_owned()));
+        assert!(lines.contains(&"[walk.0] render_scale_min 0.5".to_owned()));
         assert!(lines.contains(&"[walk.0] pass Direct: temporal 0.5".to_owned()));
         let warnings: Vec<&String> = lines.iter().filter(|l| l.contains("WARNING")).collect();
-        assert_eq!(warnings, ["[walk] WARNING: capture 1 never came to rest"]);
+        assert_eq!(
+            warnings,
+            [
+                "[walk] WARNING: suspect run, capped: by a test",
+                "[walk] WARNING: capture 1 never came to rest"
+            ]
+        );
     }
 }

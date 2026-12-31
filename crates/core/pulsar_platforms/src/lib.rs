@@ -41,6 +41,7 @@ mod registry;
 mod requirement;
 mod run;
 mod shipped;
+mod shipped_paths;
 mod support;
 pub mod tool;
 mod toolchain;
@@ -62,6 +63,7 @@ pub use run::{
     SAMPLE_EVERY, Tail, follow,
 };
 pub use shipped::{ShippedFilesRegistration, shipped_files};
+pub use shipped_paths::{NO_SOURCE_PATHS, keep_paths_out, maker_paths_in};
 pub use support::{
     BuildSettings, GameLibrary, GamePackage, PackageRequest, Packaging, PlatformSupport,
     Preparation, Scan, ShipOutcome, Shipment, Shipping, TargetContext, build_settings, scan,
