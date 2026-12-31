@@ -11,6 +11,8 @@ use pulsar_script_runtime::SavedState;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::logs::SavedLog;
+
 /// What a saved game holds of the level that was played.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -267,6 +269,10 @@ pub struct ComponentState {
     /// (an option set back to none).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cleared: Vec<String>,
+    /// The entries of its log, which its fields do not have. `None`: they do,
+    /// or the log is as the level has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub log: Option<SavedLog>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

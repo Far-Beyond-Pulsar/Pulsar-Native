@@ -65,6 +65,16 @@ pub enum ConnectionType {
     P2P,
 }
 
+/// The certificates of a PEM file, the server's own first.
+// Real machine: a deployment file on the host, as in `load_certificates`.
+#[expect(clippy::disallowed_methods)]
+pub(crate) fn read_certificates(path: &Path) -> Result<Vec<CertificateDer<'static>>> {
+    let pem = std::fs::read(path).context("Failed to read certificate file")?;
+    rustls_pemfile::certs(&mut &pem[..])
+        .collect::<Result<Vec<_>, _>>()
+        .context("Failed to parse certificate")
+}
+
 impl QuicServer {
     /// Create a new QUIC server with the given configuration
     pub async fn new(config: Arc<Config>) -> Result<Self> {
@@ -361,12 +371,8 @@ impl QuicServer {
         cert_path: &Path,
         key_path: &Path,
     ) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)> {
-        let cert_data = std::fs::read(cert_path).context("Failed to read certificate file")?;
+        let certs = read_certificates(cert_path)?;
         let key_data = std::fs::read(key_path).context("Failed to read key file")?;
-
-        let certs = rustls_pemfile::certs(&mut &cert_data[..])
-            .collect::<Result<Vec<_>, _>>()
-            .context("Failed to parse certificate")?;
 
         let key = rustls_pemfile::private_key(&mut &key_data[..])
             .context("Failed to parse private key")?

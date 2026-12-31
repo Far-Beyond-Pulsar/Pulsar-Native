@@ -36,6 +36,9 @@ pub struct SquareObject {
     pub assets: Vec<String>,
 }
 
+/// The bytes of the objects of each square, sorted, with their places in the list.
+type Contents = HashMap<ChunkId, Vec<(Vec<u8>, usize)>>;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SquareKey(pub u128);
 
@@ -75,10 +78,26 @@ impl Squares {
         builder: &Builder,
         asset: &dyn Fn(&str) -> Option<u128>,
     ) -> HashMap<ChunkId, SquareKey> {
-        let mut contents: HashMap<ChunkId, Vec<Vec<u8>>> = HashMap::new();
-        for object in objects {
+        self.keys_in_order(objects, builder, asset).0
+    }
+
+    /// [`Self::keys`], and the order of the objects of each square in its key, by
+    /// their places in `objects`: the same wherever the square is and however the
+    /// level lists them. Only objects that are the same may change places.
+    pub(super) fn keys_in_order(
+        &self,
+        objects: &[SquareObject],
+        builder: &Builder,
+        asset: &dyn Fn(&str) -> Option<u128>,
+    ) -> (HashMap<ChunkId, SquareKey>, HashMap<ChunkId, Vec<usize>>) {
+        let mut contents: Contents = HashMap::new();
+        for (at, object) in objects.iter().enumerate() {
             let bytes = object_bytes(object, &self.settings, asset);
-            contents.entry(object.square).or_default().push(bytes);
+            let of = contents.entry(object.square).or_default();
+            of.push((bytes, at));
+        }
+        for objects in contents.values_mut() {
+            objects.sort_unstable();
         }
         let mut head = builder.version.to_le_bytes().to_vec();
         write_value(&mut head, &builder.quality);
@@ -87,25 +106,27 @@ impl Squares {
         head.extend(self.settings.from.to_le_bytes());
         let mut keys = HashMap::with_capacity(self.len());
         for &top in self.tops() {
-            self.key_of(top, &head, &mut contents, &mut keys);
+            self.key_of(top, &head, &contents, &mut keys);
         }
-        keys
+        let place = |(_, at): &(Vec<u8>, usize)| *at;
+        let order = contents.iter();
+        let order = order.map(|(square, objects)| (*square, objects.iter().map(place).collect()));
+        (keys, order.collect())
     }
 
     fn key_of(
         &self,
         square: ChunkId,
         head: &[u8],
-        contents: &mut HashMap<ChunkId, Vec<Vec<u8>>>,
+        contents: &Contents,
         keys: &mut HashMap<ChunkId, SquareKey>,
     ) -> SquareKey {
         let mut bytes = head.to_vec();
         bytes.extend(square.size.to_le_bytes());
-        let mut objects = contents.remove(&square).unwrap_or_default();
-        objects.sort_unstable();
+        let objects = contents.get(&square).map_or(&[][..], Vec::as_slice);
         bytes.extend((objects.len() as u64).to_le_bytes());
-        for object in objects {
-            write_bytes(&mut bytes, &object);
+        for (object, _) in objects {
+            write_bytes(&mut bytes, object);
         }
         for &child in self.children(square) {
             // Which eighth of this square it is.

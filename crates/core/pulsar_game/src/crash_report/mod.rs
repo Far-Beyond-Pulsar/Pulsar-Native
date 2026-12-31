@@ -238,7 +238,9 @@ fn begin_as(name: String, settings: CrashReports) {
     tracing::info!(
         game = run.name,
         version = VERSION.get().copied().unwrap_or("unknown"),
-        build = program.as_ref().map_or("unknown", text::build_of),
+        build = program
+            .as_ref()
+            .map_or("unknown", pulsar_crash::Module::build_name),
         engine = ENGINE.get().copied().unwrap_or("unknown"),
         system = pulsar_crash::system_name(),
         "This run"
