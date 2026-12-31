@@ -1,7 +1,6 @@
 //! Level-wide settings: the components a level holds once (the plugins'
 //! [`crate::extend::LevelComponentSection`]s: its sky, its global wind;
-//! [`level_component_section`]), the environment mixer, the simulation
-//! clock, the plugins' fields ([`crate::extend::WorldSettingField`],
+//! [`level_component_section`]), the environment mixer, the plugins' fields ([`crate::extend::WorldSettingField`],
 //! [`fields_section`]) and one picker per registered role
 //! (`pulsar_traits::RoleRegistration`), listing the implementers of its
 //! trait.
@@ -15,7 +14,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     dropdown::{SearchableList, SearchableListEvent},
     h_flex,
-    input::{InputEvent, InputState, NumberInput},
+    input::InputState,
     popover::Popover,
     v_flex, ActiveTheme, Sizable,
 };
@@ -53,8 +52,6 @@ struct RolePicker {
 /// Body for the World Settings dock panel.
 pub struct WorldSettingsPanelImpl {
     state: Arc<parking_lot::RwLock<LevelEditorState>>,
-    time_scale_input: Entity<InputState>,
-    fixed_timestep_input: Entity<InputState>,
     /// One picker per enabled role.
     role_pickers: Vec<RolePicker>,
     /// The plugins' fields and their widgets.
@@ -82,24 +79,6 @@ impl WorldSettingsPanelImpl {
         window: &mut Window,
         cx: &mut Context<WorldSettingsPanel>,
     ) -> Self {
-        let time_scale_input = cx.new(|cx| {
-            let mut input = InputState::new(window, cx).placeholder("1.0");
-            input.set_value(
-                format!("{:.3}", state.read().scene.world_settings.time_scale),
-                window,
-                cx,
-            );
-            input
-        });
-        let fixed_timestep_input = cx.new(|cx| {
-            let mut input = InputState::new(window, cx).placeholder("0.02");
-            input.set_value(
-                format!("{:.3}", state.read().scene.world_settings.fixed_timestep),
-                window,
-                cx,
-            );
-            input
-        });
         let role_pickers: Vec<RolePicker> = pulsar_traits::roles::roles()
             .into_iter()
             .map(|role| RolePicker {
@@ -116,34 +95,6 @@ impl WorldSettingsPanelImpl {
 
         let mut subscriptions = Vec::new();
         let fields = Self::build_fields(&state, window, cx, &mut subscriptions);
-        for (input, field) in [
-            (time_scale_input.clone(), NumericSetting::TimeScale),
-            (fixed_timestep_input.clone(), NumericSetting::FixedTimestep),
-        ] {
-            let state = state.clone();
-            let input_for_event = input.clone();
-            subscriptions.push(cx.subscribe_in(
-                &input,
-                window,
-                move |_panel, _input, event: &InputEvent, window, cx| {
-                    if matches!(event, InputEvent::Change | InputEvent::Blur) {
-                        input_for_event.update(cx, |input, input_cx| {
-                            let parsed = input.text().to_string().trim().parse::<f32>().ok();
-                            if let Some(value) = parsed.filter(|value| field.is_valid(*value)) {
-                                let mut state = state.write();
-                                field.set(&mut state.scene.world_settings, value);
-                                mark_world_settings_dirty(&mut state);
-                            } else if matches!(event, InputEvent::Blur) {
-                                let state = state.read();
-                                let value = field.get(&state.scene.world_settings);
-                                input.set_value(format!("{value:.3}"), window, input_cx);
-                            }
-                        });
-                    }
-                },
-            ));
-        }
-
         for role_picker in &role_pickers {
             let state_for_selection = state.clone();
             let key = role_picker.role.setting_key;
@@ -176,8 +127,6 @@ impl WorldSettingsPanelImpl {
 
         let mut panel = Self {
             state: state.clone(),
-            time_scale_input,
-            fixed_timestep_input,
             role_pickers,
             fields,
             pipeline_picker: None,
@@ -293,18 +242,6 @@ impl WorldSettingsPanelImpl {
     ) -> impl IntoElement {
         let settings_snapshot = self.state.read().scene.world_settings.clone();
         self.sync_fields(&settings_snapshot, window, cx);
-        sync_numeric_input(
-            &self.time_scale_input,
-            format!("{:.3}", settings_snapshot.time_scale),
-            window,
-            cx,
-        );
-        sync_numeric_input(
-            &self.fixed_timestep_input,
-            format!("{:.3}", settings_snapshot.fixed_timestep),
-            window,
-            cx,
-        );
         let mut cards = vec![world_settings_card("pipeline", "Render Pipeline")];
         cards.extend(
             crate::extend::level_component_sections_for(
@@ -320,7 +257,6 @@ impl WorldSettingsPanelImpl {
         );
         cards.extend([
             world_settings_card("environment", "Environment Mixer"),
-            world_settings_card("simulation", "Simulation"),
         ]);
         cards.extend(
             fields_section::sections(&self.fields)
@@ -356,25 +292,6 @@ impl WorldSettingsPanelImpl {
         let body = match key.as_str() {
             "pipeline" => self.render_pipeline_section(window, cx),
             "environment" => self.render_environment_tools(cx),
-            "simulation" => {
-                let auto_simulation = self.state.read().scene.world_settings.auto_simulation;
-                v_flex()
-                    .gap_3()
-                    .child(self.render_numeric_row("Time Scale", &self.time_scale_input, "x", cx))
-                    .child(self.render_numeric_row(
-                        "Fixed Timestep",
-                        &self.fixed_timestep_input,
-                        "s",
-                        cx,
-                    ))
-                    .child(self.render_toggle_row(
-                        "Auto Simulation",
-                        auto_simulation,
-                        ToggleSetting::AutoSimulation,
-                        cx,
-                    ))
-                    .into_any_element()
-            }
             "gameplay" => {
                 let state = self.state.read();
                 let settings = &state.scene.world_settings;
@@ -445,34 +362,6 @@ impl WorldSettingsPanelImpl {
         )
     }
 
-    fn render_numeric_row(
-        &self,
-        label: &'static str,
-        input: &Entity<InputState>,
-        unit: &'static str,
-        cx: &Context<WorldSettingsPanel>,
-    ) -> impl IntoElement {
-        h_flex()
-            .w_full()
-            .gap_2()
-            .items_center()
-            .child(
-                div()
-                    .flex_1()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(label),
-            )
-            .child(NumberInput::new(input).xsmall())
-            .child(
-                div()
-                    .w(px(16.0))
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(unit),
-            )
-    }
-
     /// One role: its name, the implementer chosen for it and, below,
     /// whether that choice is available in the project.
     fn render_role_row(
@@ -525,41 +414,6 @@ impl WorldSettingsPanelImpl {
             ))
             .into_any_element()
     }
-
-    fn render_toggle_row(
-        &self,
-        label: &'static str,
-        value: bool,
-        field: ToggleSetting,
-        cx: &mut Context<WorldSettingsPanel>,
-    ) -> impl IntoElement {
-        let state = self.state.clone();
-        h_flex()
-            .w_full()
-            .justify_between()
-            .items_center()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(label),
-            )
-            .child(
-                Button::new(format!("toggle-{label}"))
-                    .label(if value { "On" } else { "Off" })
-                    .small()
-                    .when(value, |button| button.primary())
-                    .on_click(cx.listener(move |_panel, _event, _window, cx| {
-                        let mut state = state.write();
-                        let settings = &mut state.scene.world_settings;
-                        match field {
-                            ToggleSetting::AutoSimulation => settings.auto_simulation = !value,
-                        }
-                        mark_world_settings_dirty(&mut state);
-                        cx.notify();
-                    })),
-            )
-    }
 }
 
 fn sync_numeric_input(
@@ -579,7 +433,6 @@ fn world_settings_card(key: &str, title: &str) -> CardDesc {
     let search_terms = match key {
         "pipeline" => "render pipeline graph",
         "environment" => "environment mixer sky atmosphere wind fog lighting",
-        "simulation" => "time scale fixed timestep simulation",
         "gameplay" => "roles game mode player controller player character game state trait",
         _ => key,
     };
@@ -612,41 +465,6 @@ fn render_world_settings_row(
         }
         _ => div().into_any_element(),
     }
-}
-
-#[derive(Clone, Copy)]
-enum NumericSetting {
-    TimeScale,
-    FixedTimestep,
-}
-
-impl NumericSetting {
-    fn is_valid(self, value: f32) -> bool {
-        value.is_finite()
-            && match self {
-                Self::TimeScale => value >= 0.0,
-                Self::FixedTimestep => value > 0.0,
-            }
-    }
-
-    fn get(self, settings: &crate::world_settings_data::WorldSettingsData) -> f32 {
-        match self {
-            Self::TimeScale => settings.time_scale,
-            Self::FixedTimestep => settings.fixed_timestep,
-        }
-    }
-
-    fn set(self, settings: &mut crate::world_settings_data::WorldSettingsData, value: f32) {
-        match self {
-            Self::TimeScale => settings.time_scale = value,
-            Self::FixedTimestep => settings.fixed_timestep = value,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-enum ToggleSetting {
-    AutoSimulation,
 }
 
 fn mark_world_settings_dirty(state: &mut LevelEditorState) {

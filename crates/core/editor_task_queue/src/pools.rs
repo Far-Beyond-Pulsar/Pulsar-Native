@@ -95,8 +95,23 @@ pub fn spawn_compute(work: impl FnOnce() + Send + 'static) {
 /// a channel that closed for a job that failed.
 #[track_caller]
 pub fn spawn_background(work: impl FnOnce() + Send + 'static) {
-    static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
     let from = started_from();
+    background_pool().spawn(move || {
+        if let Err(payload) = catch_unwind(AssertUnwindSafe(work)) {
+            job_panicked(&format!("The background job of {from}"), &*payload);
+        }
+    });
+}
+
+/// Run `work` on the background pool and wait for it. For a thread outside the
+/// pools: it sleeps meanwhile. A pool's worker would take other jobs while it
+/// waits, and one of those could ask for a lock that the worker holds.
+pub fn run_in_background<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    background_pool().install(work)
+}
+
+fn background_pool() -> &'static rayon::ThreadPool {
+    static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
     POOL.get_or_init(|| {
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
         rayon::ThreadPoolBuilder::new()
@@ -108,11 +123,6 @@ pub fn spawn_background(work: impl FnOnce() + Send + 'static) {
             .build()
             .expect("the machine starts threads")
     })
-    .spawn(move || {
-        if let Err(payload) = catch_unwind(AssertUnwindSafe(work)) {
-            job_panicked(&format!("The background job of {from}"), &*payload);
-        }
-    });
 }
 
 fn job_panicked(job: &str, payload: &(dyn Any + Send)) {
