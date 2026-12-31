@@ -98,7 +98,7 @@ fn head(text: &mut String, about: &About<'_>, ending: &Ending) -> std::fmt::Resu
     writeln!(
         text,
         "Game build: {}",
-        about.program.map_or("unknown", build_of)
+        about.program.map_or("unknown", Module::build_name)
     )?;
     writeln!(text, "Engine: {}", about.engine.unwrap_or("unknown"))?;
     writeln!(text, "When: {}", about.when)?;
@@ -115,18 +115,9 @@ fn head(text: &mut String, about: &About<'_>, ending: &Ending) -> std::fmt::Resu
         writeln!(text, "Graphics driver: {}", gpu.driver)?;
     }
     if !ending.stack.is_empty() {
-        write!(text, "\nWhere in the code\n\n{}", ending.stack)?;
-        writeln!(text, "\nThe builds these are from\n")?;
-        for module in ending.stack.modules() {
-            writeln!(text, "{}: {}", module.name, build_of(&module))?;
-        }
+        write!(text, "\n{}", ending.stack.report())?;
     }
     Ok(())
-}
-
-/// The id that the module's debug symbols have too.
-pub(super) fn build_of(module: &Module) -> &str {
-    module.build.as_deref().unwrap_or("unknown")
 }
 
 #[cfg(test)]

@@ -4,8 +4,8 @@
 //! `<appdata>/sessions/` and removes the file when it closes ([`finish`]). A
 //! marker nothing holds any more belongs to a run that crashed, was killed or
 //! lost power, and the next [`start`] turns it into a report folder below
-//! `<appdata>/crash-reports/`: a summary, the end of that run's log and, when
-//! the program wrote one to [`dump_path`], a native crash dump.
+//! `<appdata>/crash-reports/`: a summary, the end of that run's log and what
+//! the program wrote of a native crash ([`crash_files`]).
 //!
 //! A report names the GPU, backend and driver the run used, once the program
 //! says which ([`set_gpu`]).
@@ -253,19 +253,20 @@ impl Recorder {
             driver: field("driver"),
         });
         let id = path.file_stem()?.to_string_lossy().into_owned();
-        let dump = path.with_extension("dmp");
+        let crash = CrashFiles::beside(path);
         let report = write_report(
             &self.appdata.join("crash-reports").join(&id),
             &run,
             gpu.as_ref(),
             ReportKind::UncleanExit,
             "The editor ended without closing",
-            Some(&dump),
+            Some(&crash),
         );
         drop(marker);
         match report {
             Ok(report) => {
                 let _ = fs::remove_file(path);
+                let _ = fs::remove_file(crash.text);
                 Some(report)
             }
             // The marker stays, so the next run tries again.
@@ -304,29 +305,59 @@ impl Recorder {
     }
 }
 
-/// Write the report of `run` into `folder`, moving `dump` in when it exists.
+/// What a run leaves of its own native crash, for the next one to report.
+#[derive(Clone, Debug)]
+pub struct CrashFiles {
+    text: PathBuf,
+    dump: PathBuf,
+}
+
+impl CrashFiles {
+    fn beside(marker: &Path) -> Self {
+        Self {
+            text: marker.with_extension("crash"),
+            dump: marker.with_extension("dmp"),
+        }
+    }
+
+    /// Write what the report's summary says of the crash.
+    pub fn write_text(&self, text: &str) -> io::Result<()> {
+        fs::write(&self.text, text)
+    }
+
+    /// Make the file for a dump.
+    pub fn create_dump(&self) -> io::Result<File> {
+        File::create(&self.dump)
+    }
+}
+
+/// Write the report of `run` into `folder`, with what it left of a `crash`.
 fn write_report(
     folder: &Path,
     run: &Run,
     gpu: Option<&Gpu>,
     kind: ReportKind,
     what: &str,
-    dump: Option<&Path>,
+    crash: Option<&CrashFiles>,
 ) -> io::Result<Report> {
     fs::create_dir_all(folder)?;
     let private = Private::of_this_user();
     let tail = tail_of(&run.log, LOG_TAIL_BYTES).unwrap_or_default();
     let tail = private.without(&tail);
     fs::write(folder.join(LOG_FILE), &tail)?;
-    let dumped = dump.is_some_and(|dump| {
-        fs::metadata(dump).is_ok_and(|data| data.len() > 0)
-            && fs::rename(dump, folder.join(DUMP_FILE)).is_ok()
+    let dumped = crash.is_some_and(|crash| {
+        fs::metadata(&crash.dump).is_ok_and(|data| data.len() > 0)
+            && fs::rename(&crash.dump, folder.join(DUMP_FILE)).is_ok()
     });
+    let crash = crash
+        .and_then(|crash| fs::read(&crash.text).ok())
+        .filter(|text| !text.is_empty())
+        .map(|text| format!("\n{}", String::from_utf8_lossy(&text)));
     let tail = String::from_utf8_lossy(&tail);
     let panic = last_panic(&tail);
     let device_lost = tail.contains("GPU device lost");
 
-    let summary = if dumped {
+    let summary = if dumped || crash.is_some() {
         format!("{what}: it crashed")
     } else if panic.is_some() && kind == ReportKind::UncleanExit {
         format!("{what}, after a panic")
@@ -349,7 +380,8 @@ fn write_report(
          Last panic logged: {panic}\n\n\
          This report is on your computer only: nothing was sent. In this file and the log, your \
          home folder is written as ~. The log can still hold other paths and data from your \
-         project, and the dump holds what was in memory, so look before you share them.\n",
+         project, and the dump holds what was in memory, so look before you share them.\n\
+         {crash}",
         stamp = run.stamp,
         version = run.version,
         os = std::env::consts::OS,
@@ -360,6 +392,7 @@ fn write_report(
         dump = if dumped { DUMP_FILE } else { "none" },
         lost = if device_lost { "yes" } else { "no" },
         panic = panic.as_deref().unwrap_or("none"),
+        crash = crash.unwrap_or_default(),
     );
     fs::write(folder.join(REPORT_FILE), private.without_in(&text))?;
     Ok(Report {
@@ -439,16 +472,11 @@ pub fn finish() {
     }
 }
 
-/// Where a native crash handler of this run writes its dump.
-pub fn dump_path() -> Option<PathBuf> {
+/// Where a native crash handler of this run writes what it caught.
+pub fn crash_files() -> Option<CrashFiles> {
     recorder()
         .as_ref()
-        .map(|recorder| recorder.marker_path().with_extension("dmp"))
-}
-
-/// Make the file a native crash handler writes its dump to.
-pub fn create_dump_file(path: &Path) -> io::Result<File> {
-    File::create(path)
+        .map(|recorder| CrashFiles::beside(&recorder.marker_path()))
 }
 
 /// Report a failure this run goes on after, once for each `what` (one line, in
@@ -638,6 +666,29 @@ mod tests {
         );
         assert!(report.folder.join(DUMP_FILE).exists());
         assert!(!dump.exists());
+    }
+
+    #[test]
+    fn what_a_crash_wrote_is_in_the_summary() {
+        let appdata = tempfile::tempdir().expect("a temporary folder");
+        let first = Recorder::start(appdata.path(), run(appdata.path(), "first", ""));
+        let crash = CrashFiles::beside(&first.marker_path());
+        crash
+            .write_text("Crash: SIGSEGV\n  0: editor+0x10\n")
+            .expect("the crash");
+        drop(first);
+        let second = Recorder::start(appdata.path(), run(appdata.path(), "second", ""));
+        let report = &second.reports[0];
+        assert_eq!(
+            report.summary,
+            "The editor ended without closing: it crashed"
+        );
+        let text = fs::read_to_string(report.folder.join(REPORT_FILE)).expect("a summary");
+        assert!(
+            text.ends_with("\n\nCrash: SIGSEGV\n  0: editor+0x10\n"),
+            "{text}"
+        );
+        assert!(!crash.text.exists());
     }
 
     #[test]
