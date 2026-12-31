@@ -221,6 +221,14 @@
       "enabled: bool"
     ]
   },
+  "CameraArmComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "probe_radius: f32",
+      "layers: String"
+    ]
+  },
   "CameraCaptureComponent": {
     "version": 1,
     "fields": [
@@ -250,14 +258,6 @@
       "pitch_max_deg: f32",
       "use_pawn_control_rotation: bool",
       "control_yaw_deg: f32"
-    ]
-  },
-  "CameraArmComponent": {
-    "version": 1,
-    "fields": [
-      "enabled: bool",
-      "probe_radius: f32",
-      "layers: String"
     ]
   },
   "CameraCraneComponent": {
