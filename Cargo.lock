@@ -14976,14 +14976,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pulsar_error"
-version = "0.1.0"
-dependencies = [
- "thiserror 2.0.27",
- "tracing",
-]
-
-[[package]]
 name = "pulsar_events"
 version = "0.1.0"
 dependencies = [
