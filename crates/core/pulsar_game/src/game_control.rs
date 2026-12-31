@@ -61,6 +61,8 @@ pub enum HostRequest {
     SaveGraphicsOptions,
     /// Save the game to this slot.
     SaveGame(String),
+    /// Save the game to this slot every so many seconds; 0 stops it.
+    Autosave { slot: String, seconds: u32 },
     /// Load the game saved in this slot.
     LoadGame(String),
     /// Delete the save in this slot.
