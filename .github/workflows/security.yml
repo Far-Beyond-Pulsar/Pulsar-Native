@@ -21,8 +21,9 @@ permissions:
   contents: read
 
 jobs:
-  # New or changed dependencies on a pull request: known-vulnerable versions
-  # and disallowed licenses are rejected before they merge.
+  # New or changed dependencies on a pull request: versions with a known
+  # vulnerability of high severity or worse are rejected before they merge.
+  # It does not check licences: no list of allowed ones is given to it.
   dependency-review:
     name: dependency review
     if: ${{ github.event_name == 'pull_request' }}

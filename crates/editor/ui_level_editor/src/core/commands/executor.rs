@@ -103,6 +103,9 @@ pub fn execute_command(state: &mut LevelEditorState, cmd: SceneCommand) -> Comma
         .flatten();
 
     let result = apply_command(state, cmd);
+    if result.changed && is_undoable {
+        state.scene.edit_count += 1;
+    }
 
     // An edit may have added, retargeted, disabled or removed a sublevel display
     // (or copied one): bring the contents it shows up to date now, so the

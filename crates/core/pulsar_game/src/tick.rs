@@ -649,7 +649,13 @@ impl TickLoop {
         let presentation =
             found.unwrap_or_else(|| presentation::of(&mut self.scene_store.write_traced().world));
         presentation.advance_unscaled(time.delta.as_secs_f32());
-        let scale = presentation.time_scale();
+        // A paused game still ticks, so that its menus work, and no game time
+        // passes.
+        let scale = if presentation.game_paused() {
+            0.0
+        } else {
+            presentation.time_scale()
+        };
         self.control.set_time_scale(scale);
         let delta = if scale == 1.0 {
             time.delta

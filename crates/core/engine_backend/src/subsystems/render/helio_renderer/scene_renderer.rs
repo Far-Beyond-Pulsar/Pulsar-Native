@@ -129,6 +129,9 @@ pub struct FrameView {
     pub identity: Option<crate::scene::CameraIdentity>,
     /// The cameras the view is mixed from while it blends between some.
     pub blend: crate::scene::CameraShares,
+    /// The cuts game code asked for (`pulsar_scene_model::camera_cuts`). A
+    /// change of it is a camera cut.
+    pub cuts: u64,
     pub forward: Vec3,
     pub up: Vec3,
     /// Width over height.
@@ -985,7 +988,9 @@ impl SceneRenderer {
         camera.coordinate_space = view.coordinate_space.filter(|space| *space != 0);
         // To the renderer's history a camera is its shot: a blend that arrives
         // at another camera is no cut.
-        let shot = self.shots.follow(view.identity, !view.blend.is_empty());
+        let shot = self
+            .shots
+            .follow(view.identity, !view.blend.is_empty(), view.cuts);
         camera.identity = Some([shot, 0]);
         // What the plugins match to this view: the camera's own object first.
         let view_camera = super::render_features::ViewCamera {
