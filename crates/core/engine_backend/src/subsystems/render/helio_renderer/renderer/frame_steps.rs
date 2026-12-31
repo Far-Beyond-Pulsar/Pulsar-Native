@@ -263,12 +263,15 @@ impl HelioRenderer {
 
     /// Tell the renderer about a jump of the editor's camera (a camera cut),
     /// and reset the upscaler alone where the shot goes on but its pixels do
-    /// not: a capture tile, a camera carried through an aperture.
-    pub(super) fn apply_history_resets(&mut self, inner: &mut HelioInner, capture: bool) {
+    /// not: another tile of a capture, a camera carried through an aperture.
+    /// The frames of one tile keep the history they build: without it, a
+    /// capture shows one frame's jagged edges.
+    pub(super) fn apply_history_resets(&mut self, inner: &mut HelioInner, crop: Option<FrameCrop>) {
         if std::mem::take(&mut self.cut_next_frame) {
             inner.scene.renderer.cut();
         }
-        if std::mem::take(&mut self.reset_upscaler_next_frame) || capture {
+        let another_tile = std::mem::replace(&mut self.drawn_crop, crop) != crop;
+        if std::mem::take(&mut self.reset_upscaler_next_frame) || another_tile {
             if let Some(upscaler) = inner
                 .scene
                 .renderer
@@ -340,11 +343,9 @@ impl HelioRenderer {
             } else {
                 self.frame_delta_override
             });
-            renderer.set_camera_jitter_override(if crop.is_some() {
-                Some([0.0, 0.0])
-            } else {
-                self.camera_jitter_override
-            });
+            // A capture's frames move within the pixel as a viewport's do: the
+            // upscaler smooths edges from where each of them sampled.
+            renderer.set_camera_jitter_override(self.camera_jitter_override);
             renderer.set_frame_clock_delta(if realtime { None } else { Some(0.0) });
             let submitting = profiling::current_scope_id();
             match renderer.render(camera, req.view) {
