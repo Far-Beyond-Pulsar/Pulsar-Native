@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run this repository's tests as CI and a release do. Needs cargo-nextest and jq.
+# Run this repository's tests as CI and a release do. Needs cargo-nextest, jq and Python.
+# It ends with the GPU tests that skipped; with PULSAR_REQUIRE_GPU=1, one that had no adapter fails it.
 #
 #   scripts/run-tests.sh         without the submodules' crates: their own repositories test them
 #   scripts/run-tests.sh --all   the submodules' crates too. Their test programs take a lot of disk
@@ -35,4 +36,16 @@ export CARGO_PROFILE_DEV_BUILD_OVERRIDE_STRIP=debuginfo
 
 # Built first: tests load the implementation libraries at run time, which testing does not build.
 cargo build --locked "${selection[@]}" "${targets[@]}"
-cargo nextest run --locked "${selection[@]}" --profile ci --no-fail-fast
+# A test without a GPU adapter passes. What it printed says it did nothing: count those.
+python=$(command -v python3 || command -v python)
+"$python" -I scripts/gpu-skips.py --self-test
+junit=target/nextest/ci/junit.xml
+rm -f "$junit"
+status=0
+cargo nextest run --locked "${selection[@]}" --profile ci --no-fail-fast || status=$?
+if [ -f "$junit" ]; then
+  listing=target/nextest/ci/tests.json
+  cargo nextest list --locked "${selection[@]}" --profile ci --message-format json >"$listing"
+  "$python" -I scripts/gpu-skips.py "$junit" "$listing" || status=$((status ? status : 1))
+fi
+exit "$status"
