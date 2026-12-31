@@ -6,6 +6,8 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use engine_backend::scene::lock::SceneLockExt as _;
+
 use super::super::format::SaveData;
 use super::*;
 use crate::save::{SaveStore, SlotInfo};
@@ -29,7 +31,7 @@ fn keeper_module() -> Module {
             vec![],
             vec![
                 Instr::CallNative {
-                    import: index as u16,
+                    import: index as u32,
                     args: vec![0],
                     dst: None,
                 },
