@@ -283,8 +283,10 @@ fn entry(id: &str, value: &toml::Value) -> Result<Entry> {
     })
 }
 
-/// `descriptor` with each of `plugins` set to `true` under `[plugins]`.
-pub(crate) fn turn_on(descriptor: &str, plugins: &[String]) -> Result<String> {
+/// `descriptor`, the text of a `Pulsar.toml`, with each of `plugins` turned on
+/// or off under `[plugins]`. Everything else, and what stands beside a changed
+/// value, stays as the person wrote it.
+pub fn switch_plugins(descriptor: &str, plugins: &[String], enabled: bool) -> Result<String> {
     if plugins.is_empty() {
         return Ok(descriptor.to_owned());
     }
@@ -296,7 +298,11 @@ pub(crate) fn turn_on(descriptor: &str, plugins: &[String]) -> Result<String> {
         return refused(format!("write `[plugins]` in {DESCRIPTOR} as a table"));
     };
     for plugin in plugins {
-        table.insert(plugin, Item::Value(Value::from(true)));
+        let mut value = Value::from(enabled);
+        if let Some(old) = table.get(plugin).and_then(Item::as_value) {
+            *value.decor_mut() = old.decor().clone();
+        }
+        table.insert(plugin, Item::Value(value));
     }
     Ok(document.to_string())
 }
@@ -373,10 +379,12 @@ mod tests {
     }
 
     #[test]
-    fn turning_a_plugin_on_keeps_the_rest() {
-        let text = "# mine\n[plugins]\n\"pulsar.ui\" = false\n\"pulsar.water\" = false\n";
-        let written = turn_on(text, &["pulsar.ui".into()]).unwrap();
-        assert!(written.starts_with("# mine\n"), "{written}");
+    fn turning_a_plugin_on_or_off_keeps_the_rest() {
+        let text = "# mine\n[plugins]\n\"pulsar.ui\" = false # why\n\"pulsar.water\" = false\n";
+        let written = switch_plugins(text, &["pulsar.ui".into()], true).unwrap();
+        assert_eq!(written, text.replacen("false", "true", 1));
+        let back = switch_plugins(&written, &["pulsar.ui".into()], false).unwrap();
+        assert_eq!(back, text);
         let list = pulsar_plugins::ProjectPlugins::parse(&written).unwrap();
         assert_eq!(list.listed.get("pulsar.ui"), Some(&true));
         assert_eq!(list.listed.get("pulsar.water"), Some(&false));
