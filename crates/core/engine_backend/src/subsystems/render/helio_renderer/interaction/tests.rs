@@ -612,7 +612,7 @@ fn group_gizmo_sits_at_the_average_and_moves_every_object() {
         Some(right),
         "the last picked is primary"
     );
-    let (_, pivot) = interaction.selected(&world).unwrap();
+    let (_, pivot, _) = interaction.selected(&world).unwrap();
     assert_eq!(pivot.position, [0.0, 0.0, -10.0]);
     assert_eq!(pivot.rotation, [0.0; 3], "world axes for a group");
 
@@ -910,7 +910,7 @@ fn a_proxy_stands_at_the_selected_sub_object_unlisted_and_unsaved_by_constructio
     world.select(Some(proxy));
     let mut interaction = SceneInteraction::default();
     interaction.set_mode(GizmoType::Translate);
-    let (_, pivot) = interaction
+    let (_, pivot, _) = interaction
         .selected(&world)
         .expect("the gizmo has the proxy");
     assert_eq!(pivot.position, [2.0, 2.0, -7.0]);
@@ -1028,7 +1028,7 @@ fn the_gizmo_moves_the_selected_sub_object_and_the_edit_undoes_itself() {
     let proxy = crate::scene::pick::sync_instance_proxy(&mut world).expect("an editable kind");
     let mut interaction = SceneInteraction::default();
     interaction.set_mode(GizmoType::Translate);
-    let (held, pivot) = interaction.selected(&world).expect("targets");
+    let (held, pivot, _) = interaction.selected(&world).expect("targets");
     assert_eq!((held, pivot.position), (proxy, [2.0, 0.0, -10.0]));
 
     let before = world.get::<Transform>(proxy).unwrap().load();
@@ -1056,7 +1056,7 @@ fn the_gizmo_moves_the_selected_sub_object_and_the_edit_undoes_itself() {
 
     crate::scene::pick::clear_instance_selection(&mut world);
     assert!(!world.is_alive(proxy));
-    assert_eq!(interaction.selected(&world).map(|(e, _)| e), Some(layer));
+    assert_eq!(interaction.selected(&world).map(|(e, _, _)| e), Some(layer));
 }
 
 #[test]
@@ -1068,7 +1068,7 @@ fn a_kind_that_cannot_edit_gets_no_proxy_and_the_gizmo_stays_on_the_object() {
     assert_eq!(crate::scene::pick::sync_instance_proxy(&mut world), None);
     let mut interaction = SceneInteraction::default();
     interaction.set_mode(GizmoType::Translate);
-    assert_eq!(interaction.selected(&world).map(|(e, _)| e), Some(layer));
+    assert_eq!(interaction.selected(&world).map(|(e, _, _)| e), Some(layer));
 }
 
 #[test]
@@ -1225,7 +1225,12 @@ fn turned(mode: GizmoType) -> (World, SceneInteraction, Entity) {
 #[test]
 fn world_axes_move_a_turned_object_along_the_world_and_its_own_along_itself() {
     for world_axes in [false, true] {
-        TEST_WORLD_GIZMO.with(|it| it.set(world_axes));
+        let space = if world_axes {
+            GizmoSpace::World
+        } else {
+            GizmoSpace::Local
+        };
+        TEST_GIZMO_SPACE.with(|it| it.set(Some(space)));
         let (world, mut interaction, entity) = turned(GizmoType::Translate);
         let pivot = Vec3::new(0.0, 0.0, -10.0);
         let length = interaction.view.length(pivot).unwrap();
@@ -1244,12 +1249,12 @@ fn world_axes_move_a_turned_object_along_the_world_and_its_own_along_itself() {
             assert_ne!(interaction.drag.map(|it| it.handle), Some(Handle::Axis(0)));
         }
     }
-    TEST_WORLD_GIZMO.with(|it| it.set(false));
+    TEST_GIZMO_SPACE.with(|it| it.set(None));
 }
 
 #[test]
 fn a_world_ring_turns_a_turned_object_about_the_world_axis() {
-    TEST_WORLD_GIZMO.with(|it| it.set(true));
+    TEST_GIZMO_SPACE.with(|it| it.set(Some(GizmoSpace::World)));
     let (world, mut interaction, entity) = turned(GizmoType::Rotate);
     let pivot = Vec3::new(0.0, 0.0, -10.0);
     let length = interaction.view.length(pivot).unwrap();
@@ -1265,7 +1270,7 @@ fn a_world_ring_turns_a_turned_object_about_the_world_axis() {
         Quat::from_rotation_z(30f32.to_radians()) * Quat::from_rotation_y(90f32.to_radians());
     let got = math::rotation_quat(turned_to);
     assert!(got.dot(expected).abs() > 0.9999, "{got:?} != {expected:?}");
-    TEST_WORLD_GIZMO.with(|it| it.set(false));
+    TEST_GIZMO_SPACE.with(|it| it.set(None));
 }
 
 #[test]
@@ -1276,9 +1281,221 @@ fn scale_handles_stay_on_the_object() {
         scale: [1.0; 3],
     };
     let own = rotation_matrix(transform);
-    assert_eq!(gizmo_basis(GizmoType::Scale, transform, true), own);
+    let held = Mat3::from_rotation_z(1.0);
+    let basis = |mode, space, parent| gizmo_basis(mode, transform, space, parent);
+    assert_eq!(basis(GizmoType::Scale, GizmoSpace::World, Some(held)), own);
     assert_eq!(
-        gizmo_basis(GizmoType::Translate, transform, true),
+        basis(GizmoType::Translate, GizmoSpace::World, Some(held)),
         Mat3::IDENTITY
     );
+    assert_eq!(
+        basis(GizmoType::Translate, GizmoSpace::Local, Some(held)),
+        own
+    );
+    assert_eq!(
+        basis(GizmoType::Translate, GizmoSpace::Parent, Some(held)),
+        held
+    );
+    assert_eq!(
+        basis(GizmoType::Translate, GizmoSpace::Parent, None),
+        Mat3::IDENTITY
+    );
+}
+
+/// The object of [`setup`], moved off the whole-number grid.
+fn off_grid(mode: GizmoType) -> (World, SceneInteraction, Entity) {
+    let (mut world, interaction, entity) = setup(mode);
+    world
+        .get_mut::<Transform>(entity)
+        .unwrap()
+        .get_mut()
+        .position = [0.0, 0.3, -10.25];
+    (world, interaction, entity)
+}
+
+/// Drag the +X arrow of the handles at `pivot` to the right.
+fn drag_along(interaction: &mut SceneInteraction, world: &World, pivot: Vec3, axis: Vec3) {
+    let length = interaction.view.length(pivot).unwrap();
+    let start = pivot + axis * length * 0.7;
+    assert!(interaction.try_start_drag(world, DVec3::ZERO, start.normalize()));
+    let away = pivot + axis * length * 4.0;
+    interaction.update_drag(world, DVec3::ZERO, away.normalize());
+}
+
+#[test]
+fn snapping_moves_only_the_dragged_axis() {
+    let (world, mut interaction, entity) = off_grid(GizmoType::Translate);
+    drag_along(
+        &mut interaction,
+        &world,
+        Vec3::new(0.0, 0.3, -10.25),
+        Vec3::X,
+    );
+    let moved = world.get::<Transform>(entity).unwrap().load().position;
+    assert!(moved[0] > 0.5 && moved[0].fract() == 0.0, "{moved:?}");
+    assert_eq!([moved[1], moved[2]], [0.3, -10.25]);
+}
+
+#[test]
+fn a_snap_that_is_off_leaves_the_move_as_dragged() {
+    TEST_SNAP_OFF.with(|it| it.set(true));
+    let (world, mut interaction, entity) = off_grid(GizmoType::Translate);
+    drag_along(
+        &mut interaction,
+        &world,
+        Vec3::new(0.0, 0.3, -10.25),
+        Vec3::X,
+    );
+    let moved = world.get::<Transform>(entity).unwrap().load().position;
+    assert!(moved[0] > 0.5 && moved[0].fract() != 0.0, "{moved:?}");
+    assert_eq!(drag_update::snapped_rotation_angle(0.1234), 0.1234);
+    TEST_SNAP_OFF.with(|it| it.set(false));
+}
+
+#[test]
+fn parent_axes_move_a_child_along_its_parent() {
+    TEST_GIZMO_SPACE.with(|it| it.set(Some(GizmoSpace::Parent)));
+    let (mut world, mut interaction, folder) = setup(GizmoType::Translate);
+    // A parent turned a quarter about Z: its +X points up.
+    {
+        let mut transform = world.get::<Transform>(folder).unwrap().load();
+        transform.rotation = [0.0, 0.0, 90.0];
+        world.insert(folder, Transform::new(transform));
+    }
+    spawn_cube(&mut world, "child", -10.0);
+    let child = world.entity_for("child").unwrap();
+    crate::scene::hierarchy_transform::reparent_keeping_world(&mut world, child, Some(folder))
+        .unwrap();
+    world.select(Some(child));
+    let before = world_transform_of(&world, child).unwrap().position;
+    drag_along(
+        &mut interaction,
+        &world,
+        DVec3::from_array(before).as_vec3(),
+        Vec3::Y,
+    );
+    assert_eq!(interaction.drag.unwrap().handle, Handle::Axis(0));
+    let after = world_transform_of(&world, child).unwrap().position;
+    assert!(after[1] > before[1] + 0.5, "{before:?} {after:?}");
+    assert!((after[0] - before[0]).abs() < 1e-4, "{before:?} {after:?}");
+    TEST_GIZMO_SPACE.with(|it| it.set(None));
+}
+
+/// The two cubes, the right one stretched so that the middle of the box around
+/// both is not the average of their pivots.
+fn uneven_pair(mode: GizmoType) -> (World, SceneInteraction, Entity, Entity) {
+    let (mut world, interaction, left, right) = two_cubes(mode);
+    world.get_mut::<Transform>(right).unwrap().get_mut().scale = [3.0, 1.0, 1.0];
+    world.select_all(&[left, right]);
+    (world, interaction, left, right)
+}
+
+#[test]
+fn the_group_gizmo_stands_on_the_chosen_pivot() {
+    let (world, interaction, left, right) = uneven_pair(GizmoType::Translate);
+    let at = |choice| {
+        TEST_GIZMO_PIVOT.with(|it| it.set(Some(choice)));
+        interaction.selected(&world).unwrap().1.position
+    };
+    let x = |entity| world.get::<Transform>(entity).unwrap().load().position[0];
+    assert_eq!(at(GizmoPivot::Average)[0], 0.0);
+    assert_eq!(at(GizmoPivot::Active)[0], x(right));
+    assert_eq!(at(GizmoPivot::Individual)[0], 0.0);
+    let middle = at(GizmoPivot::BoundsCenter)[0];
+    assert!(middle > 0.2, "toward the wider cube: {middle}, {}", x(left));
+    TEST_GIZMO_PIVOT.with(|it| it.set(None));
+}
+
+/// A quarter turn about Z of the two cubes, with `choice` as the pivot.
+fn turned_pair(choice: GizmoPivot) -> [[f64; 3]; 2] {
+    TEST_GIZMO_PIVOT.with(|it| it.set(Some(choice)));
+    let (world, mut interaction, left, right) = uneven_pair(GizmoType::Rotate);
+    let pivot = DVec3::from_array(interaction.selected(&world).unwrap().1.position).as_vec3();
+    let length = interaction.view.length(pivot).unwrap();
+    let at = |angle: f32| {
+        (pivot + (Vec3::X * angle.cos() + Vec3::Y * angle.sin()) * length * 0.85).normalize()
+    };
+    // Only the quarter of a ring that faces the camera can be grabbed.
+    let start = if pivot.x > 0.5 {
+        std::f32::consts::PI - 0.5
+    } else {
+        0.5
+    };
+    assert!(interaction.try_start_drag(&world, DVec3::ZERO, at(start)));
+    interaction.update_drag(&world, DVec3::ZERO, at(start + std::f32::consts::FRAC_PI_2));
+    TEST_GIZMO_PIVOT.with(|it| it.set(None));
+    [left, right].map(|e| world.get::<Transform>(e).unwrap().load().position)
+}
+
+#[test]
+fn a_group_turns_about_the_chosen_pivot() {
+    let [left, right] = turned_pair(GizmoPivot::Individual);
+    assert!(
+        (left[0] + 2.0).abs() < 1e-4 && left[1].abs() < 1e-4,
+        "{left:?}"
+    );
+    assert!(
+        (right[0] - 2.0).abs() < 1e-4 && right[1].abs() < 1e-4,
+        "{right:?}"
+    );
+
+    let [left, right] = turned_pair(GizmoPivot::Active);
+    assert!(
+        (right[0] - 2.0).abs() < 1e-4,
+        "the active object stays: {right:?}"
+    );
+    assert!(
+        (left[0] - 2.0).abs() < 1e-3 && (left[1] + 4.0).abs() < 1e-3,
+        "{left:?}"
+    );
+
+    let [left, _] = turned_pair(GizmoPivot::Average);
+    assert!(
+        left[0].abs() < 1e-3 && (left[1] + 2.0).abs() < 1e-3,
+        "{left:?}"
+    );
+}
+
+/// Drag the +X arrow of the object of [`off_grid`] with the object and the
+/// camera `east` metres from the origin. Returns how far it moved on each axis.
+fn moved_far_from_the_origin(east: f64) -> [f64; 3] {
+    let (mut world, mut interaction, entity) = off_grid(GizmoType::Translate);
+    let camera = DVec3::new(east, 0.0, 0.0);
+    let from = [east, 0.3, -10.25];
+    world
+        .get_mut::<Transform>(entity)
+        .unwrap()
+        .get_mut()
+        .position = from;
+    interaction.set_view(
+        camera,
+        -Vec3::Z,
+        glam::camera::rh::proj::directx::perspective(
+            std::f32::consts::FRAC_PI_4,
+            1.0,
+            0.1,
+            10000.0,
+        ),
+        Vec2::splat(900.0),
+        10_000.0,
+    );
+    let pivot = Vec3::new(0.0, 0.3, -10.25);
+    let length = interaction.view.length(pivot).unwrap();
+    let start = pivot + Vec3::X * length * 0.7;
+    assert!(interaction.try_start_drag(&world, camera, start.normalize()));
+    let away = pivot + Vec3::X * length * 4.0;
+    interaction.update_drag(&world, camera, away.normalize());
+    let to = world.get::<Transform>(entity).unwrap().load().position;
+    std::array::from_fn(|i| to[i] - from[i])
+}
+
+#[test]
+fn a_drag_at_planetary_distance_moves_as_far_as_one_at_the_origin() {
+    TEST_SNAP_OFF.with(|it| it.set(true));
+    let near = moved_far_from_the_origin(0.0);
+    let far = moved_far_from_the_origin(6_400_000.0);
+    TEST_SNAP_OFF.with(|it| it.set(false));
+    assert!(near[0] > 0.5, "{near:?}");
+    assert!((far[0] - near[0]).abs() < 1e-3, "{near:?} {far:?}");
+    assert_eq!([far[1], far[2]], [0.0, 0.0]);
 }

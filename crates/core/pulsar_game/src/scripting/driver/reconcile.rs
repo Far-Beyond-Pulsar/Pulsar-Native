@@ -51,6 +51,15 @@ pub(super) struct OwnLifecycle {
 }
 
 impl OwnLifecycle {
+    pub(super) fn parts(
+        &mut self,
+    ) -> (
+        &mut pulsar_world_registry::Session,
+        &pulsar_events::EventHub,
+    ) {
+        (&mut self.session, &self.hub)
+    }
+
     pub(super) fn new() -> Self {
         Self {
             session: pulsar_world_registry::Session::new(

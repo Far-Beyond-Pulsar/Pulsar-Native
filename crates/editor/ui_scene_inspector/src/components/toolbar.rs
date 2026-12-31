@@ -65,6 +65,19 @@ impl SceneInspectorView {
             .children(scenes)
             .child(div().flex_1())
             .child(chip(
+                "assets",
+                "Assets",
+                self.show_assets,
+                cx,
+                |this, cx| {
+                    this.show_assets = !this.show_assets;
+                    if this.show_assets {
+                        this.request_refresh(false, cx);
+                    }
+                    cx.notify();
+                },
+            ))
+            .child(chip(
                 "follow-editor",
                 "Follow editor selection",
                 self.follow_editor,

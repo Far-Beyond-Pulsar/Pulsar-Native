@@ -112,6 +112,8 @@ pub(crate) struct CapturedObject {
     pub class: Option<ClassInstance>,
     pub parent: Option<ParentState>,
     pub transform: Option<TransformState>,
+    /// Its transform has a value that is no number, and is not here.
+    pub misplaced: bool,
     pub visible: Option<bool>,
     /// The components written since the level loaded; all of them when the
     /// list itself changed.
@@ -374,6 +376,7 @@ pub(super) fn capture_object(
     };
 
     let reparented = spawned.is_some() || touched.reparented;
+    let mut misplaced = false;
     let transform = (reparented || touched.moved)
         .then(|| world.get::<Transform>(object).map(|t| t.load()))
         .flatten()
@@ -381,6 +384,7 @@ pub(super) fn capture_object(
             let state = TransformState::of(&now);
             if state.is_none() {
                 tracing::warn!(object = %id, "Its transform is not a number; not saved");
+                misplaced = true;
             }
             state
         });
@@ -403,6 +407,7 @@ pub(super) fn capture_object(
         class,
         parent: reparented.then(|| capture_parent(world, object)),
         transform,
+        misplaced,
         visible,
         components,
         present: whole.then(|| keys.into_iter().map(|(_, key)| key).collect()),

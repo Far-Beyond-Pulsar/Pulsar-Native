@@ -730,14 +730,85 @@ pub fn update_object(world: &mut World, obj: SceneObjectData) -> bool {
 
 // ── Property setters ───────────────────────────────────────────────────────
 
+/// Rename an object. Fields of other objects that named it by its old name go
+/// on naming it: they get the new name, or its id when the new name would not
+/// lead to it alone.
 pub fn set_name(world: &mut World, id: &str, name: String) -> bool {
-    match world.entity_for(id) {
-        Some(entity) if world.get::<Name>(entity).is_some() => {
-            world.insert(entity, Name(name));
-            true
-        }
-        _ => false,
+    let Some(entity) = world.entity_for(id) else {
+        return false;
+    };
+    let Some(old) = world.get::<Name>(entity).map(|name| name.0.clone()) else {
+        return false;
+    };
+    // By the old name only if it led here alone, and not to an id.
+    let others_named = |wanted: &str, world: &World| {
+        world
+            .query::<&Name>()
+            .any(|(other, name)| other != entity && name.0 == wanted)
+    };
+    let referrers = if old != name && !others_named(&old, world) {
+        name_referrers(world, &old)
+    } else {
+        Vec::new()
+    };
+    let replacement = if !name.is_empty()
+        && name.trim() == name
+        && !others_named(&name, world)
+        && world.entity_for(&name).is_none()
+    {
+        name.clone()
+    } else {
+        id.to_owned()
+    };
+    world.insert(entity, Name(name));
+    let renamed = |text: &str| (text == old).then(|| replacement.clone());
+    for (_, instance) in referrers {
+        pulsar_world_registry::rename_object_references(world, instance, &renamed);
     }
+    true
+}
+
+/// The components that name an object by `name`, with the object each is on.
+/// A sublevel's own objects are left out: their file says what they name.
+fn name_referrers(world: &World, name: &str) -> Vec<(Entity, Entity)> {
+    // A text that is also an id means that object, not the one of this name.
+    if name.is_empty() || world.entity_for(name).is_some() {
+        return Vec::new();
+    }
+    world
+        .query::<&StableId>()
+        .filter(|&(object, _)| {
+            world
+                .get::<engine_backend::scene::level_instances::LevelInstanceMember>(object)
+                .is_none()
+        })
+        .flat_map(|(object, _)| {
+            engine_backend::scene::attachments::instances(world, object)
+                .into_iter()
+                .map(move |instance| (object, instance))
+        })
+        .filter(|&(_, instance)| {
+            pulsar_world_registry::object_references(world, instance)
+                .iter()
+                .any(|text| text.trim() == name)
+        })
+        .collect()
+}
+
+/// The ids of the objects that renaming `id` would rewrite, for its undo step.
+pub fn rename_referrers(world: &World, id: &str) -> Vec<String> {
+    let Some(name) = world
+        .entity_for(id)
+        .and_then(|entity| world.get::<Name>(entity))
+        .map(|name| name.0.clone())
+    else {
+        return Vec::new();
+    };
+    name_referrers(world, &name)
+        .into_iter()
+        .filter_map(|(object, _)| world.stable_id_of(object).map(str::to_owned))
+        .filter(|object| object != id)
+        .collect()
 }
 
 fn edit_visibility(world: &mut World, id: &str, edit: impl FnOnce(&mut WorldVisibility)) -> bool {

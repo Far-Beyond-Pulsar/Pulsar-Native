@@ -179,6 +179,13 @@ pub struct ScriptDriver {
     /// tool or test driving `run_frame` directly). `None` once a tick loop
     /// attached its session ([`attach_session`](Self::attach_session)).
     own_lifecycle: Option<reconcile::OwnLifecycle>,
+    /// The host's component session and hub while it runs the driver
+    /// ([`lend_components`](Self::lend_components)), so that an object's
+    /// components end before the object is despawned.
+    lent_components: Option<(
+        pulsar_world_registry::ComponentRuntimeState,
+        pulsar_events::EventHub,
+    )>,
     /// The objects whose class the driver runs (a script, or a class
     /// without a compiled module), by object entity.
     tracked: HashMap<Entity, Tracked>,
@@ -211,6 +218,9 @@ pub struct ScriptDriver {
     level_loaded_pending: bool,
     /// The level that begins was played before, up to this save (`restore`).
     saved_level: Option<restore::SavedLevel>,
+    /// What of a save the scripts could not take back, until the tick loop
+    /// asks.
+    pub(crate) not_restored: Vec<String>,
     /// The players who left this level, by who they are, each as they left.
     records: BTreeMap<String, Arc<SaveData>>,
     /// The records are in a store, and only some of them here (`kept`).
@@ -368,6 +378,7 @@ impl ScriptDriver {
             debug_cursor: Default::default(),
             debug_classes: Vec::new(),
             own_lifecycle: Some(reconcile::OwnLifecycle::new()),
+            lent_components: None,
             tracked: HashMap::new(),
             by_instance: HashMap::new(),
             away: HashMap::new(),
@@ -383,6 +394,7 @@ impl ScriptDriver {
             roles_held: false,
             level_loaded_pending: false,
             saved_level: None,
+            not_restored: Vec::new(),
             records: BTreeMap::new(),
             kept: None,
             zone: None,

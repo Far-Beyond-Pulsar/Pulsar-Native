@@ -1,5 +1,5 @@
 //! A device with one core to spare: a game with one task worker and a compute
-//! pool of one thread runs, ends, and leaves no thread behind. Its own test
+//! pool of one thread runs, ends, and leaves no thread or open handle behind. Its own test
 //! binary: the compute pool is one per process.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -39,13 +39,18 @@ fn run_a_game(ran: &std::sync::Arc<AtomicUsize>) {
     assert_eq!(std::sync::Arc::strong_count(&held), 1, "cancelled");
 }
 
+/// How many threads (`task`) or open files and sockets (`fd`) the process has.
+// Real machine: the process's own lists, not project files.
 #[cfg(target_os = "linux")]
-fn threads() -> usize {
-    std::fs::read_dir("/proc/self/task").unwrap().count()
+#[expect(clippy::disallowed_methods)]
+fn held(what: &str) -> usize {
+    std::fs::read_dir(format!("/proc/self/{what}"))
+        .unwrap()
+        .count()
 }
 
 #[test]
-fn a_game_runs_on_one_worker_and_leaves_no_thread() {
+fn a_game_runs_on_one_worker_and_leaves_nothing_behind() {
     editor_task_queue::pools::install_rayon_global(Some(1)).expect("the first use of rayon");
     let ran = std::sync::Arc::new(AtomicUsize::new(0));
     // The first run starts what lives as long as the process does.
@@ -53,7 +58,7 @@ fn a_game_runs_on_one_worker_and_leaves_no_thread() {
     #[cfg(target_os = "linux")]
     let before = {
         std::thread::sleep(Duration::from_millis(500));
-        threads()
+        (held("task"), held("fd"))
     };
     for _ in 0..3 {
         run_a_game(&ran);
@@ -64,12 +69,13 @@ fn a_game_runs_on_one_worker_and_leaves_no_thread() {
         // A joined thread leaves the list a moment after its join returns.
         let settled = (0..100).any(|_| {
             std::thread::sleep(Duration::from_millis(50));
-            threads() <= before
+            held("task") <= before.0 && held("fd") <= before.1
         });
         assert!(
             settled,
-            "{} threads, {before} after the first game",
-            threads()
+            "{} threads and {} handles, {before:?} after the first game",
+            held("task"),
+            held("fd")
         );
     }
 }
