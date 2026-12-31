@@ -460,6 +460,8 @@ jobs:
       # A released game that crashes leaves a report. How a crash is caught differs on every system,
       # so this is the one lane that runs it on all three. The tests run these examples.
       - name: Crash reports
+        # The Linux job runs these tests too.
+        if: ${{ matrix.run_on != 'ubuntu-latest' }}
         run: |
           CRASH="-p pulsar_game -p pulsar_crash"
           cargo build $PROFILE $CRASH $IMPL --lib --example crashing_game --example crash
@@ -484,6 +486,8 @@ jobs:
       # Headless Blueprint compile (#879) through the plugin's
       # ScriptLanguage::compile_project.
       - name: Blueprint headless compile
+        # The Linux job runs these tests too.
+        if: ${{ matrix.run_on != 'ubuntu-latest' }}
         run: "cargo test $PROFILE -p pulsar_package $IMPL --test integration blueprint_compile::"
 
       # #889: the generated project (main.rs now calls
