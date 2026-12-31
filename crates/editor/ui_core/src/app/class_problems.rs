@@ -4,10 +4,10 @@
 //! The host owns the rule, so the panel shows a class that is two languages'
 //! (or whose module another language wrote) whichever languages are enabled.
 //! The project's classes are scanned on a worker, once when the project
-//! opens, when the plugin set changes (enabling or disabling a language
-//! changes which markers count), within a tick of a change to the project's
-//! files (`engine_fs::events`: a class folder created, a module written), and
-//! every half minute for anything the events miss, under their own source.
+//! opens, after a change to the project's files (`engine_fs::events`: a class
+//! folder created, a module written), and every half minute for anything the
+//! events miss, such as a change of the plugin set (enabling or disabling a
+//! language changes which markers count), under their own source.
 //! The same scan discovers installable language servers for the footer.
 
 use std::path::PathBuf;
@@ -21,10 +21,10 @@ use ui_problems::{Diagnostic, DiagnosticSeverity, ProblemsDrawer};
 
 /// The drawer's source name for these diagnostics.
 const SOURCE: &str = "Classes";
-/// How often the project is looked at.
-const TICK: Duration = Duration::from_secs(2);
-/// How often the classes are rescanned when nothing else changed.
-const RESCAN_TICKS: u32 = 15;
+/// How long the changes of one burst (a save, a checkout) are collected.
+const BURST: Duration = Duration::from_millis(500);
+/// How often the classes are rescanned when no file changed.
+const RESCAN: Duration = Duration::from_secs(30);
 
 /// Follow the class problems of `project` into `drawer` for the app's
 /// lifetime. A window with no project has none.
@@ -41,23 +41,30 @@ pub(crate) fn watch<T: 'static>(
     let servers = servers.downgrade();
     let mut files = engine_fs::events::subscribe();
     cx.spawn(async move |_, cx| {
-        let mut generation = None;
-        let mut ticks = RESCAN_TICKS;
         loop {
-            let now = pulsar_plugins::generation();
-            let changed = project_files_changed(&mut files, &project);
-            if generation != Some(now) || changed || ticks >= RESCAN_TICKS {
-                generation = Some(now);
-                ticks = 0;
-                let Ok(task) = servers.update(cx, |servers, cx| {
-                    scan(project.clone(), drawer.clone(), servers, cx)
-                }) else {
-                    break;
-                };
-                task.await;
+            let Ok(task) = servers.update(cx, |servers, cx| {
+                scan(project.clone(), drawer.clone(), servers, cx)
+            }) else {
+                break;
+            };
+            task.await;
+            let rescan = cx.background_executor().timer(RESCAN);
+            let changed = smol::future::or(
+                async {
+                    project_file_change(&mut files, &project).await;
+                    true
+                },
+                async {
+                    rescan.await;
+                    false
+                },
+            )
+            .await;
+            if changed {
+                cx.background_executor().timer(BURST).await;
+                // The rest of the burst is this rescan's too.
+                project_files_changed(&mut files, &project);
             }
-            cx.background_executor().timer(TICK).await;
-            ticks += 1;
         }
     })
     .detach();
@@ -99,21 +106,35 @@ fn scan(
     )
 }
 
-/// Whether any project file changed since the last tick (build and VCS folders
-/// aside). Takes every queued event, so a burst (a save, a checkout) is one
-/// rescan; a lagged receiver dropped events, which counts as a change.
-fn project_files_changed(
-    files: &mut tokio::sync::broadcast::Receiver<engine_fs::events::FsEvent>,
-    project: &std::path::Path,
-) -> bool {
+type FileEvents = tokio::sync::broadcast::Receiver<engine_fs::events::FsEvent>;
+
+/// Whether `event` is about a project file, build and VCS folders aside.
+fn is_project_file(event: &engine_fs::events::FsEvent, project: &std::path::Path) -> bool {
+    event.path.starts_with(project)
+        && !engine_fs::file_index::is_unindexed_path(project, &event.path)
+}
+
+/// Waits for a change to a project file. A lagged receiver dropped events,
+/// which counts as a change; a closed one never wakes.
+async fn project_file_change(files: &mut FileEvents, project: &std::path::Path) {
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        match files.recv().await {
+            Ok(event) if is_project_file(&event, project) => return,
+            Ok(_) => {}
+            Err(RecvError::Lagged(_)) => return,
+            Err(RecvError::Closed) => return std::future::pending().await,
+        }
+    }
+}
+
+/// Whether any project file changed among the queued events. Takes all of them.
+fn project_files_changed(files: &mut FileEvents, project: &std::path::Path) -> bool {
     use tokio::sync::broadcast::error::TryRecvError;
     let mut changed = false;
     loop {
         match files.try_recv() {
-            Ok(event) => {
-                changed |= event.path.starts_with(project)
-                    && !engine_fs::file_index::is_unindexed_path(project, &event.path);
-            }
+            Ok(event) => changed |= is_project_file(&event, project),
             Err(TryRecvError::Lagged(_)) => changed = true,
             Err(TryRecvError::Empty | TryRecvError::Closed) => return changed,
         }
@@ -173,6 +194,17 @@ mod tests {
             !project_files_changed(&mut rx, project),
             "the burst was taken"
         );
+    }
+
+    #[test]
+    fn waiting_skips_what_is_not_a_project_file() {
+        let project = Path::new("/proj");
+        let (tx, mut rx) = broadcast::channel(8);
+        tx.send(event("/elsewhere/a")).unwrap();
+        tx.send(event("/proj/src/a.rs")).unwrap();
+        tx.send(event("/elsewhere/b")).unwrap();
+        smol::block_on(project_file_change(&mut rx, project));
+        assert_eq!(rx.len(), 1, "stopped at the project's file");
     }
 
     #[test]
