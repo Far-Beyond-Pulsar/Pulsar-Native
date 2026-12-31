@@ -498,6 +498,7 @@ impl SettingsScreen {
 mod close_tests {
     use gpui::TestAppContext;
     use ui::confirm::ConfirmHost;
+    use ui::ContextModal as _;
 
     use super::*;
     use crate::utils::model::SettingId;
@@ -625,6 +626,70 @@ mod close_tests {
             crate::handlers::set_changed_only(screen, true);
             assert!(!shows(screen, &id));
         });
+    }
+
+    /// Only a change to a setting that takes effect at the next start asks for
+    /// a restart, and the request lasts until the change is saved.
+    #[gpui::test]
+    fn a_setting_read_at_start_asks_for_a_restart_once_saved(cx: &mut TestAppContext) {
+        let _settings = settings_lock();
+        cx.update(|cx| {
+            ui::init(cx);
+            ui::themes::init(cx);
+        });
+        engine_state::register_default_settings();
+        let mut screen = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| SettingsScreen::new(WindowKind::Editor, None, None, window, cx));
+            screen = Some(view.clone());
+            ui::Root::new(view.into(), window, cx)
+        });
+        let screen = screen.expect("the window was built");
+        let switch = |screen: &SettingsScreen, at_start: bool| {
+            screen
+                .all_pages
+                .iter()
+                .flat_map(|page| &page.sections)
+                .flat_map(|section| &section.settings)
+                .filter(|info| info.requires_restart() == at_start)
+                .find_map(|info| {
+                    let engine_state::ConfigValue::Bool(on) = info.default_value else {
+                        return None;
+                    };
+                    Some((SettingId::of(info), on, info.requires_restart()))
+                })
+                .expect("a switch of each kind")
+        };
+        screen.update_in(cx, |screen, window, cx| {
+            let flip = |screen: &mut SettingsScreen, at_start, cx: &mut Context<_>| {
+                let (id, on, restart) = switch(screen, at_start);
+                let value = engine_state::ConfigValue::Bool(!on);
+                fields::commit(screen, &id, value, restart, cx);
+                id
+            };
+            let now = flip(screen, false, cx);
+            assert!(!screen.restart_required, "{now:?} applies at once");
+            let later = flip(screen, true, cx);
+            assert!(screen.restart_required, "{later:?} is read at start");
+
+            let edits = screen.edits;
+            crate::handlers::settings_saved(screen, edits, vec!["disk full".into()], window, cx);
+            assert!(screen.restart_required && screen.has_pending_changes);
+            crate::handlers::settings_saved(screen, edits, Vec::new(), window, cx);
+            assert!(!screen.restart_required && !screen.has_pending_changes);
+
+            crate::handlers::reset_setting(screen, &later, true, cx);
+            assert!(screen.restart_required, "putting it back asks too");
+            crate::handlers::reset_setting(screen, &now, false, cx);
+            // The notices of the saves.
+            window.clear_notifications(cx);
+        });
+        // They close and are let go of.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(30));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear());
+        cx.run_until_parked();
     }
 
     /// "Reset all" changes nothing until its question is answered with yes, and
