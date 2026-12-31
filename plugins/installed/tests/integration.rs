@@ -8,6 +8,7 @@ mod integration {
     mod character;
     mod clade_regress_fixture;
     mod coin_run;
+    mod outpost;
     mod drivers_zones;
     mod fluids;
     mod fluids_gas;

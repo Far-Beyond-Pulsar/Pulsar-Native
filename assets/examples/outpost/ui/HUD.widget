@@ -1,0 +1,169 @@
+{
+  "format": 1,
+  "id": "c0111a00-0000-4000-8000-0000000000e1",
+  "design_size": [
+    1920,
+    1080
+  ],
+  "description": "Coin Run's HUD: coins, lives and health in the top left, a message in the middle.",
+  "parameters": [
+    {
+      "id": 1,
+      "name": "Coins",
+      "type": "text",
+      "default": "Coins 0 / 5",
+      "targets": [
+        {
+          "node": 3,
+          "prop": "text"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Lives",
+      "type": "text",
+      "default": "Lives 3",
+      "targets": [
+        {
+          "node": 4,
+          "prop": "text"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Health",
+      "type": "number",
+      "default": 1.0,
+      "targets": [
+        {
+          "node": 5,
+          "prop": "percent"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Message",
+      "type": "text",
+      "default": "",
+      "targets": [
+        {
+          "node": 6,
+          "prop": "text"
+        }
+      ]
+    }
+  ],
+  "next_node_id": 7,
+  "next_param_id": 5,
+  "root": {
+    "id": 1,
+    "name": "Root",
+    "kind": "canvas",
+    "children": [
+      {
+        "id": 2,
+        "name": "Status",
+        "kind": "vertical_box",
+        "slot": {
+          "anchor_min": [
+            0,
+            0
+          ],
+          "anchor_max": [
+            0,
+            0
+          ],
+          "offsets": [
+            32,
+            32,
+            320,
+            110
+          ],
+          "alignment": [
+            0,
+            0
+          ]
+        },
+        "children": [
+          {
+            "id": 3,
+            "name": "CoinsText",
+            "kind": "text",
+            "props": {
+              "text": "Coins 0 / 5",
+              "font_size": 32,
+              "weight": "semibold",
+              "color": "#f2f4f8"
+            }
+          },
+          {
+            "id": 4,
+            "name": "LivesText",
+            "kind": "text",
+            "props": {
+              "text": "Lives 3",
+              "font_size": 24,
+              "weight": "semibold",
+              "color": "#f2f4f8"
+            }
+          },
+          {
+            "id": 5,
+            "name": "HealthBar",
+            "kind": "progress_bar",
+            "props": {
+              "percent": 1.0,
+              "fill_color": "#d94a4a",
+              "back_color": "#20232b",
+              "thickness": 14,
+              "corner_radius": 4
+            },
+            "slot": {
+              "padding": [
+                0,
+                8,
+                0,
+                0
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "name": "MessageText",
+        "kind": "text",
+        "props": {
+          "text": "",
+          "font_size": 40,
+          "weight": "bold",
+          "justify": "center",
+          "color": "#f2f4f8"
+        },
+        "slot": {
+          "anchor_min": [
+            0.5,
+            0.25
+          ],
+          "anchor_max": [
+            0.5,
+            0.25
+          ],
+          "offsets": [
+            0,
+            0,
+            1200,
+            60
+          ],
+          "alignment": [
+            0.5,
+            0.5
+          ]
+        }
+      }
+    ]
+  }
+}
