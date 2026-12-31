@@ -43,6 +43,17 @@ pub(crate) fn cook_content(
     activate_plugins(project)?;
     let file_types = plugin_manager::builtin::linked_file_type_definitions();
 
+    // A game loads `native/` from the project it runs out of, and a package
+    // has none of it: say so rather than leave it to the player.
+    if pulsar_project::local_plugins::has_native_crates(project) {
+        report.warnings.push(
+            "the crates in native/ are not part of a packaged game: their libraries are not \
+             copied, so scripts that call them fail there. Move the code to src/, which is \
+             compiled into the game"
+                .into(),
+        );
+    }
+
     // 1. Scripts.
     let compiled = compile_scripts(project, &settings, options, report, release)?;
     let registry = ClassRegistry::scan(project);
