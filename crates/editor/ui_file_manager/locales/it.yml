@@ -13,6 +13,9 @@ FileManager.EmptyFolderDesc: "Fai clic con il tasto destro per creare file o car
 FileManager.ViewMode: "Modalità Visualizzazione"
 FileManager.SortBy: "Ordina per"
 FileManager.Refresh: "Aggiorna"
+FileManager.FilterByType: "Filtra per tipo"
+FileManager.AllTypes: "Tutti i tipi"
+FileManager.ShowingType: "Solo %{kind}"
 
 # Context Menu Items
 FileManager.NewFile: "Nuovo File"

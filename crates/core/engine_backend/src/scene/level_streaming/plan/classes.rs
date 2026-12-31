@@ -22,7 +22,7 @@ use pulsar_scene_model::partitions::CONTENT_SPACE_PROP;
 use pulsar_world_registry::InstanceValue;
 use serde_json::{json, Value};
 
-use super::decoded;
+use super::{decoded, ClassStays, KeptReason};
 use crate::scene::runtime_level::{component_records_of, records_in, ComponentRecord};
 
 /// Where the record of a `ClassInstance` says that the components of its class
@@ -43,7 +43,13 @@ pub(super) struct Built {
     before: HashMap<String, Option<Value>>,
     /// Of each object that was made for one, the id of that one.
     made_for: HashMap<String, String>,
+    /// Of each placed class that stays one object, its name and why.
+    stays: HashMap<String, (String, ClassStays)>,
 }
+
+/// Why nothing is made of an object: its class's name and what holds it, or
+/// `None` when that is nothing about the class.
+type NotMade = Option<(String, ClassStays)>;
 
 /// One placed class as ordinary objects.
 struct Parts {
@@ -70,13 +76,18 @@ impl Built {
         for at in placed {
             let object = &file.objects[at];
             let records = records_of(file, object);
-            let Some((template, parts)) = parts_of(object, records, registry, &mut templates)
-            else {
-                continue;
+            let (template, parts) = match parts_of(object, records, registry, &mut templates) {
+                Ok(made) => made,
+                Err(why) => {
+                    built.stays.extend(why.map(|why| (object.id.clone(), why)));
+                    continue;
+                }
             };
             // Its child is there already, from an older version or by hand.
             let is_there = |(child, _): &(SceneObject, Value)| ids.contains(child.id.as_str());
             if parts.children.iter().any(is_there) {
+                let why = (template.def.name.clone(), ClassStays::CannotBeMade);
+                built.stays.insert(object.id.clone(), why);
                 continue;
             }
             built.classes.insert(object.id.clone(), template);
@@ -139,6 +150,13 @@ impl Built {
         self.classes
     }
 
+    /// Why the placed class `id` stays one object.
+    pub(super) fn why_stays(&self, id: &str) -> Option<KeptReason> {
+        let (class, why) = self.stays.get(id)?;
+        let class = class.clone();
+        Some(KeptReason::ScriptClass { class, why: *why })
+    }
+
     /// Whether nothing was made.
     pub(super) fn is_empty(&self) -> bool {
         self.classes.is_empty()
@@ -191,30 +209,42 @@ fn parts_of(
     records: Vec<ComponentRecord>,
     registry: &ClassRegistry,
     templates: &mut Templates,
-) -> Option<(Arc<ClassTemplate>, Parts)> {
+) -> Result<(Arc<ClassTemplate>, Parts), NotMade> {
     // What is in a space of its own streams there without this object.
     if [FRAME_PROP, CONTENT_SPACE_PROP]
         .iter()
         .any(|prop| object.props.contains_key(*prop))
     {
-        return None;
+        return Err(None);
     }
     let at = records
         .iter()
         .position(|record| record.class_name == CLASS_INSTANCE)
-        .filter(|at| records[*at].enabled)?;
-    let mut instance = ClassInstance::from_json(&records[at].data)?;
+        .ok_or(None)?;
+    let mut instance = ClassInstance::from_json(&records[at].data).ok_or(None)?;
+    let name = instance.class_name.clone();
+    let stays = |why| Some((name.clone(), why));
+    if !records[at].enabled {
+        return Err(stays(ClassStays::CannotBeMade));
+    }
     let class = (instance.class.0.clone(), instance.class_name.clone());
     let template = templates
         .entry(class)
         .or_insert_with(|| template_of(registry, &instance))
-        .clone()?;
+        .clone();
+    let Some(template) = template else {
+        // A class that is there has a construction script.
+        return Err(stays(match registry.definition_for(&instance) {
+            Some(_) => ClassStays::ConstructionScript,
+            None => ClassStays::CannotBeMade,
+        }));
+    };
     let of_class = template.def.prefab.components.iter();
     let mut names = of_class
         .map(|component| component.class_name.as_str())
         .chain(records.iter().map(|record| record.class_name.as_str()));
     if !names.any(|name| name == LEVEL_STREAMING_COMPONENT) {
-        return None;
+        return Err(stays(ClassStays::NotAllowed));
     }
     // As a load of the level leaves it (`pulsar_class::world::expand_roots`).
     if instance.class != template.def.id {
@@ -232,8 +262,11 @@ fn parts_of(
             continue;
         }
         if record.class_name == LEVEL_STREAMING_COMPONENT && record.enabled {
-            let rule = decoded(&record)?;
-            let rule = rule.downcast_ref::<LevelStreamingComponent>()?;
+            let rule = decoded(&record);
+            let rule = rule
+                .as_ref()
+                .and_then(|it| it.downcast_ref::<LevelStreamingComponent>())
+                .ok_or_else(|| stays(ClassStays::CannotBeMade))?;
             leaves.get_or_insert(rule.leaves_when_far);
         }
         let is_class = place == at;
@@ -248,12 +281,13 @@ fn parts_of(
         own.push(entry);
     }
     for component in &plan.root {
-        let (record, rule) = slot_record(&template, component, None)?;
+        let (record, rule) = slot_record(&template, component, None)
+            .ok_or_else(|| stays(ClassStays::CannotBeMade))?;
         leaves = leaves.or(rule.filter(|_| component.enabled));
         own.push(record);
     }
     if leaves != Some(true) {
-        return None;
+        return Err(stays(ClassStays::NotAllowed));
     }
 
     let mut children = Vec::with_capacity(plan.children.len());
@@ -264,6 +298,7 @@ fn parts_of(
             .components()
             .map(|component| Some(slot_record(&template, component, Some(&child.local))?.0))
             .collect();
+        let records = records.ok_or_else(|| stays(ClassStays::CannotBeMade))?;
         let name = child.name.as_ref().unwrap_or(&child.component.class_name);
         let made = SceneObject {
             id: child_stable_id(&object.id, &child.component.slot_id),
@@ -278,10 +313,10 @@ fn parts_of(
             locked: object.locked,
             ..SceneObject::default()
         };
-        children.push((made, Value::Array(records?)));
+        children.push((made, Value::Array(records)));
     }
     let records = Value::Array(own);
-    Some((template, Parts { records, children }))
+    Ok((template, Parts { records, children }))
 }
 
 /// `component`, placed at `local` when it has an object of its own, as a record
