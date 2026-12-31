@@ -2,8 +2,7 @@
 //! pose, snapping it, and carrying it to every object of a group.
 use super::math::{axis_param, projected_ring_angle, ray_plane_intersection, rotation_quat};
 use super::{
-    gizmo_basis, DragState, Handle, SceneInteraction, HANDLE_PIXELS, LOCATION_SNAP, ROTATION_SNAP,
-    SCALE_SNAP,
+    location_step, rotation_step, scale_step, DragState, Handle, SceneInteraction, HANDLE_PIXELS,
 };
 use crate::scene::hierarchy_transform::{
     local_for_entity, set_world_transform, world_transform_of, write_transforms,
@@ -12,7 +11,6 @@ use crate::scene::pivots::{pivot_point, position_for_pivot};
 use crate::scene::{GizmoType, SceneWorldExt, TransformValue};
 use glam::{DVec3, EulerRot, Mat3, Quat, Vec2, Vec3};
 use pulsar_scenedb::{Entity, World};
-use std::sync::atomic::Ordering;
 
 /// The cursor ray and the gizmo frame a drag is solved in (view coordinates).
 pub(super) struct DragRay {
@@ -31,15 +29,19 @@ impl DragRay {
             d,
             cursor: drag.view.cursor(o, d)?,
             pivot: drag.view.relative(drag.initial.position),
-            basis: gizmo_basis(drag.mode, drag.initial, drag.world_axes),
+            basis: drag.basis,
         })
     }
 }
 
 /// The rotation drag angle rounded to the rotation snap step, in radians.
 pub(super) fn snapped_rotation_angle(angle: f32) -> f32 {
-    let snap_step = f32::from_bits(ROTATION_SNAP.load(Ordering::Relaxed)).to_radians();
-    (angle / snap_step).round() * snap_step
+    let step = rotation_step().to_radians();
+    if step > 0.0 {
+        (angle / step).round() * step
+    } else {
+        angle
+    }
 }
 
 fn euler_degrees(q: Quat) -> [f32; 3] {
@@ -135,19 +137,58 @@ pub(super) fn solve_drag(
     Some(next)
 }
 
-fn snap(mode: GizmoType, next: &mut TransformValue) {
-    match mode {
+/// Which of the handle axes `handle` moves along.
+fn dragged_axes(handle: Handle) -> [bool; 3] {
+    match handle {
+        Handle::Axis(i) => std::array::from_fn(|axis| axis == i),
+        Handle::Plane(i) => std::array::from_fn(|axis| axis != i),
+        Handle::Center => [true; 3],
+    }
+}
+
+/// Snap what the handle drags and nothing else. A move along the world's axes
+/// lands on the world grid; along turned axes it travels whole steps.
+fn snap(drag: &DragState, next: &mut TransformValue) {
+    let dragged = dragged_axes(drag.handle);
+    match drag.mode {
         GizmoType::Translate => {
-            // Snapped in world space, in f64.
-            let step = f64::from(f32::from_bits(LOCATION_SNAP.load(Ordering::Relaxed)));
-            for value in &mut next.position {
-                *value = (*value / step).round() * step;
+            // In world space, in f64.
+            let step = f64::from(location_step());
+            let round = |value: f64| {
+                if step > 0.0 {
+                    (value / step).round() * step
+                } else {
+                    value
+                }
+            };
+            if drag.basis.abs_diff_eq(Mat3::IDENTITY, 1e-6) {
+                for axis in 0..3 {
+                    next.position[axis] = if dragged[axis] {
+                        round(next.position[axis])
+                    } else {
+                        drag.initial.position[axis]
+                    };
+                }
+            } else if step > 0.0 {
+                let basis = drag.basis.as_dmat3();
+                let start = DVec3::from_array(drag.initial.position);
+                let travel = basis.transpose() * (DVec3::from_array(next.position) - start);
+                let snapped = DVec3::from_array(std::array::from_fn(|axis| {
+                    if dragged[axis] {
+                        round(travel[axis])
+                    } else {
+                        0.0
+                    }
+                }));
+                next.position = (start + basis * snapped).to_array();
             }
         }
         GizmoType::Scale => {
-            let step = f32::from_bits(SCALE_SNAP.load(Ordering::Relaxed));
-            for value in &mut next.scale {
-                *value = ((*value / step).round() * step).max(0.001);
+            let step = scale_step();
+            if step > 0.0 {
+                for (value, _) in next.scale.iter_mut().zip(dragged).filter(|(_, d)| *d) {
+                    *value = ((*value / step).round() * step).max(0.001);
+                }
             }
         }
         GizmoType::Rotate | GizmoType::None => {}
@@ -180,7 +221,7 @@ impl SceneInteraction {
         let solved = DVec3::from_array(next.position);
         match self.snapped_position(world, &drag, &ray, solved) {
             Some(position) => next.position = position.to_array(),
-            None => snap(drag.mode, &mut next),
+            None => snap(&drag, &mut next),
         }
         self.drag = Some(drag);
         self.hovered = Some(drag.handle);

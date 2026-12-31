@@ -13,6 +13,9 @@ FileManager.EmptyFolderDesc: "Rite-clik 2 maek filez or foldrz"
 FileManager.ViewMode: "Vu Moed"
 FileManager.SortBy: "Sort Bai"
 FileManager.Refresh: "Refraysh"
+FileManager.FilterByType: "Filter by kind"
+FileManager.AllTypes: "All teh kinds"
+FileManager.ShowingType: "Only %{kind} plz"
 
 # Context Menu Items
 FileManager.NewFile: "Noo File"

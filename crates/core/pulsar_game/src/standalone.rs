@@ -297,7 +297,7 @@ pub(crate) fn load_settings(content: &ContentRoot) -> Result<PathBuf, String> {
 /// editor loads them when it opens the project: without them the game runs
 /// on the schema defaults. `root` is the project, or a package's unpacked
 /// assets.
-fn load_project_settings(root: &Path) {
+pub(crate) fn load_project_settings(root: &Path) {
     // A project with none saved keeps the defaults, and gets no folder.
     if !engine_fs::virtual_fs::is_dir(&root.join(pulsar_content::ENGINE_SETTINGS_DIR)) {
         return;
@@ -903,6 +903,33 @@ mod tests {
             Some(std::path::Path::new("/p/target/pie/play.level"))
         );
         assert_eq!(options.play_level_name.as_deref(), Some("scenes/a.level"));
+    }
+
+    #[test]
+    fn a_projects_saved_settings_are_loaded() {
+        use engine_state::settings::{NamespaceSchema, SchemaEntry};
+
+        let config = engine_state::settings::global_config();
+        let schema = NamespaceSchema::new("Test", "A setting of this test")
+            .setting("greeting", SchemaEntry::new("Text", "default"));
+        let _ = config.register("project", "test_saved_load", schema);
+        let project = tempfile::tempdir().unwrap();
+        let folder = project.path().join(".pulsar").join("project");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join("test_saved_load.toml"),
+            "greeting = \"saved\"\n",
+        )
+        .unwrap();
+
+        load_project_settings(project.path());
+
+        assert_eq!(
+            config
+                .get("project", "test_saved_load", "greeting")
+                .unwrap(),
+            "saved".into()
+        );
     }
 
     #[test]

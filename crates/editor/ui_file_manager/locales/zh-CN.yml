@@ -13,6 +13,9 @@ FileManager.EmptyFolderDesc: "右键单击以创建文件或文件夹"
 FileManager.ViewMode: "查看模式"
 FileManager.SortBy: "排序方式"
 FileManager.Refresh: "刷新"
+FileManager.FilterByType: "按类型筛选"
+FileManager.AllTypes: "所有类型"
+FileManager.ShowingType: "仅显示 %{kind}"
 
 # Context Menu Items
 FileManager.NewFile: "新建文件"
