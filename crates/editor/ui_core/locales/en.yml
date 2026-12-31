@@ -28,6 +28,8 @@ Notification.Title.CrashReport: "Editor crash report"
 Notification.Message.CrashReport: "The editor did not close normally last time. A report was saved on this computer: see the Problems panel."
 Notification.Title.SurvivedPanic: "Something in the editor failed"
 Notification.Message.SurvivedPanic: "The editor went on without it, and saved a report: see the Problems panel. Save your work now. If something looks wrong, restart the editor."
+Notification.Title.ProjectOpenElsewhere: "This project is open in another editor"
+Notification.Message.ProjectOpenElsewhere: "Saves from one editor can replace what the other saved. Close one of them."
 
 # Agent chat confirmations
 AgentChat.Rollback.Title: "Rollback to this message?"

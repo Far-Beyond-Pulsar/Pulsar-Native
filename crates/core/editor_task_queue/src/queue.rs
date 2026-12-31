@@ -135,6 +135,27 @@ impl TaskQueue {
             description,
             TaskModel::Blocking,
             origin,
+            None,
+            Box::new(move |ctx| Box::pin(async move { work(ctx) })),
+        )
+    }
+
+    /// [`Self::submit`] for one of a batch whose tasks must not run together:
+    /// at most one task of `series` runs at a time, in the order submitted.
+    /// The others stay queued, so they hold no worker and cancel at once.
+    #[track_caller]
+    pub fn submit_in_series(
+        &self,
+        series: &'static str,
+        description: TaskDescription,
+        work: impl FnOnce(TaskContext) -> Result<(), String> + Send + 'static,
+    ) -> TaskId {
+        let origin = Location::caller();
+        self.enqueue(
+            description,
+            TaskModel::Blocking,
+            origin,
+            Some(series),
             Box::new(move |ctx| Box::pin(async move { work(ctx) })),
         )
     }
@@ -155,6 +176,7 @@ impl TaskQueue {
             description,
             TaskModel::Blocking,
             origin,
+            None,
             Box::new(move |ctx| Box::pin(async move { work(ctx) })),
         )
     }
@@ -173,6 +195,7 @@ impl TaskQueue {
             description,
             TaskModel::Async,
             origin,
+            None,
             Box::new(move |ctx| Box::pin(work(ctx))),
         )
     }
@@ -182,9 +205,10 @@ impl TaskQueue {
         description: TaskDescription,
         model: TaskModel,
         origin: &Location<'_>,
+        series: Option<&'static str>,
         work: Work,
     ) -> TaskId {
-        self.enqueue_under(None, description, model, origin, work)
+        self.enqueue_under(None, description, model, origin, series, work)
     }
 
     fn enqueue_under(
@@ -193,6 +217,7 @@ impl TaskQueue {
         description: TaskDescription,
         model: TaskModel,
         origin: &Location<'_>,
+        series: Option<&'static str>,
         work: Work,
     ) -> TaskId {
         let duration = match description.duration {
@@ -227,9 +252,13 @@ impl TaskQueue {
                 );
                 return id;
             } else {
+                if let Some(record) = state.records.get_mut(&id) {
+                    record.series = series;
+                }
                 state.pending.push(QueuedWork {
                     id,
                     duration,
+                    series,
                     shared: Arc::clone(&shared),
                     work,
                 });
@@ -380,6 +409,7 @@ impl TaskQueue {
     pub fn cancel(&self, id: TaskId) -> bool {
         let mut queued = Vec::new();
         let mut running = Vec::new();
+        let mut dropped = Vec::new();
         {
             let mut state = self.inner.state.lock();
             let Some(record) = state.records.get(&id) else {
@@ -401,7 +431,10 @@ impl TaskQueue {
                             record.snapshot.status = TaskStatus::Cancelled;
                             record.snapshot.finished_at = Some(SystemTime::now());
                         }
-                        state.pending.retain(|work| work.id != shared.id);
+                        if let Some(ix) = state.pending.iter().position(|work| work.id == shared.id)
+                        {
+                            dropped.push(state.pending.swap_remove(ix));
+                        }
                         queued.push(shared);
                     }
                     Some(TaskStatus::Running) => {
@@ -416,6 +449,8 @@ impl TaskQueue {
                 }
             }
         }
+        // Outside the lock: dropping the work may report to whoever asked for it.
+        drop(dropped);
         if queued.is_empty() && running.is_empty() {
             return false;
         }

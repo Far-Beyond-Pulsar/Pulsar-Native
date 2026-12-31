@@ -25,10 +25,24 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
+/// What a person is told when the graphics card had no memory left: what
+/// happened, and what helps.
+pub const OUT_OF_GPU_MEMORY: &str = "The graphics card ran out of memory. Close other programs \
+     that use it, or lower the texture quality, the resolution or the graphics settings.";
+
+/// Whether `message`, of an error or a panic of wgpu, says that memory ran out.
+/// The words are those of `wgpu::Error`, of its core and of its backends.
+pub fn is_out_of_memory(message: &str) -> bool {
+    let message = message.to_ascii_lowercase();
+    message.contains("out of memory") || message.contains("not enough memory left")
+}
+
 /// Whether a watched device was lost. Clones share the state.
 #[derive(Clone, Debug, Default)]
 pub struct DeviceLoss {
     lost: Arc<AtomicBool>,
+    /// It was lost because its memory ran out.
+    out_of_memory: Arc<AtomicBool>,
     /// Keeps the device's entry in the watched list (a [`Self::watch`]):
     /// when the last clone drops, the entry and its device handle go, so a
     /// device nothing renders on any more is freed (a dropped renderer's
@@ -56,6 +70,7 @@ struct Entry {
     id: u64,
     device: wgpu::Device,
     lost: Arc<AtomicBool>,
+    out_of_memory: Arc<AtomicBool>,
     /// The watchers' release (a watched device); `None`: adopted.
     release: Option<Weak<Release>>,
 }
@@ -69,6 +84,7 @@ impl Entry {
         };
         Some(DeviceLoss {
             lost: Arc::clone(&self.lost),
+            out_of_memory: Arc::clone(&self.out_of_memory),
             _release: release,
         })
     }
@@ -116,15 +132,21 @@ impl DeviceLoss {
         watched.retain(|entry| &entry.device != device);
 
         let lost = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&lost);
+        let out_of_memory = Arc::new(AtomicBool::new(false));
+        let flags = (Arc::clone(&lost), Arc::clone(&out_of_memory));
         device.set_device_lost_callback(move |reason, message| {
-            flag.store(true, Ordering::Release);
+            let (lost, out_of_memory) = &flags;
+            // Before the loss, whose reader asks for it next.
+            out_of_memory.store(is_out_of_memory(&message), Ordering::Release);
+            lost.store(true, Ordering::Release);
             tracing::error!(?reason, %message, "GPU device lost");
         });
         let flag = Arc::clone(&lost);
         device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
             if flag.load(Ordering::Acquire) {
                 tracing::debug!("GPU error after the device was lost: {error}");
+            } else if matches!(error, wgpu::Error::OutOfMemory { .. }) {
+                panic!("{OUT_OF_GPU_MEMORY} (wgpu error: {error})");
             } else {
                 panic!("wgpu error: {error}");
             }
@@ -135,10 +157,12 @@ impl DeviceLoss {
             id,
             device: device.clone(),
             lost: Arc::clone(&lost),
+            out_of_memory: Arc::clone(&out_of_memory),
             release: Some(Arc::downgrade(&release)),
         });
         DeviceLoss {
             lost,
+            out_of_memory,
             _release: Some(release),
         }
     }
@@ -161,10 +185,13 @@ impl DeviceLoss {
             id: next_id(),
             device: device.clone(),
             lost: Arc::clone(&lost),
+            // Its owner does not say.
+            out_of_memory: Arc::default(),
             release: None,
         });
         DeviceLoss {
             lost,
+            out_of_memory: Arc::default(),
             _release: None,
         }
     }
@@ -180,5 +207,28 @@ impl DeviceLoss {
 
     pub fn is_lost(&self) -> bool {
         self.lost.load(Ordering::Acquire)
+    }
+
+    /// Whether the device was lost because its memory ran out.
+    pub fn ran_out_of_memory(&self) -> bool {
+        self.is_lost() && self.out_of_memory.load(Ordering::Acquire)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_out_of_memory;
+
+    #[test]
+    fn every_way_wgpu_says_that_memory_ran_out_is_known() {
+        let error = wgpu::Error::OutOfMemory {
+            source: "a texture".into(),
+        };
+        assert!(is_out_of_memory(&format!("wgpu error: {error}")));
+        assert!(is_out_of_memory(super::OUT_OF_GPU_MEMORY));
+        // A lost device's message, and wgpu-core's.
+        assert!(is_out_of_memory("Out of memory"));
+        assert!(is_out_of_memory("In a pass: Not enough memory left."));
+        assert!(!is_out_of_memory("wgpu error: Validation Error"));
     }
 }

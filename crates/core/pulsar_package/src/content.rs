@@ -25,7 +25,8 @@ use crate::graph::Role;
 use crate::shipped::{AssetCook, AssetHashes, Content, CookedAgain, FileTime, ShippedFile};
 use crate::{
     activate_plugins, client_only, compile, cook, default_engine_assets, project_natives,
-    project_settings, saved_settings, translations, PackageError, PackageOptions, PackageReport,
+    project_settings, saved_settings, secrets, translations, PackageError, PackageOptions,
+    PackageReport,
 };
 
 /// Scripts and cook (steps 1 and 2 of [`crate::package`]): every file the game's
@@ -43,6 +44,17 @@ pub(crate) fn cook_content(
     // which plugin folders are snapshotted) follows the project's list.
     activate_plugins(project)?;
     let file_types = plugin_manager::builtin::linked_file_type_definitions();
+
+    // A game loads `native/` from the project it runs out of, and a package
+    // has none of it: say so rather than leave it to the player.
+    if pulsar_project::local_plugins::has_native_crates(project) {
+        report.warnings.push(
+            "the crates in native/ are not part of a packaged game: their libraries are not \
+             copied, so scripts that call them fail there. Move the code to src/, which is \
+             compiled into the game"
+                .into(),
+        );
+    }
 
     // 1. Scripts.
     let compiled = compile_scripts(project, &settings, options, report, release)?;
@@ -176,7 +188,35 @@ pub(crate) fn cook_content(
     cook.add_selected_pipelines(&file_types, &mut registry_out, &mut asset_files)?;
     cook.add_input_assets(&compiled.classes, &mut registry_out, &mut asset_files)?;
     cook.add_id_table();
-    cook.finish(registry_out, asset_files)
+    let content = cook.finish(registry_out, asset_files)?;
+    check_secrets(&content, options, report)?;
+    Ok(content)
+}
+
+/// Report every file of `content` that holds a secret, and refuse a Shipping
+/// game that would give one to its players. A server stays with its maker, and
+/// may need its key.
+fn check_secrets(
+    content: &Content,
+    options: &PackageOptions,
+    report: &mut PackageReport,
+) -> Result<(), PackageError> {
+    let refuse = options.profile == BuildProfile::Shipping && !options.server;
+    let mut refused = Vec::new();
+    for (rel, file) in content {
+        if let Some((problem, sure)) = secrets::problem(rel, file.secret) {
+            if refuse && sure {
+                refused.push(problem);
+            } else {
+                tracing::warn!("{problem}");
+                report.warnings.push(problem);
+            }
+        }
+    }
+    match refused.is_empty() {
+        true => Ok(()),
+        false => Err(PackageError::Secrets(refused)),
+    }
 }
 
 /// The project's trait index, to ship into the pak: a packaged game checks
