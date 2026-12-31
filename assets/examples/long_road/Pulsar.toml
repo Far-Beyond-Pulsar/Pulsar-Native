@@ -1,7 +1,0 @@
-# Pulsar project: Long Road: walk through three levels that follow each other without a loading screen.
-# Open it with: just run-linked --project-path assets/examples/long_road
-[project]
-name = "Long Road"
-version = "0.1.0"
-
-[plugins]

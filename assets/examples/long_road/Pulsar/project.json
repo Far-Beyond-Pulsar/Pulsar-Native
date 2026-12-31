@@ -1,9 +1,0 @@
-{
-  "startup_level": "scene/valley.level",
-  "levels": [
-    "scene/valley.level",
-    "scene/canyon.level",
-    "scene/ice.level"
-  ],
-  "loading_screen": false
-}
