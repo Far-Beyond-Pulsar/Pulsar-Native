@@ -125,8 +125,6 @@ plugins/vendor/meshes/component/src/authored_lod.wgsl | Selection | LodSelection
 plugins/vendor/meshes/component/src/authored_lod.wgsl | Uniforms | SelectionUniforms
 plugins/vendor/meshes/component/src/authored_lod_apply.wgsl | LodSection | AssetSectionRow
 plugins/vendor/meshes/component/src/authored_lod_apply.wgsl | Selection | LodSelectionRow
-plugins/vendor/meshes/component/src/owned_geometry_join.wgsl | OwnedJob | -
-plugins/vendor/meshes/component/src/owned_geometry_join.wgsl | OwnedUniforms | -
 plugins/vendor/meshes/component/src/virtual_geometry_instances.wgsl | AssetReady | VgAssetReadyRow
 plugins/vendor/meshes/component/src/virtual_geometry_instances.wgsl | Override | VgOverrideGpu
 plugins/vendor/meshes/component/src/virtual_geometry_instances.wgsl | PlantAuthored | OwnedGeometryRow
