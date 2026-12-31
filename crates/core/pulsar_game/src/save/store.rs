@@ -459,6 +459,24 @@ mod tests {
     }
 
     #[test]
+    fn a_save_damaged_in_any_way_is_refused_and_not_read_as_another() {
+        let (_dir, store) = store();
+        store.write(&info("s", 1), &data("one")).unwrap();
+        let good = std::fs::read(store.dir().join("s.save")).unwrap();
+        let mut state = fuzz_seed();
+        for round in 0..3000 {
+            let broken = damaged(&good, &mut state);
+            if broken == good {
+                continue;
+            }
+            // The header is not sealed: a change there may leave the data as it was.
+            if let Ok((_, read)) = decode(&broken) {
+                assert_eq!(read, data("one"), "round {round}");
+            }
+        }
+    }
+
+    #[test]
     fn a_damaged_save_falls_back_to_the_one_before_it_and_never_replaces_it() {
         let (_dir, store) = store();
         store.write(&info("s", 1), &data("one")).unwrap();
@@ -703,5 +721,44 @@ mod tests {
             bytes[8..12].copy_from_slice(&version.to_le_bytes());
             std::fs::write(stored(version), bytes).unwrap();
         }
+    }
+
+    /// `bytes` damaged in a way `state` chooses: cut short, a few bits flipped, or
+    /// a run of it overwritten.
+    fn damaged(bytes: &[u8], state: &mut u64) -> Vec<u8> {
+        let mut next = |below: usize| {
+            *state ^= *state << 13;
+            *state ^= *state >> 7;
+            *state ^= *state << 17;
+            (*state % below.max(1) as u64) as usize
+        };
+        let mut bytes = bytes.to_vec();
+        match next(3) {
+            0 => bytes.truncate(next(bytes.len())),
+            1 => {
+                for _ in 0..=next(4) {
+                    let at = next(bytes.len());
+                    bytes[at] ^= 1 << next(8);
+                }
+            }
+            _ => {
+                let at = next(bytes.len());
+                let end = (at + 1 + next(16)).min(bytes.len());
+                let with = next(256) as u8;
+                bytes[at..end].fill(with);
+            }
+        }
+        bytes
+    }
+
+    /// The seed of the damage: `PULSAR_FUZZ_SEED`, printed so a failure can be run again.
+    fn fuzz_seed() -> u64 {
+        let seed = std::env::var("PULSAR_FUZZ_SEED")
+            .ok()
+            .and_then(|seed| seed.parse().ok())
+            .filter(|seed| *seed != 0)
+            .unwrap_or(0x9e37_79b9_7f4a_7c15);
+        println!("rerun with PULSAR_FUZZ_SEED={seed}");
+        seed
     }
 }

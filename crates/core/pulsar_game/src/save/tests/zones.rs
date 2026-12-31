@@ -869,7 +869,7 @@ fn whichever_server_crashes_nothing_is_lost_or_doubled() {
     let number = |name: &str| std::env::var(name).ok()?.parse::<u64>().ok();
     let things = number("PULSAR_ZONE_THINGS").unwrap_or(60) as usize;
     let moves = number("PULSAR_ZONE_MOVES").unwrap_or(1000);
-    let mut random = Random(number("PULSAR_ZONE_SEED").unwrap_or(0x5EED_0F20_11E5));
+    let mut random = Random::seeded("PULSAR_ZONE_SEED", 0x5EED_0F20_11E5);
     let mut land = Land::new(land_project(things));
     // Where each was last seen: one that is elsewhere now arrived there.
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();

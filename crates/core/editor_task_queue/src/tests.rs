@@ -852,3 +852,65 @@ fn a_repeated_phase_is_logged_only_when_it_changes() {
         assert_eq!(phases, 3, "{lines:#?}");
     });
 }
+
+#[test]
+fn cancelling_a_task_cancels_its_children_and_theirs() {
+    let queue = TaskQueue::new();
+    let (grandchild_ready, ready) = mpsc::channel();
+    let spawner = queue.clone();
+    let root = queue.submit(desc(TaskDuration::Long), move |ctx| {
+        let nested = spawner.clone();
+        spawner.submit_child(&ctx, desc(TaskDuration::Long), move |ctx| {
+            let inner = ready_and_wait(grandchild_ready);
+            nested.submit_child(&ctx, desc(TaskDuration::Long), inner);
+            Ok(())
+        });
+        Ok(())
+    });
+    // The root and the child finish; only the grandchild is left at work.
+    let (grandchild, watched) = ready.recv_timeout(Duration::from_secs(10)).unwrap();
+    wait_for(&queue, root, TaskStatus::Succeeded);
+    assert!(
+        queue.cancel(root),
+        "a finished parent still cancels its children"
+    );
+    wait_for(&queue, grandchild, TaskStatus::Cancelled);
+    drop(watched);
+}
+
+/// Work that says who it is, then runs until it is cancelled.
+fn ready_and_wait(
+    ready: mpsc::Sender<(TaskId, mpsc::Sender<()>)>,
+) -> impl FnOnce(TaskContext) -> Result<(), String> + Send + 'static {
+    move |ctx| {
+        let (held, released) = mpsc::channel();
+        ready.send((ctx.id(), held)).map_err(|e| e.to_string())?;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !ctx.is_cancelled() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        drop(released);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_child_of_a_cancelled_task_never_runs() {
+    let queue = TaskQueue::new();
+    let (made, child) = mpsc::channel();
+    let (go, gate) = mpsc::channel::<()>();
+    let spawner = queue.clone();
+    let parent = queue.submit(desc(TaskDuration::Long), move |ctx| {
+        gate.recv_timeout(Duration::from_secs(10))
+            .map_err(|e| e.to_string())?;
+        let id = spawner.submit_child(&ctx, desc(TaskDuration::Long), |_| {
+            panic!("a child of a cancelled task ran")
+        });
+        made.send(id).map_err(|e| e.to_string())
+    });
+    wait_for(&queue, parent, TaskStatus::Running);
+    assert!(queue.cancel(parent));
+    go.send(()).unwrap();
+    let child = child.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(status(&queue, child), TaskStatus::Cancelled);
+}

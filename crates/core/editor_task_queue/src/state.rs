@@ -228,6 +228,7 @@ impl QueueInner {
             model,
             pooled,
             cancelled: AtomicBool::new(false),
+            children: Default::default(),
             started: AtomicBool::new(false),
             log,
             span,

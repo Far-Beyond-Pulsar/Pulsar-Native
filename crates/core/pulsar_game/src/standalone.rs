@@ -116,12 +116,19 @@ impl LaunchOptions {
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
+        Self::from_args_with(args, std::env::var("PULSAR_NET_PASSWORD").ok())
+    }
+
+    /// [`from_args`](Self::from_args), with the password the environment names.
+    fn from_args_with<I, S>(args: I, environment_password: Option<String>) -> Result<Self, String>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
         let mut options = Self::default();
         let mut args = args.into_iter().map(Into::into).peekable();
         let (mut latency_ms, mut loss_pct) = (0_u16, 0_u8);
-        let mut password = std::env::var("PULSAR_NET_PASSWORD")
-            .ok()
-            .filter(|p| !p.is_empty());
+        let mut password = environment_password.filter(|p| !p.is_empty());
         while let Some(arg) = args.next() {
             let (flag, inline) = match arg.split_once('=') {
                 Some((flag, value)) if flag.starts_with("--") => {
@@ -903,6 +910,41 @@ mod tests {
             Some(std::path::Path::new("/p/target/pie/play.level"))
         );
         assert_eq!(options.play_level_name.as_deref(), Some("scenes/a.level"));
+    }
+
+    #[test]
+    fn a_password_on_the_command_line_wins_over_the_environment() {
+        let password = |args: &[&str], environment: Option<&str>| {
+            let args = args.iter().copied().chain(["--listen"]);
+            let options = LaunchOptions::from_args_with(args, environment.map(str::to_owned));
+            match options.unwrap().net {
+                Some(NetLaunch::Listen { password, .. }) => password,
+                other => panic!("not a listen server: {other:?}"),
+            }
+        };
+        assert_eq!(password(&[], Some("env")).as_deref(), Some("env"));
+        assert_eq!(
+            password(&["--password=arg"], Some("env")).as_deref(),
+            Some("arg")
+        );
+        assert_eq!(password(&[], Some("")), None);
+    }
+
+    #[test]
+    fn content_named_on_the_command_line_is_the_content_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let options = LaunchOptions {
+            content: Some(dir.path().to_path_buf()),
+            ..Default::default()
+        };
+        assert_eq!(install_content(&options).unwrap().root(), dir.path());
+        let options = LaunchOptions {
+            content: Some(dir.path().join("gone")),
+            ..Default::default()
+        };
+        assert!(install_content(&options)
+            .unwrap_err()
+            .starts_with("--content"));
     }
 
     #[test]
