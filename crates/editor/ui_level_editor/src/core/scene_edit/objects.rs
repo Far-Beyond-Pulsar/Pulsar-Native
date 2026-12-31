@@ -6,6 +6,8 @@
 //! component and selection is a `Selected` marker. See
 //! [`engine_backend::scene::SceneWorldExt`] for the helpers used here.
 
+use std::collections::HashSet;
+
 use engine_backend::scene::{
     Name, ObjectType, RenderProps, SceneWorldExt, SpawnObject, StableId,
     Transform as WorldTransform, TransformValue, Visibility as WorldVisibility,
@@ -109,14 +111,7 @@ pub fn get_root_objects(world: &World) -> Vec<SceneObjectData> {
 /// This is intentionally not a history snapshot and does not merge expensive
 /// component metadata; hierarchy editing reads those details on demand.
 pub fn get_hierarchy_projection(world: &World) -> (Vec<HierarchyObjectProjection>, Vec<ObjectId>) {
-    use std::collections::HashMap;
-
     profiling::profile_scope!("scene_edit::get_hierarchy_projection");
-
-    let ids: HashMap<Entity, &str> = world
-        .query::<&StableId>()
-        .map(|(entity, stable_id)| (entity, stable_id.0.as_str()))
-        .collect();
 
     let icons = crate::extend::object_icon_registrations();
     let objects = world
@@ -128,12 +123,12 @@ pub fn get_hierarchy_projection(world: &World) -> (Vec<HierarchyObjectProjection
                 .get::<engine_backend::scene::level_instances::InternalPart>(entity)
                 .is_none()
         })
-        .map(|entity| hierarchy_row(world, entity, &ids, &icons))
+        .map(|entity| hierarchy_row(world, entity, &world.children_of(Some(entity)), &icons))
         .collect();
     let root_ids = world
         .children_of(None)
         .iter()
-        .filter_map(|entity| ids.get(entity).map(|id| id.to_string()))
+        .filter_map(|entity| world.stable_id_of(*entity).map(str::to_string))
         .collect();
     (objects, root_ids)
 }
@@ -142,83 +137,170 @@ pub fn get_hierarchy_projection(world: &World) -> (Vec<HierarchyObjectProjection
 /// SceneDB's change journals instead of the world's revision.
 ///
 /// The world revision moves on every write: each frame of a gizmo drag
-/// (transforms), each selection change. Keyed on it, the outliner rebuilt
-/// every row on all of those, though none changes the tree. This watch opens
-/// a journal for each component a row is built from and reports a change
-/// only when one of those was written, so a drag costs the outliner nothing
-/// and a selection change costs a flag per row.
+/// (transforms), each selection change. This watch opens a journal for each
+/// component a row is built from and says which objects were written, so a
+/// drag costs the outliner nothing and an edit costs the rows it touched.
 ///
 /// Values a row derives from a component instance's fields (a mesh's
 /// movability) are not journaled here; they change through edits, which
 /// advance the undo history, so the caller also keys on that.
 pub struct HierarchyWatch {
-    structure: Vec<pulsar_scenedb::ChangeCursor>,
+    cursors: Vec<(Touches, pulsar_scenedb::ChangeCursor)>,
     selection: pulsar_scenedb::ChangeCursor,
     scratch: Vec<pulsar_scenedb::ComponentChange>,
 }
 
+/// Which rows a write to a component changes.
+#[derive(Clone, Copy)]
+enum Touches {
+    /// The object's own.
+    Own,
+    /// Also those of everything under the object.
+    Below,
+    /// The list of children the object is in.
+    List,
+    /// The list, the object and everything under it.
+    ListAndBelow,
+    /// As `Below`, for the object a component instance is attached to.
+    OwnerAndBelow,
+}
+
 /// What [`HierarchyWatch::poll`] found.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HierarchyChanges {
-    /// Objects were added, removed, renamed, moved in the tree, hidden, or
-    /// their components or class changed: the rows must be rebuilt.
-    pub structure: bool,
-    /// Only which objects are selected changed.
+    /// Which objects changed is not known: every row must be read again.
+    pub all: bool,
+    /// Objects whose own row changed.
+    pub own: HashSet<Entity>,
+    /// Objects whose row changed, and those of everything under them.
+    pub below: HashSet<Entity>,
+    /// Objects added, removed or moved: a list of children changed.
+    pub lists: HashSet<Entity>,
+    /// Which objects are selected changed.
     pub selection: bool,
+    /// The values of components may have changed (set by the panel).
+    pub fields: bool,
+    /// What is in closed regions changed (set by the panel).
+    pub regions: bool,
+}
+
+impl HierarchyChanges {
+    /// With more objects than this, reading every row shown is no slower.
+    const MOST: usize = 1 << 14;
+
+    pub fn everything() -> Self {
+        Self {
+            all: true,
+            ..Self::default()
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Add what `later` found.
+    pub fn merge(&mut self, later: Self) {
+        self.all |= later.all;
+        self.selection |= later.selection;
+        self.fields |= later.fields;
+        self.regions |= later.regions;
+        self.own.extend(later.own);
+        self.below.extend(later.below);
+        self.lists.extend(later.lists);
+        if self.own.len() + self.below.len() + self.lists.len() > Self::MOST {
+            self.all = true;
+        }
+        if self.all {
+            self.own.clear();
+            self.below.clear();
+            self.lists.clear();
+        }
+    }
 }
 
 impl HierarchyWatch {
     pub fn new(world: &World) -> Self {
         use engine_backend::scene::{
-            level_instances::LevelInstanceMember, ComponentAttachments, Parent, Selected,
-            SiblingIndex,
+            level_instances::{InternalPart, LevelInstanceMember},
+            ComponentAttachments, Parent, Selected, SiblingIndex,
         };
-        let structure = vec![
-            world.open_change_cursor::<StableId>(),
-            world.open_change_cursor::<Parent>(),
-            world.open_change_cursor::<SiblingIndex>(),
-            world.open_change_cursor::<Name>(),
-            world.open_change_cursor::<ObjectType>(),
-            world.open_change_cursor::<WorldVisibility>(),
-            world.open_change_cursor::<RenderProps>(),
-            world.open_change_cursor::<ComponentAttachments>(),
-            world.open_change_cursor::<LevelInstanceMember>(),
-            world.open_change_cursor::<pulsar_class::ClassInstance>(),
+        let cursors = vec![
+            (Touches::Own, world.open_change_cursor::<Name>()),
+            (Touches::Own, world.open_change_cursor::<ObjectType>()),
+            (Touches::Own, world.open_change_cursor::<RenderProps>()),
+            (
+                Touches::Below,
+                world.open_change_cursor::<WorldVisibility>(),
+            ),
+            (
+                Touches::Below,
+                world.open_change_cursor::<ComponentAttachments>(),
+            ),
+            (
+                Touches::Below,
+                world.open_change_cursor::<LevelInstanceMember>(),
+            ),
+            (Touches::List, world.open_change_cursor::<SiblingIndex>()),
+            (Touches::List, world.open_change_cursor::<InternalPart>()),
+            (
+                Touches::ListAndBelow,
+                world.open_change_cursor::<StableId>(),
+            ),
+            (Touches::ListAndBelow, world.open_change_cursor::<Parent>()),
+            (
+                Touches::OwnerAndBelow,
+                world.open_change_cursor::<pulsar_class::ClassInstance>(),
+            ),
         ];
         Self {
-            structure,
+            cursors,
             selection: world.open_change_cursor::<Selected>(),
             scratch: Vec::new(),
         }
     }
 
     /// Consume everything journaled since the last poll. A journal that
-    /// overflowed (or a world that was replaced) counts as a change.
+    /// overflowed (or a world that was replaced) is a change of everything.
     pub fn poll(&mut self, world: &World) -> HierarchyChanges {
-        let mut read = |cursor: &mut pulsar_scenedb::ChangeCursor| {
+        use pulsar_scenedb::ChangeRead;
+        let mut changes = HierarchyChanges::default();
+        for (touches, cursor) in &mut self.cursors {
             self.scratch.clear();
-            let result = world.read_changes(cursor, &mut self.scratch);
-            matches!(result, pulsar_scenedb::ChangeRead::Overflowed) || !self.scratch.is_empty()
-        };
-        let mut structure = false;
-        for cursor in &mut self.structure {
-            // Read every cursor, even after a hit, so none lags behind.
-            structure |= read(cursor);
+            // Read every cursor, even after a loss, so none lags behind.
+            changes.all |= world.read_changes(cursor, &mut self.scratch) == ChangeRead::Overflowed;
+            for entity in self.scratch.iter().map(|change| change.entity) {
+                match touches {
+                    Touches::Own => {
+                        changes.own.insert(entity);
+                    }
+                    Touches::Below => {
+                        changes.below.insert(entity);
+                    }
+                    Touches::List => {
+                        changes.lists.insert(entity);
+                    }
+                    Touches::ListAndBelow => {
+                        changes.lists.insert(entity);
+                        changes.below.insert(entity);
+                    }
+                    // Taken off, it has no owner, whose attachments then changed.
+                    Touches::OwnerAndBelow => changes
+                        .below
+                        .extend(engine_backend::scene::attachments::owner_of(world, entity)),
+                }
+            }
         }
-        let selection = read(&mut self.selection);
-        HierarchyChanges {
-            structure,
-            selection,
-        }
+        self.scratch.clear();
+        let selection = world.read_changes(&mut self.selection, &mut self.scratch);
+        changes.selection = selection == ChangeRead::Overflowed || !self.scratch.is_empty();
+        changes
     }
 }
 
 /// Minimal data needed to paint one hierarchy row.
 #[derive(Clone, Debug)]
 pub struct HierarchyObjectProjection {
-    /// The object's entity, valid for the world revision this was built from.
-    /// `None` for one in a closed region.
-    pub entity: Option<Entity>,
     pub id: ObjectId,
     pub name: String,
     pub object_type: ObjectType,
@@ -232,10 +314,11 @@ pub struct HierarchyObjectProjection {
     pub kind_icon: Option<(ui::IconName, gpui::Hsla)>,
 }
 
-fn hierarchy_row(
+/// The row of `entity`, whose children are `children`.
+pub fn hierarchy_row(
     world: &World,
     entity: Entity,
-    ids: &std::collections::HashMap<Entity, &str>,
+    children: &[Entity],
     icons: &[&'static crate::extend::ObjectIconRegistration],
 ) -> HierarchyObjectProjection {
     let visibility = world
@@ -248,10 +331,9 @@ fn hierarchy_row(
         .and_then(|value| value.as_str())
         .filter(|value| !value.trim().is_empty())
         .map(str::to_owned);
-    let id_of = |e: &Entity| ids.get(e).map(|id| id.to_string());
+    let id_of = |e: Entity| world.stable_id_of(e).map(str::to_string);
     HierarchyObjectProjection {
-        entity: Some(entity),
-        id: id_of(&entity).unwrap_or_default(),
+        id: id_of(entity).unwrap_or_default(),
         name: name_of(world, entity),
         object_type: world
             .get::<ObjectType>(entity)
@@ -259,11 +341,7 @@ fn hierarchy_row(
             .unwrap_or(ObjectType::Empty),
         visible: visibility.visible,
         hidden_by_parent: visibility.visible && !world.is_shown(entity),
-        children: world
-            .children_of(Some(entity))
-            .iter()
-            .filter_map(id_of)
-            .collect(),
+        children: children.iter().copied().filter_map(id_of).collect(),
         icon_asset,
         kind_icon: crate::extend::object_icon_with(icons, world, entity),
     }
@@ -314,6 +392,34 @@ pub fn get_object_layer(world: &World, id: &str) -> Option<String> {
     let layer = props.get(engine_backend::scene::level_streaming::layers::LAYER_PROP);
     let layer = layer.and_then(|layer| layer.as_str());
     Some(layer.unwrap_or_default().to_owned())
+}
+
+/// Just the range the object itself is loaded from in a level that streams, in
+/// metres (`engine_backend::scene::level_streaming::LOAD_RANGE_PROP`); empty for
+/// none.
+pub fn get_load_range(world: &World, id: &str) -> Option<String> {
+    let entity = world.entity_for(id)?;
+    let props = &world.get::<RenderProps>(entity)?.props;
+    let metres = engine_backend::scene::level_streaming::load_range_of(props);
+    Some(metres.map_or_else(String::new, |metres| metres.to_string()))
+}
+
+/// Set that range as it was `typed`. What is no range sets none. Whether
+/// anything changed.
+pub fn set_load_range(object: &mut SceneObjectData, typed: &str) -> bool {
+    use engine_backend::scene::level_streaming::{load_range_of, LOAD_RANGE_PROP};
+    let before = load_range_of(&object.props);
+    let typed = typed.trim().parse::<f64>().ok();
+    match typed.filter(|metres| metres.is_finite() && *metres > 0.0) {
+        Some(metres) => {
+            let metres = serde_json::Value::from(metres);
+            object.props.insert(LOAD_RANGE_PROP.to_owned(), metres);
+        }
+        None => {
+            object.props.remove(LOAD_RANGE_PROP);
+        }
+    }
+    load_range_of(&object.props) != before
 }
 
 /// Just the object's `(visible, locked)` flags.
@@ -881,15 +987,105 @@ pub fn is_instance_member(world: &World, id: &str) -> bool {
 /// originals are (transforms are parent-relative, so the copies sit in the new
 /// folder as the originals sit in the old one). Only the top copy is named
 /// "(Copy)". A class instance's generated children are rebuilt by the class
-/// copy, not copied. Returns the new ID.
+/// copy, not copied. What names an object inside names its copy
+/// ([`relink_copies`]). Returns the new ID.
 pub fn duplicate_object(world: &mut World, id: &str) -> Option<ObjectId> {
-    let new_id = duplicate_one(world, id, None, true)?;
-    duplicate_contents(world, id, &new_id);
-    Some(new_id)
+    duplicate_objects(world, std::slice::from_ref(&id)).pop()
+}
+
+/// [`duplicate_object`] of several objects as one group: what one of them has
+/// that names an object in another names its copy too. Returns the new IDs of
+/// `ids`, without those that could not be copied.
+pub fn duplicate_objects(world: &mut World, ids: &[impl AsRef<str>]) -> Vec<ObjectId> {
+    let mut copies = Vec::with_capacity(ids.len());
+    let mut copied = Vec::new();
+    for id in ids {
+        let id = id.as_ref();
+        let Some(new_id) = duplicate_one(world, id, None, true) else {
+            continue;
+        };
+        note_copy(world, id, &new_id, &mut copied);
+        duplicate_contents(world, id, &new_id, &mut copied);
+        copies.push(new_id);
+    }
+    relink_copies(world, &copied);
+    copies
+}
+
+/// An object that was copied.
+pub(super) struct Copied {
+    /// What the original is, or was.
+    pub id: ObjectId,
+    pub name: String,
+    pub copy: ObjectId,
+}
+
+fn note_copy(world: &World, id: &str, copy: &str, copied: &mut Vec<Copied>) {
+    let name = world.entity_for(id).and_then(|it| world.get::<Name>(it));
+    copied.push(Copied {
+        id: id.to_owned(),
+        name: name.map(|name| name.0.clone()).unwrap_or_default(),
+        copy: copy.to_owned(),
+    });
+}
+
+/// Make the copies name each other: a component of theirs that names one of
+/// the originals (a joint the body it holds on to), by id or by name, gets the
+/// id of the copy. A name would not do, since the original has it too. What
+/// names an object that was not copied keeps naming it.
+pub(super) fn relink_copies(world: &mut World, copied: &[Copied]) {
+    use std::collections::HashMap;
+    let mut by_id: HashMap<String, &str> = HashMap::new();
+    let mut by_name: HashMap<String, String> = HashMap::new();
+    let mut inside: Vec<Entity> = Vec::new();
+    for it in copied {
+        let Some(copy) = world.entity_for(&it.copy) else {
+            continue;
+        };
+        by_id.insert(it.id.clone(), &it.copy);
+        by_name
+            .entry(it.name.clone())
+            .or_insert_with(|| it.copy.clone());
+        inside.push(copy);
+    }
+    // What a placed class made is named after its root in both.
+    let mut made: Vec<(String, String)> = Vec::new();
+    for it in copied {
+        let Some(root) = world.entity_for(&it.copy) else {
+            continue;
+        };
+        for child in pulsar_class::world::generated_children(world, root) {
+            let Some(child_id) = world.stable_id_of(child) else {
+                continue;
+            };
+            if let Some(rest) = child_id.strip_prefix(it.copy.as_str()) {
+                made.push((format!("{}{rest}", it.id), child_id.to_owned()));
+            }
+            if let Some(name) = world.get::<Name>(child) {
+                by_name
+                    .entry(name.0.clone())
+                    .or_insert_with(|| child_id.to_owned());
+            }
+            inside.push(child);
+        }
+    }
+    by_id.extend(made.iter().map(|(id, copy)| (id.clone(), copy.as_str())));
+    by_name.remove("");
+    let renamed = |text: &str| {
+        by_id
+            .get(text)
+            .map(|copy| (*copy).to_owned())
+            .or_else(|| by_name.get(text).cloned())
+    };
+    for object in inside {
+        for instance in engine_backend::scene::attachments::instances(world, object) {
+            pulsar_world_registry::rename_object_references(world, instance, &renamed);
+        }
+    }
 }
 
 /// Copy the objects inside `source_id` into `copy_id`, recursively.
-fn duplicate_contents(world: &mut World, source_id: &str, copy_id: &str) {
+fn duplicate_contents(world: &mut World, source_id: &str, copy_id: &str, copied: &mut Vec<Copied>) {
     let Some(source) = world.entity_for(source_id) else {
         return;
     };
@@ -902,7 +1098,8 @@ fn duplicate_contents(world: &mut World, source_id: &str, copy_id: &str) {
         .collect();
     for child in children {
         if let Some(child_copy) = duplicate_one(world, &child, Some(copy_id.to_string()), false) {
-            duplicate_contents(world, &child, &child_copy);
+            note_copy(world, &child, &child_copy, copied);
+            duplicate_contents(world, &child, &child_copy, copied);
         }
     }
 }

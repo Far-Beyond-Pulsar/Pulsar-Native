@@ -6,10 +6,14 @@
 //! sphere, a capsule, or a shape it tests itself), optionally a ray test that
 //! refines the shape, and optionally its triangles. The readers here name no
 //! kind. (`docs/public/docs/engine-dev/geometry/instance-picking.md`, sections A and B.)
+#[cfg(feature = "render")]
+mod floor;
 mod proxy;
 #[cfg(feature = "render")]
 mod surface;
 mod volume;
+#[cfg(feature = "render")]
+pub use floor::drop_to_floor;
 #[cfg(feature = "render")]
 pub use surface::Surfaces;
 

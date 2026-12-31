@@ -339,11 +339,7 @@ pub(crate) fn write_file(path: &Path, content: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         virtual_fs::create_dir_all(parent).map_err(|error| format!("{error:#}"))?;
     }
-    match virtual_fs::write_file_atomically(path, content) {
-        Err(_) if virtual_fs::is_remote() => virtual_fs::write_file(path, content),
-        result => result,
-    }
-    .map_err(|error| format!("{error:#}"))
+    virtual_fs::save_file(path, content).map_err(|error| format!("{error:#}"))
 }
 
 #[cfg(test)]

@@ -28,6 +28,7 @@ use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::subsystems::render::{DeviceOwner, SceneRenderer, SceneRendererOptions};
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
+use pulsar_movie::video::Video;
 use pulsar_movie::{ImageSequence, Listener, MovieDriver, MovieJob, MovieSound, Pose, Progress};
 
 use crate::camera_selection::select_world_camera;
@@ -105,7 +106,7 @@ fn run(
             sound.prepare(&mut game.scene_store.write_traced().world);
             sound
         });
-    if job.video {
+    if Video::of(&job).next().is_some() {
         pulsar_movie::video::find_encoder()?;
     }
     let files = ImageSequence::open(&job)?;
@@ -132,9 +133,9 @@ fn run(
         }
         movie.end();
     }
-    if job.video {
+    for video in Video::of(&job) {
         phase("encoding the video");
-        pulsar_movie::video::encode(&job, &files, range)?;
+        pulsar_movie::video::encode(video, &job, &files, range.clone())?;
     }
     say(Progress::Finished {
         written: total - skipped,
@@ -157,8 +158,9 @@ struct Movie<'a> {
     readback: TextureReadback,
     /// Where content is wanted for the shot.
     viewer: Option<SourceId>,
-    /// The camera drawn last, to notice a cut the driver does not tell.
-    camera: Option<engine_backend::scene::CameraIdentity>,
+    /// The shots the driver does not tell of, and the one the camera is in.
+    shots: engine_backend::scene::Shots,
+    shot: u64,
     /// The time the game has been ticked to.
     time: f64,
     /// The driver told of a cut since the last one was handled.
@@ -168,9 +170,9 @@ struct Movie<'a> {
     mixed: Vec<[f32; 2]>,
     /// Where the movie is heard from.
     listener: Option<Listener>,
-    /// The moment of the last picture kept, and its camera.
+    /// The moment of the last picture kept, and its shot.
     drawn: f64,
-    shown: Option<engine_backend::scene::CameraIdentity>,
+    shown: u64,
 }
 
 /// What a pose showed.
@@ -234,14 +236,15 @@ impl<'a> Movie<'a> {
             view,
             readback,
             viewer: None,
-            camera: None,
+            shots: Default::default(),
+            shot: 0,
             time: 0.0,
             cut: false,
             sound: None,
             mixed: Vec::new(),
             listener: None,
             drawn: 0.0,
-            shown: None,
+            shown: 0,
         })
     }
 
@@ -279,7 +282,7 @@ impl<'a> Movie<'a> {
             let shot = shot.ok_or_else(|| {
                 format!("frame {frame}: the level has no camera and the driver names none")
             })?;
-            let cut = std::mem::take(&mut self.cut) || self.shown != self.camera;
+            let cut = std::mem::take(&mut self.cut) || self.shown != self.shot;
             let warmup = if !drawing {
                 phase("warming up");
                 self.job.warmup_frames
@@ -319,8 +322,8 @@ impl<'a> Movie<'a> {
         seconds: f64,
     ) -> Result<(), String> {
         let accumulating = times.len() > 1 || self.job.exr;
-        let camera = self.camera;
-        self.shown = camera;
+        let drawn = self.shot;
+        self.shown = drawn;
         self.sample(accumulating.then_some(0));
         self.draw_final(frame, &shot, jumped, seconds)?;
         self.converge(&shot)?;
@@ -337,7 +340,7 @@ impl<'a> Movie<'a> {
         let mut same_shot = true;
         for &time in &times[1..] {
             let shot = self.advance(time)?;
-            same_shot &= !self.cut && self.camera == camera;
+            same_shot &= !self.cut && self.shot == drawn;
             let Some(shot) = shot.filter(|_| same_shot) else {
                 continue;
             };
@@ -407,7 +410,10 @@ impl<'a> Movie<'a> {
             files.write_exr(frame, size.0, size.1, &pixels)?;
         }
         // The PNG last: a frame with one is finished.
-        let pixels = self.read(&self.readback, &self.picture)?;
+        let mut pixels = self.read(&self.readback, &self.picture)?;
+        if self.job.background.is_some() {
+            pulsar_movie::alpha::unmultiply(&mut pixels);
+        }
         files.write_png(frame, &pixels)
     }
 
@@ -435,12 +441,17 @@ impl<'a> Movie<'a> {
             .map_err(|e| format!("the driver failed at {time:.3} s: {e}"))?;
         // A pose may spawn and change things the scene's plugins build from.
         crate::standalone::step_scene(&self.game);
-        let target = camera.or_else(|| self.game.view_targets().local());
-        let Some(camera) = select_world_camera(&self.game.scene_store.read_traced(), target) else {
+        let view = match camera {
+            Some(camera) => Some(camera).into(),
+            None => self.game.view_targets().local_view(),
+        };
+        let Some(camera) = select_world_camera(&self.game.scene_store.read_traced(), view) else {
             return Ok(None);
         };
         self.cut |= cut;
-        self.camera = camera.identity;
+        self.shot = self
+            .shots
+            .follow(camera.identity, !camera.blend.is_empty(), camera.cuts);
         self.listener = Some(Listener {
             position: camera.position.to_array(),
             forward: camera.forward.to_array(),
@@ -469,6 +480,9 @@ impl<'a> Movie<'a> {
         let sample_seconds = self.job.frame_rate.frame_seconds() / f64::from(self.job.samples);
         renderer.set_frame_delta_override(Some(sample_seconds as f32));
         let aspect = self.job.width as f32 / self.job.height as f32;
+        if let Some(background) = self.job.background {
+            renderer.set_clear_color(pulsar_movie::alpha::multiplied(background));
+        }
         let turn = self.renderer.begin_frame();
         let frame = self.renderer.prepare_frame(
             &camera.frame_view(aspect),

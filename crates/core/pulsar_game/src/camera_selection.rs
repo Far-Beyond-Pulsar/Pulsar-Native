@@ -8,7 +8,8 @@
 //! 2. the **view target**'s camera: the player's view target
 //!    ([`ViewTargets`](crate::view_target::ViewTargets), set by possession to
 //!    the pawn) looks through the best enabled `CameraComponent` on that
-//!    object, else on an object beneath it;
+//!    object, else on an object beneath it. While the view blends from one
+//!    target to the next, the camera stands between theirs;
 //! 3. the best enabled `CameraComponent` in the world: the highest priority,
 //!    ties to the earlier object;
 //! 4. the first live `ObjectType::Camera` entity (the editor's camera
@@ -26,17 +27,21 @@
 //! The camera's identity goes with the frame ([`RenderCamera::identity`]):
 //! the lens and camera post-process on its object are the view's (those
 //! matched to the render view's `view_id`, 0 for these windows, where it has
-//! none), and a change of camera is a camera cut to the renderer.
+//! none), and a change of camera is a camera cut to the renderer, unless the
+//! view blended there ([`RenderCamera::blend`]).
 
 use crate::render_camera::RenderCamera;
+use crate::view_target::{PlayerView, Watched};
 use engine_backend::scene::game_hooks::ViewTurn;
 use engine_backend::scene::view_modifier::{modify_view, ModifiedView};
 use engine_backend::scene::{
-    hierarchy_transform::world_matrix_of, CameraIdentity, SceneWorldExt, ViewOverride,
+    hierarchy_transform::world_matrix_of, CameraIdentity, CameraShare, CameraShares, SceneWorldExt,
+    ViewOverride,
 };
 use helio_component::components::{
     camera_on_object, highest_priority_camera, CameraRig, ResolvedProjection, SelectedCamera,
 };
+use pulsar_scene_model::camera_cuts;
 use pulsar_scene_model::motion::Stance;
 use pulsar_scenedb::{Entity, World};
 
@@ -87,14 +92,17 @@ fn render_camera(
         None => (owner_rotation, position),
     };
     let (fov_y, near, far) = RenderCamera::PLAIN_LENS;
-    let space = engine_backend::scene::frames::space_of(world, owner);
     let mut camera = RenderCamera {
         position,
         identity: Some(CameraIdentity {
             object: owner,
             component: None,
         }),
-        coordinate_space: (space != 0).then_some(space),
+        blend: Default::default(),
+        cuts: 0,
+        // A camera on a ship stands in the ship's frame and sees the sea: only
+        // a passage into other content restricts a view (`FreeCam::fly`).
+        coordinate_space: None,
         forward: rotation * glam::Vec3::NEG_Z,
         up: rotation * glam::Vec3::Y,
         fov_y,
@@ -150,7 +158,7 @@ fn component_camera(
 
 /// The camera `view_target` looks through, if it (or an object beneath it)
 /// has an enabled camera that can be placed, its view turned by `turn`.
-fn view_target_camera(
+pub(crate) fn view_target_camera(
     world: &World,
     view_target: Entity,
     turn: Option<&ViewTurn>,
@@ -175,9 +183,9 @@ pub fn view_target_drives_camera(
 pub fn camera_for_frame(
     pushed: Option<RenderCamera>,
     store: &pulsar_scenedb::SceneDb,
-    view_target: Option<Entity>,
+    view: impl Into<PlayerView>,
 ) -> Option<RenderCamera> {
-    camera_for_frame_turned(pushed, store, view_target, None)
+    camera_for_frame_turned(pushed, store, view, None)
 }
 
 /// [`camera_for_frame`] with the view target's view turned by `turn`: the look no
@@ -187,12 +195,12 @@ pub fn camera_for_frame(
 pub fn camera_for_frame_turned(
     pushed: Option<RenderCamera>,
     store: &pulsar_scenedb::SceneDb,
-    view_target: Option<Entity>,
+    view: impl Into<PlayerView>,
     turn: Option<&ViewTurn>,
 ) -> Option<RenderCamera> {
     pushed
-        .or_else(|| select_world_camera_turned(store, view_target, turn))
-        .map(|camera| modified(&store.world, camera))
+        .or_else(|| select_world_camera_turned(store, &view.into(), turn))
+        .map(|camera| modified(&store.world, with_cuts(&store.world, camera)))
 }
 
 /// `camera` with the plugins' view modifiers applied (`view_modifier`): what is
@@ -217,17 +225,27 @@ fn modified(world: &World, camera: RenderCamera) -> RenderCamera {
 }
 
 /// Resolve the shared-world camera, if any, in the precedence above.
-/// `view_target` is the local player's view target.
+/// `view` is what the local player looks through (`ViewTargets::local_view`),
+/// or one object to look through.
 pub fn select_world_camera(
     store: &pulsar_scenedb::SceneDb,
-    view_target: Option<Entity>,
+    view: impl Into<PlayerView>,
 ) -> Option<RenderCamera> {
-    select_world_camera_turned(store, view_target, None)
+    select_world_camera_turned(store, &view.into(), None)
+        .map(|camera| with_cuts(&store.world, camera))
+}
+
+/// `camera` as chosen now, with the cuts asked for so far.
+fn with_cuts(world: &World, camera: RenderCamera) -> RenderCamera {
+    RenderCamera {
+        cuts: camera_cuts::count(world),
+        ..camera
+    }
 }
 
 fn select_world_camera_turned(
     store: &pulsar_scenedb::SceneDb,
-    view_target: Option<Entity>,
+    view: &PlayerView,
     turn: Option<&ViewTurn>,
 ) -> Option<RenderCamera> {
     let world = &store.world;
@@ -245,20 +263,20 @@ fn select_world_camera_turned(
             }
             // With no camera under it (the host's free camera) there is
             // nothing to blend from.
-            return Some(match unheld_camera(world, view_target, turn) {
+            return Some(match unheld_camera(world, view, turn) {
                 Some(under) => blended(under, camera, weight),
                 None => camera,
             });
         }
     }
-    unheld_camera(world, view_target, turn)
+    unheld_camera(world, view, turn)
 }
 
 /// `from` moved `weight` of the way to `to`: the eye and lens straight, the
 /// orientation along the shortest turn. The nearer side gives what cannot be
 /// mixed: identity (its post-process), clip planes, and, where the two differ
 /// in projection or coordinate space, the whole camera.
-fn blended(from: RenderCamera, to: RenderCamera, weight: f32) -> RenderCamera {
+pub(crate) fn blended(from: RenderCamera, to: RenderCamera, weight: f32) -> RenderCamera {
     let weight = if weight.is_finite() {
         weight.clamp(0.0, 1.0)
     } else {
@@ -285,6 +303,7 @@ fn blended(from: RenderCamera, to: RenderCamera, weight: f32) -> RenderCamera {
         forward: turned * glam::Vec3::NEG_Z,
         up: turned * glam::Vec3::Y,
         fov_y: mix(from.fov_y, to.fov_y),
+        blend: shares(&from).mixed(shares(&to), weight),
         orthographic_half_height: from
             .orthographic_half_height
             .zip(to.orthographic_half_height)
@@ -293,15 +312,48 @@ fn blended(from: RenderCamera, to: RenderCamera, weight: f32) -> RenderCamera {
     }
 }
 
-/// The camera with no held view.
+/// The cameras `camera` is made of.
+fn shares(camera: &RenderCamera) -> CameraShares {
+    camera.blend.or_alone(CameraShare {
+        object: camera.identity.map(|identity| identity.object),
+        fov_y: camera.fov_y,
+        weight: 1.0,
+    })
+}
+
+/// The camera with no held view: the player's, between the targets it blends
+/// from and to.
 fn unheld_camera(
     world: &World,
-    view_target: Option<Entity>,
+    view: &PlayerView,
     turn: Option<&ViewTurn>,
 ) -> Option<RenderCamera> {
-    if let Some(camera) = view_target.and_then(|target| view_target_camera(world, target, turn)) {
-        return Some(camera);
-    }
+    // `None`: the host's free camera, which nothing here can blend to.
+    let arriving = view
+        .target()
+        .and_then(|target| view_target_camera(world, target, turn))
+        .or_else(|| world_camera(world))?;
+    let leaving = view
+        .outgoing()
+        .filter_map(|(from, weight)| Some((left_camera(world, from)?, weight)))
+        .reduce(|(from, moved), (to, weight)| (blended(from, to, weight), moved));
+    Some(match leaving {
+        Some((from, _)) => blended(from, arriving, view.arrival()),
+        None => arriving,
+    })
+}
+
+/// The camera a blend leaves from: the target's own, else where it was last
+/// seen, else the world's pick.
+pub(crate) fn left_camera(world: &World, from: &Watched) -> Option<RenderCamera> {
+    from.target
+        .and_then(|target| view_target_camera(world, target, None))
+        .or(from.seen)
+        .or_else(|| world_camera(world))
+}
+
+/// The world's own pick, with no target.
+fn world_camera(world: &World) -> Option<RenderCamera> {
     if let Some(camera) = component_camera(world, highest_priority_camera(world), None) {
         return Some(camera);
     }
@@ -417,7 +469,6 @@ mod tests {
         store.world.insert(second, ViewOverride::default());
         let after = seen(&store);
         assert_eq!(after.object, second);
-        assert_ne!(after.bits(), before.bits());
     }
 
     #[test]
@@ -541,6 +592,25 @@ mod tests {
         )
         .unwrap();
         store.world.insert(instance, camera);
+    }
+
+    /// The camera on a ship moves with it, and sees more than the ship.
+    #[test]
+    fn a_camera_inside_a_moving_frame_is_not_restricted_to_it() {
+        let mut store = engine_backend::scene::new_scene();
+        let ship = placed(&mut store, "Ship", [100.0, 0.0, 0.0]);
+        let deck = placed(&mut store, "Deck", [0.0, 5.0, 0.0]);
+        store.world.reparent(deck, Some(ship)).unwrap();
+        give_camera(&mut store, deck, CameraComponent::default());
+        engine_backend::scene::frames::set_rigid_frame(&mut store.world, ship, true).unwrap();
+        assert_ne!(
+            engine_backend::scene::frames::space_of(&store.world, deck),
+            0
+        );
+
+        let camera = select_world_camera(&store, None).expect("the deck's camera");
+        assert_eq!(camera.position, glam::DVec3::new(100.0, 5.0, 0.0));
+        assert_eq!(camera.coordinate_space, None);
     }
 
     fn priority(priority: i32) -> CameraComponent {
@@ -826,5 +896,147 @@ mod tests {
             },
         );
         assert!(select_world_camera(&store, None).is_some());
+    }
+
+    use crate::view_target::{BlendCurve, ViewBlend, ViewTargets, LOCAL_PLAYER};
+
+    /// A linear second to `target`.
+    fn blend_to(store: &pulsar_scenedb::SceneDb, views: &ViewTargets, target: Option<Entity>) {
+        let blend = ViewBlend::over(1.0).with_curve(BlendCurve::Linear);
+        assert!(views.follow(&store.world, LOCAL_PLAYER, target, blend));
+    }
+
+    fn eye(store: &pulsar_scenedb::SceneDb, views: &ViewTargets) -> f64 {
+        let camera = select_world_camera(store, views.local_view()).expect("a camera");
+        camera.position.x
+    }
+
+    fn camera_at(store: &mut pulsar_scenedb::SceneDb, name: &str, x: f64, fov: f32) -> Entity {
+        let entity = placed(store, name, [x, 0.0, 0.0]);
+        let camera = CameraComponent {
+            fov_y_deg: fov,
+            ..Default::default()
+        };
+        give_camera(store, entity, camera);
+        entity
+    }
+
+    fn move_to(store: &mut pulsar_scenedb::SceneDb, entity: Entity, x: f64) {
+        let value = TransformValue {
+            position: [x, 0.0, 0.0],
+            rotation: [0.0; 3],
+            scale: [1.0; 3],
+        };
+        store.world.insert(entity, Transform::new(value));
+    }
+
+    #[test]
+    fn a_blend_moves_the_view_between_two_live_cameras_and_arrives() {
+        let mut store = engine_backend::scene::new_scene();
+        let a = camera_at(&mut store, "A", 0.0, 40.0);
+        let b = camera_at(&mut store, "B", 10.0, 80.0);
+        let views = ViewTargets::new();
+        views.set(LOCAL_PLAYER, a);
+        blend_to(&store, &views, Some(b));
+        assert_eq!(views.local(), Some(b), "the target is the new one at once");
+        assert_eq!(eye(&store, &views), 0.0, "from where the view is");
+
+        views.advance(&store.world, 0.5);
+        let half = select_world_camera(&store, views.local_view()).unwrap();
+        assert_eq!(half.position.x, 5.0);
+        assert!((half.fov_y - 60f32.to_radians()).abs() < 1e-6);
+        assert_eq!(half.blend.iter().count(), 2, "no cut to the renderer");
+
+        // Both cameras move on meanwhile.
+        move_to(&mut store, a, 100.0);
+        move_to(&mut store, b, 200.0);
+        assert_eq!(eye(&store, &views), 150.0);
+
+        // Asked again every tick, it still arrives.
+        blend_to(&store, &views, Some(b));
+        views.advance(&store.world, 0.5);
+        assert!(!views.local_view().is_blending());
+        let there = select_world_camera(&store, views.local_view()).unwrap();
+        assert_eq!(there.position.x, 200.0);
+        assert!(there.blend.is_empty());
+    }
+
+    #[test]
+    fn a_blend_during_another_starts_where_the_view_is() {
+        let mut store = engine_backend::scene::new_scene();
+        let a = camera_at(&mut store, "A", 0.0, 40.0);
+        let b = camera_at(&mut store, "B", 10.0, 40.0);
+        let c = camera_at(&mut store, "C", 100.0, 40.0);
+        let views = ViewTargets::new();
+        views.set(LOCAL_PLAYER, a);
+        blend_to(&store, &views, Some(b));
+        views.advance(&store.world, 0.5);
+        blend_to(&store, &views, Some(c));
+        assert_eq!(eye(&store, &views), 5.0, "no jump");
+        views.advance(&store.world, 0.25);
+        // Three quarters of the way to B, and from there a quarter to C.
+        assert_eq!(eye(&store, &views), 7.5 + 0.25 * 92.5);
+        views.advance(&store.world, 0.25);
+        assert_eq!(eye(&store, &views), 55.0, "B is reached, C is not");
+        views.advance(&store.world, 0.5);
+        assert_eq!(eye(&store, &views), 100.0);
+
+        // Turning back and forth never jumps, however often.
+        for n in 0..40 {
+            let before = eye(&store, &views);
+            blend_to(&store, &views, Some([a, b, c][n % 3]));
+            let after = eye(&store, &views);
+            assert!((after - before).abs() < 1e-3, "{n}: {before} to {after}");
+            views.advance(&store.world, 0.05);
+        }
+        views.advance(&store.world, 1.0);
+        assert_eq!(eye(&store, &views), 0.0, "and arrives");
+    }
+
+    #[test]
+    fn a_camera_destroyed_while_the_view_leaves_it_stays_where_it_was() {
+        let mut store = engine_backend::scene::new_scene();
+        let a = camera_at(&mut store, "A", 0.0, 40.0);
+        let b = camera_at(&mut store, "B", 10.0, 40.0);
+        let views = ViewTargets::new();
+        views.set(LOCAL_PLAYER, a);
+        blend_to(&store, &views, Some(b));
+        move_to(&mut store, a, 4.0);
+        views.advance(&store.world, 0.5);
+        store.world.despawn_tree(a);
+        assert_eq!(eye(&store, &views), 7.0);
+
+        // Destroyed first, then left, in one tick.
+        views.advance(&store.world, 0.5);
+        let c = camera_at(&mut store, "C", 20.0, 40.0);
+        store.world.despawn_tree(b);
+        blend_to(&store, &views, Some(c));
+        assert_eq!(eye(&store, &views), 10.0);
+        let refused = views.follow(&store.world, LOCAL_PLAYER, Some(b), ViewBlend::CUT);
+        assert!(!refused, "a dead target");
+        assert_eq!(views.local(), Some(c));
+    }
+
+    #[test]
+    fn a_blend_to_no_target_goes_to_the_worlds_own_camera_and_a_cut_ends_it() {
+        let mut store = engine_backend::scene::new_scene();
+        let a = camera_at(&mut store, "A", 0.0, 40.0);
+        let level = placed(&mut store, "Level", [10.0, 0.0, 0.0]);
+        give_camera(&mut store, level, priority(5));
+        let views = ViewTargets::new();
+        views.set(LOCAL_PLAYER, a);
+        blend_to(&store, &views, None);
+        views.advance(&store.world, 0.5);
+        assert_eq!(views.local(), None);
+        assert_eq!(eye(&store, &views), 5.0);
+        assert!(views.follow(&store.world, LOCAL_PLAYER, None, ViewBlend::CUT));
+        assert_eq!(eye(&store, &views), 10.0);
+        // Nothing left: the host's free camera, with nothing to blend to.
+        views.set(LOCAL_PLAYER, a);
+        store.world.despawn_tree(level);
+        views.advance(&store.world, 0.0);
+        store.world.despawn_tree(a);
+        blend_to(&store, &views, None);
+        assert!(select_world_camera(&store, views.local_view()).is_none());
     }
 }

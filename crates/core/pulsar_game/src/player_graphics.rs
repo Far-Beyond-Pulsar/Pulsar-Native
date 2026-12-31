@@ -1,7 +1,7 @@
 //! A player's graphics options: what a game's options menu chose, over the
 //! project's settings, and the file that keeps it between runs.
 //!
-//! Window choices (window, vsync, frame rate caps) are part of
+//! Window choices (window, vsync, HDR, frame rate caps) are part of
 //! [`GameControl`]'s own state; this module adds the renderer's settings and
 //! saves both. A standalone host calls [`GameControl::load_graphics`] before
 //! the game starts. Without that call (Play-in-Editor, a server, a movie
@@ -41,6 +41,7 @@ pub enum SettingValue {
 struct Saved {
     window: Option<SavedWindow>,
     vsync: Option<bool>,
+    hdr: Option<bool>,
     frame_rate_cap: Option<u32>,
     unfocused_frame_rate_cap: Option<u32>,
     /// In the order they were chosen: choosing one setting can change what
@@ -254,6 +255,7 @@ impl GameControl {
                 display: request.display,
             }),
             vsync: self.vsync(),
+            hdr: self.hdr(),
             frame_rate_cap: self.frame_rate_cap(),
             unfocused_frame_rate_cap: Some(self.unfocused_frame_rate_cap()),
             settings: state.settings.clone(),
@@ -267,7 +269,7 @@ impl GameControl {
     }
 
     /// Put the settings back to the project's and forget the saved choices.
-    /// The window and vsync are the project's again from the next start.
+    /// The window, vsync and HDR are the project's again from the next start.
     pub fn reset_graphics(&self) -> Result<(), String> {
         self.reset_graphics_in(engine_state::settings::global_config())
     }
@@ -338,6 +340,9 @@ impl GameControl {
         }
         if let Some(on) = saved.vsync {
             self.set_vsync(on);
+        }
+        if let Some(on) = saved.hdr {
+            self.set_hdr(on);
         }
         if let Some(fps) = saved.frame_rate_cap {
             self.set_frame_rate_cap(fps);
@@ -419,6 +424,7 @@ mod tests {
                 .unwrap();
         }
         control.set_vsync(false);
+        control.set_hdr(true);
         control.set_window(WindowRequest {
             mode: WindowMode::Borderless,
             display: "A".to_owned(),
@@ -437,6 +443,7 @@ mod tests {
             Some(SettingValue::Toggle(false))
         );
         assert_eq!(next.vsync(), Some(false));
+        assert_eq!(next.hdr(), Some(true));
         assert_eq!(next.chosen_window(), control.chosen_window());
 
         next.reset_graphics_in(config_b).unwrap();

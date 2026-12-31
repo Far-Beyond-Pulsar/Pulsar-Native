@@ -63,6 +63,8 @@ mod tests {
             eye: glam::DVec3::new(x, 0.0, 0.0),
             coordinate_space: None,
             identity: None,
+            blend: Default::default(),
+            cuts: 0,
             forward: glam::Vec3::NEG_Z,
             up: glam::Vec3::Y,
             aspect: 1.5,

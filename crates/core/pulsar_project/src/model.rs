@@ -345,7 +345,7 @@ fn usable_local_plugins(
     let external = trust.external();
     for plugin in found.plugins {
         // One turned off is not built: what it lacks is no problem.
-        let off = listed.listed.get(&plugin.descriptor.id) == Some(&false);
+        let off = listed.says(&plugin.descriptor.id) == Some(false);
         let why = conflict_with_engine(&plugin, index, engine, scripts).or_else(|| {
             (!off)
                 .then(|| external.lacking(&plugin.descriptor, HOST))

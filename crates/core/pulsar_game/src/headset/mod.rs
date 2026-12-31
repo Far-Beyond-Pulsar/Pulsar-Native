@@ -116,6 +116,7 @@ impl HeadsetGame {
                 SceneRendererOptions {
                     pipeline_build: PipelineBuildMode::Background,
                     ..SceneRendererOptions::game(DeviceOwner::Renderer, false)
+                        .for_players(content.is_packaged())
                 },
             );
             renderer.set_profiler_stream(STREAM);
@@ -347,7 +348,7 @@ impl HeadsetGame {
                 let pushed = self.bridge.camera(self.view);
                 let world = {
                     let store = self.scene.read_traced();
-                    camera_for_frame_turned(pushed, &store, self.view_targets.local(), None)
+                    camera_for_frame_turned(pushed, &store, self.view_targets.local_view(), None)
                 };
                 // No game camera: the view saved with the level.
                 world.unwrap_or_else(|| self.freecam.view(&mut self.eyes[0]))
@@ -378,6 +379,8 @@ impl HeadsetGame {
                         eye: pose.position,
                         coordinate_space: camera.coordinate_space,
                         identity: camera.identity,
+                        blend: camera.blend,
+                        cuts: camera.cuts,
                         forward: pose.forward().as_vec3(),
                         up: pose.up().as_vec3(),
                         aspect: size[0] as f32 / size[1].max(1) as f32,

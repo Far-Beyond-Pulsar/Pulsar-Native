@@ -35,6 +35,8 @@ pub struct FileManagerDrawer {
     pub(crate) selected_items: HashSet<PathBuf>,
     /// Items a delete is searching the references of (`utils/references.rs`).
     pub(crate) checking_delete: HashSet<PathBuf>,
+    /// Items that are moved once their references are found (`utils/moves.rs`).
+    pub(crate) moving: HashSet<PathBuf>,
     /// Anchor item for Shift-click range selection.
     pub(crate) selection_anchor: Option<PathBuf>,
     /// Focus handle so the drawer participates in keyboard dispatch (Ctrl+C/V/X/A).
@@ -235,6 +237,7 @@ impl FileManagerDrawer {
             selected_folder: project_path.clone(),
             selected_items: HashSet::new(),
             checking_delete: HashSet::new(),
+            moving: HashSet::new(),
             selection_anchor: None,
             focus_handle: cx.focus_handle(),
             operations,

@@ -16,6 +16,8 @@ use engine_backend::scene::StableId;
 use parking_lot::Mutex;
 use pulsar_class::replication::{self, PlayerId};
 use pulsar_net::game::Host;
+use pulsar_scene_model::helm::Helm;
+use pulsar_scene_model::past::Pose;
 use pulsar_scene_model::piloted::{Ask, Piloted};
 use pulsar_scene_model::talk;
 use pulsar_scenedb::cells::{Fanout, Place, Range};
@@ -23,11 +25,14 @@ use pulsar_scenedb::{ChangeCursor, Entity, World};
 
 use super::across::{Across, Near};
 use super::delivery::{Delivery, Shown};
+use super::door::Door;
 use super::fields::{Fields, PropertyWatch};
 use super::grid::{Complaints, Grid};
 use super::logs::Told;
 use super::orders::{Heard, Order, Speaks, To, Unloaded};
-use super::{layout, schema, NetSettings, ServerStats};
+use super::protocol::{ServerMessage, Steered};
+use super::refused::RefusedPlayers;
+use super::{layout, schema, Lanes, NetSettings, ServerStats};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
 use crate::tick::TickLoop;
 use crate::zones::{Zone, ZoneMap};
@@ -58,6 +63,10 @@ pub(super) struct Object {
     pub place: Option<Place>,
     /// It was logged that the grid does not take it where it is.
     pub complained: bool,
+    /// Where it was in the world at the last send.
+    pub stood: Option<Stood>,
+    /// What its plugin last had to say to the player who steers it.
+    pub answered: Vec<u8>,
     /// Its transform as last said, if it is not in the grid.
     pub said_place: Vec<u8>,
     pub stable_id: String,
@@ -67,6 +76,15 @@ pub(super) struct Object {
     pub fields: Fields,
     /// How many values it said at first.
     pub values: u16,
+}
+
+/// Where an object is, as [`Server::remember`] last saw it.
+#[derive(Clone, Copy)]
+pub(super) struct Stood {
+    /// Its own transform, and whether that is where it is in the world.
+    pub lanes: Lanes,
+    pub is_free: bool,
+    pub pose: Pose,
 }
 
 /// A player who is in the level.
@@ -86,6 +104,17 @@ pub(super) struct Seat {
 /// What a player asks of the character they got in a turn: the turn, the
 /// number of the first ask, and the asks.
 type Asks = (u32, u32, u32, Vec<Ask>);
+
+/// `player` asks something of `object`: heard where it is theirs, and its
+/// plugin has them steer it.
+fn steer(world: &mut World, player: PlayerId, number: u32, object: Entity, asks: Vec<u8>) {
+    if replication::owner_of(world, object) != Some(player) {
+        return;
+    }
+    if let Some(mut helm) = world.get_mut::<Helm>(object) {
+        helm.hear(player, number, asks);
+    }
+}
 
 /// The number of a player on another machine, on the network.
 pub(super) fn away(player: PlayerId) -> Option<u32> {
@@ -114,10 +143,14 @@ pub(super) struct Server {
     pub(super) told_states: bool,
     /// It was said that a zone does not tell of that.
     pub(super) said_no_states: bool,
+    /// Where the copies of the objects next to this zone were at the last send.
+    pub(super) copies: HashMap<Entity, Stood>,
     /// Who is in the level.
     pub(super) players: BTreeMap<u32, Seat>,
-    /// Who came again through another gateway, by the number they had.
-    pub(super) turned_away: Vec<u32>,
+    /// Who must leave, and what they are told.
+    pub(super) turned_away: Vec<(u32, ServerMessage)>,
+    /// Who is not let in. A zone's is empty: its gateways have it.
+    refused: Arc<RefusedPlayers>,
     /// The objects that do as players ask ([`Piloted`]).
     pub(super) piloted: HashSet<Entity>,
     /// Who may hear each player, as last said.
@@ -159,7 +192,13 @@ pub(super) struct Server {
 impl Server {
     /// Serve the players of `host` on a thread of its own. `started` is when
     /// the session's clock was 0.
-    pub fn new(host: Host, settings: NetSettings, started: Instant) -> std::io::Result<Self> {
+    /// Those of `refused` are not let in.
+    pub fn new(
+        host: Host,
+        settings: NetSettings,
+        started: Instant,
+        refused: Arc<RefusedPlayers>,
+    ) -> std::io::Result<Self> {
         let layout = layout(settings.position_step, settings.cell_size);
         let grid = Grid::arena(&layout);
         let radius = f64::from(settings.radius);
@@ -179,7 +218,8 @@ impl Server {
             (receiver, hear),
             shown.clone(),
             started,
-        );
+        )
+        .refusing(Arc::clone(&refused));
         let description = ServiceDescription::new(
             "Multiplayer server",
             "multiplayer",
@@ -192,6 +232,7 @@ impl Server {
         })?;
         let mut server = Self::of(settings, grid, (orders, heard), shown);
         server.thread = Some(thread);
+        server.refused = refused;
         Ok(server)
     }
 
@@ -230,8 +271,10 @@ impl Server {
             logs: Told::default(),
             told_states: false,
             said_no_states: false,
+            copies: HashMap::new(),
             players: BTreeMap::new(),
             turned_away: Vec::new(),
+            refused: Arc::default(),
             piloted: HashSet::new(),
             speaks: BTreeMap::new(),
             someone_plays: false,
@@ -299,12 +342,16 @@ impl Server {
             self.grid.remove(object.net, object.place);
         }
         self.numbers.clear();
+        self.copies.clear();
         self.rules = None;
         self.logs = Told::default();
         self.told_states = false;
         self.start_over = true;
-        if let Some(across) = &mut self.across {
-            across.start_over(game.folders_of_zones().cloned().unwrap_or_default());
+        let across = self.across.as_mut();
+        let says = across
+            .map(|across| across.start_over(game.folders_of_zones().cloned().unwrap_or_default()));
+        for (zone, says) in says.unwrap_or_default() {
+            self.order(Order::Near(zone, says));
         }
         // They join again when they have loaded it.
         self.players.clear();
@@ -362,7 +409,7 @@ impl Server {
         let identity = replication::identity_of(world, player)?;
         let driver = game.scripts.as_ref()?;
         let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
-        Some(driver.take_stood(identity)?.go_on())
+        Some(driver.take_stood(world, identity)?.go_on())
     }
 
     /// The borders between the zones of the world are those of `map` now.
@@ -414,7 +461,7 @@ impl Server {
         };
         let (mut asked, mut known) = (Vec::new(), Vec::new());
         let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
-        let (mut near, mut voices) = (Vec::new(), Vec::new());
+        let (mut near, mut voices, mut steers) = (Vec::new(), Vec::new(), Vec::new());
         for heard in self.heard.try_iter() {
             match heard {
                 Heard::Near(zone, says) => near.push((zone, says)),
@@ -441,7 +488,9 @@ impl Server {
                         .map(|(other, _)| *other);
                     if let Some(before) = before {
                         self.players.remove(&before);
-                        self.turned_away.push(before);
+                        let reason = "You joined again from somewhere else".to_owned();
+                        let refused = ServerMessage::Refused { reason };
+                        self.turned_away.push((before, refused));
                         driver.part_with(PlayerId::from(before));
                     }
                     self.players.entry(player).or_default().identity = identity.clone();
@@ -459,6 +508,16 @@ impl Server {
                     first,
                     asks,
                 } => asked.push((player, turn, first, asks)),
+                Heard::Steers {
+                    player,
+                    number,
+                    steered,
+                } => {
+                    let there = |one: Steered| Some((driver.numbered(one.net)?, one.asks));
+                    let player = PlayerId::from(player);
+                    let known = steered.into_iter().filter_map(there);
+                    steers.extend(known.map(|(object, asks)| (player, number, object, asks)));
+                }
                 Heard::Voice(voice) => voices.push(voice),
                 // Of a gateway's network thread, not a game's.
                 Heard::Speech(_) => {}
@@ -469,6 +528,7 @@ impl Server {
                             function: call.function,
                             args: call.args,
                             from: Caller::Player(PlayerId::from(player)),
+                            seen: call.seen,
                         });
                     }
                 }
@@ -488,6 +548,9 @@ impl Server {
                 replication::set_identity(&mut store.world, PlayerId::from(player), Some(identity));
             }
             self.pilot(game, &mut store.world, asked);
+            for (player, number, object, asks) in steers {
+                steer(&mut store.world, player, number, object, asks);
+            }
         }
         if self.someone_plays {
             let heard = voices.into_iter().map(|voice| talk::Heard {
@@ -563,6 +626,24 @@ impl Server {
         game.note_ended(destroyed);
     }
 
+    /// The player leaves, and with `for_good` is not let in again.
+    pub fn remove(&mut self, player: PlayerId, reason: &str, for_good: bool) -> Result<(), String> {
+        if player == 0 && self.someone_plays {
+            return Err("The player who hosts the game cannot be removed".to_owned());
+        }
+        let number = away(player).filter(|number| self.players.contains_key(number));
+        let Some(number) = number else {
+            return Err(format!("There is no player {player}"));
+        };
+        let reason = reason.to_owned();
+        let refused = match for_good {
+            true => ServerMessage::RefusedForGood { reason },
+            false => ServerMessage::Refused { reason },
+        };
+        self.turned_away.push((number, refused));
+        Ok(())
+    }
+
     /// The session ends: every player leaves the level.
     pub fn part_all(&mut self, driver: &mut ScriptDriver) {
         let players: Vec<_> = self.players.keys().copied().collect();
@@ -578,5 +659,19 @@ impl Server {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+    }
+}
+
+impl Door for Server {
+    fn who(&self) -> Vec<(u32, Option<String>)> {
+        self.shown.lock().who.clone()
+    }
+
+    fn refused(&self) -> &RefusedPlayers {
+        &self.refused
+    }
+
+    fn tell(&self, order: Order) {
+        self.order(order);
     }
 }

@@ -23,8 +23,8 @@ use crate::asset_ids::{AssetExtensions, IdTable};
 use crate::graph::Role;
 use crate::shipped::{AssetCook, AssetHashes, Content, CookedAgain, FileTime, ShippedFile};
 use crate::{
-    client_only, compile, cook, default_engine_assets, project_natives, project_settings,
-    saved_settings, translations, PackageError, PackageOptions, PackageReport,
+    activate_plugins, client_only, compile, cook, default_engine_assets, project_natives,
+    project_settings, saved_settings, translations, PackageError, PackageOptions, PackageReport,
 };
 
 /// Scripts and cook (steps 1 and 2 of [`crate::package`]): every file the game's
@@ -40,7 +40,7 @@ pub(crate) fn cook_content(
     let mut settings = project_settings(project, options.profile)?;
     // The project's plugins, as its game links them: what is cooked (and
     // which plugin folders are snapshotted) follows the project's list.
-    pulsar_plugins::activate_project(project, engine_state::project_plugins(project));
+    activate_plugins(project)?;
     let file_types = plugin_manager::builtin::linked_file_type_definitions();
 
     // 1. Scripts.
@@ -67,7 +67,8 @@ pub(crate) fn cook_content(
         resolver: cook::AssetResolver::new(project, engine_assets)
             .with_ids(ids)
             .with_file_types(extensions.clone(), packages_whole)
-            .with_path_files(pulsar_plugins::registered()),
+            .with_path_files(pulsar_plugins::registered())
+            .with_references(pulsar_plugins::registered()),
         assets: cook::AssetSet::default(),
         files: BTreeMap::new(),
         package_files: Content::new(),
@@ -909,8 +910,13 @@ impl Cook<'_> {
             Startup::Level(level) => pulsar_content::normalize_rel(level),
             Startup::Missing => None,
         };
+        settings.earlier_name.clear();
         if settings.name.is_empty() {
             settings.name = project_name(self.project);
+            // The packager did not read `Pulsar.toml` for the name before.
+            if let Some(folder) = folder_name(self.project).filter(|f| *f != settings.name) {
+                settings.earlier_name = folder;
+            }
         }
         self.report.startup_level = settings.startup_level.clone().filter(|l| !l.is_empty());
         self.files.insert(
@@ -1251,7 +1257,8 @@ fn collect_asset_dependencies(
         }
         // Only a file that ships as it is has no other input than itself. Its
         // time is taken after the preparation, which may write into it.
-        let time = (cook.is_copy() && !is_render_graph(source))
+        let reads_bytes = is_render_graph(source) || resolver.has_path_reader(source);
+        let time = (cook.is_copy() && !reads_bytes)
             .then(|| cooked_assets.hashes.as_ref().and(FileTime::of(source)))
             .flatten();
         if let (Some(hashes), Some(time)) = (&mut cooked_assets.hashes, time) {
@@ -1335,8 +1342,8 @@ fn path_dependencies(
         .collect()
 }
 
-/// The assets one asset needs by id: what its reader lists (a binary file's
-/// references, and paths named beside an id), and every string of its cooked
+/// The assets one asset needs, but for paths in its JSON: what its readers list
+/// (a binary file's references, and paths named beside an id), and every string of its cooked
 /// JSON that is some asset's id, but for those its reader marks editor-only.
 fn id_dependencies(
     resolver: &cook::AssetResolver,
@@ -1344,7 +1351,7 @@ fn id_dependencies(
     files: &[plugin_editor_api::file_types::CookedFile],
 ) -> Vec<String> {
     let references = resolver.ids().references_of(source);
-    let mut found = BTreeSet::new();
+    let mut found: BTreeSet<String> = resolver.listed(source).into_iter().collect();
     for file in files {
         if let Some(value) = json_of(&file.bytes) {
             collect_ids(&value, resolver, &mut found);
@@ -1560,13 +1567,39 @@ fn default_map(project: &Path) -> Option<String> {
     (!map.is_empty() && virtual_fs::is_file(&project.join(&map))).then_some(map)
 }
 
+/// What the game is called when its project settings do not say: the name its
+/// executable has, which also names the folder of the player's saves.
 fn project_name(project: &Path) -> String {
-    project
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
+    pulsar_project::descriptor::ProjectDescriptor::read(project)
+        .ok()
+        .and_then(|descriptor| descriptor.name)
+        .or_else(|| folder_name(project))
         .unwrap_or_else(|| "Pulsar Game".into())
 }
 
+fn folder_name(project: &Path) -> Option<String> {
+    Some(project.file_name()?.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod name_tests {
+    /// Two games made in folders of one name must not share their saves.
+    #[test]
+    fn a_game_has_the_name_its_project_file_gives_it() {
+        let parent = tempfile::tempdir().unwrap();
+        let project = parent.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        assert_eq!(super::project_name(&project), "project");
+        std::fs::write(project.join("Pulsar.toml"), "[plugins]\n").unwrap();
+        assert_eq!(super::project_name(&project), "project");
+        std::fs::write(
+            project.join("Pulsar.toml"),
+            "[project]\nname = \"Star Fall\"\n",
+        )
+        .unwrap();
+        assert_eq!(super::project_name(&project), "Star Fall");
+    }
+}
 #[cfg(test)]
 mod record_tests;
 #[cfg(test)]
@@ -1634,6 +1667,29 @@ mod asset_dependency_tests {
             Some(&b"plain"[..])
         );
         engine_fs::virtual_fs::unmount_project(project.path());
+    }
+
+    #[test]
+    fn a_package_knows_the_name_that_earlier_ones_had() {
+        let work = tempfile::tempdir().unwrap();
+        let project = work.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let earlier = |name: &str| {
+            let options = PackageOptions::new(&project, work.path().join("out"));
+            let mut report = PackageReport::default();
+            let mut settings = ProjectSettings {
+                name: name.into(),
+                ..ProjectSettings::default()
+            };
+            test_cook(&project, &options, &mut report)
+                .add_project_settings(&mut settings, &Startup::None);
+            settings.earlier_name
+        };
+        assert_eq!(earlier(""), "", "it still has the folder's name");
+        let toml = "[project]\nname = \"Star Fall\"\n";
+        std::fs::write(project.join("Pulsar.toml"), toml).unwrap();
+        assert_eq!(earlier(""), "project");
+        assert_eq!(earlier("Star Fall 2"), "", "it always had this name");
     }
 
     #[test]

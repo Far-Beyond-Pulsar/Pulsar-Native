@@ -392,6 +392,91 @@ fn a_canal_is_dry_until_it_reaches_the_sea() {
     assert!(filled > 0.9, "the sea covers {filled} of the canal");
 }
 
+/// A room under the level of the sea is drawn dry, from in it, until its wall to
+/// the sea goes.
+#[test]
+fn a_cave_under_the_sea_is_drawn_dry_until_it_is_open() {
+    let _session = session();
+    let Some(screen) = screen() else { return };
+    // Its bed, and a room on that with a roof, all of it under the level.
+    const TO_THE_SEA: &str = "Block 5";
+    let blocks = [
+        ([0.0, -4.5, 0.0], [40.0, 0.5, 40.0]),
+        ([0.0, 0.0, 0.0], [6.0, 1.0, 7.0]),
+        ([-5.5, -2.5, 0.0], [0.5, 1.5, 7.0]),
+        ([5.5, -2.5, 0.0], [0.5, 1.5, 7.0]),
+        ([0.0, -2.5, 6.5], [5.0, 1.5, 0.5]),
+        ([0.0, -2.5, -6.5], [5.0, 1.5, 0.5]),
+    ];
+    let mut level = Level::new(&blocks, [0.0, 50.0, 0.0]);
+    level.fill(&["Pond"], false);
+    let camera = EditorCameraState {
+        position: [0.0, -2.0, 5.0],
+        yaw: 0.0,
+        pitch: -0.1,
+    };
+    {
+        let world = &mut *level.editor.scene.world_mut();
+        let lamp = [
+            ("light_type", json!("Point")),
+            ("intensity", json!(2000.0)),
+            ("range", json!(30.0)),
+        ];
+        basin::place(world, "Lamp", [0.0, -1.5, 2.0], "LightComponent", &lamp);
+        let calm = [("wave_amplitude", json!(0.0))];
+        basin::place(world, "Sea", [0.0; 3], "WaterVolumeComponent", &calm);
+        world.set_asset_focus([0.0, -2.0, 5.0]);
+    }
+    let mut renderer = stage(&level.editor, camera);
+    let show_sea = |level: &Level, on: bool| {
+        let world = &mut *level.editor.scene.world_mut();
+        let sea = world.entity_for("Sea").unwrap();
+        set_component_property(world, sea, "WaterVolumeComponent", 0, "enabled", json!(on))
+            .unwrap();
+    };
+    level.play_until("dry cave", |world| world.squares_to_show().count() > 0);
+    let closed = screen.frame(&level.editor, &mut renderer, "cave-closed");
+    show_sea(&level, false);
+    let without = screen.frame(&level.editor, &mut renderer, "cave-without-sea");
+    show_sea(&level, true);
+    level.play(0.5);
+    {
+        let world = &mut *level.editor.scene.world_mut();
+        let wall = world.entity_for(TO_THE_SEA).unwrap();
+        world.despawn_tree(wall);
+    }
+    // The first wave stands high at the far wall while the middle is shallow.
+    level.play_until("full cave", |world| {
+        [4.0, 0.0, -4.0].iter().all(|&z| {
+            let inside = world.sample(to_sim([0.0, -3.0, z]));
+            inside.is_some_and(|sample| sample.under > 1.9)
+        })
+    });
+    level.play(4.0);
+    let filled = screen.frame(&level.editor, &mut renderer, "cave-filled");
+    // The same cave in a game that begins with it open.
+    end_session(
+        &mut level.editor.scene.world_mut(),
+        &level.hub,
+        &mut level.state,
+    );
+    level.state = ComponentRuntimeState::default();
+    level.state.scope_mut().set_kind(SessionKind::PlayInEditor);
+    level.play(1.0);
+    let open = screen.frame(&level.editor, &mut renderer, "cave-open");
+
+    const ALL: [u32; 4] = [0, 0, 100, 100];
+    let wet = changed(&without, &closed, ALL);
+    assert!(wet < 0.05, "{wet} of the dry cave has water in it");
+    let covered = changed(&without, &filled, ALL);
+    assert!(covered > 0.9, "the water covers {covered} of the open cave");
+    let other = changed(&open, &filled, ALL);
+    assert!(
+        other < 0.05,
+        "{other} of the cave that filled looks unlike one that was always open"
+    );
+}
+
 /// The sun in the flat sea, which the boat crosses, and far off to its side.
 const WAKE: [u32; 4] = [48, 16, 52, 32];
 const ASIDE: [u32; 4] = [2, 76, 14, 94];
@@ -467,6 +552,79 @@ fn a_boat_leaves_a_wake_on_the_sea() {
         "waves cover {behind} of the sun in the sea behind the boat"
     );
     assert!(aside < 0.05, "{aside} of the sea far from it changed");
+}
+
+/// Rafts on high waves are drawn on them: as much of each is over the water in a trough
+/// as on a crest. One that the waves went over, or that hung over a trough, would show
+/// less or more.
+#[test]
+fn rafts_ride_the_waves_that_are_drawn() {
+    let _session = session();
+    let Some(screen) = screen() else { return };
+    let mut level = Level::new(&[], [0.0, 50.0, 0.0]);
+    level.fill(&["Pond"], false);
+    let half = [2.0, 0.5, 2.0];
+    let places = [-9.0, 0.0, 9.0];
+    {
+        let world = &mut *level.editor.scene.world_mut();
+        let sea = [("bounded", json!(false)), ("wave_amplitude", json!(0.15))];
+        basin::place(world, "Sea", [0.0; 3], "WaterVolumeComponent", &sea);
+        for (index, x) in places.into_iter().enumerate() {
+            let size = [("half_extents", json!(half))];
+            let at = [x, 0.0, -14.0];
+            let raft = basin::place(
+                world,
+                &format!("Raft {index}"),
+                at,
+                "ColliderComponent",
+                &size,
+            );
+            draw_as_a_block(world, raft, half);
+            let class = NewInstance::new("RigidBodyComponent");
+            let body = ComponentPayload::Json(json!({ "mass": 8000.0 }));
+            pulsar_world_registry::place_component(world, raft, class, body).unwrap();
+        }
+        let sun = world.entity_for("Sun").unwrap();
+        let mut sun = world.get_mut::<Transform>(sun).unwrap();
+        sun.get_mut().rotation = [-40.0, 30.0, 0.0];
+    }
+    let camera = EditorCameraState {
+        position: [0.0, 9.0, 12.0],
+        yaw: 0.0,
+        pitch: -0.3,
+    };
+    let mut renderer = stage(&level.editor, camera);
+    level.play(10.0);
+    let show = |level: &mut Level, scale: f64| {
+        let world = &mut *level.editor.scene.world_mut();
+        for index in 0..places.len() {
+            let raft = world.entity_for(&format!("Raft {index}")).unwrap();
+            let mut at = world.get_mut::<Transform>(raft).unwrap();
+            at.get_mut().scale = half.map(|half| (half * scale / 100.0) as f32);
+        }
+    };
+    let (mut seen, mut rose) = (Vec::new(), Vec::new());
+    for moment in 0..6 {
+        level.play(1.7);
+        let name = format!("rafts-{moment}");
+        let with = screen.frame(&level.editor, &mut renderer, &name);
+        show(&mut level, 0.001);
+        let without = screen.frame(&level.editor, &mut renderer, &format!("{name}-gone"));
+        show(&mut level, 1.0);
+        seen.push(changed(&with, &without, [0, 0, 100, 100]));
+        let world = level.editor.scene.world();
+        let raft = world.entity_for("Raft 1").unwrap();
+        rose.push(world.get::<Transform>(raft).unwrap().load().position[1]);
+    }
+    println!("the rafts cover {seen:?} of the picture, the middle one at {rose:?} m");
+    let range = |of: &[f64]| {
+        let least = of.iter().copied().fold(f64::MAX, f64::min);
+        (least, of.iter().copied().fold(f64::MIN, f64::max))
+    };
+    let (lowest, highest) = range(&rose);
+    assert!(highest - lowest > 1.0, "the sea is high: {rose:?}");
+    let (least, most) = range(&seen);
+    assert!(least > 0.4 * most, "{seen:?}");
 }
 
 /// What a sea costs at 1920x1080, flat and with a wake on it.

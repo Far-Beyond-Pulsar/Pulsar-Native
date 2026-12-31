@@ -39,8 +39,17 @@ const MAX_INFO: usize = 64 * 1024;
 /// memory.
 const MAX_BODY: u64 = 2 * 1024 * 1024 * 1024;
 
+/// The folder of the slots in the player's data folder.
+pub(super) const SAVES: &str = "saves";
+/// The folder of what Blueprints write, beside it.
+const FILES: &str = "files";
 const EXTENSION: &str = "save";
 const PREVIOUS: &str = "save.old";
+
+/// The name of `slot`'s file.
+pub(crate) fn file_name(slot: &str) -> String {
+    format!("{slot}.{EXTENSION}")
+}
 
 /// What a load menu shows of a slot.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -90,6 +99,20 @@ pub(crate) fn local_folder(name: &str) -> Option<PathBuf> {
     Some(dirs.data_local_dir().to_path_buf())
 }
 
+/// The player's data folder for the packaged game `name`: its saves and
+/// graphics options. `None`: the player has no home folder.
+pub(super) fn data_folder(name: &str) -> Option<PathBuf> {
+    let dirs = directories::ProjectDirs::from("", "", &game_folder(name))?;
+    Some(dirs.data_dir().to_path_buf())
+}
+
+/// Where the game whose content is `content` keeps the files that its
+/// Blueprints write (`pulsar_std`'s File I/O nodes): beside the folder of its
+/// saves ([`SaveStore::of_content`]).
+pub(crate) fn files_folder(content: &ContentRoot) -> PathBuf {
+    SaveStore::of_content(content).dir.with_file_name(FILES)
+}
+
 fn disk(error: anyhow::Error) -> SaveError {
     SaveError::Disk(format!("{error:#}"))
 }
@@ -113,12 +136,10 @@ impl SaveStore {
         if !content.is_packaged() {
             return Self::at(content.root().join(".pulsar/saves"));
         }
-        let name = game_folder(&content.settings().name);
-        let data = directories::ProjectDirs::from("", "", &name)
-            .map(|dirs| dirs.data_dir().to_path_buf())
+        let data = data_folder(&content.settings().name)
             // No home folder: beside the game.
             .unwrap_or_else(|| content.root().join(".."));
-        Self::at(data.join("saves"))
+        Self::at(data.join(SAVES))
     }
 
     pub fn dir(&self) -> &Path {
@@ -353,7 +374,13 @@ fn read_info(file: &Path) -> Result<SlotInfo, SaveError> {
     parse_info(info)
 }
 
-fn read_file(file: &Path) -> Result<(SlotInfo, SaveData), SaveError> {
+/// Whether a file called `name` is a slot's.
+pub(super) fn is_save(name: &str) -> bool {
+    let extension = name.split_once('.').map(|(_, extension)| extension);
+    matches!(extension, Some(EXTENSION | PREVIOUS))
+}
+
+pub(super) fn read_file(file: &Path) -> Result<(SlotInfo, SaveData), SaveError> {
     let bytes = virtual_fs::read_file(file).map_err(disk)?;
     decode(&bytes)
 }

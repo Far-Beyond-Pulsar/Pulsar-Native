@@ -12,7 +12,7 @@
 //!
 //! Rotation is Euler angles in degrees (applied Y, X, Z), as stored.
 
-use glam::{DVec3, Vec3};
+use glam::{DVec3, EulerRot, Quat, Vec3};
 use pulsar_scenedb::{component_methods, Entity, World};
 
 use crate::components::{Transform, TransformValue};
@@ -32,6 +32,16 @@ fn write(
     Ok(())
 }
 
+/// `axis` of an object rotated by `degrees` (applied Y, X, Z).
+fn turned([x, y, z]: [f32; 3], axis: Vec3) -> Vec3 {
+    Quat::from_euler(
+        EulerRot::YXZ,
+        y.to_radians(),
+        x.to_radians(),
+        z.to_radians(),
+    ) * axis
+}
+
 #[component_methods]
 impl Transform {
     /// World-space position (to f32: script vectors are f32).
@@ -49,6 +59,24 @@ impl Transform {
     #[reflect_method(side_effect_free, category = "Transform")]
     fn scale(&self) -> Vec3 {
         Vec3::from(self.load().scale)
+    }
+
+    /// The way the object faces, 1 long: its -Z, as turned by its rotation.
+    #[reflect_method(side_effect_free, category = "Transform")]
+    fn forward_vector(&self) -> Vec3 {
+        turned(self.load().rotation, Vec3::NEG_Z)
+    }
+
+    /// The object's right, 1 long: its +X, as turned by its rotation.
+    #[reflect_method(side_effect_free, category = "Transform")]
+    fn right_vector(&self) -> Vec3 {
+        turned(self.load().rotation, Vec3::X)
+    }
+
+    /// The object's up, 1 long: its +Y, as turned by its rotation.
+    #[reflect_method(side_effect_free, category = "Transform")]
+    fn up_vector(&self) -> Vec3 {
+        turned(self.load().rotation, Vec3::Y)
     }
 
     /// Fails if the object is not allowed to move.

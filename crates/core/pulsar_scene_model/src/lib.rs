@@ -9,23 +9,28 @@
 
 #![warn(clippy::undocumented_unsafe_blocks)]
 
+pub mod aboard;
 pub mod angles;
 pub mod attachments;
+pub mod camera_cuts;
 mod child_index;
 pub mod components;
 pub mod drawn_view;
 pub mod frames;
 #[cfg(feature = "gpu")]
 pub mod gpu_rows;
+pub mod helm;
 pub mod hierarchy_transform;
 pub mod holders;
 mod id_index;
 pub mod instance;
 pub mod journal_follower;
 pub mod level_instances;
+pub mod level_version;
 pub mod motion;
 pub mod object_ref;
 pub mod partitions;
+pub mod past;
 pub mod payload_catalog;
 pub mod piloted;
 pub mod pivots;

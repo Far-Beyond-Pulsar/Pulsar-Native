@@ -645,6 +645,31 @@ fn spawn_and_destroy_are_applied_after_the_script_phase() {
     );
 }
 
+/// `entity::despawn` is the older name of `world::destroy`: the object stays
+/// until the end of the script phase, so its script gets `end_play`.
+#[test]
+fn despawn_waits_for_the_end_of_the_script_phase_like_destroy() {
+    let runtime = super::new_runtime();
+    let mut world = World::new();
+    let entity = world.spawn();
+    for name in ["entity::despawn", "world::destroy"] {
+        let native = runtime.natives().get(name).unwrap().clone();
+        let scope = super::commands::CommandScope::begin();
+        native
+            .call(
+                &mut Host::new(&mut world, Entity::DANGLING),
+                &mut [Value::Entity(entity)],
+            )
+            .unwrap();
+        assert!(world.is_alive(entity), "{name} waits");
+        let commands = scope.finish();
+        assert!(
+            matches!(commands[..], [super::WorldCommand::Destroy { entity: e }] if e == entity),
+            "{name}"
+        );
+    }
+}
+
 /// Unknown classes in `world::spawn` release the reserved entity.
 #[test]
 fn spawning_an_unknown_class_releases_the_entity() {

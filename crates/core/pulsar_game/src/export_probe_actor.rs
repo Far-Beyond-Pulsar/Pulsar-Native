@@ -85,7 +85,7 @@ mod class {
     };
 
     const MODULE: &str = r#"{
-      "format_version": 7,
+      "format_version": 8,
       "name": "export_probe",
       "constants": [
         {

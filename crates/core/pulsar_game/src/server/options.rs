@@ -19,6 +19,11 @@ pub struct ServerOptions {
     pub tick_rate: Option<u32>,
     /// The file that holds what players must know to join.
     pub password_file: Option<PathBuf>,
+    /// The players who are not let in, instead of the file beside the saves.
+    pub refused_players: Option<PathBuf>,
+    /// The session service that players find this server with, instead of the
+    /// project's.
+    pub session_service: Option<String>,
     /// Players in a browser may join, and are shown a certificate made here.
     pub browsers: bool,
     /// The same with this certificate and its key.
@@ -50,7 +55,8 @@ pub struct ServerOptions {
     pub content: Option<PathBuf>,
     /// Also write the log to this file.
     pub log: Option<PathBuf>,
-    /// A line `stop` on the standard input stops it.
+    /// A line `stop` on the standard input stops it, and others are about its
+    /// players.
     pub stdin: bool,
     /// Stop after this many ticks and print a report.
     pub ticks: Option<u64>,
@@ -65,6 +71,7 @@ const WORLD_VARIABLE: &str = "PULSAR_WORLD";
 
 pub const USAGE: &str = "usage: <game>-server [--port N] [--level LEVEL] [--max-players N]\n\
     \n                     [--tick-rate HZ] [--password-file FILE] [--world WHERE]\
+    \n                     [--session-service NAME] [--refused-players FILE]\
     \n                     [--browsers | --certificate FILE --certificate-key FILE]\
     \n                     [--content DIR] [--log FILE] [--stdin] [--ticks N]\
     \n                     [--zones FILE (--zone NAME | --gateway N\
@@ -77,6 +84,12 @@ pub const USAGE: &str = "usage: <game>-server [--port N] [--level LEVEL] [--max-
     \n  --tick-rate HZ        how often the world is simulated (1 to 240)\
     \n  --password-file FILE  who may join: players must give the text in FILE\
     \n                        (also PULSAR_NET_PASSWORD)\
+    \n  --refused-players FILE  the players who are not let in, instead of\
+    \n                        refused_players.json beside the game's saves; servers\
+    \n                        may share it\
+    \n  --session-service NAME  the service that players find this server with, instead\
+    \n                        of the project's (`none`: by address only); the log has\
+    \n                        what they join with\
     \n  --certificate FILE    players in a browser may join, and see this\
     \n                        certificate: PEM, signed for the server's name\
     \n                        and followed by those that vouch for it. The\
@@ -93,7 +106,10 @@ pub const USAGE: &str = "usage: <game>-server [--port N] [--level LEVEL] [--max-
     \n  --content DIR         read content from DIR instead of <exe dir>/Content or the project\
     \n  --log FILE            also write the log to FILE, up to the project's limit\
     \n  --stdin               stop as on Ctrl+C when the line `stop` comes in on\
-    \n                        the standard input, for a program that started it\
+    \n                        the standard input, for a program that started it.\
+    \n                        Also about players: `players`, `remove NUMBER\
+    \n                        [REASON]`, `refuse NUMBER|IDENTITY [REASON]`,\
+    \n                        `allow IDENTITY` and `refused`; the log answers\
     \n  --ticks N             run N ticks, print a report, then exit\n\
     \n  One world on several servers, each with a part of the ground:\
     \n  --zones FILE          the zones, their servers and their ground; the same\
@@ -157,6 +173,8 @@ impl ServerOptions {
                     options.tick_rate = Some(rate);
                 }
                 "--password-file" => options.password_file = Some(value()?.into()),
+                "--refused-players" => options.refused_players = Some(value()?.into()),
+                "--session-service" => options.session_service = Some(value()?),
                 "--browsers" => options.browsers = true,
                 "--certificate" => options.certificate = Some(value()?.into()),
                 "--certificate-key" => options.certificate_key = Some(value()?.into()),
@@ -249,6 +267,7 @@ mod tests {
             "64",
             "--tick-rate=30",
             "--world=postgres://server@db/game#eu-1",
+            "--session-service=none",
             "--stdin",
             "--ticks",
             "1000",
@@ -260,6 +279,7 @@ mod tests {
         assert_eq!(options.tick_rate, Some(30));
         let world = options.world();
         assert_eq!(world.as_deref(), Some("postgres://server@db/game#eu-1"));
+        assert_eq!(options.session_service.as_deref(), Some("none"));
         assert!(options.stdin);
         assert_eq!(options.ticks, Some(1000));
     }

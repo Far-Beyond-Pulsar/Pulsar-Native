@@ -7,8 +7,8 @@ use pulsar_class::ClassRegistry;
 
 use crate::scene_edit::level_io::{self, load_from_file, save_to_file, snapshot_level};
 use crate::scene_edit::objects::{
-    add_folder, add_object, duplicate_object, get_all_objects, get_object, remove_object,
-    reparent_object, set_name, set_visible, update_object,
+    add_folder, add_object, duplicate_object, get_all_objects, get_load_range, get_object,
+    remove_object, reparent_object, set_load_range, set_name, set_visible, update_object,
 };
 use crate::scene_edit::split_files::files_of;
 
@@ -196,6 +196,48 @@ fn a_save_says_what_it_left_out_and_what_to_do() {
 }
 
 #[test]
+fn a_load_range_is_kept_in_the_file_of_its_object() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = town(folder.path());
+    let mut scene = new_scene();
+    let world = &mut scene.world;
+    load_from_file(world, &path).unwrap();
+    save(world, &path);
+    let before = object_files(&path);
+
+    let inn = id_of(world, "Inn");
+    assert_eq!(get_load_range(world, &inn).unwrap(), "");
+    let mut object = get_object(world, &inn).unwrap();
+    assert!(set_load_range(&mut object, " 2000 "));
+    assert!(!set_load_range(&mut object, "2000"), "it is the same");
+    assert!(update_object(world, object));
+    save(world, &path);
+    let after = object_files(&path);
+    let same = after.iter().filter(|file| before.contains(file)).count();
+    assert_eq!((before.len(), after.len(), same), (4, 4, 3));
+    let (index, _) = level_files::Index::open(&path, None).unwrap();
+    let props = &index.get(&inn).unwrap().more["props"];
+    assert_eq!(*props, serde_json::json!({ "load_range": 2000.0 }));
+
+    // One file and back.
+    level_files::convert_to_one_file(&path).unwrap();
+    level_files::split_into_regions(&path, "town.level", |_| Default::default()).unwrap();
+    let mut again = new_scene();
+    let again = &mut again.world;
+    load_from_file(again, &path).unwrap();
+    let inn = id_of(again, "Inn");
+    assert_eq!(get_load_range(again, &inn).unwrap(), "2000");
+    let mill = id_of(again, "Mill");
+    assert_eq!(get_load_range(again, &mill).unwrap(), "");
+
+    for typed in ["", "-5", "0", "inf", "NaN", "far"] {
+        let mut object = get_object(again, &inn).unwrap();
+        assert!(set_load_range(&mut object, typed), "{typed:?} is no range");
+        assert!(!object.props.contains_key("load_range"));
+    }
+}
+
+#[test]
 fn a_copy_is_one_file_and_save_as_is_split() {
     let folder = tempfile::tempdir().unwrap();
     let path = town(folder.path());
@@ -253,6 +295,23 @@ fn a_level_is_not_split_into_a_folder_with_other_objects() {
     std::fs::remove_file(left.join("00/old.object")).unwrap();
     save(world, &other);
     assert_eq!(object_files(&other).len(), 4);
+}
+
+/// The engine picks the sizes of its cells; only a split one streams at once.
+#[test]
+fn a_new_level_has_automatic_sizes_and_streams_only_when_split() {
+    use engine_backend::scene::level_streaming::StreamingSettings;
+    for split in [false, true] {
+        let level = level_io::prepare_new_level_for_hydration(None, split).unwrap();
+        let settings = serde_json::to_value(&level.world_settings).unwrap();
+        for key in [
+            StreamingSettings::CELL_SIZE_KEY,
+            StreamingSettings::LOAD_RANGE_KEY,
+        ] {
+            assert_eq!(settings[key], StreamingSettings::AUTO);
+        }
+        assert_eq!(StreamingSettings::is_on(&settings), split);
+    }
 }
 
 /// Two new levels from the same content are split from their first save on, and

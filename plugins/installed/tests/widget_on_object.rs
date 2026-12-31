@@ -1,6 +1,6 @@
-//! Ring progress widgets and widgets that follow an object, on real frames of
-//! the game's renderer: a marker is drawn where the frame shows its object,
-//! which is also where `game::world_to_screen` says it is. The last frame is
+//! Ring progress widgets, paths and widgets that follow an object, on real
+//! frames of the game's renderer: a marker is drawn where the frame shows its
+//! object, which is also where `game::world_to_screen` says it is. The last frame is
 //! kept as a picture (`target/tmp/widget_on_object.png`). Needs a GPU adapter;
 //! skips without one.
 
@@ -43,13 +43,17 @@ fn device() -> Option<(Arc<wgpu::Device>, Arc<wgpu::Queue>)> {
 }
 
 fn ring(widget: &mut WidgetAsset, offsets: [f32; 4], props: &[(&str, Json)]) {
-    let mut node = widget.new_node(Kind::RingProgress);
+    place(widget, Kind::RingProgress, offsets, props);
+}
+
+fn place(widget: &mut WidgetAsset, kind: Kind, offsets: [f32; 4], props: &[(&str, Json)]) {
+    let mut node = widget.new_node(kind);
     for (key, value) in props {
         node.set_prop(key, value.clone());
     }
     let (id, root) = (node.id, widget.root.id);
     widget.add(root, None, node).expect("added");
-    let node = widget.node_mut(id).expect("the ring");
+    let node = widget.node_mut(id).expect("the node");
     node.set_slot(SlotKind::Canvas, "offsets", json!(offsets));
 }
 
@@ -112,7 +116,90 @@ fn looks() -> WidgetAsset {
             look,
         );
     }
+    paths(&mut w);
     w
+}
+
+/// Paths along the top of the screen, on black.
+fn paths(w: &mut WidgetAsset) {
+    place(
+        w,
+        Kind::Border,
+        [40.0, 20.0, 700.0, 140.0],
+        &[("background", json!("#000000"))],
+    );
+    // It crosses itself at 110, 90, and one can see through it.
+    place(
+        w,
+        Kind::Path,
+        [60.0, 40.0, 100.0, 100.0],
+        &[
+            ("path", json!("M 0 0 L 100 100 L 100 0 L 0 100")),
+            ("stroke_width", json!(16.0)),
+            ("color", json!("#ffffff80")),
+        ],
+    );
+    place(
+        w,
+        Kind::Path,
+        [220.0, 90.0, 200.0, 10.0],
+        &[
+            ("path", json!("M 0 0 L 200 0")),
+            ("stroke_width", json!(12.0)),
+            ("caps", json!("flat")),
+            ("color", json!("#ff0000")),
+            ("gradient_to", json!("#0000ff")),
+            ("trim_end", json!(0.5)),
+        ],
+    );
+    place(
+        w,
+        Kind::Path,
+        [460.0, 40.0, 240.0, 100.0],
+        &[
+            ("path", json!("M 0 100 C 0 0 240 0 240 100")),
+            ("stroke_width", json!(6.0)),
+        ],
+    );
+    let line = w.root.children.last_mut().expect("the curve");
+    line.name = "Curve".into();
+    place(
+        w,
+        Kind::Border,
+        [0.0, 0.0, 20.0, 20.0],
+        &[
+            ("background", json!("#00ff00")),
+            ("follow_path", json!("Curve")),
+            ("follow_at", json!(0.5)),
+        ],
+    );
+}
+
+/// Each path is where it was put, and even where it crosses itself.
+fn check_paths(picture: &image::RgbaImage) {
+    let at = |x: u32, y: u32| picture.get_pixel(x, y).0.map(i32::from);
+    let line = at(75, 55);
+    assert!(
+        (100..220).contains(&line[0]),
+        "half white on black: {line:?}"
+    );
+    for (x, y) in [(110, 90), (145, 125), (160, 90), (152, 48)] {
+        let here = at(x, y);
+        assert!(
+            (here[0] - line[0]).abs() <= 1,
+            "{x}, {y}: {here:?}, not {line:?}"
+        );
+    }
+    assert_eq!(at(110, 60)[..3], [0, 0, 0], "between the lines");
+    let (first, last) = (at(222, 90), at(318, 90));
+    assert!(first[0] > 240 && first[2] < 60, "{first:?}");
+    assert!(
+        last[2] > 100 && last[0] < first[0],
+        "half way along: {last:?}"
+    );
+    assert_eq!(at(324, 90)[..3], [0, 0, 0], "past where it is cut");
+    // The middle of the curve is three quarters of the way up its control points.
+    assert_eq!(at(580, 65)[..3], [0, 255, 0], "what follows the curve");
 }
 
 /// An 80 by 80 ring, filled by its parameter `done`.
@@ -292,6 +379,8 @@ fn a_marker_is_drawn_where_the_frame_shows_its_object() {
         let view = FrameView {
             coordinate_space: None,
             identity: None,
+            blend: Default::default(),
+            cuts: 0,
             eye,
             forward: Vec3::NEG_Z,
             up: Vec3::Y,
@@ -335,6 +424,7 @@ fn a_marker_is_drawn_where_the_frame_shows_its_object() {
         }
         let behind = world_to_screen(&scene, &natives, places[2]);
         assert!(!behind.2 && !behind.3);
+        check_paths(&picture);
         let left = world_to_screen(&scene, &natives, places[3]);
         assert!(!left.2 && left.3 && left.0 .0.x < 0.0);
         assert!(

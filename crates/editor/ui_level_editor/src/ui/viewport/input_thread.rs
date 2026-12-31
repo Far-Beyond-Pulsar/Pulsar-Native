@@ -79,12 +79,14 @@ struct InputPoller {
 
 /// The keyboard state source: `DeviceState::new` panics without an X display
 /// (pure Wayland), so on Linux keys then come from the Wayland bypass instead.
+/// On macOS it panics without the Accessibility permission, so there are no
+/// keys until the person gives it.
 fn open_device_state() -> Option<DeviceState> {
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[cfg(target_os = "windows")]
     {
         Some(DeviceState::new())
     }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(not(target_os = "windows"))]
     {
         DeviceState::checked_new()
     }
@@ -99,7 +101,8 @@ impl InputPoller {
         // before it reads the camera (see `input_latch`).
         let latch = super::input_latch::register_input_thread();
         tracing::debug!("[INPUT-THREAD] 🚀 Dedicated RAW INPUT processing thread started");
-        let device_state = open_device_state();
+        #[cfg_attr(not(target_os = "macos"), expect(unused_mut))]
+        let mut device_state = open_device_state();
         let mut was_capturing = false;
 
         loop {
@@ -148,6 +151,12 @@ impl InputPoller {
             // (stale) mouse delta and avoid a jump on the first pan/rotate frame.
             let just_activated = !was_capturing;
             was_capturing = true;
+
+            // The permission may have been given since the last look.
+            #[cfg(target_os = "macos")]
+            if just_activated && device_state.is_none() {
+                device_state = open_device_state();
+            }
 
             self.poll_keyboard(is_rotating, device_state.as_ref());
             self.poll_mouse(is_rotating, is_panning, just_activated);

@@ -159,7 +159,11 @@ impl TickLoop {
         let servers = map.zones().map(|zone| (zone, map.address(zone).to_owned()));
         let others = called_by(me, servers.collect());
         let links = Links::new(End::Zone(me.0), secret, Some(listen), others);
-        let links = links.map_err(|error| ServeZoneError::Listen(listen.to_owned(), error))?;
+        let mut links = links.map_err(|error| ServeZoneError::Listen(listen.to_owned(), error))?;
+        if let Some(driver) = &self.scripts {
+            let driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            links = links.running(driver.runs());
+        }
         let Post {
             orders,
             heard,
@@ -182,6 +186,7 @@ impl TickLoop {
             started: Instant::now(),
             told: super::session::Told::Nothing,
             was_playing: None,
+            online: None,
         }));
         Ok(())
     }
@@ -381,6 +386,15 @@ impl Worker {
                     asks,
                 }
             }
+            GatewaySays::Steers {
+                player,
+                number,
+                steered,
+            } => Heard::Steers {
+                player,
+                number,
+                steered,
+            },
         };
         let _ = self.heard.send(heard);
     }

@@ -10,6 +10,7 @@ use pulsar_project::local_plugins::editor::{self, LoadState, Status};
 use pulsar_project::local_plugins::{self, LocalPlugins, TrustStore};
 
 use pulsar_findings::{Action, Category, Finding, Severity};
+use pulsar_plugins::UnreadableList;
 
 pub(super) const SOURCE: &str = "Plugins";
 pub(super) const PACKAGES: &str = "Packages";
@@ -27,7 +28,11 @@ pub(super) fn collect() -> Vec<Finding> {
         .as_deref()
         .map(local_plugins::discover)
         .unwrap_or_default();
-    let allowed = local.plugins.is_empty()
+    let has_code = !local.plugins.is_empty()
+        || root
+            .as_deref()
+            .is_some_and(local_plugins::has_native_crates);
+    let allowed = !has_code
         || root
             .as_deref()
             .is_some_and(|root| TrustStore::user().allows(root));
@@ -35,6 +40,7 @@ pub(super) fn collect() -> Vec<Finding> {
     if let Some(root) = root.as_deref() {
         out.extend(load_findings(&editor::statuses(root)));
     }
+    out.extend(pulsar_plugins::unreadable_list().map(unreadable_list));
     if let Some(resolution) = pulsar_plugins::active_resolution() {
         for problem in &resolution.problems {
             // The project's own plugins are installed late or not at all, so
@@ -73,6 +79,40 @@ pub(super) fn collect() -> Vec<Finding> {
         }
     }
     out
+}
+
+/// The project's `Pulsar.toml` has an error.
+fn unreadable_list(list: UnreadableList) -> Finding {
+    let place = match (&list.file, list.line) {
+        (Some(file), Some(line)) => {
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            format!("{name}, line {line}: ")
+        }
+        _ => String::new(),
+    };
+    let finding = Finding::new(
+        "plugins:unreadable",
+        Category::Project,
+        Severity::Error,
+        format!("{place}{}", list.message),
+    )
+    .detail(
+        "The project's plugin list could not be read, so every plugin that it may turn off is \
+         off. Levels keep the data of those plugins as it is. Correct the file and open the \
+         project again. The editor does not change the file.",
+    )
+    .subject("Plugins");
+    match list.file {
+        Some(path) => finding.action(
+            "Open the file",
+            Action::OpenFile {
+                path,
+                line: list.line.unwrap_or(1),
+                column: 1,
+            },
+        ),
+        None => finding,
+    }
 }
 
 /// Packages that wait to be restored or allowed, or whose two files disagree.
@@ -140,7 +180,7 @@ fn load_findings(statuses: &[Status]) -> Vec<Finding> {
 }
 
 /// One finding per project plugin that cannot be built, and one while the
-/// project's plugins wait to be allowed.
+/// project's own code waits to be allowed.
 fn project_plugin_findings(local: &LocalPlugins, allowed: bool) -> Vec<Finding> {
     let mut out: Vec<Finding> = local
         .broken
@@ -166,15 +206,34 @@ fn project_plugin_findings(local: &LocalPlugins, allowed: bool) -> Vec<Finding> 
                 "project-plugins:not-allowed",
                 Category::Project,
                 Severity::Warning,
-                "This project's own plugins are not allowed on this machine",
+                "This project's own code is not allowed on this machine",
             )
             .detail(
-                "Plugins in the project's extensions/ folder are native code, so the game is \
-                 built without them until you allow them in the Extensions window.",
+                "Plugins in the project's extensions/ folder and libraries in its native/ folder \
+                 are native code, so the game runs without them until you allow them in the \
+                 Extensions window.",
             )
             .subject("Plugins")
             .action("Open Extensions", extensions()),
         );
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_error_in_the_plugin_list_is_shown_with_its_line() {
+        let error = pulsar_plugins::ProjectPlugins::parse("[plugins]\n\"a\" = flase\n")
+            .unwrap_err()
+            .in_file("game/Pulsar.toml");
+        let finding = unreadable_list(error);
+        assert!(finding.title.starts_with("Pulsar.toml, line 2: "));
+        assert!(matches!(
+            &finding.actions[0].action,
+            Action::OpenFile { path, line: 2, .. } if path.ends_with("Pulsar.toml")
+        ));
+    }
 }

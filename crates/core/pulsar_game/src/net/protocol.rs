@@ -11,7 +11,7 @@ use super::states;
 use crate::logs::Piece;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 16;
+pub(super) const PROTOCOL: u32 = 20;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -23,10 +23,38 @@ pub(super) struct Call {
     pub net: u32,
     pub function: u16,
     pub args: Vec<u8>,
+    /// Of a player's: the server's tick they were shown when they made it,
+    /// between two of them. What they did, they did to what they saw then
+    /// ([`pulsar_scene_model::past`]).
+    pub seen: Option<f64>,
 }
 
 /// Most asks one datagram carries: a second's.
 const MAX_ASKS: usize = 64;
+
+/// Most objects one datagram says something of in [`Loose::Steers`].
+pub(super) const MAX_STEERED: usize = 16;
+
+/// Most bytes of asks in one: what fits.
+pub(super) const MAX_STEERED_BYTES: usize = 960;
+
+/// Most objects one datagram says something of in [`Loose::Answers`]: what fits
+/// when each says as much as it may.
+pub(super) const MAX_ANSWERED: usize = 8;
+
+/// What a player asks of an object of theirs ([`pulsar_scene_model::helm`]).
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(super) struct Steered {
+    pub net: u32,
+    pub asks: Vec<u8>,
+}
+
+/// What the server's plugin says to that ([`pulsar_scene_model::helm`]).
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(super) struct Answered {
+    pub net: u32,
+    pub answer: Vec<u8>,
+}
 
 /// What goes in a datagram of its own and is not sent again when it got lost.
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
@@ -44,6 +72,16 @@ pub(super) enum Loose {
         asks: Vec<u8>,
     },
     Stood(Stood),
+    /// What the player asks of other objects of theirs. All they ask goes
+    /// again and again, so one that gets lost is not missed.
+    Steers {
+        /// How many the player sent, with this one: the newest counts.
+        number: u32,
+        steered: Vec<Steered>,
+    },
+    /// How objects of the player's go where the server has them, for that
+    /// player.
+    Answers(Vec<Answered>),
     /// A packet of what a player says ([`pulsar_scene_model::talk`]), from
     /// them.
     Say(Vec<u8>),
@@ -268,14 +306,21 @@ pub(super) enum ServerMessage {
         piece: states::Piece,
     },
     Bye,
+    /// From the game to whoever talks to the player, and never sent on: they
+    /// are [`Refused`](Self::Refused), and not let in again.
+    RefusedForGood {
+        reason: String,
+    },
 }
 
 /// A reliable message of a client.
 #[derive(Debug, PartialEq, Encode, Decode)]
 pub(super) enum ClientMessage {
     /// Who plays, signed for this connection (`pulsar_net::player`). The
-    /// first thing it says, and only once.
+    /// first thing it says, and only once. `protocol` comes first in every
+    /// version, for the server to say that it has another one.
     Player {
+        protocol: u32,
         proof: Vec<u8>,
     },
     /// It has loaded the level that began at tick `since`: its player joins
@@ -438,6 +483,32 @@ mod tests {
         };
         assert_eq!(held, run(20), "written once");
         assert_eq!(write_asks(3, asks[..0].iter().copied()), None);
+    }
+
+    #[test]
+    fn the_most_that_is_steered_fits() {
+        let steered = Steered {
+            net: u32::MAX,
+            asks: vec![u8::MAX; pulsar_scene_model::helm::MAX_ASK],
+        };
+        let few = MAX_STEERED_BYTES / pulsar_scene_model::helm::MAX_ASK;
+        let short = Steered {
+            net: u32::MAX,
+            asks: vec![u8::MAX; MAX_STEERED_BYTES / MAX_STEERED],
+        };
+        for steered in [vec![steered; few], vec![short; MAX_STEERED]] {
+            let sent = encode(&Loose::Steers {
+                number: u32::MAX,
+                steered,
+            });
+            assert!(sent.len() <= pulsar_net::game::MAX_STATE);
+        }
+        let answered = Answered {
+            net: u32::MAX,
+            answer: vec![u8::MAX; pulsar_scene_model::helm::MAX_ANSWER],
+        };
+        let sent = encode(&Loose::Answers(vec![answered; MAX_ANSWERED]));
+        assert!(sent.len() <= pulsar_net::game::MAX_STATE);
     }
 
     #[test]

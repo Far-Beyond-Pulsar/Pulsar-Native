@@ -146,7 +146,7 @@ fn is_watched_output(project_root: &Path, path: &Path) -> bool {
 /// Folders below `.pulsar/` the engine rewrites as it runs. None holds anything
 /// changed by another program, and the index's own database is in `cache`: a
 /// watcher that wakes on them reacts to its own writes.
-const ENGINE_OUTPUT: &[&str] = &["cache", "thumbnails", "profiling"];
+const ENGINE_OUTPUT: &[&str] = &["backups", "cache", "thumbnails", "profiling"];
 
 fn is_engine_output(project_root: &Path, path: &Path) -> bool {
     path.strip_prefix(project_root).is_ok_and(|relative| {
@@ -877,6 +877,57 @@ mod tests {
         assert_eq!(index.paths_for_asset_id(&id).unwrap(), vec![to.clone()]);
         // And in the manifest, which a new index reads the ids from.
         assert_eq!(index.ensure_typed_asset_id("test", &to).unwrap(), id);
+    }
+
+    /// The whole watcher, on what the system reports: it differs on each one.
+    #[test]
+    fn changes_made_outside_the_editor_reach_the_index() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = crate::file_index::normalize_absolute_path(
+            crate::virtual_fs::canonicalize(directory.path()).unwrap(),
+        );
+        let [kept, renamed, deleted, made] =
+            ["kept.ext", "renamed.ext", "deleted.ext", "made.ext"].map(|name| root.join(name));
+        std::fs::write(&kept, b"first").unwrap();
+        std::fs::write(&deleted, b"other").unwrap();
+        let index = Arc::new(ProjectFileIndex::open(root.clone()).unwrap());
+        let id = index.ensure_typed_asset_id("test", &kept).unwrap();
+        let gone = index.ensure_typed_asset_id("test", &deleted).unwrap();
+        start_file_index_watcher(root.clone(), Arc::clone(&index)).unwrap();
+        let until = |what: &str, done: &dyn Fn() -> bool| {
+            let end = Instant::now() + Duration::from_secs(20);
+            while !done() {
+                assert!(Instant::now() < end, "the watcher never saw {what}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let is_at = |id: &str, path: &Path| index.paths_for_asset_id(id).unwrap() == [path];
+
+        let (told, saves) = std::sync::mpsc::channel();
+        let _watch = watch_file(kept.clone(), move || {
+            let _ = told.send(());
+        });
+        std::fs::write(&kept, b"second").unwrap();
+        saves
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the watcher never saw a save");
+        assert!(is_at(&id, &kept));
+
+        std::fs::rename(&kept, &renamed).unwrap();
+        until("a rename", &|| is_at(&id, &renamed));
+
+        std::fs::remove_file(&deleted).unwrap();
+        until("a deletion", &|| {
+            index.paths_for_asset_id(&gone).unwrap().is_empty()
+        });
+
+        std::fs::write(&made, b"new").unwrap();
+        let listed = || {
+            let files = index.query(&crate::file_index::FileIndexQuery::default());
+            files.unwrap().iter().any(|file| file.path == "made.ext")
+        };
+        until("a new file", &listed);
+        assert!(is_at(&id, &renamed), "the rename lasts");
     }
 
     #[test]

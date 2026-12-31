@@ -370,6 +370,8 @@ fn the_checkpoint_and_the_match_come_back_with_their_level() {
         // No game mode in this level, so there is no match clock.
         match_seconds: None,
         won: Some(true),
+        phase: None,
+        phase_seconds: None,
         own_checkpoint: Some([7.0, 8.0, 9.0]),
     };
     let held = |game: &TickLoop| {
@@ -385,8 +387,8 @@ fn the_checkpoint_and_the_match_come_back_with_their_level() {
         driver.restore_rules(&mut store.world, &rules);
     }
     let saved = save(&mut game, "rules");
-    assert_eq!(saved.rules, Some(rules));
-    assert_eq!(held(&load(root, "rules")), Some(rules));
+    assert_eq!(saved.rules, Some(rules.clone()));
+    assert_eq!(held(&load(root, "rules")), Some(rules.clone()));
 
     // Another level has its own; going back finds this one's again.
     enter(&mut game, "other.level");

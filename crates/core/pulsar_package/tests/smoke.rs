@@ -403,7 +403,8 @@ fn packaged_game_runs_from_a_clean_directory() {
     assert!(report.warnings.is_empty(), "{:#?}", report.warnings);
     assert_eq!(report.levels, ["scenes/main.level"]);
     assert_eq!(report.startup_level.as_deref(), Some("scenes/main.level"));
-    assert_eq!(report.assets, 1);
+    // The mesh the level names, and the widget an installed plugin's class shows.
+    assert_eq!(report.assets, 2);
     assert!(report.files.contains_key("assets/meshes/glass_red.mesh"));
     assert!(report
         .files
@@ -553,8 +554,8 @@ fn selected_plugin_render_pipeline_is_cooked_as_a_referenced_asset() {
     let pipeline = "plugins/Default Pipelines/default/Deferred.rendergraph";
     assert!(report.files.contains_key(pipeline));
     assert_eq!(
-        report.assets, 2,
-        "the mesh and selected pipeline are counted"
+        report.assets, 3,
+        "the mesh, the selected pipeline and the plugin class's widget are counted"
     );
     let pak = pulsar_content::PakSet::open(
         report.out.join("Content"),
@@ -630,22 +631,35 @@ fn a_packaged_game_has_its_languages_and_their_fonts() {
     pulsar_content::install_content_key(key);
     std::fs::remove_dir_all(&project).unwrap();
 
-    let mut scene = None;
-    let options = LaunchOptions {
-        headless: true,
-        frames: Some(3),
-        content: Some(work.path().join("game/Content")),
-        ..LaunchOptions::default()
+    // The player picks a language, and the next run starts in it.
+    let saves = work.path().join("saves");
+    let run = |pick: Option<&str>| {
+        let mut scene = None;
+        let options = LaunchOptions {
+            headless: true,
+            frames: Some(3),
+            content: Some(work.path().join("game/Content")),
+            ..LaunchOptions::default()
+        };
+        run_with(options, |game| {
+            game.set_save_dir(&saves);
+            scene = Some(game.scene_store.clone());
+            generated_setup(game)?;
+            game.tick_once();
+            if let Some(pick) = pick {
+                pulsar_localization::of(&game.scene_store.read().world).set(pick)?;
+            }
+            Ok(())
+        })
+        .expect("headless run");
+        let scene = scene.expect("the game's world");
+        let texts = pulsar_localization::of(&scene.read().world);
+        texts
     };
-    run_with(options, |game| {
-        scene = Some(game.scene_store.clone());
-        generated_setup(game)
-    })
-    .expect("headless run");
-    let scene = scene.expect("the game's world");
-    let texts = pulsar_localization::of(&scene.read().world);
+    run(Some("ja-JP"));
+    let texts = run(None);
     assert_eq!(texts.available(), ["en", "ja"]);
-    assert_eq!(texts.set("ja-JP"), Ok("ja".to_owned()));
+    assert_eq!(texts.language().code(), "ja", "the choice was kept");
     assert_eq!(texts.language().translate("Play"), "遊ぶ");
     let fonts = texts.fonts();
     assert_eq!(fonts.len(), 1);

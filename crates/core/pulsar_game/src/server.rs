@@ -46,12 +46,13 @@ use pulsar_settings::project::multiplayer as keys;
 use pulsar_world_registry::SessionKind;
 
 use crate::game_control::LevelEvent;
+use crate::net::door::Command;
 use crate::net::setting;
 use crate::standalone::{self, HeadlessReport, LaunchOptions, HEADLESS_REPORT_PREFIX};
 use crate::tick::TickLoop;
 use pace::Pace;
 use part::Part;
-use stop::stop_signal;
+use stop::{stop_signal, stop_signal_and_lines};
 
 /// How often the server says how it is doing.
 const STATUS_EVERY: Duration = Duration::from_secs(60);
@@ -140,6 +141,9 @@ fn serve_part(
     }
 
     let mut game = begin_game(options, step, setup)?;
+    if let Some(file) = &options.refused_players {
+        game.set_refused_players(file);
+    }
     // Before anyone can join: another server may have the world.
     let known = match options.world() {
         Some(world) => {
@@ -157,9 +161,15 @@ fn serve_part(
     } else {
         serve_players(&mut game, options)?;
     }
-    let stop = stop_signal(options.stdin);
+    let (stop, lines) = stop_signal_and_lines(options.stdin);
     let turn = Turn {
-        goes_on: &mut |_, _| !stop.load(Ordering::Relaxed),
+        goes_on: &mut |game, _| {
+            for line in lines.try_iter() {
+                let said = Command::read(&line).and_then(|command| game.obey_host(command));
+                answer(&line, said);
+            }
+            !stop.load(Ordering::Relaxed)
+        },
         play,
     };
     run_level(&mut game, content, options, (step, known), turn)
@@ -203,6 +213,9 @@ fn serve_players(game: &mut TickLoop, options: &ServerOptions) -> Result<(), Str
     }
     let port = options.port.unwrap_or_else(|| setting(keys::PORT) as u16);
     let password = options.password()?;
+    if let Some(service) = options.session_service.clone() {
+        game.set_session_service(service);
+    }
     let address = game.serve(
         ([0, 0, 0, 0], port).into(),
         password.as_deref(),
@@ -218,6 +231,15 @@ fn serve_players(game: &mut TickLoop, options: &ServerOptions) -> Result<(), Str
         admitted.map_err(|error| format!("browsers cannot join: {error}"))?;
     }
     Ok(())
+}
+
+/// Tell whoever wrote `line` what came of it: in the log, which is all a server
+/// says.
+fn answer(line: &str, said: Result<String, String>) {
+    match said {
+        Ok(said) => tracing::info!("{said}"),
+        Err(error) => tracing::warn!("`{line}`: {error}"),
+    }
 }
 
 /// Load the first level, or with `known` the world that was kept, and tick

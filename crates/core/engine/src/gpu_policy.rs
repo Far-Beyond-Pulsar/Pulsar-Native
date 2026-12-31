@@ -4,6 +4,7 @@
 //! rendering performance. It probes available GPUs, prompts the user if no discrete
 //! GPU is available, and configures WGPU environment variables accordingly.
 
+use engine_state::known_issues::Advice;
 use engine_state::settings::any_backends;
 use pulsar_dialog_protocol::{
     client, ButtonKind, DialogButton, DialogRequest, DialogResponse, Severity,
@@ -21,6 +22,8 @@ struct GpuPolicyProbe {
 /// The ids of the prompt's buttons.
 const CONTINUE: &str = "continue";
 const QUIT: &str = "quit";
+const SAFE: &str = "safe";
+const INSIST: &str = "insist";
 
 /// Whether an adapter counts as a discrete GPU for the policy.
 ///
@@ -134,16 +137,54 @@ fn decide(answer: &DialogResponse) -> (bool, bool) {
     }
 }
 
+/// The question before a graphics API that is dangerous on this computer.
+/// Enter, Escape and closing the window all mean the safe one.
+fn danger_request(advice: &Advice) -> DialogRequest {
+    let (avoid, instead) = (advice.avoid.label(), advice.instead.label());
+    DialogRequest::new(
+        advice.issue.title.clone(),
+        format!(
+            "{}\n\nThe Graphics Backend setting asks for {avoid}.",
+            advice.issue.description
+        ),
+    )
+    .severity(Severity::Error)
+    .button(
+        DialogButton::new(SAFE, format!("Switch to {instead}"))
+            .kind(ButtonKind::Primary)
+            .default()
+            .cancel(),
+    )
+    .button(DialogButton::new(INSIST, format!("Risk it with {avoid}")).kind(ButtonKind::Danger))
+}
+
+/// Whether the person wants the graphics API that `advice` warns of anyway.
+/// Switching saves Automatic, so the question does not come back.
+pub fn insists(advice: &Advice, scripted: bool) -> bool {
+    if scripted {
+        return false;
+    }
+    let answer = client::show(&danger_request(advice));
+    if answer.is(SAFE) {
+        save_automatic("backend_preference");
+    }
+    answer.is(INSIST)
+}
+
 /// Persist "Automatic" as the GPU preference, so the prompt stops appearing.
 fn remember_automatic_preference() {
+    save_automatic("gpu_preference");
+}
+
+fn save_automatic(key: &str) {
     use engine_state::settings::{ConfigValue, GlobalSettings};
     match GlobalSettings::new().set_and_save(
         "renderer",
-        "gpu_preference",
+        key,
         ConfigValue::String("auto".to_owned()),
     ) {
-        Ok(()) => tracing::info!("GPU preference set to Automatic at the user's request"),
-        Err(error) => tracing::warn!(%error, "Could not save the GPU preference"),
+        Ok(()) => tracing::info!("{key} set to Automatic at the user's request"),
+        Err(error) => tracing::warn!(%error, "Could not save {key}"),
     }
 }
 
@@ -177,7 +218,9 @@ fn prompt_continue_without_discrete_gpu(adapters: &[String]) -> bool {
 ///    (the preference itself reaches the renderer through `WgpuOptions`)
 /// 3. If not found, prompts user whether to continue
 /// 4. Exits the application if user declines
-pub fn enforce_discrete_gpu_policy_or_exit() {
+///
+/// With `scripted` it does not ask and continues: nobody is there to answer.
+pub fn enforce_discrete_gpu_policy_or_exit(scripted: bool) {
     // Apple Silicon (M-series) has an integrated GPU that's plenty capable,
     // and the WGPU driver handles power management natively — skip the check.
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
@@ -219,6 +262,17 @@ pub fn enforce_discrete_gpu_policy_or_exit() {
         return;
     }
 
+    if scripted {
+        tracing::warn!("No discrete GPU detected; a scripted run continues without asking");
+        return;
+    }
+
+    if probe.adapters.is_empty() {
+        // Nothing to continue with: `build_gpui_application` says so.
+        tracing::warn!("No graphics card was found at all");
+        return;
+    }
+
     tracing::warn!("No discrete GPU detected; prompting user for continue/exit decision");
     if !prompt_continue_without_discrete_gpu(&probe.adapters) {
         tracing::error!("Startup aborted by user because no discrete GPU is available");
@@ -232,7 +286,12 @@ pub fn enforce_discrete_gpu_policy_or_exit() {
 
 #[cfg(test)]
 mod tests {
-    use super::{counts_as_discrete, decide, prompt_request, CONTINUE, QUIT};
+    use super::{
+        counts_as_discrete, danger_request, decide, insists, prompt_request, CONTINUE, INSIST,
+        QUIT, SAFE,
+    };
+    use engine_state::known_issues::{Advice, KnownIssue};
+    use engine_state::settings::BackendPreference;
     use pulsar_dialog_protocol::{DialogResponse, Outcome};
     use wgpu::DeviceType;
 
@@ -302,6 +361,32 @@ mod tests {
         let silence = DialogResponse::unavailable();
         assert_eq!(silence.outcome, Outcome::Unavailable);
         assert_eq!(decide(&silence), (true, false));
+    }
+
+    fn advice() -> Advice {
+        Advice {
+            avoid: BackendPreference::Vulkan,
+            instead: BackendPreference::Dx12,
+            issue: Box::leak(Box::new(KnownIssue {
+                title: "Vulkan can crash this computer".into(),
+                description: "Unsaved work can be lost.".into(),
+                ..KnownIssue::default()
+            })),
+        }
+    }
+
+    #[test]
+    fn the_danger_is_spelled_out_and_only_its_own_button_accepts_it() {
+        let request = danger_request(&advice());
+        assert!(request.message.contains("Unsaved work can be lost."));
+        assert_eq!(request.default_button().unwrap().id, SAFE);
+        assert_eq!(request.cancel_button().unwrap().id, SAFE);
+        assert!(request.buttons.iter().any(|button| button.id == INSIST));
+    }
+
+    #[test]
+    fn a_scripted_run_never_takes_the_dangerous_api() {
+        assert!(!insists(&advice(), true));
     }
 
     #[test]

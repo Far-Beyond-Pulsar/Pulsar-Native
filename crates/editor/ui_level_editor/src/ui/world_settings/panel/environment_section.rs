@@ -6,8 +6,10 @@
 //! components (their World Settings sections) and listed classes
 //! ([`crate::extend::EnvironmentListing`]).
 
+use engine_backend::scene::{attachments, SceneWorldExt as _};
 use gpui::prelude::*;
 use gpui::*;
+use pulsar_scenedb::World;
 use ui::{
     button::{Button, ButtonVariants as _},
     h_flex, v_flex, ActiveTheme, Disableable as _, Sizable,
@@ -269,36 +271,33 @@ impl super::WorldSettingsPanelImpl {
                 });
             }
         }
-        for listing in environment_listings() {
-            let (class_name, label) = (&listing.class_name, (listing.label)());
-            let mut found = false;
-            for object in objects::get_all_objects(&world) {
-                for (component_index, component) in
-                    components::get_components_metadata(&world, &object.id)
-                        .into_iter()
-                        .enumerate()
-                {
-                    if component.class_name == *class_name {
-                        found = true;
-                        items.push(SidebarItem {
-                            title: label.clone(),
-                            subtitle: object.name.clone(),
-                            selection: EnvironmentSelection::Component {
-                                object_id: object.id.clone(),
-                                class_name: class_name.to_string(),
-                                component_index,
-                            },
-                        });
-                    }
+        let listings = environment_listings();
+        let mut listed: Vec<Vec<SidebarItem>> = vec![Vec::new(); listings.len()];
+        // One pass over the level, however many classes are listed.
+        for (object, component_index, class_name) in level_components(&world) {
+            for (listing, items) in listings.iter().zip(&mut listed) {
+                if listing.class_name == class_name {
+                    items.push(SidebarItem {
+                        title: (listing.label)(),
+                        subtitle: name_of(&world, object),
+                        selection: EnvironmentSelection::Component {
+                            object_id: world.stable_id_of(object).unwrap_or_default().to_string(),
+                            class_name: class_name.to_string(),
+                            component_index,
+                        },
+                    });
                 }
             }
-            if !found {
+        }
+        for (listing, found) in listings.iter().zip(listed) {
+            if found.is_empty() {
                 items.push(SidebarItem {
-                    title: label.clone(),
+                    title: (listing.label)(),
                     subtitle: "Missing · add from presets and components".to_string(),
-                    selection: EnvironmentSelection::Missing(class_name.to_string()),
+                    selection: EnvironmentSelection::Missing(listing.class_name.to_string()),
                 });
             }
+            items.extend(found);
         }
         items
     }
@@ -352,7 +351,7 @@ impl super::WorldSettingsPanelImpl {
                                     // Select what now holds the class.
                                     let selected =
                                         find_component(&state.scene.world(), &class_name).map(
-                                            |(object_id, _, component_index)| {
+                                            |(object_id, component_index)| {
                                                 EnvironmentSelection::Component {
                                                     object_id,
                                                     class_name: class_name.clone(),
@@ -381,11 +380,9 @@ impl super::WorldSettingsPanelImpl {
                 {
                     return self.render_level_component_section(section, window, cx);
                 }
-                let object_name = objects::get_all_objects(&self.state.read().scene.world())
-                    .into_iter()
-                    .find(|object| object.id == object_id)
-                    .map(|object| object.name)
-                    .unwrap_or_else(|| "Environment Component".to_string());
+                let object_name =
+                    objects::get_object_name(&self.state.read().scene.world(), &object_id)
+                        .unwrap_or_else(|| "Environment Component".to_string());
                 let Some(listing) = environment_listings()
                     .into_iter()
                     .find(|listing| listing.class_name == class_name)
@@ -463,17 +460,30 @@ fn selection_key(selection: &EnvironmentSelection) -> String {
     }
 }
 
-fn find_component(
-    world: &pulsar_scenedb::World,
-    class_name: &str,
-) -> Option<(String, String, usize)> {
-    objects::get_all_objects(world)
-        .into_iter()
-        .find_map(|object| {
-            components::get_components_metadata(world, &object.id)
-                .into_iter()
-                .enumerate()
-                .find(|(_, component)| component.class_name == class_name)
-                .map(|(index, _)| (object.id, object.name, index))
+/// Every component in the level, in tree order: the object it is on, its
+/// index there and its class.
+fn level_components(world: &World) -> impl Iterator<Item = (pulsar_scenedb::Entity, usize, &str)> {
+    let objects = world.descendants_of(None).into_iter();
+    objects.flat_map(move |object| {
+        let instances = attachments::instances(world, object)
+            .into_iter()
+            .enumerate();
+        instances.filter_map(move |(index, instance)| {
+            let meta = attachments::meta(world, instance)?;
+            Some((object, index, meta.class_name.as_str()))
         })
+    })
+}
+
+fn name_of(world: &World, object: pulsar_scenedb::Entity) -> String {
+    let name = world.get::<engine_backend::scene::Name>(object);
+    name.map(|name| name.0.clone()).unwrap_or_default()
+}
+
+/// The first `class_name` component of the level: its object and its index
+/// there.
+fn find_component(world: &World, class_name: &str) -> Option<(String, usize)> {
+    let mut all = level_components(world);
+    let (object, index, _) = all.find(|(_, _, class)| *class == class_name)?;
+    Some((world.stable_id_of(object)?.to_string(), index))
 }
