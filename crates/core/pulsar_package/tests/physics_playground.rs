@@ -521,6 +521,7 @@ fn build_level() -> Value {
                 stiffness: 0.0,
                 damping: 0.0,
                 rest_length: 0.0,
+                ..Default::default()
             },
         ),
     );
@@ -563,6 +564,7 @@ fn build_level() -> Value {
                     stiffness: 0.0,
                     damping: 0.0,
                     rest_length: 0.0,
+                    ..Default::default()
                 },
             ),
     );

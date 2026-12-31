@@ -16,13 +16,14 @@
 //! ## Who draws
 //!
 //! An in-editor game draws on the engine's render thread into the editor's
-//! viewport surface, so a frame's rendering never holds up the editor's UI.
-//! A game library draws inline, in its tick, into a texture the editor copies.
+//! viewport surface. A game library draws inline, in its tick, into a texture
+//! the editor copies. Either way the game ticks on a thread of its own, so
+//! neither its simulation nor its drawing holds up the editor's UI.
 //!
 //! ## Threading contract
 //!
 //! Every `pie_*` entry point **must** be called from the *same* thread — the
-//! editor's render thread. The live game is stored in a `thread_local!`, so
+//! thread the editor gives the game. The live game is stored in a `thread_local!`, so
 //! calling from another thread simply finds no game. This mirrors how a winit
 //! app owns all GPU state on the main thread and sidesteps `Send`/`Sync` bounds
 //! on Helio's renderer.
@@ -102,12 +103,17 @@ impl PieSession {
         // keep script problems for the problems panel.
         tick_loop.events.set_tap(true, PIE_EVENT_TAP_CAPACITY);
         tick_loop.collect_script_problems(true);
+        let content = pulsar_content::current();
+        if let Some(content) = &content {
+            let shown = tick_loop.play_content.shows_loading_screen(content);
+            tick_loop.set_loading_screen(shown);
+        }
         let level = level.unwrap_or_default();
         let streams = !level.is_empty() && tick_loop.take_out_streaming_level();
         if !streams {
             tick_loop.adopt_open_level(&level);
         }
-        if let Some(content) = pulsar_content::current() {
+        if let Some(content) = content {
             // Read ahead by the host: this runs on the editor's UI thread.
             if let Some(class) = tick_loop.play_content.take_game_instance(&content) {
                 tick_loop.start_game_instance(&class);
@@ -754,7 +760,7 @@ impl EmbeddedGame {
         // 1. Game logic — the ECS/blueprint ticks that are due.
         //
         // Locking note (ABI v2): under PIE this whole call IS the
-        // guest's tick slice -- it runs on the editor's UI thread inside
+        // guest's tick slice -- it runs on the game's thread inside
         // SYM_TICK, and `TickLoop::tick_once` acquires the shared world's
         // write lock once per phase, dropping it between phases. The
         // reference guest locks through the same parking_lot instance via

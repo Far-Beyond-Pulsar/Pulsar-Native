@@ -633,15 +633,23 @@ impl SpaceSync {
             .any(|producer| producer.camera_traversal_enabled())
     }
 
+    /// Carry a camera that moves from `start` to `end` through the passages of
+    /// `space`. One in the world (0) sees the frames in it, and takes theirs too.
     pub fn traverse_camera(
         &self,
         start: glam::DVec3,
         end: glam::DVec3,
         space: u32,
     ) -> Option<(glam::DVec3, glam::DQuat, u32)> {
-        self.producers
-            .iter()
-            .find_map(|producer| producer.traverse_camera(start, end, space))
+        let last = match space {
+            0 => self.last.len() as u32,
+            space => space,
+        };
+        (space..=last).find_map(|space| {
+            self.producers
+                .iter()
+                .find_map(|producer| producer.traverse_camera(start, end, space))
+        })
     }
 
     /// The producers' scene derivations, for `RendererBuilder::with_scene_derivation`.

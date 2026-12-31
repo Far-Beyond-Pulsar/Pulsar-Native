@@ -1,4 +1,4 @@
-//! Project settings: the project, graphics, renderer device, rendering, simulation, localization, streaming, multiplayer and crash report groups.
+//! Project settings: the project, graphics, renderer device, rendering, simulation, localization, streaming, multiplayer, platform quality and crash report groups.
 //! `register_all` adds them to a `ConfigManager`.
 
 pub mod crash_reports;
@@ -6,6 +6,7 @@ pub mod general;
 pub mod graphics;
 pub mod localization;
 pub mod multiplayer;
+pub mod platform_quality;
 pub mod renderer_device;
 pub mod rendering;
 pub mod residency;
@@ -51,6 +52,7 @@ pub fn register_all(cfg: &'static ConfigManager) {
     general::register(cfg);
     graphics::register(cfg);
     rendering::register(cfg);
+    platform_quality::register(cfg);
     multiplayer::register(cfg);
     renderer_device::register(cfg);
     simulation::register(cfg);
@@ -110,6 +112,11 @@ pub const ENABLED_WHEN_PREFIX: &str = "enabled_when:";
 /// A tag on a setting few people need: a settings window keeps it apart from
 /// the page's other settings.
 pub const TAG_ADVANCED: &str = "advanced";
+
+/// A tag on a setting that is the developer's and no part of the game, such as
+/// a folder of their machine or the account they upload with: the packager
+/// leaves it out of the settings it ships.
+pub const TAG_NOT_SHIPPED: &str = "not_shipped";
 
 /// A tag on a setting whose change shows only after some seconds (the renderer
 /// is rebuilt while the old one keeps drawing).

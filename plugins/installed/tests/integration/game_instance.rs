@@ -15,7 +15,8 @@
 //!   script or physics body of an old level left behind, the new level's
 //!   gravity, the failed load leaving the level as it is, Quit.
 //! - Hydrating across ticks (`gameplay_waits_for_a_whole_level`): while a
-//!   level is partly in the world, nothing of gameplay ticks.
+//!   level is partly in the world, nothing of gameplay ticks, and the game
+//!   instance hears how much of it is loaded.
 //! - Play-in-Editor (`play_in_editor_switches_levels_and_stop_restores`): the
 //!   open level plays after the game instance, Load Level of it reads the
 //!   unsaved editor world, Quit is reported, and Stop restores the editor's
@@ -647,14 +648,18 @@ fn object_count(game: &TickLoop) -> usize {
         .count()
 }
 
-fn instance_ticks(game: &TickLoop) -> i64 {
+fn instance_count(game: &TickLoop, name: &str) -> i64 {
     let driver = game.scripts.as_ref().unwrap().lock().unwrap();
     let entity = driver.game_instance().expect("a game instance runs");
     let id = driver.instance_of(entity).expect("its script runs");
-    match driver.runtime().variable(id, "ticks") {
+    match driver.runtime().variable(id, name) {
         Some(pulsar_script_vm::Value::Int(ticks)) => *ticks,
         other => panic!("ticks is an int: {other:?}"),
     }
+}
+
+fn instance_ticks(game: &TickLoop) -> i64 {
+    instance_count(game, "ticks")
 }
 
 /// A game instance that only counts its ticks (the switching one would ask for
@@ -664,7 +669,17 @@ fn counting_graph() -> Value {
     g.event("tick", "on_tick", &[("delta_time", "f64")]);
     g.increment("counted", "ticks");
     g.then("tick", "Body", "counted");
-    g.blueprint(&[("ticks", "i64", "0")], &["pulsar.GameInstance"])
+    g.event(
+        "progress",
+        "event::on::Main.on_loading_progress",
+        &[("level", "String"), ("progress", "f32")],
+    );
+    g.increment("heard", "heard");
+    g.then("progress", "Body", "heard");
+    g.blueprint(
+        &[("ticks", "i64", "0"), ("heard", "i64", "0")],
+        &["pulsar.GameInstance"],
+    )
 }
 
 /// A host that is not blocking (the windowed game, Play-in-Editor): the level
@@ -708,6 +723,8 @@ fn gameplay_waits_for_a_whole_level() {
     let started = std::time::Instant::now();
     let (mut partial_ticks, mut preparing_ticks) = (0, 0);
     let mut last = instance_ticks(&game);
+    let heard = |game: &TickLoop| instance_count(game, "heard");
+    let before = heard(&game);
     while game.level_load_pending() {
         assert!(started.elapsed().as_secs() < 60, "the level never loaded");
         game.tick_once();
@@ -727,6 +744,9 @@ fn gameplay_waits_for_a_whole_level() {
         "hydration spanned ticks: {partial_ticks}"
     );
     assert!(preparing_ticks > 0, "the game ran while the file was read");
+    // Its start, a part of it and its end at least.
+    assert_eq!(before, 0);
+    assert!(heard(&game) > 2, "{} calls", heard(&game));
     assert_eq!(game.current_level(), Some("scene/big.level"));
     assert_eq!(object_count(&game), OBJECTS + 1);
     game.tick_once();

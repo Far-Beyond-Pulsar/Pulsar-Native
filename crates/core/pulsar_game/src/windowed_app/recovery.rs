@@ -164,6 +164,7 @@ impl GameWindow {
             queue,
             renderer,
             scene_target,
+            output,
             runtime,
             mut freecam,
             editor_mode,
@@ -174,7 +175,7 @@ impl GameWindow {
         // The surface after the renderer: textures and command buffers of the
         // frame that was lost can still hold its image.
         let panics = [
-            let_go(|| drop((runtime, scene_target))),
+            let_go(|| drop((runtime, output, scene_target))),
             let_go(|| drop(renderer)),
             let_go(|| drop(queue)),
             let_go(|| drop(surface)),

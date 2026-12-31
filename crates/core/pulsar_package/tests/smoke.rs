@@ -403,7 +403,8 @@ fn packaged_game_runs_from_a_clean_directory() {
     assert!(report.warnings.is_empty(), "{:#?}", report.warnings);
     assert_eq!(report.levels, ["scenes/main.level"]);
     assert_eq!(report.startup_level.as_deref(), Some("scenes/main.level"));
-    assert_eq!(report.assets, 1);
+    // The mesh the level names, and the widget an installed plugin's class shows.
+    assert_eq!(report.assets, 2);
     assert!(report.files.contains_key("assets/meshes/glass_red.mesh"));
     assert!(report
         .files
@@ -553,8 +554,8 @@ fn selected_plugin_render_pipeline_is_cooked_as_a_referenced_asset() {
     let pipeline = "plugins/Default Pipelines/default/Deferred.rendergraph";
     assert!(report.files.contains_key(pipeline));
     assert_eq!(
-        report.assets, 2,
-        "the mesh and selected pipeline are counted"
+        report.assets, 3,
+        "the mesh, the selected pipeline and the plugin class's widget are counted"
     );
     let pak = pulsar_content::PakSet::open(
         report.out.join("Content"),

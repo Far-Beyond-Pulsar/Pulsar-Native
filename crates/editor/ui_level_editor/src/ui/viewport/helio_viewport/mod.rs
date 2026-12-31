@@ -150,10 +150,10 @@ impl HelioViewport {
             .lock()
             .ok()
             .and_then(|engine| engine.editor_mailbox())
-            .map(|mailbox| mailbox.build_monitor());
-        if let Some(monitor) = &build_monitor {
-            monitor.set_presented_by_host(true);
-        }
+            .map(|mailbox| {
+                mailbox.show_builds_in_ui();
+                mailbox.build_monitor()
+            });
         // The camera input is sampled as late as possible: right before the
         // frame reads it.
         runtime.set_before_frame(Box::new(crate::ui::viewport::input_latch::latch_now));

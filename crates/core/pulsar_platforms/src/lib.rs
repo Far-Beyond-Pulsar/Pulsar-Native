@@ -24,8 +24,9 @@
 //! This crate owns that contract, what is shared by every implementation (the
 //! device model and the editor's device list, the standard library target check, bounded
 //! tool runs), and the calls the editor makes across all registered
-//! platforms ([`preflight`], [`scan`]). A target no plugin handles builds with
-//! plain Cargo and is not checked.
+//! platforms ([`missing_requirements`], [`scan`]). A target no plugin handles
+//! builds with plain Cargo. What every build needs, whatever it targets, is the
+//! language's toolchain ([`ToolchainCheck`]).
 
 mod device_use;
 pub mod entry;
@@ -34,17 +35,20 @@ mod host_program;
 mod install;
 mod local;
 mod model;
+pub mod notices;
 mod publish;
 mod registry;
 mod requirement;
 mod run;
+mod shipped;
 mod support;
 pub mod tool;
+mod toolchain;
 
 pub use device_use::{DeviceUse, DeviceUseRegistration, device_uses};
 pub use engine_state::build_config::{BuildProfile, PlatformFamily, TargetPlatform};
 pub use host_program::{configured_rustc_wrapper, host_program};
-pub use install::Install;
+pub use install::{Install, downloaded_program};
 pub use local::{LIBRARY_PATH, build_library_path, ship_here};
 pub use model::{Blocker, ConnectedDevice, DeviceKind, Readiness, THIS_DEVICE_ID};
 pub use publish::{
@@ -57,8 +61,10 @@ pub use run::{
     GameFailure, GameMetrics, GameOutput, GameSample, LaunchRequest, LineLevel, RunningGame,
     SAMPLE_EVERY, Tail, follow,
 };
+pub use shipped::{ShippedFilesRegistration, shipped_files};
 pub use support::{
     BuildSettings, GameLibrary, GamePackage, PackageRequest, Packaging, PlatformSupport,
-    Preparation, Scan, ShipOutcome, Shipment, Shipping, TargetContext, build_settings, preflight,
-    scan, support_for,
+    Preparation, Scan, ShipOutcome, Shipment, Shipping, TargetContext, build_settings, scan,
+    support_for,
 };
+pub use toolchain::{ToolchainCheck, missing_requirements, missing_text};

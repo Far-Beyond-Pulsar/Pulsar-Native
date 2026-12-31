@@ -15,8 +15,8 @@ use super::missed::{hash_of, Named};
 use super::store::{CellStore, Extent};
 use super::ALWAYS_LOADED_PROP;
 use super::{
-    Box3, Reach, SolidClassRegistration, StreamingClassRegistration, StreamingRole,
-    StreamingRoleRegistration,
+    Box3, HowFar, Reach, SolidClassRegistration, SolidReach, StreamingClassRegistration,
+    StreamingRole, StreamingRoleRegistration,
 };
 use crate::scene::hierarchy_transform::{file_has_world_space_transforms, to_matrix};
 use crate::scene::runtime_level::{
@@ -272,8 +272,8 @@ pub(super) enum Declared {
     Scenery(Reach),
     /// In metres.
     Metres(Reach),
-    /// In metres, and solid to bodies.
-    Solid(Reach),
+    /// Solid to bodies.
+    Solid(SolidReach),
     /// Not at all, but this.
     Role(StreamingRole),
 }
@@ -358,8 +358,11 @@ struct Own {
     reach: f32,
     /// How far it matters without being seen, in metres.
     metres: f32,
-    /// How far what is solid of it goes, in metres.
+    /// How far what is solid of it goes, in metres and in its own units.
     solid: Option<f32>,
+    solid_scaled: Option<f32>,
+    /// All that it and those under it show is solid.
+    is_shown_solid: bool,
     /// Why it does not stream.
     reason: Option<KeptReason>,
 }
@@ -372,9 +375,12 @@ impl Own {
             .map(|axis| axis.truncate().length())
             .into_iter()
             .fold(0.0, f64::max);
-        let solid = self.solid.map_or(Box3::EMPTY, |reach| {
-            Box3::sphere(at, f64::from(reach.max(0.0)))
-        });
+        let around = |reach: Option<f32>, scale: f64| {
+            reach.map_or(Box3::EMPTY, |reach| {
+                Box3::sphere(at, f64::from(reach.max(0.0)) * scale)
+            })
+        };
+        let solid = around(self.solid, 1.0).with(around(self.solid_scaled, scale));
         let reach = f64::from(self.reach) * scale;
         let bounds = Box3::sphere(at, reach).with(solid);
         (bounds, solid)
@@ -393,26 +399,25 @@ pub(super) fn decoded(record: &ComponentRecord) -> Option<Box<dyn Any + Send + S
 }
 
 /// How far `value`, of a class that `declared` this, matters.
-fn reach_of(value: &dyn Any, declared: Declared) -> Option<f32> {
-    let (Declared::Scaled(reach)
-    | Declared::Scenery(reach)
-    | Declared::Metres(reach)
-    | Declared::Solid(reach)) = declared
-    else {
-        return None;
-    };
-    reach(value).filter(|reach| reach.is_finite())
+pub(super) fn reach_of(value: &dyn Any, declared: Declared) -> Option<HowFar> {
+    match declared {
+        Declared::Scaled(reach) | Declared::Scenery(reach) => reach(value).map(HowFar::Scaled),
+        Declared::Metres(reach) => reach(value).map(HowFar::Metres),
+        Declared::Solid(reach) => reach(value),
+        Declared::Role(_) => None,
+    }
+    .filter(HowFar::is_known)
 }
 
 /// How far the component of `record` goes. It decodes it, and may read files.
-pub(super) fn measure(record: &ComponentRecord, declared: Declared) -> Option<f32> {
+pub(super) fn measure(record: &ComponentRecord, declared: Declared) -> Option<HowFar> {
     reach_of(decoded(record)?.as_ref(), declared)
 }
 
 /// Says how far a component goes: the object, the place of the component among
 /// those of the object, its record and what its class declared.
 pub(super) type Measure<'a> =
-    &'a mut dyn FnMut((usize, usize), &ComponentRecord, Declared) -> Option<f32>;
+    &'a mut dyn FnMut((usize, usize), &ComponentRecord, Declared) -> Option<HowFar>;
 
 fn own(
     index: usize,
@@ -437,6 +442,8 @@ fn own(
         reach: 0.0,
         metres: 0.0,
         solid: None,
+        solid_scaled: None,
+        is_shown_solid: false,
         reason,
     };
     for (place, record) in records.iter().enumerate() {
@@ -457,20 +464,20 @@ fn own(
         }
         own.scenery &= matches!(declared, Some(Declared::Scenery(_)));
         let reach = declared.and_then(|declared| measure((index, place), record, declared));
-        match (reach, declared) {
-            (Some(reach), Some(Declared::Scaled(_) | Declared::Scenery(_))) => {
-                own.has_extent = true;
-                own.reach = own.reach.max(reach);
+        // What it shows says how far that is.
+        own.has_extent |= reach.is_some_and(|reach| reach != HowFar::Shown);
+        let is_solid = matches!(declared, Some(Declared::Solid(_)));
+        match reach {
+            Some(HowFar::Scaled(reach)) if is_solid => {
+                own.solid_scaled = Some(own.solid_scaled.unwrap_or(0.0).max(reach));
             }
-            (Some(reach), Some(Declared::Metres(_))) => {
-                own.has_extent = true;
-                own.metres = own.metres.max(reach);
-            }
-            (Some(reach), Some(Declared::Solid(_))) => {
-                own.has_extent = true;
+            Some(HowFar::Metres(reach)) if is_solid => {
                 own.solid = Some(own.solid.unwrap_or(0.0).max(reach));
             }
-            _ => {
+            Some(HowFar::Shown) => own.is_shown_solid = true,
+            Some(HowFar::Scaled(reach)) => own.reach = own.reach.max(reach),
+            Some(HowFar::Metres(reach)) => own.metres = own.metres.max(reach),
+            None => {
                 own.streams = false;
                 let class = record.class_name.clone();
                 own.reason = Some(if declared.is_some() {
@@ -526,6 +533,7 @@ impl Tree {
         // The number of the space an object is.
         let mut frame_at: Vec<Option<usize>> = Vec::with_capacity(objects.len());
         let mut subtree = Vec::with_capacity(objects.len());
+        let mut is_shown_solid = Vec::with_capacity(objects.len());
         let mut kept_by = BTreeMap::new();
         let mut reasons = Vec::with_capacity(objects.len());
         let mut always: Vec<bool> = Vec::with_capacity(objects.len());
@@ -613,6 +621,7 @@ impl Tree {
             };
             let (bounds, solid) = own.boxes(&matrix);
             reasons.push(own.reason);
+            is_shown_solid.push(own.is_shown_solid);
             subtree.push(Subtree {
                 streams: own.streams,
                 has_components: own.has_components,
@@ -639,6 +648,10 @@ impl Tree {
         let mut named: Vec<_> = named.found.into_iter().filter(is_there).collect();
         named.sort_unstable();
         for index in (0..objects.len()).rev() {
+            // All that is under it is in its bounds by now.
+            if is_shown_solid[index] {
+                subtree[index].solid = subtree[index].solid.with(subtree[index].bounds);
+            }
             if let Some(parent) = parent[index] {
                 let below = subtree[index];
                 let other = in_layer[index] != in_layer[parent];
@@ -767,7 +780,7 @@ pub(super) type Place = (i32, [i64; 3]);
 
 /// Put each of `read` with the record of its component: the object in `file`, the
 /// place among its components, and how far that was measured to go.
-fn note_reaches(file: &mut SceneFile, read: Vec<((usize, usize), f32)>) {
+fn note_reaches(file: &mut SceneFile, read: Vec<((usize, usize), HowFar)>) {
     let Some(components) = file.components.as_object_mut() else {
         return;
     };
@@ -782,7 +795,7 @@ fn note_reaches(file: &mut SceneFile, read: Vec<((usize, usize), f32)>) {
         let records = entries.as_array_mut().into_iter().flatten();
         let mut records = records.filter(|entry| entry["class_name"].is_string());
         if let Some(record) = records.nth(place) {
-            record[REACH_KEY] = reach.into();
+            record[REACH_KEY] = serde_json::json!(reach);
         }
     }
 }

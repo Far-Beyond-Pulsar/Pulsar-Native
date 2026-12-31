@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use engine_backend::scene::frames::{keep_frames, KeptFrames, RigidFrame};
 use engine_backend::scene::level_streaming::layers::{LayerSetting, LayersShared};
 use engine_backend::scene::level_streaming::ChangedPart;
 use engine_backend::scene::{
@@ -48,6 +49,8 @@ pub(crate) struct Capture {
     pub layers: BTreeMap<String, LayerSetting>,
     /// See [`super::format::SaveData::layers_shared`].
     pub layers_shared: LayersShared,
+    /// See [`super::format::SaveData::frames`].
+    pub frames: Option<KeptFrames>,
     /// The levels shown inside this one.
     pub sublevels: Shown,
     /// The players on other machines, by who they are.
@@ -60,6 +63,12 @@ pub(crate) struct Capture {
     pub spawn_serial: u64,
     /// The checkpoint and the match ([`super::format::SaveData::rules`]).
     pub rules: Option<RulesState>,
+}
+
+/// The frames of `world` for a save; `None` when it has none.
+pub(crate) fn frames_of(world: &World) -> Option<KeptFrames> {
+    let has_frames = world.query::<&RigidFrame>().next().is_some();
+    has_frames.then(|| keep_frames(world))
 }
 
 impl Capture {
@@ -76,6 +85,16 @@ pub(crate) struct Referred {
     pub id: String,
     /// The save holds it, or it is the session's own (the game instance).
     pub kept: bool,
+    /// The entity is this component instance of the object `id`.
+    pub part: Option<ReferredPart>,
+}
+
+/// Which component instance of an object, as a load can find it again.
+pub(crate) struct ReferredPart {
+    /// The class-prefab slot it was placed from.
+    pub slot: Option<String>,
+    /// How many instances of its class come before it on the object.
+    pub nth: usize,
 }
 
 #[derive(Default)]

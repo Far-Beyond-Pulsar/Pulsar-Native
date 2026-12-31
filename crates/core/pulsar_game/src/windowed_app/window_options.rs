@@ -15,14 +15,19 @@ use super::{cap_interval, GameWindow, PulsarApp, BACKGROUND_FRAME};
 use crate::game_control::{Display, WindowMode, WindowRequest, WindowState};
 
 impl PulsarApp {
-    /// The game's vsync choice for every window, and the first one's place,
-    /// size and display.
+    /// The game's vsync and HDR choices for every window, and the first one's
+    /// place, size and display.
     pub(super) fn follow_window_options(&mut self, event_loop: &ActiveEventLoop) {
-        if let Some(on) = self.control.vsync() {
-            let work = GpuWork::new(self.gpu.loss(), &self.scene_store);
-            for window in self.windows.values_mut() {
-                work.run(|| window.follow_vsync(on));
-            }
+        let vsync = self.control.vsync();
+        let hdr = self.control.hdr().unwrap_or(self.project_hdr);
+        let work = GpuWork::new(self.gpu.loss(), &self.scene_store);
+        for window in self.windows.values_mut() {
+            work.run(|| {
+                if let Some(on) = vsync {
+                    window.follow_vsync(on);
+                }
+                window.follow_display(self.gpu.adapter(), hdr);
+            });
         }
         let Some(window) = self.primary() else {
             return;
@@ -81,6 +86,8 @@ impl GameWindow {
                     | wgpu::PresentMode::FifoRelaxed
                     | wgpu::PresentMode::AutoVsync
             ),
+            hdr: self.output.is_hdr(),
+            hdr_available: self.output.is_available(),
         }
     }
 
