@@ -2088,19 +2088,22 @@ fn an_idle_scene_encodes_nothing_and_an_edit_wakes_it() {
     );
 }
 
-/// Pixels of `frame` a quarter to three quarters of the way from the backdrop
-/// to the brightest pixel: what smoothing leaves along an edge.
+/// Pixels of `frame` whose brightness lies well between those of the pixels
+/// left and right of them: what smoothing leaves along an edge. A shaded face
+/// has none, however bright it is.
 fn edge_pixels(frame: &[u8]) -> usize {
-    let bright = |p: &[u8]| p[..3].iter().map(|&c| u32::from(c)).sum::<u32>();
-    let backdrop = bright(&frame[..4]);
-    let most = frame.chunks_exact(4).map(bright).max().unwrap();
-    let range = most.saturating_sub(backdrop);
-    assert!(range > 200, "nothing bright was drawn: {range}");
-    frame
+    let bright: Vec<u32> = frame
         .chunks_exact(4)
-        .filter(|p| {
-            let above = bright(p).saturating_sub(backdrop) * 4;
-            above > range && above < range * 3
+        .map(|p| p[..3].iter().map(|&c| u32::from(c)).sum())
+        .collect();
+    let range = bright.iter().max().unwrap() - bright.iter().min().unwrap();
+    assert!(range > 200, "nothing bright was drawn: {range}");
+    bright
+        .chunks_exact(SIZE as usize)
+        .flat_map(|row| row.windows(3))
+        .filter(|w| {
+            let (least, most) = (w[0].min(w[2]), w[0].max(w[2]));
+            w[1] > least + range / 8 && w[1] + range / 8 < most
         })
         .count()
 }
@@ -2125,6 +2128,7 @@ fn a_captures_warm_up_frames_smooth_its_edges() {
     let mut renderer = harness.renderer(&state);
     harness.still_frames(&mut renderer, 0);
     renderer.set_camera_jitter_override(None);
+    let viewport = edge_pixels(&harness.frames_at_least(&mut renderer, || {}, 90).color);
 
     let view = harness.texture.create_view(&Default::default());
     let crop = engine_backend::subsystems::render::FrameCrop {
@@ -2154,10 +2158,14 @@ fn a_captures_warm_up_frames_smooth_its_edges() {
     };
     let first = capture(1);
     let settled = capture(90);
-    println!("edge pixels: {first} in a capture's first frame, {settled} once it has settled");
+    println!("edge pixels: {viewport} in the viewport, {first} in a capture's first frame, {settled} once it has settled");
     assert!(
-        settled > first * 2,
-        "a capture's edges are as jagged after its warm-up: {first}, then {settled}"
+        viewport * 4 > first * 5,
+        "the viewport's edges are smoother than one frame's: {viewport}, {first}"
+    );
+    assert!(
+        settled * 2 > first + viewport,
+        "a capture's edges stay nearer to one frame's than to the viewport's: {first}, {settled}, {viewport}"
     );
 }
 
