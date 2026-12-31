@@ -245,6 +245,7 @@ impl QueueInner {
         });
         let snapshot = TaskSnapshot {
             id,
+            parent: crate::context::current().map(|context| context.id()),
             title: description.title.clone(),
             category: description.category.clone(),
             duration: description.duration,

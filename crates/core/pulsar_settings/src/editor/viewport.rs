@@ -30,6 +30,42 @@ pub fn register(cfg: &'static ConfigManager) {
                 })),
         )
         .setting(
+            "camera_look_sensitivity",
+            SchemaEntry::new("How far the view turns as you move the mouse with the right button held: 1 is the usual amount", 1.0_f64)
+                .label("Look Sensitivity")
+                .page("Viewport")
+                .field_type(FieldType::NumberInput {
+                    min: Some(0.1),
+                    max: Some(5.0),
+                    step: Some(0.1),
+                })
+                .validator(Validator::float_range(0.1, 5.0)),
+        )
+        .setting(
+            "camera_near_clip",
+            SchemaEntry::new("The nearest distance the free camera draws, in metres. Raise it if far surfaces flicker", 0.1_f64)
+                .label("Near Clip")
+                .page("Viewport")
+                .field_type(FieldType::NumberInput {
+                    min: Some(0.01),
+                    max: Some(100.0),
+                    step: Some(0.1),
+                })
+                .validator(Validator::float_range(0.01, 100.0)),
+        )
+        .setting(
+            "camera_far_clip",
+            SchemaEntry::new("The farthest distance the free camera draws, in metres", 10000.0_f64)
+                .label("Far Clip")
+                .page("Viewport")
+                .field_type(FieldType::NumberInput {
+                    min: Some(100.0),
+                    max: Some(1000000.0),
+                    step: Some(100.0),
+                })
+                .validator(Validator::float_range(100.0, 1000000.0)),
+        )
+        .setting(
             "gizmo_space",
             SchemaEntry::new(
                 "The axes the move and rotate handles follow: the selected object's, the world's or its parent's (X in the level editor)",
