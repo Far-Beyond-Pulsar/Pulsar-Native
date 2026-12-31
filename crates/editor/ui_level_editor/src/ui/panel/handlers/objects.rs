@@ -59,10 +59,7 @@ impl LevelEditorPanel {
         // Asked before the state is locked: it reads the scene.
         let view_point = match action.world_position {
             Some(_) => None,
-            None => self
-                .gpu_engine
-                .lock()
-                .ok()
+            None => crate::ui::viewport::renderer_lock::lock_for_ui(&self.gpu_engine)
                 .and_then(|gpu| gpu.editor_view_point()),
         };
         let mut state = self.shared_state.write();

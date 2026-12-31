@@ -4,6 +4,7 @@
 pub(crate) mod actions;
 mod environment_config_window;
 pub(crate) use ui_common::frame_pump;
+pub(crate) mod class_conflict_findings;
 pub(crate) mod hierarchy;
 mod high_res_screenshot_window;
 mod level_file_findings;

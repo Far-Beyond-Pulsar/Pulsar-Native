@@ -1148,6 +1148,7 @@ dependencies = [
  "tempfile",
  "ui",
  "ui_shell",
+ "ui_types_common",
  "wgpu",
 ]
 
@@ -4928,6 +4929,7 @@ dependencies = [
 name = "foliage_plugin"
 version = "0.1.1"
 dependencies = [
+ "asset_preparation",
  "bytemuck",
  "engine_backend",
  "engine_state",
@@ -23253,8 +23255,10 @@ dependencies = [
  "profiling_api",
  "pulsar_air",
  "pulsar_class",
+ "pulsar_findings",
  "pulsar_gravity",
  "pulsar_liquids",
+ "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
