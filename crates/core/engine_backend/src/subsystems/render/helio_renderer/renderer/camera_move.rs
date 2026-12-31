@@ -1,5 +1,6 @@
 //! Flying the editor camera from the captured input.
 
+use super::super::core::DEFAULT_LOOK_SENSITIVITY;
 use super::*;
 
 impl HelioRenderer {
@@ -85,9 +86,15 @@ impl HelioRenderer {
     /// Look and fly the camera from the input; the pan is returned, not applied.
     pub(super) fn fly_camera(&mut self, input: &CameraInput, dt: f32) -> FlyMove {
         const LOOK: f32 = 0.0025;
+        // A host that never set a sensitivity gets the usual one.
+        let look = if input.look_sensitivity > 0.0 {
+            LOOK * input.look_sensitivity / DEFAULT_LOOK_SENSITIVITY
+        } else {
+            LOOK
+        };
 
         self.cam
-            .look(input.mouse_delta_x * LOOK, -input.mouse_delta_y * LOOK);
+            .look(input.mouse_delta_x * look, -input.mouse_delta_y * look);
 
         // Flight stays level near the ground and goes where the eye looks high
         // over it. While traversing, aim W/S through the aperture even when it

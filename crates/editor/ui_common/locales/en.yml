@@ -49,7 +49,6 @@ Window.Title.Documentation: "Documentation"
 
 # Menus
 Menu.App.AboutApp: About Pulsar Engine
-Menu.App.CheckUpdates: Check for Updates
 Menu.App.Preferences: Editor Settings
 Menu.App.Settings: Project Settings
 Menu.App.Hide: Hide Pulsar
@@ -58,13 +57,8 @@ Menu.App.ShowAll: Show All
 Menu.App.QuitApp: Quit Pulsar
 
 Menu.File: File
-Menu.File.NewProject: New Project
 Menu.File.OpenFolder: Open Folder
-Menu.File.OpenRecent: Open Recent
 Menu.File.RecentProjects: Recent Projects
-Menu.File.ClearRecent: Clear Recent
-Menu.File.SaveAll: Save All
-Menu.File.CloseFolder: Close Folder
 
 Menu.View: View
 Menu.View.FileExplorer: File Explorer
@@ -99,7 +93,6 @@ Menu.Tools.TypeDebugger: Type Debugger
 Menu.Tools.Multiplayer: Multiplayer
 
 Menu.Window: Window
-Menu.Window.NewWindow: New Window
 Menu.Window.CloseWindow: Close Window
 Menu.Window.Minimize: Minimize
 Menu.Window.Zoom: Zoom

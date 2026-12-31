@@ -105,7 +105,7 @@ impl StoreBackend {
     }
 
     fn synced(&self, phase: SessionPhase) -> bool {
-        phase == SessionPhase::Ready && self.store.may_edit()
+        phase == SessionPhase::Ready && self.store.is_synced()
     }
 }
 

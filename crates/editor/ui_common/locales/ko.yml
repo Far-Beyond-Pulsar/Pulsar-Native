@@ -49,7 +49,6 @@ Window.Title.Documentation: "문서"
 
 # Menus
 Menu.App.AboutApp: Pulsar 엔진 정보
-Menu.App.CheckUpdates: 업데이트 확인
 Menu.App.Preferences: 기본 설정
 Menu.App.Settings: 설정
 Menu.App.Hide: Pulsar 숨기기
@@ -58,13 +57,8 @@ Menu.App.ShowAll: 모두 표시
 Menu.App.QuitApp: Pulsar 종료
 
 Menu.File: 파일
-Menu.File.NewProject: 새 프로젝트
 Menu.File.OpenFolder: 폴더 열기
-Menu.File.OpenRecent: 최근 항목 열기
 Menu.File.RecentProjects: 최근 프로젝트
-Menu.File.ClearRecent: 최근 항목 지우기
-Menu.File.SaveAll: 모두 저장
-Menu.File.CloseFolder: 폴더 닫기
 
 Menu.View: 보기
 Menu.View.FileExplorer: 파일 탐색기
@@ -95,7 +89,6 @@ Menu.Tools.TypeDebugger: 타입 디버거
 Menu.Tools.Multiplayer: 멀티플레이어
 
 Menu.Window: 창
-Menu.Window.NewWindow: 새 창
 Menu.Window.CloseWindow: 창 닫기
 Menu.Window.Minimize: 최소화
 Menu.Window.Zoom: 확대

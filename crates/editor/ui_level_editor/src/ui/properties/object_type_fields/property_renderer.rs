@@ -132,23 +132,49 @@ pub(super) fn card_note(class_name: &str, warning: Option<String>) -> Option<Str
     }
 }
 
-/// What the class's plugin says about the value of the live component
-/// instance, if anything.
+/// What is likely wrong with a value of `class_name`: what its plugin says, and
+/// the numbers that are outside their limits.
+pub(super) fn warning_about(
+    class_name: &str,
+    value: &dyn pulsar_reflection::EngineClass,
+) -> Option<String> {
+    let of_plugin = pulsar_world_registry::component_warning_check(class_name)
+        .and_then(|check| check(value.as_any()));
+    let outside = pulsar_world_registry::property_limits::outside(class_name, value);
+    let outside = outside.iter().map(|outside| format!("{outside}."));
+    let all: Vec<String> = of_plugin.into_iter().chain(outside).collect();
+    (!all.is_empty()).then(|| all.join(" "))
+}
+
+/// [`warning_about`] the live component instance.
 fn value_warning(
     world: &World,
     object_id: &crate::scene_edit::ObjectId,
     class_name: &str,
     index: usize,
 ) -> Option<String> {
-    let check = pulsar_world_registry::component_warning_check(class_name)?;
-    crate::scene_edit::components::with_world_component(
+    let of_value = crate::scene_edit::components::with_world_component(
         world,
         object_id,
         class_name,
         index,
-        |instance| check(instance.as_any()),
+        |instance| warning_about(class_name, instance),
     )
-    .flatten()
+    .flatten();
+    with_link_problems(of_value, world, object_id, class_name, index)
+}
+
+/// `warning` with what the component refers to and does not have.
+pub(super) fn with_link_problems(
+    warning: Option<String>,
+    world: &World,
+    object_id: &str,
+    class_name: &str,
+    index: usize,
+) -> Option<String> {
+    let links = crate::scene_edit::components::link_problems(world, object_id, class_name, index);
+    let all: Vec<String> = warning.into_iter().chain(links).collect();
+    (!all.is_empty()).then(|| all.join(" "))
 }
 
 /// What the revert button of a value that a class gives says.
@@ -435,12 +461,30 @@ impl ObjectTypeFieldsSection {
             let oid = object_id.clone();
             let cls = class_name.clone();
             let pn = prop.name.to_string();
+            let display_name = prop.display_name.to_string();
             Arc::new(
-                move |new_val: Box<dyn Any + Send>, _window: &mut Window, _cx: &mut App| {
+                move |new_val: Box<dyn Any + Send>, window: &mut Window, _cx: &mut App| {
                     let mut state = state_arc.write();
                     // A selection that shares one archetype is edited as one:
                     // component `idx` is the same kind on every object.
                     let command = match crate::ui::selection::mass_edit(&state, &oid) {
+                        crate::ui::selection::MassEdit::All(peers) if state.batch_preview.on => {
+                            let targets = std::iter::once(oid.clone())
+                                .chain(peers)
+                                .map(|id| (id, idx))
+                                .collect();
+                            let edit = crate::state::batch_preview::HeldEdit {
+                                targets,
+                                class_name: cls.clone(),
+                                prop_name: pn.clone(),
+                                display_name: display_name.clone(),
+                                value: Arc::new(parking_lot::Mutex::new(new_val)),
+                            };
+                            let selection = state.scene.selected_objects();
+                            state.batch_preview.hold(selection, edit);
+                            window.refresh();
+                            return;
+                        }
                         crate::ui::selection::MassEdit::All(peers) => {
                             SceneCommand::SetComponentPropertyOnMany {
                                 targets: std::iter::once(oid.clone())
@@ -475,8 +519,36 @@ impl ObjectTypeFieldsSection {
             properties: Arc::clone(&properties),
             values: Rc::clone(&values),
         };
+        // A held edit shows in its field, as the value the field would have.
+        let held = {
+            let state = self.state_arc.read();
+            let selection = state.scene.selected_objects();
+            state
+                .batch_preview
+                .held(&selection)
+                .iter()
+                .find(|edit| {
+                    edit.class_name == class_name
+                        && edit.prop_name == prop.name
+                        && edit.targets.contains(&(object_id.clone(), idx))
+                })
+                .map(|edit| Arc::clone(&edit.value))
+        };
+        let held_key = (card_key.clone(), prop_ix);
+        if held.is_some() {
+            self.showing_held.insert(held_key);
+        } else if self.showing_held.remove(&held_key) {
+            // Applied or discarded: the editor has to read the value again.
+            self.property_state.mark_stale(&editor_key);
+        }
+        let held = held.as_ref().map(|value| value.lock());
+        let shown: &dyn Any = match &held {
+            Some(value) => value.as_ref(),
+            None => value.as_ref(),
+        };
+
         let row = card.show(|| {
-            ui_common::render_property_row_runtime(
+            ui_common::render_limited_property_row(
                 &mut self.property_state,
                 "level",
                 // Per-INSTANCE editor identity: two cards of
@@ -486,13 +558,46 @@ impl ObjectTypeFieldsSection {
                 &prop.display_name,
                 prop.name,
                 prop.type_info,
-                value.as_ref(),
+                prop.limits,
+                shown,
                 write_back,
                 window,
                 cx,
             )
         });
+        let waits = held.is_some();
+        drop(held);
 
+        let differs = !waits
+            && self.mixed.differs(
+                &self.state_arc.read(),
+                &object_id,
+                (&class_name, idx),
+                (prop_ix, prop),
+                value.as_ref(),
+            );
+        let row = if differs || waits {
+            let (tag, color) = if waits {
+                (
+                    t!("LevelEditor.Properties.Held").to_string(),
+                    cx.theme().warning,
+                )
+            } else {
+                (
+                    t!("LevelEditor.Properties.Mixed").to_string(),
+                    cx.theme().muted_foreground,
+                )
+            };
+            h_flex()
+                .w_full()
+                .items_start()
+                .gap_1()
+                .child(div().flex_1().min_w_0().child(row))
+                .child(div().flex_shrink_0().text_xs().text_color(color).child(tag))
+                .into_any_element()
+        } else {
+            row
+        };
         let Some(default) = defaults.values.get(prop_ix).and_then(Option::as_ref) else {
             return row;
         };
@@ -514,6 +619,8 @@ impl ObjectTypeFieldsSection {
             let prop_name = prop.name.to_string();
             Arc::new(move |_window: &mut Window, _cx: &mut App| {
                 let mut state = state_arc.write();
+                // A revert is applied at once, so nothing waits for this property.
+                state.batch_preview.forget(&class_name, &prop_name);
                 // As an edit does: on every object of a selection that shares
                 // one archetype, each to its own default.
                 let targets = match crate::ui::selection::mass_edit(&state, &object_id) {
@@ -625,13 +732,15 @@ impl ObjectTypeFieldsSection {
             );
         }
 
+        rows.extend(self.render_conflicts(&view.conflicts, cx));
+
         for var in &view.variables {
             let ClassVariableView {
                 name,
                 kind,
                 value,
+                default,
                 overridden,
-                ..
             } = var;
             // The reflected type and a typed value for the row's editor.
             let typed: Option<(&'static pulsar_reflection::RuntimeTypeInfo, Box<dyn Any>)> =
@@ -753,6 +862,19 @@ impl ObjectTypeFieldsSection {
             let apply = (*overridden && !matches!(kind, VariableKind::Other(_)))
                 .then(|| pulsar_class::ApplySelection::Variable(name.clone()));
             rows.push(self.with_apply(row, format!("apply-class-var-{name}"), apply, cx));
+            if *overridden && !matches!(kind, VariableKind::Other(_)) {
+                let class_value = compact_json(default);
+                rows.push(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(
+                            t!("LevelEditor.ClassOverride.ClassValue", value = class_value)
+                                .to_string(),
+                        )
+                        .into_any_element(),
+                );
+            }
         }
 
         if view.variables.is_empty() && view.resolved {
@@ -974,6 +1096,24 @@ impl ObjectTypeFieldsSection {
                     .child(div().text_xs().text_color(muted).child(prop.path.clone()))
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_right()
+                            .text_color(muted)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(
+                                t!(
+                                    "LevelEditor.ClassOverride.ClassValue",
+                                    value = compact_json(&prop.default)
+                                )
+                                .to_string(),
+                            ),
+                    )
+                    .child(
+                        div()
                             .text_xs()
                             .text_color(cx.theme().foreground)
                             .max_w(px(160.0))
@@ -1016,7 +1156,7 @@ impl ObjectTypeFieldsSection {
 }
 
 /// A JSON value as one short line for an override row.
-fn compact_json(value: &serde_json::Value) -> String {
+pub(super) fn compact_json(value: &serde_json::Value) -> String {
     let text = match value {
         serde_json::Value::String(s) => s.clone(),
         other => other.to_string(),

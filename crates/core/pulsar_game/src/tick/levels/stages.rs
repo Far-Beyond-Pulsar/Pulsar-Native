@@ -11,6 +11,7 @@ use engine_backend::scene::frames::frame_time;
 use engine_backend::scene::level_streaming::{layers, missed, StreamingSettings};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{HydrationProgress, LevelHydration};
+use pulsar_scene_model::camera_cuts;
 use pulsar_solids::absent;
 
 use super::loading::AssetWait;
@@ -376,6 +377,9 @@ impl TickLoop {
         } = incoming;
         {
             let mut store = self.scene_store.write_in_turn();
+            // A view that keeps its camera (one gameplay pushes) shows another
+            // place from here on: nothing drawn before is its history.
+            camera_cuts::cut(&mut store.world);
             if self.levels.blocking {
                 // A blocking load has the whole level, sublevels and assets,
                 // before its first tick.

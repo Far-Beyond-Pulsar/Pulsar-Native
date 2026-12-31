@@ -15,6 +15,7 @@ mod projects {
     mod lifecycle;
     mod material_errors;
     mod npcs;
+    mod optional_plugins;
     mod quality_presets;
     mod script_natives_plugins;
     mod texture_option_defaults;

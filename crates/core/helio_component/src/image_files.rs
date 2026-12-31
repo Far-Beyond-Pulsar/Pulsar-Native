@@ -79,6 +79,22 @@ pub fn dimensions(path: &std::path::Path) -> Result<(u32, u32), String> {
         .map_err(|error| error.to_string())
 }
 
+/// The bytes a texel of the image file at `path` takes decoded, read from its header.
+pub fn bytes_per_texel(path: &std::path::Path) -> Result<u64, String> {
+    use image::ImageDecoder;
+    // Every DDS file is decoded to RGBA8.
+    if dds_dimensions(path)?.is_some() {
+        return Ok(4);
+    }
+    let decoder = image::ImageReader::open(path)
+        .map_err(|error| error.to_string())?
+        .with_guessed_format()
+        .map_err(|error| error.to_string())?
+        .into_decoder()
+        .map_err(|error| error.to_string())?;
+    Ok(u64::from(decoder.color_type().bytes_per_pixel()))
+}
+
 /// A DDS file's size from its first bytes; `None` for any other file.
 fn dds_dimensions(path: &std::path::Path) -> Result<Option<(u32, u32)>, String> {
     // Only the header is read.

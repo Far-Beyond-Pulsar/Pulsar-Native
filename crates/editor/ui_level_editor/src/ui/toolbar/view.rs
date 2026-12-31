@@ -68,6 +68,8 @@ pub struct ToolbarSignature {
     // enabled
     history_revision: u64,
     has_selection: bool,
+    // View menu: the saved panel layouts
+    layouts: u64,
 }
 
 impl ToolbarSignature {
@@ -95,6 +97,7 @@ impl ToolbarSignature {
             show_performance_overlay: state.overlays.state.show_performance_overlay,
             history_revision: plugin_editor_api::undo::lock(state.scene.history()).revision(),
             has_selection: state.scene.selected_object().is_some(),
+            layouts: crate::ui::panel::layout_presets::store::generation(),
         }
     }
 }
@@ -143,12 +146,8 @@ impl ToolbarView {
         let view_mode_picker_subscription =
             Self::subscribe_view_mode_picker(&state, &view_mode_picker, cx);
         if let Some(mailbox) = &helio_mailbox {
-            let state = state.read();
-            mailbox.set_gizmo_snap_settings(
-                state.editor.location_snap,
-                state.editor.rotation_snap,
-                state.editor.scale_snap,
-            );
+            let (location, rotation, scale) = state.read().editor.gizmo_snaps();
+            mailbox.set_gizmo_snap_settings(location, rotation, scale);
         }
         let custom_snaps: [Entity<InputState>; 3] = ["Custom", "Custom", "Custom"]
             .map(|placeholder| cx.new(|cx| InputState::new(window, cx).placeholder(placeholder)));
@@ -175,12 +174,9 @@ impl ToolbarView {
                                                     1 => state.editor.rotation_snap = value,
                                                     _ => state.editor.scale_snap = value,
                                                 }
-                                                (
-                                                    state.editor.location_snap,
-                                                    state.editor.rotation_snap,
-                                                    state.editor.scale_snap,
-                                                    value,
-                                                )
+                                                let (location, rotation, scale) =
+                                                    state.editor.gizmo_snaps();
+                                                (location, rotation, scale, value)
                                             };
                                             let key = match index {
                                                 0 => "location_snap",

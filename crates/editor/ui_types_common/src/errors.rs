@@ -11,13 +11,6 @@ pub enum TypeSystemError {
     #[error("Circular dependency detected: {0}")]
     CircularDependency(String),
 
-    #[error("Invalid generic arity: {constructor} expects {expected} parameters, got {actual}")]
-    InvalidArity {
-        constructor: String,
-        expected: usize,
-        actual: usize,
-    },
-
     #[error("Type not found: {0}")]
     TypeNotFound(String),
 

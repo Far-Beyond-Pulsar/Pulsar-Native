@@ -46,6 +46,14 @@ pub enum ComponentData {
     Unresolved(serde_json::Value),
 }
 
+/// One property written to several objects.
+pub struct PropertyOnMany {
+    pub targets: Vec<(String, usize)>,
+    pub class_name: String,
+    pub prop_name: String,
+    pub value: Box<dyn Any + Send>,
+}
+
 pub enum SceneCommand {
     /// Add a new object.  The `id` field in `data` is ignored — SceneDb assigns it.
     AddObject {
@@ -193,6 +201,11 @@ pub enum SceneCommand {
         prop_name: String,
         value: Box<dyn Any + Send>,
     },
+    /// Several [`Self::SetComponentPropertyOnMany`] as one undo step: the
+    /// edits a user previewed and then applied.
+    SetComponentPropertiesOnMany {
+        edits: Vec<PropertyOnMany>,
+    },
     /// Attach a new component instance of `class_name` holding `value` (a
     /// value of that class), or the class default when `None`.
     AddComponent {
@@ -243,6 +256,14 @@ pub enum SceneCommand {
         id: String,
         slot_id: String,
         path: Option<String>,
+    },
+    /// Give an override of a placed class instance that does not fit its class
+    /// any more to `target`, a variable or slot of the class
+    /// ([`crate::scene_edit::classes::move_override`]).
+    MoveClassOverride {
+        id: String,
+        place: pulsar_class::OverridePlace,
+        target: String,
     },
     /// Put a placed class instance entirely back to its class: every
     /// variable override and every slot override (including removed slots,
@@ -417,6 +438,10 @@ impl std::fmt::Debug for SceneCommand {
                 .field("prop_name", prop_name)
                 .field("value_type", &(**value).type_id())
                 .finish(),
+            Self::SetComponentPropertiesOnMany { edits } => f
+                .debug_struct("SetComponentPropertiesOnMany")
+                .field("edits", &edits.len())
+                .finish(),
             Self::AddComponent { id, class_name, .. } => f
                 .debug_struct("AddComponent")
                 .field("id", id)
@@ -485,6 +510,12 @@ impl std::fmt::Debug for SceneCommand {
                 .debug_struct("SetMovability")
                 .field("ids", ids)
                 .field("movability", movability)
+                .finish(),
+            Self::MoveClassOverride { id, place, target } => f
+                .debug_struct("MoveClassOverride")
+                .field("id", id)
+                .field("place", place)
+                .field("target", target)
                 .finish(),
             Self::RevertClassSlot { id, slot_id, path } => f
                 .debug_struct("RevertClassSlot")

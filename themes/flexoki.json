@@ -1,5 +1,5 @@
 {
-  "$schema": "https://github.com/longbridge/gpui-component/raw/refs/heads/main/.theme-schema.json",
+  "$schema": "https://github.com/Far-Beyond-Pulsar/Pulsar-Native/raw/refs/heads/main/.theme-schema.json",
   "name": "Flexoki",
   "author": "kepano",
   "url": "https://github.com/kepano/flexoki",
@@ -183,7 +183,6 @@
         "list.even.background": "#1C1B1A",
         "muted.background": "#1C1B1A",
         "muted.foreground": "#878580",
-        "panel.background": "#1C1B1A",
         "popover.background": "#100F0F",
         "popover.foreground": "#CECDC3",
         "primary.background": "#24837B",

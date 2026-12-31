@@ -235,14 +235,15 @@ pub fn file_size(path: String) -> Result<u64, String> {
 /// If `path` is "output.txt" and the file is writable and readable, the output will be (true, true, false).
 ///
 /// # Notes
-/// The executable flag is not implemented and always returns false.
+/// The flags say what the game itself may do. A folder is never executable. On Windows
+/// a file is executable by its name: `.exe`, `.com`, `.bat` or `.cmd`.
 /// # File Permissions
 /// Checks file permissions (writable, readable, executable).
 #[blueprint(type: NodeTypes::fn_, category: "File I/O", color: "#E67E22")]
 pub fn file_permissions(path: String) -> Result<(bool, bool, bool), String> {
     let path = existing(&path)?;
-    match virtual_fs::metadata(&path) {
-        Ok(_metadata) => Ok((true, true, false)),
+    match virtual_fs::access(&path) {
+        Ok(access) => Ok((access.writable, access.readable, access.executable)),
         Err(e) => Err(format!("Failed to get file permissions: {}", e)),
     }
 }

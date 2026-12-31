@@ -134,6 +134,42 @@ pub fn with_world_component<T>(
     Some(f(value))
 }
 
+/// What the component at `index` needs and does not have: an object one of
+/// its fields names, or a component its class is attached with.
+pub fn link_problems(
+    world: &World,
+    object_id: &str,
+    class_name: &str,
+    index: usize,
+) -> Vec<String> {
+    let (Some(owner), Some(instance)) = (
+        world.entity_for(object_id),
+        live_instance(world, object_id, class_name, index),
+    ) else {
+        return Vec::new();
+    };
+    let named = |text: &str| {
+        world.entity_for(text).is_some()
+            || world
+                .query::<&engine_backend::scene::Name>()
+                .any(|(_, name)| name.0 == text)
+    };
+    let missing = pulsar_world_registry::object_references(world, instance)
+        .into_iter()
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty() && !named(text))
+        .map(|text| format!("No object is named \"{text}\"."));
+    let attached = |class: &str| {
+        attach::instances(world, owner)
+            .into_iter()
+            .any(|other| attach::meta(world, other).is_some_and(|meta| meta.class_name == class))
+    };
+    let unmet = pulsar_world_registry::unmet_requirements(class_name, &attached)
+        .into_iter()
+        .map(|required| format!("Needs a {required} on this object."));
+    missing.chain(unmet).collect()
+}
+
 /// Follow-ups to a successful property edit of the instance at `index`:
 /// the registered [`crate::extend::PropertyFollowUp`]s of the class's
 /// property (choosing a voxel terrain's generator attaches its settings).

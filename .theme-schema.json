@@ -1,28 +1,35 @@
 {
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "ThemeSet",
-  "description": "Represents a theme configuration.",
   "type": "object",
+  "additionalProperties": false,
   "properties": {
     "name": {
-      "description": "The name of the theme set.",
       "type": "string",
+      "description": "The name of the theme set.",
       "default": ""
     },
     "author": {
+      "type": [
+        "string",
+        "null"
+      ],
       "description": "The author of the theme.",
-      "type": ["string", "null"],
       "default": null
     },
     "url": {
+      "type": [
+        "string",
+        "null"
+      ],
       "description": "The URL of the theme.",
-      "type": ["string", "null"],
       "default": null
     },
     "font.size": {
-      "description": "The base font size, default is 16.",
-      "type": ["number", "null"],
+      "type": [
+        "number",
+        "null"
+      ],
       "format": "float",
+      "description": "The base font size, default is 14.",
       "default": null
     },
     "themes": {
@@ -31,49 +38,147 @@
         "$ref": "#/$defs/ThemeConfig"
       },
       "default": []
+    },
+    "$schema": {
+      "type": "string"
     }
   },
-  "required": ["name", "themes"],
+  "description": "Represents a theme configuration.",
+  "title": "ThemeSet",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
     "ThemeConfig": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
+        "is_default": {
+          "type": "boolean",
+          "description": "Whether this theme is the default theme.",
+          "default": false
+        },
         "name": {
-          "description": "The name of the theme.",
           "type": "string",
+          "description": "The name of the theme.",
           "default": ""
         },
         "mode": {
-          "description": "The mode of the theme, default is light.",
           "$ref": "#/$defs/ThemeMode",
+          "description": "The mode of the theme, default is light.",
           "default": "light"
         },
         "colors": {
-          "description": "The colors of the theme.",
           "$ref": "#/$defs/ThemeConfigColors",
+          "description": "The colors of the theme.",
           "default": {
             "accent.background": null,
             "accent.foreground": null,
+            "accordion.background": null,
+            "accordion.hover.background": null,
             "background": null,
             "border": null,
+            "group_box.background": null,
+            "group_box.foreground": null,
+            "group_box.title.foreground": null,
+            "caret": null,
+            "chart.1": null,
+            "chart.2": null,
+            "chart.3": null,
+            "chart.4": null,
+            "chart.5": null,
             "danger.background": null,
+            "danger.active.background": null,
+            "danger.foreground": null,
+            "danger.hover.background": null,
+            "description_list.label.background": null,
+            "description_list.label.foreground": null,
+            "drag.border": null,
+            "drop_target.background": null,
             "foreground": null,
+            "info.background": null,
+            "info.active.background": null,
+            "info.foreground": null,
+            "info.hover.background": null,
+            "input.border": null,
+            "link": null,
+            "link.active": null,
+            "link.hover": null,
+            "list.background": null,
+            "list.active.background": null,
+            "list.active.border": null,
+            "list.even.background": null,
+            "list.head.background": null,
+            "list.hover.background": null,
             "muted.background": null,
             "muted.foreground": null,
+            "popover.background": null,
+            "popover.foreground": null,
             "primary.background": null,
+            "primary.active.background": null,
             "primary.foreground": null,
+            "primary.hover.background": null,
+            "progress.bar.background": null,
+            "ring": null,
+            "scrollbar.background": null,
+            "scrollbar.thumb.background": null,
+            "scrollbar.thumb.hover.background": null,
             "secondary.background": null,
+            "secondary.active.background": null,
             "secondary.foreground": null,
+            "secondary.hover.background": null,
+            "selection.background": null,
+            "sidebar.background": null,
+            "sidebar.accent.background": null,
+            "sidebar.accent.foreground": null,
+            "sidebar.border": null,
+            "sidebar.foreground": null,
+            "sidebar.primary.background": null,
+            "sidebar.primary.foreground": null,
+            "skeleton.background": null,
+            "slider.background": null,
+            "slider.thumb.background": null,
+            "success.background": null,
+            "success.foreground": null,
+            "success.hover.background": null,
+            "success.active.background": null,
+            "switch.background": null,
+            "tab.background": null,
+            "tab.active.background": null,
+            "tab.active.foreground": null,
+            "tab_bar.background": null,
+            "tab_bar.segmented.background": null,
+            "tab.foreground": null,
+            "table.background": null,
+            "table.active.background": null,
+            "table.active.border": null,
+            "table.even.background": null,
+            "table.head.background": null,
+            "table.head.foreground": null,
+            "table.hover.background": null,
+            "table.row.border": null,
+            "title_bar.background": null,
+            "title_bar.border": null,
+            "tiles.background": null,
+            "warning.background": null,
+            "warning.active.background": null,
+            "warning.hover.background": null,
+            "warning.foreground": null,
+            "overlay": null,
+            "window.border": null,
             "base.blue": null,
+            "base.blue.light": null,
             "base.cyan": null,
+            "base.cyan.light": null,
             "base.green": null,
+            "base.green.light": null,
             "base.magenta": null,
+            "base.magenta.light": null,
             "base.red": null,
-            "base.yellow": null
+            "base.red.light": null,
+            "base.yellow": null,
+            "base.yellow.light": null
           }
         },
         "highlight": {
-          "description": "The highlight theme, this part is combilbility with `style` section in Zed theme.\n\nhttps://github.com/zed-industries/zed/blob/f50041779dcfd7a76c8aec293361c60c53f02d51/assets/themes/ayu/ayu.json#L9",
           "anyOf": [
             {
               "$ref": "#/$defs/HighlightThemeStyle"
@@ -82,10 +187,10 @@
               "type": "null"
             }
           ],
+          "description": "The highlight theme, this part is combilbility with `style` section in Zed theme.\n\nhttps://github.com/zed-industries/zed/blob/f50041779dcfd7a76c8aec293361c60c53f02d51/assets/themes/ayu/ayu.json#L9",
           "default": null
         },
         "window.background": {
-          "description": "Optional window background appearance override.\n\nAllows a theme to request a specific window background mode — opaque, transparent, or a frosted-glass blur. When absent the engine default (`opaque`) is used, keeping full backwards compatibility with existing theme JSON files that don't include this field.\n\nSupport varies by platform:\n- `blurred` requires a compositor that supports backdrop blur.\n- `mica_backdrop` / `mica_alt_backdrop` are Windows 11 exclusive.",
           "anyOf": [
             {
               "$ref": "#/$defs/ThemeWindowBackground"
@@ -94,464 +199,770 @@
               "type": "null"
             }
           ],
-          "default": null
+          "description": "Optional window background appearance override.\n\nAllows a theme to request a specific window background mode — opaque,\ntransparent, or a frosted-glass blur. When absent the application default\n(`opaque`) is used, keeping full backwards compatibility with existing\ntheme JSON files that don't include this field."
+        },
+        "window.always_transparent": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "When `true` the window stays transparent even when unfocused.\n\nSet this alongside `window.background: transparent` or `blurred` to\nprevent the OS from reverting to an opaque fallback when the window\nloses focus (e.g. Windows Acrylic going solid on deactivation).\nDefaults to `false` for full backward compatibility."
         }
-      },
-      "required": ["name", "mode", "colors"]
-    },
-    "ThemeWindowBackground": {
-      "description": "Controls the background appearance of the window.",
-      "type": "string",
-      "enum": ["opaque", "transparent", "blurred", "mica_backdrop", "mica_alt_backdrop"]
+      }
     },
     "ThemeMode": {
       "type": "string",
-      "enum": ["light", "dark"]
+      "enum": [
+        "light",
+        "dark"
+      ]
     },
     "ThemeConfigColors": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "accent.background": {
-          "description": "Used for accents such as hover background on MenuItem, ListItem, etc.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Used for accents such as hover background on MenuItem, ListItem, etc."
         },
         "accent.foreground": {
-          "description": "Used for accent text color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Used for accent text color."
         },
         "accordion.background": {
-          "description": "Accordion background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Accordion background color."
         },
         "accordion.hover.background": {
-          "description": "Accordion hover background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Accordion hover background color."
         },
         "background": {
-          "description": "Default background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Default background color."
         },
         "border": {
-          "description": "Default border color",
-          "type": ["string", "null"]
-        },
-        "caret": {
-          "description": "Input caret color (Blinking cursor).",
-          "type": ["string", "null"]
-        },
-        "chart.1": {
-          "description": "Chart 1 color.",
-          "type": ["string", "null"]
-        },
-        "chart.2": {
-          "description": "Chart 2 color.",
-          "type": ["string", "null"]
-        },
-        "chart.3": {
-          "description": "Chart 3 color.",
-          "type": ["string", "null"]
-        },
-        "chart.4": {
-          "description": "Chart 4 color.",
-          "type": ["string", "null"]
-        },
-        "chart.5": {
-          "description": "Chart 5 color.",
-          "type": ["string", "null"]
-        },
-        "danger.background": {
-          "description": "Danger background color.",
-          "type": ["string", "null"]
-        },
-        "danger.active.background": {
-          "description": "Danger active background color.",
-          "type": ["string", "null"]
-        },
-        "danger.foreground": {
-          "description": "Danger text color.",
-          "type": ["string", "null"]
-        },
-        "danger.hover.background": {
-          "description": "Danger hover background color.",
-          "type": ["string", "null"]
-        },
-        "description_list.label.background": {
-          "description": "Description List label background color.",
-          "type": ["string", "null"]
-        },
-        "description_list.label.foreground": {
-          "description": "Description List label foreground color.",
-          "type": ["string", "null"]
-        },
-        "drag.border": {
-          "description": "Drag border color.",
-          "type": ["string", "null"]
-        },
-        "drop_target.background": {
-          "description": "Drop target background color.",
-          "type": ["string", "null"]
-        },
-        "foreground": {
-          "description": "Default text color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Default border color"
         },
         "group_box.background": {
-          "description": "Background color for GroupBox.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Background color for GroupBox."
         },
         "group_box.foreground": {
-          "description": "Foreground color for GroupBox.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Text color for GroupBox."
         },
         "group_box.title.foreground": {
-          "description": "Title text color for GroupBox.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Title text color for GroupBox."
+        },
+        "caret": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Input caret color (Blinking cursor)."
+        },
+        "chart.1": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Chart 1 color."
+        },
+        "chart.2": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Chart 2 color."
+        },
+        "chart.3": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Chart 3 color."
+        },
+        "chart.4": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Chart 4 color."
+        },
+        "chart.5": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Chart 5 color."
+        },
+        "danger.background": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Danger background color."
+        },
+        "danger.active.background": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Danger active background color."
+        },
+        "danger.foreground": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Danger text color."
+        },
+        "danger.hover.background": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Danger hover background color."
+        },
+        "description_list.label.background": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Description List label background color."
+        },
+        "description_list.label.foreground": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Description List label foreground color."
+        },
+        "drag.border": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Drag border color."
+        },
+        "drop_target.background": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Drop target background color."
+        },
+        "foreground": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Default text color."
         },
         "info.background": {
-          "description": "Info background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Info background color."
         },
         "info.active.background": {
-          "description": "Info active background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Info active background color."
         },
         "info.foreground": {
-          "description": "Info text color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Info text color."
         },
         "info.hover.background": {
-          "description": "Info hover background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Info hover background color."
         },
         "input.border": {
-          "description": "Border color for inputs such as Input, Dropdown, etc.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Border color for inputs such as Input, Dropdown, etc."
         },
         "link": {
-          "description": "Link text color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Link text color."
         },
         "link.active": {
-          "description": "Active link text color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Active link text color."
         },
         "link.hover": {
-          "description": "Hover link text color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Hover link text color."
         },
         "list.background": {
-          "description": "Background color for List and ListItem.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Background color for List and ListItem."
         },
         "list.active.background": {
-          "description": "Background color for active ListItem.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Background color for active ListItem."
         },
         "list.active.border": {
-          "description": "Border color for active ListItem.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Border color for active ListItem."
         },
         "list.even.background": {
-          "description": "Stripe background color for even ListItem.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Stripe background color for even ListItem."
         },
         "list.head.background": {
-          "description": "Background color for List header.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Background color for List header."
         },
         "list.hover.background": {
-          "description": "Hover background color for ListItem.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Hover background color for ListItem."
         },
         "muted.background": {
-          "description": "Muted backgrounds such as Skeleton and Switch.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Muted backgrounds such as Skeleton and Switch."
         },
         "muted.foreground": {
-          "description": "Muted text color, as used in disabled text.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Muted text color, as used in disabled text."
         },
         "popover.background": {
-          "description": "Background color for Popover.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Background color for Popover."
         },
         "popover.foreground": {
-          "description": "Text color for Popover.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Text color for Popover."
         },
         "primary.background": {
-          "description": "Primary background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Primary background color."
         },
         "primary.active.background": {
-          "description": "Active primary background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Active primary background color."
         },
         "primary.foreground": {
-          "description": "Primary text color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Primary text color."
         },
         "primary.hover.background": {
-          "description": "Hover primary background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Hover primary background color."
         },
         "progress.bar.background": {
-          "description": "Progress bar background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Progress bar background color."
         },
         "ring": {
-          "description": "Used for focus ring.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Used for focus ring."
         },
         "scrollbar.background": {
-          "description": "Scrollbar background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Scrollbar background color."
         },
         "scrollbar.thumb.background": {
-          "description": "Scrollbar thumb background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Scrollbar thumb background color."
         },
         "scrollbar.thumb.hover.background": {
-          "description": "Scrollbar thumb hover background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Scrollbar thumb hover background color."
         },
         "secondary.background": {
-          "description": "Secondary background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Secondary background color."
         },
         "secondary.active.background": {
-          "description": "Active secondary background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Active secondary background color."
         },
         "secondary.foreground": {
-          "description": "Secondary text color, used for secondary Button text color or secondary text.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Secondary text color, used for secondary Button text color or secondary text."
         },
         "secondary.hover.background": {
-          "description": "Hover secondary background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Hover secondary background color."
         },
         "selection.background": {
-          "description": "Input selection background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Input selection background color."
         },
         "sidebar.background": {
-          "description": "Sidebar background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Sidebar background color."
         },
         "sidebar.accent.background": {
-          "description": "Sidebar accent background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Sidebar accent background color."
         },
         "sidebar.accent.foreground": {
-          "description": "Sidebar accent text color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Sidebar accent text color."
         },
         "sidebar.border": {
-          "description": "Sidebar border color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Sidebar border color."
         },
         "sidebar.foreground": {
-          "description": "Sidebar text color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Sidebar text color."
         },
         "sidebar.primary.background": {
-          "description": "Sidebar primary background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Sidebar primary background color."
         },
         "sidebar.primary.foreground": {
-          "description": "Sidebar primary text color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Sidebar primary text color."
         },
         "skeleton.background": {
-          "description": "Skeleton background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Skeleton background color."
         },
         "slider.background": {
-          "description": "Slider bar background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Slider bar background color."
         },
         "slider.thumb.background": {
-          "description": "Slider thumb background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Slider thumb background color."
         },
         "success.background": {
-          "description": "Success background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Success background color."
         },
         "success.foreground": {
-          "description": "Success text color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Success text color."
         },
         "success.hover.background": {
-          "description": "Success hover background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Success hover background color."
         },
         "success.active.background": {
-          "description": "Success active background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Success active background color."
         },
         "switch.background": {
-          "description": "Switch background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Switch background color."
         },
         "tab.background": {
-          "description": "Tab background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Tab background color."
         },
         "tab.active.background": {
-          "description": "Tab active background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Tab active background color."
         },
         "tab.active.foreground": {
-          "description": "Tab active text color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Tab active text color."
         },
         "tab_bar.background": {
-          "description": "TabBar background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "TabBar background color."
         },
         "tab_bar.segmented.background": {
-          "description": "TabBar segmented background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "TabBar segmented background color."
         },
         "tab.foreground": {
-          "description": "Tab text color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Tab text color."
         },
         "table.background": {
-          "description": "Table background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Table background color."
         },
         "table.active.background": {
-          "description": "Table active item background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Table active item background color."
         },
         "table.active.border": {
-          "description": "Table active item border color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Table active item border color."
         },
         "table.even.background": {
-          "description": "Stripe background color for even TableRow.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Stripe background color for even TableRow."
         },
         "table.head.background": {
-          "description": "Table head background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Table head background color."
         },
         "table.head.foreground": {
-          "description": "Table head text color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Table head text color."
         },
         "table.hover.background": {
-          "description": "Table item hover background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Table item hover background color."
         },
         "table.row.border": {
-          "description": "Table row border color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Table row border color."
         },
         "title_bar.background": {
-          "description": "TitleBar background color, use for Window title bar.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "TitleBar background color, use for Window title bar."
         },
         "title_bar.border": {
-          "description": "TitleBar border color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "TitleBar border color."
         },
         "tiles.background": {
-          "description": "Background color for Tiles.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Background color for Tiles."
         },
         "warning.background": {
-          "description": "Warning background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Warning background color."
         },
         "warning.active.background": {
-          "description": "Warning active background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Warning active background color."
         },
         "warning.hover.background": {
-          "description": "Warning hover background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Warning hover background color."
         },
         "warning.foreground": {
-          "description": "Warning foreground color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Warning foreground color."
         },
         "overlay": {
-          "description": "Overlay background color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Overlay background color."
         },
         "window.border": {
-          "description": "Window border color.\n\n# Platform specific:\n\nThis is only works on Linux, other platforms we can't change the window border color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Window border color.\n\n# Platform specific:\n\nThis is only works on Linux, other platforms we can't change the window border color."
         },
         "base.blue": {
-          "description": "Base blue color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Base blue color."
         },
         "base.blue.light": {
-          "description": "Base light blue color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Base light blue color."
         },
         "base.cyan": {
-          "description": "Base cyan color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Base cyan color."
         },
         "base.cyan.light": {
-          "description": "Base light cyan color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Base light cyan color."
         },
         "base.green": {
-          "description": "Base green color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Base green color."
         },
         "base.green.light": {
-          "description": "Base light green color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Base light green color."
         },
         "base.magenta": {
-          "description": "Base magenta color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Base magenta color."
         },
         "base.magenta.light": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "base.red": {
-          "description": "Base red color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Base red color."
         },
         "base.red.light": {
-          "description": "Base light red color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Base light red color."
         },
         "base.yellow": {
-          "description": "Base yellow color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Base yellow color."
         },
         "base.yellow.light": {
-          "description": "Base light yellow color.",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Base light yellow color."
         }
-      },
-      "required": [
-        "accent.background",
-        "accent.foreground",
-        "background",
-        "border",
-        "foreground",
-        "muted.background",
-        "muted.foreground",
-        "primary.background",
-        "primary.foreground",
-        "base.blue",
-        "base.cyan",
-        "base.green",
-        "base.magenta",
-        "base.red",
-        "base.yellow"
-      ]
+      }
     },
     "HighlightThemeStyle": {
       "type": "object",
@@ -760,14 +1171,15 @@
           "$ref": "#/$defs/SyntaxColors"
         }
       },
-      "required": ["syntax"]
+      "required": [
+        "syntax"
+      ]
     },
     "Rgba": {
       "type": "string",
       "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
     },
     "SyntaxColors": {
-      "description": "Theme for Tree-sitter Highlight\n\nhttps://docs.rs/tree-sitter-highlight/0.25.4/tree_sitter_highlight/",
       "type": "object",
       "properties": {
         "attribute": {
@@ -800,7 +1212,7 @@
             }
           ]
         },
-        "comment_doc": {
+        "comment.doc": {
           "anyOf": [
             {
               "$ref": "#/$defs/ThemeStyle"
@@ -1171,7 +1583,7 @@
           ]
         }
       },
-      "required": []
+      "description": "Theme for Tree-sitter Highlight\n\nhttps://docs.rs/tree-sitter-highlight/0.25.4/tree_sitter_highlight/"
     },
     "ThemeStyle": {
       "type": "object",
@@ -1206,16 +1618,59 @@
             }
           ]
         }
-      },
-      "required": []
+      }
     },
     "FontStyle": {
       "type": "string",
-      "enum": ["normal", "italic", "underline"]
+      "enum": [
+        "normal",
+        "italic",
+        "underline"
+      ]
     },
     "FontWeightContent": {
-      "type": "number",
-      "enum": [100, 200, 300, 400, 500, 600, 700, 800, 900]
+      "type": "string",
+      "enum": [
+        "Thin",
+        "ExtraLight",
+        "Light",
+        "Normal",
+        "Medium",
+        "Semibold",
+        "Bold",
+        "ExtraBold",
+        "Black"
+      ]
+    },
+    "ThemeWindowBackground": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "opaque",
+          "description": "Fully opaque window (default). The compositor does not need to render\nanything behind this window."
+        },
+        {
+          "type": "string",
+          "const": "transparent",
+          "description": "Plain alpha transparency — content behind the window shows through."
+        },
+        {
+          "type": "string",
+          "const": "blurred",
+          "description": "Frosted-glass effect: transparent with a blur applied to the content\nbehind the window."
+        },
+        {
+          "type": "string",
+          "const": "mica_backdrop",
+          "description": "The Mica backdrop material (Windows 11 only)."
+        },
+        {
+          "type": "string",
+          "const": "mica_alt_backdrop",
+          "description": "The Mica Alt backdrop material (Windows 11 only)."
+        }
+      ],
+      "description": "Controls the background appearance of the window.\n\nThis is an optional theme-level setting that allows a theme to suggest\nwhether the application window should be opaque, transparent, or use a\nfrosted-glass blur effect. When omitted the application defaults to `opaque`.\n\nSupport varies by platform:\n- `blurred` requires a compositor that supports backdrop blur (most\n  modern desktop environments on Linux/Windows/macOS).\n- `mica_backdrop` / `mica_alt_backdrop` are Windows 11 exclusive."
     }
   }
 }

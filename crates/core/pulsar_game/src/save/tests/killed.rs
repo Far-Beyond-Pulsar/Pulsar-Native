@@ -68,6 +68,20 @@ impl Books {
 pub(super) struct Random(pub(super) u64);
 
 impl Random {
+    /// Numbers from the seed that the variable `name` holds, or from `usual`.
+    /// The seed is printed, and a test that fails shows its output: set the
+    /// variable to it to make the same choices again.
+    pub(super) fn seeded(name: &str, usual: u64) -> Self {
+        let seed = std::env::var(name)
+            .ok()
+            .and_then(|seed| seed.parse().ok())
+            .unwrap_or(usual);
+        println!("rerun with {name}={seed}");
+        Self(seed)
+    }
+}
+
+impl Random {
     pub(super) fn below(&mut self, limit: u64) -> u64 {
         // xorshift64*
         self.0 ^= self.0 >> 12;
@@ -265,7 +279,7 @@ fn run_and_kill(root: &Path, place: &str, seed: u64, after: Duration, early: boo
 }
 
 fn kill_again_and_again(root: &Path, place: &str, kills: u64) {
-    let mut random = Random(0x9E37_79B9_7F4A_7C15);
+    let mut random = Random::seeded("PULSAR_KILL_SEED", 0x9E37_79B9_7F4A_7C15);
     // Every trade that may have happened, and how many were called done.
     let mut trades: BTreeMap<u64, (usize, usize, i32)> = BTreeMap::new();
     let (mut kept, mut confirmed, mut lost) = (0, 0, 0);

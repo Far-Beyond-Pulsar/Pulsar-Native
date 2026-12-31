@@ -431,7 +431,7 @@ impl Keeper {
         if let Some((_, file)) = self.file.as_ref().filter(|(name, _)| name == level) {
             return Ok(file.clone());
         }
-        let (_, file) = read_level(content, level, source)
+        let file = read_level(content, level, source)
             .map_err(|error| KeepError::Level(format!("its level could not be read: {error}")))?;
         self.file = Some((level.to_owned(), file.clone()));
         Ok(file)

@@ -1,8 +1,10 @@
 //! A Rust class that requires a mesh, exported as a game's first run does,
-//! packaged, and run without a window.
+//! packaged, and run without a window: the class's own code runs there.
 
 #![expect(clippy::disallowed_methods)]
 #![cfg(feature = "link-plugins")]
+
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use installed_plugins::meshes_plugin::meshes_component::StaticMeshComponent;
 use pulsar_game::standalone::{run_with, LaunchOptions};
@@ -10,7 +12,21 @@ use pulsar_game::standalone::{run_with, LaunchOptions};
 #[pulsar_game::class(requires(StaticMeshComponent))]
 pub struct Buoy {}
 
-impl pulsar_game::Class for Buoy {}
+/// Packaging activates the project's plugins for the whole process.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+static BEGUN: AtomicUsize = AtomicUsize::new(0);
+static TICKED: AtomicUsize = AtomicUsize::new(0);
+
+impl pulsar_game::Class for Buoy {
+    fn begin_play(&mut self, _cx: &mut pulsar_game::Cx) {
+        BEGUN.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn tick(&mut self, _cx: &mut pulsar_game::Cx, _delta_seconds: f32) {
+        TICKED.fetch_add(1, Ordering::SeqCst);
+    }
+}
 
 const MESH: &str = "assets/meshes/glass_red.mesh";
 
@@ -26,6 +42,7 @@ fn placed(id: &str, component: &str, data: serde_json::Value) -> serde_json::Val
 
 #[test]
 fn a_class_that_requires_a_mesh_is_packaged_with_it() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
     let work = tempfile::tempdir().unwrap();
     let project = work.path().join("project");
     let write = |rel: &str, bytes: &[u8]| {
@@ -70,5 +87,26 @@ fn a_class_that_requires_a_mesh_is_packaged_with_it() {
     assert_eq!(
         meshes["components"], 2,
         "the buoy's and the floor's: {meshes}"
+    );
+    assert_eq!(BEGUN.load(Ordering::SeqCst), 1, "the placed Buoy began");
+    assert!(TICKED.load(Ordering::SeqCst) >= 2, "and ticked");
+}
+
+/// What a package leaves behind is said when it is made.
+#[test]
+fn a_package_of_a_project_with_native_crates_says_they_are_left_out() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    let work = tempfile::tempdir().unwrap();
+    let project = work.path().join("project");
+    std::fs::create_dir_all(project.join("native/extra/src")).unwrap();
+
+    let mut options = pulsar_package::PackageOptions::new(&project, work.path().join("out"));
+    options.skip_build = true;
+    options.loose = true;
+    let report = pulsar_package::package(&options).expect("it is packaged");
+    assert!(
+        report.warnings.iter().any(|w| w.contains("native/")),
+        "{:#?}",
+        report.warnings
     );
 }
