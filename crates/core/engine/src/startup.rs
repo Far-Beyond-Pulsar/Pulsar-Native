@@ -157,7 +157,7 @@ fn load_fonts(cx: &mut gpui::App) {
     }
 }
 
-const MONO_FONT: &str = "fonts/JetBrainsMono-Regular.ttf";
+pub(crate) const MONO_FONT: &str = "fonts/JetBrainsMono-Regular.ttf";
 
 /// Install the UI globals and initialize the UI crates, in dependency order.
 pub(crate) fn init_ui_stack(cx: &mut gpui::App) {
