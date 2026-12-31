@@ -103,7 +103,15 @@ type Riders = Arc<Mutex<BTreeMap<String, (&'static str, DVec3, DVec3)>>>;
 struct Worlds {
     games: Vec<TickLoop>,
     riders: Riders,
+    /// Which project was open before.
+    content_before: Option<ContentRoot>,
     _project: tempfile::TempDir,
+}
+
+impl Drop for Worlds {
+    fn drop(&mut self) {
+        pulsar_content::set_current(self.content_before.take());
+    }
 }
 
 fn put(world: &World, id: &str, at: DVec3, turn: glam::DQuat) {
@@ -123,6 +131,7 @@ impl Worlds {
     fn new(planets: &[&str]) -> Self {
         let project = tempfile::tempdir().expect("a folder");
         write_level(project.path());
+        let content_before = pulsar_content::current();
         pulsar_content::set_current(Some(ContentRoot::project(project.path())));
         let mut server = game();
         server.request_level("a.level");
@@ -167,6 +176,7 @@ impl Worlds {
         let mut worlds = Self {
             games,
             riders,
+            content_before,
             _project: project,
         };
         worlds.until("they load the level", |g| {

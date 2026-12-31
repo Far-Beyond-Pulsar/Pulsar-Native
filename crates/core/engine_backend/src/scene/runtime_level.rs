@@ -42,7 +42,7 @@ use pulsar_scenedb::{Entity, World};
 use crate::scene::frames::{frame_key, frame_of, marks_frame, FrameError, FramesRead};
 use crate::scene::game_hooks;
 use crate::scene::hierarchy_transform;
-use crate::scene::level_streaming::{HowFar, REACH_KEY};
+use crate::scene::level_streaming::{HowFar, BUILT_KEY, REACH_KEY};
 use crate::scene::{
     ObjectType, RenderProps, SceneWorldExt, SharedScene, SpawnObject, TransformValue, Visibility,
 };
@@ -100,6 +100,8 @@ pub struct PreparedLevelFile {
     /// What hydrating it asks about assets, answered ahead
     /// ([`Self::read_classes`]).
     ahead: engine_fs::read_ahead::ReadAhead,
+    /// See [`Self::keep_classes_loaded`].
+    pub(super) classes_stay: bool,
 }
 
 impl PreparedLevelFile {
@@ -116,6 +118,7 @@ impl PreparedLevelFile {
             file: Arc::new(file),
             registry: registry.clone(),
             ahead: Default::default(),
+            classes_stay: false,
         }
     }
 
@@ -180,6 +183,13 @@ impl PreparedLevelFile {
             .iter()
             .map(|record| (record.class_name.as_str(), &record.data));
         game_hooks::read_assets_ahead(&self.ahead, own.chain(of_classes));
+    }
+
+    /// Objects of classes stay in the world while the level streams, also those
+    /// that say they may leave ([`pulsar_class::streaming_rule`]): someone else
+    /// follows what their scripts do. For before the level is split.
+    pub fn keep_classes_loaded(&mut self) {
+        self.classes_stay = true;
     }
 
     /// The classes this level was prepared with.
@@ -430,6 +440,8 @@ pub struct LevelHydration {
     /// Objects added to a level that is in the world already (a streaming
     /// cell): the rules a whole level is repaired by do not run.
     part: bool,
+    /// The components of the placed classes are in the file.
+    classes_built: bool,
     /// See [`Self::taking_ids`].
     takes_ids: bool,
     ahead: engine_fs::read_ahead::ReadAhead,
@@ -437,11 +449,12 @@ pub struct LevelHydration {
 
 impl LevelHydration {
     /// Hydrate `file`, objects of the level that is in `world` already
-    /// ([`crate::scene::level_streaming`]). It holds no placed class and nothing
-    /// that defines a space.
+    /// ([`crate::scene::level_streaming`]). A placed class in it has its
+    /// components already, and nothing in it defines a space.
     pub(super) fn of_part(file: Arc<SceneFile>) -> Result<Self, RuntimeLevelError> {
         let mut hydration = Self::new(file, pulsar_class::ClassRegistry::default())?;
         hydration.part = true;
+        hydration.classes_built = true;
         Ok(hydration)
     }
 
@@ -472,6 +485,7 @@ impl LevelHydration {
             roots: Vec::new(),
             extras,
             part: false,
+            classes_built: false,
             takes_ids: false,
             ahead: Default::default(),
         })
@@ -591,6 +605,10 @@ impl LevelHydration {
                 }
                 HydrationStage::Components => {
                     let Some(obj) = self.file.objects.get(self.cursor) else {
+                        if self.classes_built {
+                            self.advance(HydrationStage::Finish);
+                            continue;
+                        }
                         self.roots = self
                             .file
                             .objects
@@ -944,6 +962,9 @@ pub(super) struct ComponentRecord {
     /// How far it was measured to go, in what the streaming made of a level
     /// ([`super::level_streaming`]).
     pub(super) reach: Option<HowFar>,
+    /// Of a `ClassInstance`: the components of its class are there too, which
+    /// only the streaming does.
+    pub(super) is_built: bool,
 }
 
 impl ComponentRecord {
@@ -1080,6 +1101,7 @@ pub(super) fn component_records_of(
                 data,
                 enabled: true,
                 reach: None,
+                is_built: false,
             })
             .collect(),
     }
@@ -1198,6 +1220,7 @@ pub(super) fn records_in(entries: &[Value]) -> Vec<ComponentRecord> {
             reach: entry
                 .get(REACH_KEY)
                 .and_then(|reach| HowFar::deserialize(reach).ok()),
+            is_built: entry.get(BUILT_KEY) == Some(&Value::Bool(true)),
         })
     };
     entries.iter().enumerate().filter_map(record).collect()

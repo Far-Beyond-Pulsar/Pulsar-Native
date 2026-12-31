@@ -319,10 +319,7 @@ fn encode(
         .filter(|(id, _)| !kept.contains(id))
         .collect();
     let out: Vec<CapturedObject> = (capture.changed_out.iter())
-        .flat_map(ChangedPart::objects)
-        // Before their values are decoded, which costs the most.
-        .filter(|(object, _)| wanted(&object.id))
-        .map(object_that_is_out)
+        .flat_map(|part| objects_that_are_out(part, wanted))
         .collect();
     // One that is on its way in is not whole in the world yet.
     let changed: HashMap<&str, &CapturedObject> = (capture.objects.values().chain(&out))
@@ -389,9 +386,12 @@ fn encode(
         .scripts
         .iter()
         .map(|(id, state)| (id.clone(), state.encode(&name_of)))
+        .chain(capture.scripts_out.iter().cloned())
         .filter(|(_, state)| !state.variables.is_empty() || state.latent.is_some())
         .collect();
-    let ids = capture.scripts.iter().map(|(id, _)| id.clone()).collect();
+    let ids = capture.scripts.iter().map(|(id, _)| id);
+    let ids = ids.chain(capture.scripts_out.iter().map(|(id, _)| id));
+    let ids = ids.cloned().collect();
     // JSON has no number for the others.
     let is_finite = |position: &&[f64; 3]| position.iter().all(|v| v.is_finite());
     let viewed_from = capture.viewed_from.iter().filter(is_finite);
@@ -417,27 +417,60 @@ fn encode(
     }
 }
 
+/// Those `wanted` says of the objects of `part`, which play changed.
+fn objects_that_are_out(part: &ChangedPart, wanted: &dyn Fn(&str) -> bool) -> Vec<CapturedObject> {
+    let objects: Vec<_> = part.objects().collect();
+    let classes: HashMap<&str, ClassInstance> = objects
+        .iter()
+        .filter_map(|(object, records)| {
+            let mut records = records.iter();
+            let class = records.find(|it| it.class_name == pulsar_class::CLASS_INSTANCE)?;
+            Some((object.id.as_str(), ClassInstance::from_json(&class.data)?))
+        })
+        .collect();
+    // Before their values are decoded, which costs the most.
+    let objects = objects.iter().filter(|(object, _)| wanted(&object.id));
+    objects
+        .map(|(object, records)| {
+            let id = object.id.as_str();
+            // Its own, or the one of what generated it.
+            let made_by = || id.rsplit_once('#').and_then(|(root, _)| classes.get(root));
+            object_that_is_out(object, records, classes.get(id).or_else(made_by))
+        })
+        .collect()
+}
+
 /// An object that left the world after play changed it, as the capture of one
-/// that is there: all of it, for the comparison to find what changed.
+/// that is there: all of it, for the comparison to find what changed. `class`:
+/// what its components come from.
 fn object_that_is_out(
-    (object, records): (&SceneObject, Vec<engine_backend::scene::ComponentInstance>),
+    object: &SceneObject,
+    records: &[engine_backend::scene::ComponentInstance],
+    class: Option<&ClassInstance>,
 ) -> CapturedObject {
-    let mut counts: HashMap<String, usize> = HashMap::new();
+    let mut counts: HashMap<&str, usize> = HashMap::new();
     let components: Vec<CapturedComponent> = records
-        .into_iter()
+        .iter()
+        .filter(|record| record.class_name != pulsar_class::CLASS_INSTANCE)
         .map(|record| {
-            let count = counts.entry(record.class_name.clone()).or_default();
-            *count += 1;
             let (meta, body) = pulsar_class::overrides::split_meta(&record.data);
-            let id = meta.get(INSTANCE_ID_KEY).and_then(Value::as_str);
+            let text = |key: &str| meta.get(key).and_then(Value::as_str).map(str::to_owned);
+            let slot = text(SLOT_ID_KEY).filter(|_| class.is_some());
+            let nth = if slot.is_some() {
+                0
+            } else {
+                let count = counts.entry(&record.class_name).or_default();
+                *count += 1;
+                *count - 1
+            };
             let value =
                 pulsar_world_registry::decode_world_component_value(&record.class_name, &body);
             CapturedComponent {
                 key: ComponentKey {
-                    slot: None,
-                    id: id.map(str::to_owned),
-                    nth: *count - 1,
-                    class: record.class_name,
+                    slot,
+                    id: text(INSTANCE_ID_KEY),
+                    nth,
+                    class: record.class_name.clone(),
                 },
                 enabled: record.enabled,
                 value: value.and_then(Result::ok),
@@ -446,6 +479,7 @@ fn object_that_is_out(
         .collect();
     CapturedObject {
         id: object.id.clone(),
+        class: class.cloned(),
         transform: TransformState::of(&engine_backend::scene::TransformValue {
             position: object.world_position(),
             rotation: object.world_rotation(),
