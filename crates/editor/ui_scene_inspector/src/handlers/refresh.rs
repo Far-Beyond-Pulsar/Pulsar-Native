@@ -14,7 +14,7 @@ use engine_backend::scene::SharedScene;
 use engine_backend::services::scene_directory;
 use gpui::Context;
 use pulsar_scene_model::SceneWorldExt as _;
-use pulsar_scenedb::{ComponentId, Entity, WorldStats};
+use pulsar_scenedb::{AssetStatus, ComponentId, Entity, WorldStats};
 
 use crate::screen::SceneInspectorView;
 use crate::utils::detail::{self, ComponentData, ComponentRef, EntityDetail};
@@ -56,6 +56,8 @@ struct Job {
     selected: Option<Entity>,
     wanted: Option<ComponentRef>,
     column: Option<ColumnRequest>,
+    /// Whether the assets are on screen, and to be listed.
+    assets: bool,
     /// Selection the job was built for; see [`SceneInspectorView::apply`].
     selection_epoch: u64,
 }
@@ -70,6 +72,7 @@ struct Done {
     detail: Option<EntityDetail>,
     data: Option<ComponentData>,
     column: Option<ColumnPage>,
+    assets: Option<Vec<AssetStatus>>,
     stats: WorldStats,
     read_at: Instant,
     read: Duration,
@@ -96,7 +99,7 @@ fn run(job: Job) -> Done {
     });
 
     let start = Instant::now();
-    let (stats, detail, data, column) = {
+    let (stats, detail, data, column, assets) = {
         let guard = job.scene.read_traced();
         usage::count(&guard);
         let world = &guard.world;
@@ -125,7 +128,8 @@ fn run(job: Job) -> Done {
                 missing,
             }
         });
-        (stats, detail, data, column)
+        let assets = job.assets.then(|| world.asset_statuses());
+        (stats, detail, data, column, assets)
     };
 
     Done {
@@ -137,6 +141,7 @@ fn run(job: Job) -> Done {
         detail,
         data,
         column,
+        assets,
         stats,
         read_at: start,
         read: start.elapsed(),
@@ -220,6 +225,7 @@ impl SceneInspectorView {
             selected: self.selected,
             wanted: self.wanted,
             column: self.column_request(),
+            assets: self.show_assets,
             selection_epoch: self.refresh.selection_epoch,
         };
         if index_due {
@@ -286,6 +292,12 @@ impl SceneInspectorView {
         changed |= self.set_detail(done.detail);
         changed |= self.set_data(done.data);
         changed |= self.set_column_page(done.column);
+        if let Some(assets) = done.assets {
+            if *self.assets != *assets {
+                self.assets = assets.into();
+                changed = true;
+            }
+        }
         if changed {
             cx.notify();
         }
