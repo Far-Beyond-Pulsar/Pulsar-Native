@@ -13,6 +13,7 @@ pub mod validation;
 pub mod window_types;
 
 pub use asset_kind::*;
+pub use inventory;
 pub use asset_payload::*;
 pub use codegen::*;
 pub use drag_events::*;
