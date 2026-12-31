@@ -35,6 +35,7 @@ mod logs;
 mod news;
 mod planets;
 mod players;
+mod scripted;
 mod served;
 mod slots;
 mod streaming;

@@ -194,3 +194,101 @@ fn a_game_saved_while_somebody_digs_holds_the_ground_of_that_moment() {
     let counts: Vec<_> = saved.iter().map(|(count, _)| *count).collect();
     assert!(counts.is_sorted_by(|a, b| a < b), "{counts:?}");
 }
+
+/// Rounds of [`a_world_dug_and_restored_over_and_over_stays_the_same`].
+const ROUNDS: usize = 8;
+/// Ticks of one round: load, then dig and save, with time for both.
+const ROUND: u64 = 60;
+
+/// Every file under `dir` with its bytes.
+fn files(dir: &Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut found = std::collections::BTreeMap::new();
+    let mut folders = vec![dir.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let bytes = std::fs::read(&path).unwrap();
+                found.insert(path, bytes);
+            }
+        }
+    }
+    found
+}
+
+/// A saved game is loaded, walked over, dug once more and saved, round after
+/// round, each round from the save of the one before. Nothing builds up: every
+/// hole is as deep as it was, the ground between them is untouched, there is one
+/// edit more each round and still one ground, and the level's files stay as
+/// they were.
+#[test]
+fn a_world_dug_and_restored_over_and_over_stays_the_same() {
+    let _session = session();
+    let source = tempfile::tempdir().unwrap();
+    let content = project(source.path());
+    let level_files = files(&source.path().join("scene"));
+    let saves = tempfile::tempdir().unwrap();
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
+    game.set_save_dir(saves.path());
+    game.set_blocking_level_loads(true);
+    // What each round saved: the number of edits, their digest, the grounds.
+    let mut saved: Vec<(usize, u64, usize)> = Vec::new();
+    let report = standalone::run_headless_with(
+        &mut game,
+        &content,
+        ROUND * (ROUNDS as u64 + 1),
+        HeadlessHooks {
+            after_load: None,
+            after_tick: Some(Box::new(|game: &mut TickLoop, tick| {
+                std::thread::sleep(Duration::from_millis(2));
+                let (round, step) = ((tick / ROUND) as usize, tick % ROUND);
+                if step == 0 && round > 0 {
+                    game.load_game(format!("round {}", round - 1));
+                    return;
+                }
+                if step != ROUND - 1 {
+                    return;
+                }
+                let mut store = game.scene_store.write();
+                let world = &mut store.world;
+                assert!(wait_for_voxel_worlds(world, Duration::from_secs(120)));
+                let (ground, edits) = terrain(world).expect("the level has its ground");
+                let now = (
+                    edits.len(),
+                    edits.digest(),
+                    world.query::<&VoxelTerrainComponent>().count(),
+                );
+                assert_eq!(now.2, 1, "round {round}: the ground was loaded twice");
+                if let Some(before) = saved.last() {
+                    assert_eq!(now, *before, "round {round} came back changed");
+                }
+                // Walk over every hole so far, and the ground between two.
+                for dug in 0..now.0 {
+                    let depth = depth(world, dug);
+                    assert!(
+                        (depth - 1.0).abs() < 0.3,
+                        "round {round}: hole {dug} is {depth} m"
+                    );
+                }
+                let untouched = depth(world, now.0);
+                assert!(untouched.abs() < 0.3, "round {round}: {untouched} m");
+                if round == ROUNDS {
+                    return;
+                }
+                append_edits(world, ground, vec![hole(now.0)]).unwrap();
+                let edits = terrain(world).unwrap().1;
+                saved.push((edits.len(), edits.digest(), now.2));
+                drop(store);
+                game.save_game(format!("round {round}"));
+            })),
+        },
+    )
+    .expect("the headless run completes");
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert_eq!(saved.len(), ROUNDS);
+    let grown: Vec<usize> = saved.iter().map(|(count, ..)| *count).collect();
+    assert_eq!(grown, (FILED + 1..=FILED + ROUNDS).collect::<Vec<_>>());
+    assert_eq!(files(&source.path().join("scene")), level_files);
+}

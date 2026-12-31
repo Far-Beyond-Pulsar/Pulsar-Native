@@ -80,6 +80,7 @@ impl ScriptDriver {
         let kept =
             |entity| savable.is(entity) || savable.is_session(entity) || savable.is_players(entity);
         self.capture_variables(world, bound.chain(globals), &kept, capture);
+        self.capture_away(capture);
         capture.spawn_serial = self.spawn_serial;
         capture.rules = self.rules_state(world);
     }

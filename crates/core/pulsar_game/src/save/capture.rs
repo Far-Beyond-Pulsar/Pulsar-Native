@@ -16,7 +16,7 @@ use engine_backend::scene::{
 use pulsar_class::replication::{Copied, CopyOf};
 use pulsar_class::ClassInstance;
 use pulsar_scenedb::{Entity, World};
-use pulsar_script_runtime::CapturedState;
+use pulsar_script_runtime::{CapturedState, SavedState};
 use pulsar_world_registry::pulsar_scene_model::Transient;
 use pulsar_world_registry::InstanceValue;
 
@@ -41,6 +41,8 @@ pub(crate) struct Capture {
     pub changed_out: Vec<ChangedPart>,
     /// Script variables, by script instance id.
     pub scripts: Vec<(String, CapturedState)>,
+    /// The same of the scripts whose objects are out.
+    pub scripts_out: Vec<(String, SavedState)>,
     /// The objects those variables refer to.
     pub referred: HashMap<Entity, Referred>,
     /// Where the level is seen from ([`super::format::SaveData::viewed_from`]).
