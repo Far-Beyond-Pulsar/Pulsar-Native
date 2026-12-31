@@ -251,6 +251,10 @@ fn encode_component(
     };
     let json = |value: Option<Component>| value_json(name, &*value?);
     let now = json(value);
+    let of_log = log.as_ref().and_then(|_| {
+        let field = pulsar_class::replication::saved_log(name)?.field;
+        Some((field.to_owned(), now.as_ref()?.get(field)?.clone()))
+    });
     let Some(base) = base else {
         // A slot the class no longer has is the class's business.
         if captured.key.slot.is_some() {
@@ -267,12 +271,14 @@ fn encode_component(
             ..ComponentState::default()
         });
     };
-    let (fields, cleared) = match (json(from_level), now) {
+    let (mut fields, cleared) = match (json(from_level), now) {
         (Some(base), Some(now)) => changed_fields(name, &base, &now),
         // The level's own data does not decode and play gave it a value.
         (None, Some(Value::Object(now))) => (now, Vec::new()),
         _ => Default::default(),
     };
+    // Also when the level has the same there: the next one may not.
+    fields.extend(of_log);
     let state = ComponentState {
         key: stable_key(&base.key),
         change: None,

@@ -244,6 +244,25 @@ fn a_damaged_log_stops_the_server_and_changes_nothing() {
     pieces[0].bytes[4] ^= 1;
     let other = pack(blocks::encode(&pieces).unwrap());
     shelf.books().values.insert(last.clone(), other);
+    let open = |shelf: &Shelf| {
+        let hour = std::time::Duration::from_secs(3600);
+        let opened = new_game(dir.path()).keep_world_in(Box::new(shelf.clone()), hour);
+        opened.map_err(|error| error.to_string())
+    };
+    let before = values(&shelf);
+    let error = open(&shelf).unwrap_err();
+    assert!(error.contains("'crate'"), "{error}");
+    assert_eq!(values(&shelf), before);
+
+    // The log is whole, and the rest of its component cannot be read.
+    let key = record_key(&whole);
+    let mut record: serde_json::Value = unpack(&key, &whole[&key]).unwrap();
+    let components = record["components"].as_array_mut().unwrap();
+    let diary = components.iter_mut().find(|it| it["class"] == "Diary");
+    diary.unwrap()["fields"]["enabled"] = json!("perhaps");
+    let mut other = whole.clone();
+    other.insert(key, pack(serde_json::to_vec(&record).unwrap()));
+    shelf.books().values = other;
     let before = values(&shelf);
     let mut game = serve(dir.path(), &shelf);
     let lost = game.world_lost().unwrap_or_default().to_owned();
@@ -330,6 +349,116 @@ fn a_saved_game_has_its_logs() {
         std::fs::write(&file, &good[..length]).unwrap();
         assert!(matches!(store.read("first"), Err(SaveError::Damaged(_))));
     }
+}
+
+/// It is refused as any damaged save is: the game that runs goes on, the object
+/// is named and the file stays as it is.
+#[test]
+fn a_saved_game_whose_log_is_another_is_not_loaded() {
+    let dir = with_a_diary();
+    let mut game = new_game(dir.path());
+    begin(&mut game, None);
+    write(&game, "crate", 7, 0..10);
+    let mut data = save(&mut game, "good");
+    let store = game.save_store().unwrap();
+    // The entries were not written after this.
+    let state = data.objects.get_mut("crate").unwrap();
+    let diary = state.components.iter_mut().find(|it| it.log.is_some());
+    diary.unwrap().fields["pages"]["0"][0][1] = 999.into();
+    let mut info = store.info("good").unwrap();
+    info.slot = "bad".into();
+    store.write(&info, &data).unwrap();
+    let file = store.dir().join("bad.save");
+    let bytes = std::fs::read(&file).unwrap();
+
+    write(&game, "crate", 7, [77]);
+    let playing = lines(&game, "crate");
+    let errors = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let heard = Arc::clone(&errors);
+    let _loaded = game.events.bus().subscribe(move |e: &GameLoaded| {
+        heard.lock().unwrap().push(e.error.clone());
+    });
+    game.load_game("bad");
+    let _ = game.process_level_requests();
+    ticks(&mut game);
+    let errors = errors.lock().unwrap().clone();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("'crate'"), "{errors:?}");
+    assert_eq!(lines(&game, "crate"), playing, "the game goes on");
+    assert_eq!(std::fs::read(&file).unwrap(), bytes);
+
+    // With a good one before it, that one is loaded, as for any damaged file.
+    std::fs::copy(
+        store.dir().join("good.save"),
+        store.dir().join("bad.save.old"),
+    )
+    .unwrap();
+    begin(&mut game, Some("bad"));
+    assert_eq!(lines(&game, "crate").len(), 12);
+    assert_eq!(std::fs::read(&file).unwrap(), bytes);
+}
+
+/// Another field of the component cannot be read: the lines are there all the
+/// same.
+#[test]
+fn a_log_does_not_go_with_a_field_that_cannot_be_read() {
+    let dir = with_a_diary();
+    let mut game = new_game(dir.path());
+    begin(&mut game, None);
+    write(&game, "crate", 7, 0..10);
+    write(&game, "lid", 7, 0..10);
+    let data = save(&mut game, "good");
+    let all = lines(&game, "crate");
+    let store = game.save_store().unwrap();
+    let write_as = |slot: &str, data: &SaveData| {
+        let mut info = store.info("good").unwrap();
+        info.slot = slot.into();
+        store.write(&info, data).unwrap();
+    };
+    let diary_of = |data: &mut SaveData, object: &str| {
+        let state = data.objects.get_mut(object).unwrap();
+        let at = state.components.iter().position(|it| it.log.is_some());
+        (object.to_owned(), at.unwrap())
+    };
+    let mut odd = data.clone();
+    let (object, at) = diary_of(&mut odd, "crate");
+    let state = &mut odd.objects.get_mut(&object).unwrap().components[at];
+    state.fields.insert("enabled".into(), json!("perhaps"));
+    write_as("odd", &odd);
+    let mut game = new_game(dir.path());
+    begin(&mut game, Some("odd"));
+    assert_eq!(lines(&game, "crate"), all);
+
+    // Made in play: there is nothing to put them in, so nothing is loaded.
+    let mut odd = data;
+    let (object, at) = diary_of(&mut odd, "lid");
+    let state = &mut odd.objects.get_mut(&object).unwrap().components[at];
+    let Some(ComponentChange::Added(added)) = &mut state.change else {
+        panic!("{state:?}");
+    };
+    added["enabled"] = json!("perhaps");
+    write_as("none", &odd);
+    let error = store.read("none").unwrap_err();
+    assert!(matches!(error, SaveError::Damaged(_)), "{error}");
+    assert!(error.to_string().contains("'lid'"), "{error}");
+}
+
+/// A newer version of the game has other lines in its level: the save has those
+/// its entries were written after.
+#[test]
+fn a_newer_level_does_not_change_a_saved_log() {
+    let dir = with_a_diary();
+    let mut game = new_game(dir.path());
+    begin(&mut game, None);
+    write(&game, "crate", 7, 0..10);
+    save(&mut game, "before");
+    let all = lines(&game, "crate");
+    change_level(&dir, |level| {
+        level["components"]["crate"][1]["data"]["pages"]["0"] = json!([[1, 5], [9, 6]]);
+    });
+    let mut game = new_game(dir.path());
+    begin(&mut game, Some("before"));
+    assert_eq!(lines(&game, "crate"), all);
 }
 
 /// A level that was left has its lines, also through a saved game.

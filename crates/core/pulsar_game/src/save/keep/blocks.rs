@@ -142,11 +142,11 @@ impl Keeper {
         save: &mut SaveData,
         mut blocks: Blocks,
     ) -> Result<(), KeepError> {
-        for (object, key, log) in logs_to_fill(save) {
-            let which = which(object, key);
+        for mut to_fill in logs_to_fill(save) {
+            let which = which(to_fill.object, to_fill.key);
             let entries = blocks.remove(&which).unwrap_or_default();
-            log.fill(entries)
-                .map_err(|error| KeepError::Damaged(log.blame(object, &key.class, &error)))?;
+            to_fill.fill(entries).map_err(KeepError::Damaged)?;
+            let (object, log) = (to_fill.object, to_fill.log);
             let kept = KeptLog {
                 heads: log.heads().clone(),
                 digest: log.digest(),

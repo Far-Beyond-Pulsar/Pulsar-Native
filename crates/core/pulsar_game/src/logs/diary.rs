@@ -129,6 +129,7 @@ pulsar_reflection::inventory::submit! {
     SavedLogRegistration {
         origin: pulsar_plugins::engine_origin!(),
         class: "Diary",
+        field: "pages",
         heads: |value| Arc::new(of(value).map(Diary::heads).unwrap_or_default()),
         digest: |value| of(value).map_or(0, Diary::digest),
         rest: |value| {
@@ -140,6 +141,14 @@ pulsar_reflection::inventory::submit! {
             if let Some(diary) = of(value) {
                 diary.since(from, say);
             }
+        },
+        check: |pages, all| {
+            let mut diary = Diary {
+                pages: serde_json::from_value(pages.clone()).map_err(|error| error.to_string())?,
+                ..Diary::default()
+            };
+            diary.hear(all)?;
+            Ok(diary.digest())
         },
         join: |value, all| value.downcast_mut::<Diary>().ok_or("no diary")?.hear(all),
     }

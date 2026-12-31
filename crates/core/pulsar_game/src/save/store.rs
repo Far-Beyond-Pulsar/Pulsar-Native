@@ -384,11 +384,10 @@ fn read_entries(data: &mut SaveData, mut parts: &[u8]) -> Result<(), String> {
         of_log.extend(blocks::decode(&raw)?);
         parts = rest;
     }
-    for ((object, key, log), entries) in logs.iter_mut().zip(entries) {
-        log.fill(entries)
-            .map_err(|error| log.blame(object, &key.class, &error))?;
-    }
-    Ok(())
+    let filled = logs.iter_mut().zip(entries);
+    filled
+        .map(|(log, entries)| log.fill(entries))
+        .collect::<Result<(), String>>()
 }
 
 struct Header {

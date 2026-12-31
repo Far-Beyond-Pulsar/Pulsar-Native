@@ -17,7 +17,7 @@ use engine_backend::scene::{
     attachments, hierarchy_transform, ComponentInstance, PreparedLevelFile, SceneWorldExt,
     StableId, Transform, TransformValue, Visibility,
 };
-use pulsar_class::replication::CopyOf;
+use pulsar_class::replication::{saved_log, CopyOf};
 use pulsar_reflection::RUNTIME_TYPE_REGISTRY;
 use pulsar_scene::format::{ObjectType, SceneObject, SceneTransform};
 use pulsar_scenedb::{Entity, World};
@@ -456,7 +456,8 @@ fn live_json(
 
 /// Give a component the saved `fields` and take its `cleared` ones away, by
 /// its reflected properties where they say it all, else by decoding its data
-/// with the fields put in. With `log`, its entries are those.
+/// with the fields put in. With `log`, its entries are those, also when another
+/// field cannot be read; that is an error all the same.
 fn write_fields(
     world: &mut World,
     instance: Entity,
@@ -506,6 +507,12 @@ fn write_fields(
     let Some((mut now, _)) = live(world) else {
         return Ok(());
     };
+    let only_log = log.and_then(|_| {
+        let field = saved_log(class)?.field;
+        let mut only_log = now.clone();
+        only_log[field] = fields.get(field)?.clone();
+        Some(only_log)
+    });
     for (path, value) in fields {
         let (target, key) = match path.split_once('.') {
             Some((group, field)) => (now.get_mut(group), field),
@@ -524,8 +531,13 @@ fn write_fields(
             map.remove(key);
         }
     }
+    let mut unread = Ok(());
     let value = match log {
-        Some(log) => Some(Ok(joined(class, &now, log)?)),
+        Some(log) => Some(joined(class, &now, log).or_else(|error| {
+            let value = joined(class, &only_log.unwrap_or_default(), log)?;
+            unread = Err(error);
+            Ok(value)
+        })),
         None => pulsar_world_registry::decode_world_component_value(class, &now),
     };
     let written = match value {
@@ -539,7 +551,7 @@ fn write_fields(
         None => return Ok(()),
     };
     if log.is_some() {
-        return written;
+        return written.and(unread);
     }
     if let Err(error) = written {
         tracing::warn!(

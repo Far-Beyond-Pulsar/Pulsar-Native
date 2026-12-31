@@ -15,8 +15,9 @@ use std::sync::Arc;
 
 use pulsar_class::replication::{saved_log, Entries, Heads, SavedLogRegistration};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use super::format::{ComponentKey, ComponentState, SaveData};
+use super::format::{ComponentChange, ComponentKey, ComponentState, SaveData};
 
 pub(crate) type Component = Arc<dyn Any + Send + Sync>;
 
@@ -148,9 +149,8 @@ impl SavedLog {
         Arc::new(all)
     }
 
-    /// `all` were read, in any order: they are the ones it speaks of, or an
-    /// error says what is wrong.
-    pub(crate) fn fill(&mut self, mut all: Vec<Entries>) -> Result<(), String> {
+    /// `all` were read, in any order.
+    fn fill(&mut self, mut all: Vec<Entries>) -> Result<(), String> {
         all.sort_by_key(|entries| (entries.author, entries.first));
         let mut heads = Heads::default();
         for entries in &all {
@@ -180,7 +180,7 @@ impl SavedLog {
         let kind = saved_log(class).ok_or("nothing here can read its entries")?;
         (kind.join)(rest, &self.all())?;
         if (kind.heads)(rest) != self.heads || (kind.digest)(rest) != self.digest {
-            return Err("its entries do not come to what they were when it was saved".into());
+            return Err(NOT_THE_SAME.into());
         }
         Ok(())
     }
@@ -207,16 +207,71 @@ pub(super) fn logs_of(save: &SaveData) -> Vec<&SavedLog> {
     logs.chain(save.left.iter().flat_map(logs_of)).collect()
 }
 
-/// [`logs_of`], each with the object and the component it is of, to put the
-/// entries in.
-pub(super) fn logs_to_fill(save: &mut SaveData) -> Vec<(&str, &ComponentKey, &mut SavedLog)> {
+/// A log of a save that was read, to put the entries in.
+pub(super) struct ToFill<'s> {
+    pub object: &'s str,
+    pub key: &'s ComponentKey,
+    /// The component's data, as far as the save has it.
+    data: Data<'s>,
+    pub log: &'s mut SavedLog,
+}
+
+enum Data<'s> {
+    Whole(&'s Value),
+    Fields(&'s serde_json::Map<String, Value>),
+}
+
+impl ToFill<'_> {
+    /// `all` were read, in any order: they are the ones the save speaks of and
+    /// come to what it says, or an error says of which object they do not.
+    pub(super) fn fill(&mut self, all: Vec<Entries>) -> Result<(), String> {
+        let class = self.key.class.as_str();
+        let filled = self.log.fill(all).and_then(|()| {
+            let kind = saved_log(class).ok_or("nothing here can read its entries")?;
+            let rest = match self.data {
+                Data::Whole(data) => data.get(kind.field),
+                Data::Fields(fields) => fields.get(kind.field),
+            };
+            let rest = rest.ok_or("what they were written after is missing")?;
+            if let Data::Whole(data) = self.data {
+                // Else there would be nothing to put them in.
+                pulsar_world_registry::decode_world_component_value(class, data)
+                    .ok_or("nothing here knows its class")??;
+            }
+            match (kind.check)(rest, &self.log.all())? == self.log.digest {
+                true => Ok(()),
+                false => Err(NOT_THE_SAME.to_owned()),
+            }
+        });
+        filled.map_err(|error| self.log.blame(self.object, class, &error))
+    }
+}
+
+const NOT_THE_SAME: &str = "its entries do not come to what they were when it was saved";
+
+/// [`logs_of`], to put the entries in.
+pub(super) fn logs_to_fill(save: &mut SaveData) -> Vec<ToFill<'_>> {
     let objects = save.objects.iter_mut();
     let mut logs: Vec<_> = objects
         .flat_map(|(id, object)| {
             let components = object.components.iter_mut();
             components.filter_map(move |it| {
-                let ComponentState { key, log, .. } = it;
-                Some((id.as_str(), &*key, log.as_mut()?))
+                let ComponentState {
+                    key,
+                    change,
+                    fields,
+                    log,
+                    ..
+                } = it;
+                Some(ToFill {
+                    object: id,
+                    key,
+                    data: match change {
+                        Some(ComponentChange::Added(data)) => Data::Whole(data),
+                        _ => Data::Fields(fields),
+                    },
+                    log: log.as_mut()?,
+                })
             })
         })
         .collect();

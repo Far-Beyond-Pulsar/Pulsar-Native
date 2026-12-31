@@ -12,6 +12,8 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use serde_json::Value;
+
 use super::log::{Entries, Heads};
 
 /// How to take the entries out of a component's value, and put them back.
@@ -25,6 +27,10 @@ pub struct SavedLogRegistration {
     pub origin: &'static str,
     /// The class of the component.
     pub class: &'static str,
+    /// The field of its data that the log is in. A save always has it, without
+    /// the entries, so they go to those they were written after, whatever a
+    /// newer level has there.
+    pub field: &'static str,
     /// How many entries of each author the value has. Entries are only added
     /// while a world is played: a log that has at least as many of each as
     /// before begins with those it had.
@@ -39,6 +45,10 @@ pub struct SavedLogRegistration {
     /// in pieces of at most [`super::MAX_PIECE`] bytes. What is new is found
     /// without going through the rest.
     pub since: fn(&dyn Any, from: &Heads, say: &mut dyn FnMut(Entries)),
+    /// What the log comes to ([`digest`](Self::digest)) that has all entries and,
+    /// for the rest, what is saved in [`field`](Self::field): whether a save is
+    /// whole is known before anything of it is loaded.
+    pub check: fn(&Value, &[Entries]) -> Result<u64, String>,
     /// Put all entries into a value that [`rest`](Self::rest) made.
     pub join: fn(&mut dyn Any, &[Entries]) -> Result<(), String>,
 }
