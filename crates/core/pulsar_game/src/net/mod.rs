@@ -218,6 +218,8 @@ pub(crate) struct NetSettings {
     pub radius: f32,
     pub margin: f32,
     pub max_entities: usize,
+    /// A player without a character chooses where they look from.
+    pub free_view: bool,
     pub position_step: f64,
     pub cell_size: f64,
     /// How many sends back a player's shot is judged.
@@ -254,6 +256,11 @@ impl NetSettings {
                 0 => usize::MAX,
                 n => n as usize,
             },
+            free_view: engine_state::settings::global_config()
+                .get(keys::NS, keys::OWNER, keys::FREE_VIEW)
+                .ok()
+                .and_then(|value| value.as_bool().ok())
+                .unwrap_or(true),
             position_step: read(keys::POSITION_STEP_MM) as f64 / 1000.0,
             cell_size: read(keys::CELL_M) as f64,
             look_back: (read(keys::LAG_COMPENSATION_MS) * send_hz) as f64 / 1000.0,
@@ -511,7 +518,7 @@ impl TickLoop {
         let (way, online) = self.announce(socket, game, (password.is_some(), dedicated))?;
         let host = pulsar_net::game::Host::new(way, password, settings.timeout_us)
             .map_err(|e| e.to_string())?;
-        let started = Instant::now();
+        let started = pulsar_net::clock::now();
         let refused = Arc::new(self.refused_players()?);
         let mut server = server::Server::new(host, settings, started, refused)
             .map_err(|e| format!("Cannot start the network thread: {e}"))?;
@@ -569,7 +576,7 @@ impl TickLoop {
         pulsar_class::replication::mirror_server(&mut self.scene_store.write_traced().world, 0);
         self.net = Some(Box::new(NetSession {
             side: Side::Client(Box::new(client)),
-            started: Instant::now(),
+            started: pulsar_net::clock::now(),
             told: session::Told::Nothing,
             was_playing: None,
             online,
@@ -705,7 +712,7 @@ impl TickLoop {
             return;
         };
         profiling::profile_scope!("TickLoop::net");
-        let now = net.started.elapsed().as_micros() as u64;
+        let now = pulsar_net::clock::micros_since(net.started);
         match &mut net.side {
             Side::Server { server, .. } => server.tick(self, now, loading),
             Side::Client(client) => client.tick(self, now, loading),
@@ -731,7 +738,7 @@ impl TickLoop {
         let Some(mut net) = self.net.take() else {
             return;
         };
-        let now = net.started.elapsed().as_micros() as u64;
+        let now = pulsar_net::clock::micros_since(net.started);
         match &mut net.side {
             Side::Server { server, .. } => server.close(),
             Side::Client(client) | Side::Joining(client) => client.close(now),

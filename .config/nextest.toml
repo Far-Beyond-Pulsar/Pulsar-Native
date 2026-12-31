@@ -127,6 +127,7 @@ package(installed_plugins) & (
     binary(movie_render)
     | (binary(lightning) & test(=lightning_lights_the_clouds_and_the_ground))
     | binary(pipelines_on_device)
+    | binary(plugin_settings_rebuild)
 )
 """
 threads-required = "num-test-threads"

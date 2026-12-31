@@ -377,6 +377,11 @@ fn every_world_component_a_plugin_defines_is_registered_by_its_root() {
         let mut files = Vec::new();
         rust_files(&dir, &mut files);
         for file in files {
+            // A test module's stand-in classes are in no build of the plugin;
+            // its unit tests submit them for themselves.
+            if file.file_name().is_some_and(|name| name == "tests.rs") {
+                continue;
+            }
             let source = std::fs::read_to_string(&file).unwrap();
             let mut lines = source.lines().map(str::trim);
             while let Some(line) = lines.next() {

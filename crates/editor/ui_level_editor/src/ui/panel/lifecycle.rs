@@ -656,6 +656,7 @@ impl LevelEditorPanel {
             )> = None;
             let mut shown_levels = engine_backend::scene::sublevel_display::applied_generation();
             let mut streaming = crate::ui::streaming_findings::StreamingFindings::default();
+            let mut missing = crate::ui::missing_files::MissingFiles::default();
             let mut outside = crate::ui::outside_changes::OutsideChanges::default();
             loop {
                 // A shared session moves presence (carets, cameras, selections)
@@ -726,6 +727,8 @@ impl LevelEditorPanel {
                         let _ = this.update(cx, |_, cx| cx.notify());
                     });
                 }
+                // Files that its objects name and that are not there.
+                missing.follow(&poll_state);
                 // Another program changed the level's files.
                 outside.follow(&poll_state);
                 // Viewports added by the split buttons (dropped ones pruned).
