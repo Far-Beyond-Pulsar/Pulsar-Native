@@ -8953,6 +8953,7 @@ dependencies = [
  "serde_json",
  "tracing",
  "ui",
+ "ui_asset_editor",
  "ui_common",
  "uuid",
  "windows 0.62.2",
@@ -13693,6 +13694,7 @@ dependencies = [
  "skeletal_assets",
  "tracing",
  "ui",
+ "ui_asset_editor",
  "ui_common",
  "ui_level_editor",
 ]
@@ -21641,6 +21643,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ui_asset_editor"
+version = "0.1.0"
+dependencies = [
+ "gpui-ce",
+ "ui",
+]
+
+[[package]]
 name = "ui_auth"
 version = "0.1.0"
 dependencies = [
@@ -21844,6 +21854,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "ui",
+ "ui_asset_editor",
  "ui_build",
  "ui_common",
  "ui_types_common",
