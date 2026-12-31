@@ -115,9 +115,11 @@ fn storms(level: &LevelEditorState) {
 fn strike(level: &LevelEditorState, flashes: &[Flash]) {
     let mut world = level.scene.world_mut();
     let (sky, radius) = sky_of(&world);
-    let rows = lightning::rows_of(flashes, DVec3::NEG_Y * radius);
+    // As water's lightning is.
+    let colours = vec![[0.75, 0.84, 1.0]; flashes.len()];
+    let rows = lightning::rows_of(flashes, &colours, DVec3::NEG_Y * radius);
     world.insert(sky, FlashSource::of(&rows));
-    lightning::shine(&mut world, flashes);
+    lightning::shine(&mut world, flashes, &colours);
 }
 
 fn flash() -> Flash {
