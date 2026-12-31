@@ -51,9 +51,13 @@ pub fn github_client_secret_from_env() -> Option<String> {
 }
 
 pub fn start_device_flow(client_id: &str) -> Result<DeviceCodeResponse> {
+    start_device_flow_at(GITHUB_DEVICE_CODE_URL, client_id)
+}
+
+fn start_device_flow_at(url: &str, client_id: &str) -> Result<DeviceCodeResponse> {
     let client = github_http_client()?;
     let response = client
-        .post(GITHUB_DEVICE_CODE_URL)
+        .post(url)
         .header("Accept", "application/json")
         .form(&[("client_id", client_id), ("scope", "read:user,gist")])
         .send()
@@ -72,9 +76,13 @@ pub fn start_device_flow(client_id: &str) -> Result<DeviceCodeResponse> {
 }
 
 pub fn poll_device_flow(client_id: &str, device_code: &str) -> Result<DevicePollState> {
+    poll_device_flow_at(GITHUB_ACCESS_TOKEN_URL, client_id, device_code)
+}
+
+fn poll_device_flow_at(url: &str, client_id: &str, device_code: &str) -> Result<DevicePollState> {
     let client = github_http_client()?;
     let response = client
-        .post(GITHUB_ACCESS_TOKEN_URL)
+        .post(url)
         .header("Accept", "application/json")
         .form(&[
             ("client_id", client_id),
@@ -135,9 +143,13 @@ fn slowed_interval(current_secs: u64) -> u64 {
 }
 
 pub fn fetch_profile(access_token: &str) -> Result<AuthProfile> {
+    fetch_profile_at(GITHUB_USER_URL, access_token)
+}
+
+fn fetch_profile_at(url: &str, access_token: &str) -> Result<AuthProfile> {
     let client = github_http_client()?;
     let response = client
-        .get(GITHUB_USER_URL)
+        .get(url)
         .header("Accept", "application/json")
         .bearer_auth(access_token)
         .send()
@@ -383,6 +395,125 @@ fn load_dotenv_once() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wiremock::matchers::{body_string_contains, header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    /// A server standing for GitHub. Its runtime answers while the test
+    /// thread makes the blocking calls.
+    struct GitHub {
+        runtime: tokio::runtime::Runtime,
+        server: MockServer,
+    }
+
+    impl GitHub {
+        fn start() -> Self {
+            // reqwest is built without a TLS provider: the engine installs one.
+            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            let server = runtime.block_on(MockServer::start());
+            Self { runtime, server }
+        }
+
+        /// Answer the next request to `at` with `status` and `body`, once.
+        fn answers(&self, at: &str, status: u16, body: serde_json::Value) {
+            self.runtime.block_on(
+                Mock::given(path(at))
+                    .and(header("Accept", "application/json"))
+                    .respond_with(ResponseTemplate::new(status).set_body_json(body))
+                    .up_to_n_times(1)
+                    .expect(1)
+                    .mount(&self.server),
+            );
+        }
+
+        fn url(&self, at: &str) -> String {
+            format!("{}{at}", self.server.uri())
+        }
+    }
+
+    #[test]
+    fn the_device_flow_asks_for_a_code_for_this_client() {
+        let github = GitHub::start();
+        github.runtime.block_on(
+            Mock::given(method("POST"))
+                .and(path("/code"))
+                .and(body_string_contains("client_id=me"))
+                .and(body_string_contains("scope=read%3Auser%2Cgist"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "device_code": "dc",
+                    "user_code": "ABCD-1234",
+                    "verification_uri": "https://example.test/device",
+                    "expires_in": 900,
+                    "interval": 5,
+                })))
+                .expect(1)
+                .mount(&github.server),
+        );
+        let flow = start_device_flow_at(&github.url("/code"), "me").unwrap();
+        assert_eq!(flow.user_code, "ABCD-1234");
+        assert_eq!(flow.device_code, "dc");
+    }
+
+    #[test]
+    fn polling_follows_github_from_waiting_to_signed_in() {
+        let github = GitHub::start();
+        let poll = |answer: serde_json::Value| {
+            github.answers("/token", 200, answer);
+            poll_device_flow_at(&github.url("/token"), "me", "dc")
+        };
+        let error = |code: &str| serde_json::json!({ "error": code });
+
+        assert!(matches!(
+            poll(error("authorization_pending")),
+            Ok(DevicePollState::Pending)
+        ));
+        assert!(matches!(
+            poll(error("slow_down")),
+            Ok(DevicePollState::SlowDown)
+        ));
+        assert!(matches!(
+            poll(serde_json::json!({ "access_token": "tok" })),
+            Ok(DevicePollState::Authorized(token)) if token == "tok"
+        ));
+        let denied = poll(error("access_denied")).map(|_| ()).unwrap_err();
+        assert_eq!(denied.to_string(), "GitHub device flow denied");
+        let expired = poll(error("expired_token")).map(|_| ()).unwrap_err();
+        assert_eq!(expired.to_string(), "GitHub device code expired");
+    }
+
+    #[test]
+    fn a_failed_request_says_its_status() {
+        let github = GitHub::start();
+        github.answers("/token", 503, serde_json::json!({}));
+        let failed = poll_device_flow_at(&github.url("/token"), "me", "dc")
+            .map(|_| ())
+            .unwrap_err();
+        assert!(failed.to_string().contains("503"), "{failed}");
+
+        github.answers("/user", 401, serde_json::json!({}));
+        let refused = fetch_profile_at(&github.url("/user"), "bad").unwrap_err();
+        assert!(refused.to_string().contains("401"), "{refused}");
+    }
+
+    #[test]
+    fn the_profile_is_read_with_the_token() {
+        let github = GitHub::start();
+        github.runtime.block_on(
+            Mock::given(method("GET"))
+                .and(path("/user"))
+                .and(header("Authorization", "Bearer tok"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "id": 42, "login": "octo", "name": null, "avatar_url": null,
+                })))
+                .expect(1)
+                .mount(&github.server),
+        );
+        let profile = fetch_profile_at(&github.url("/user"), "tok").unwrap();
+        assert_eq!(
+            (profile.github_user_id, profile.login.as_str()),
+            (42, "octo")
+        );
+    }
 
     fn response(token: Option<&str>, error: Option<&str>) -> AccessTokenResponse {
         AccessTokenResponse {
