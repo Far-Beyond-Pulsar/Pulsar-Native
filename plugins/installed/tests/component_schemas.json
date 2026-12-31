@@ -1769,6 +1769,25 @@
       "ignores_walls: bool"
     ]
   },
+  "VoxelStampComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "shape: VoxelStampShape",
+      "radius: f64",
+      "length: f64",
+      "width: f64",
+      "points: Vec<VoxelStampPoint>",
+      "height: f64",
+      "border: f64",
+      "flat: bool",
+      "paint: bool",
+      "material: VoxelMaterialRef",
+      "depth: f64",
+      "keep_spawns_off: bool",
+      "order: i32"
+    ]
+  },
   "VoxelTerrainComponent": {
     "version": 1,
     "fields": [
