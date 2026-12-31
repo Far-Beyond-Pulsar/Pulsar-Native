@@ -1,7 +1,7 @@
 //! A copied group stays together: what names an object in it names the copy.
 
 use engine_backend::scene::{attachments, SceneWorldExt};
-use installed_plugins::physics_plugin::JointComponent;
+use installed_plugins::physics2d_plugin::Joint2DComponent;
 use pulsar_scenedb::World;
 
 use super::super::clipboard::{self, Clipboard};
@@ -37,7 +37,7 @@ fn add(state: &mut LevelEditorState, name: &str, parent: Option<&ObjectId>) -> O
 fn join(state: &mut LevelEditorState, id: &str, to: &str) {
     let mut world = state.scene.world_mut();
     let object = world.entity_for(id).unwrap();
-    let mut joint = JointComponent::default();
+    let mut joint = Joint2DComponent::default();
     joint.connected_object = to.into();
     pulsar_world_registry::instances::attach_value(&mut world, object, joint).unwrap();
 }
@@ -45,7 +45,7 @@ fn join(state: &mut LevelEditorState, id: &str, to: &str) {
 /// What the joint of the object `id` holds on to.
 fn joined_to(world: &World, id: &str) -> String {
     let object = world.entity_for(id).unwrap();
-    attachments::enabled_components_of::<JointComponent>(world, object)[0]
+    attachments::enabled_components_of::<Joint2DComponent>(world, object)[0]
         .1
         .connected_object
         .clone()
