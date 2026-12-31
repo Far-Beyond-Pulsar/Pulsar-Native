@@ -91,6 +91,67 @@ inventory::submit! {
 inventory::submit! {
     NativeRegistration {
         build: || {
+            NativeFn::builder("session::remove_player")
+                .doc(
+                    "On the server of a multiplayer game: have a player leave, by their \
+                     number. Their `SessionEnded` event has the `reason` as its error text. \
+                     They may join again. A player's machine cannot do this.",
+                )
+                .attr("category", "Multiplayer")
+                .attr("display_name", "Remove Player")
+                .params(["player", "reason"])
+                .build(|player: i64, reason: String| {
+                    let for_good = false;
+                    let remove = HostRequest::RemovePlayer { player, reason, for_good };
+                    request("session::remove_player", remove);
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("session::refuse_player")
+                .doc(
+                    "The same as Remove Player, and the server does not let them in again, also \
+                     after it restarts, until Allow Player. It knows them by their identity, \
+                     which a player who deletes the game's files loses.",
+                )
+                .attr("category", "Multiplayer")
+                .attr("display_name", "Refuse Player")
+                .params(["player", "reason"])
+                .build(|player: i64, reason: String| {
+                    let for_good = true;
+                    let remove = HostRequest::RemovePlayer { player, reason, for_good };
+                    request("session::refuse_player", remove);
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("session::allow_player")
+                .doc(
+                    "On the server: let a player in again who was refused, by their identity \
+                     (Get Player Identity). In a world on several servers this is said to the \
+                     gateways instead.",
+                )
+                .attr("category", "Multiplayer")
+                .attr("display_name", "Allow Player")
+                .params(["identity"])
+                .build(|identity: String| {
+                    request("session::allow_player", HostRequest::AllowPlayer(identity));
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
             NativeFn::builder("session::state")
                 .doc(
                     "How the multiplayer session stands: `offline`, `hosting`, `joining`, \

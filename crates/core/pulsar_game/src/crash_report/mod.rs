@@ -337,6 +337,14 @@ pub(crate) fn cannot_draw(why: &str) {
     }
 }
 
+/// Ask the player a yes or no question before the game has a window. `None`
+/// where no player is there to answer, as in a run from the editor.
+#[cfg(feature = "client")]
+pub(crate) fn ask_player(question: &str) -> Option<bool> {
+    let run = current().filter(|run| run.tell)?;
+    pulsar_crash::ask(&run.name, question)
+}
+
 /// Start another copy of the game to tell the player: this one is ending, and
 /// its window may cover the whole screen.
 fn tell_player(args: &[&OsStr]) {

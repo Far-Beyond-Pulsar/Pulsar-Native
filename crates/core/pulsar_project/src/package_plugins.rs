@@ -429,8 +429,8 @@ pub fn discover(
 
 /// Whether the plugin is on in the project.
 pub(crate) fn is_on(listed: &ProjectPlugins, plugin: &LocalPlugin) -> bool {
-    let on = listed.listed.get(&plugin.descriptor.id);
-    on.copied().unwrap_or(plugin.descriptor.enabled_by_default)
+    let on = listed.says(&plugin.descriptor.id);
+    on.unwrap_or(plugin.descriptor.enabled_by_default)
 }
 
 /// The packages with a plugin that is on and that this machine has to allow

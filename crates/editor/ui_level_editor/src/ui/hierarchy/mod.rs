@@ -323,21 +323,8 @@ pub(crate) fn duplicate_selection(state: &mut LevelEditorState) -> Vec<String> {
     if state.scene.refuse_duplicate_of_sub_objects() {
         return Vec::new();
     }
-    let mut copies = Vec::new();
-    for id in selection_roots(state) {
-        let copy = execute_command(
-            state,
-            SceneCommand::DuplicateObject {
-                source_id: id,
-                count: 1,
-                position_offset: None,
-            },
-        )
-        .affected_ids
-        .last()
-        .cloned();
-        copies.extend(copy);
-    }
+    let ids = selection_roots(state);
+    let copies = execute_command(state, SceneCommand::DuplicateObjects { ids }).affected_ids;
     if !copies.is_empty() {
         state.scene.select_objects(&copies);
     }

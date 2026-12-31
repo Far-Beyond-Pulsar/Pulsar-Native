@@ -28,6 +28,9 @@
 //! world) or after (standalone). A driver used without a tick loop pumps a
 //! lifecycle of its own ([`ScriptDriver::attach_session`]).
 //!
+//! An object may also leave the world for a while without ending
+//! ([`ScriptDriver::put_away`], `away`).
+//!
 //! # One frame
 //!
 //! [`ScriptDriver::run_frame`] is the script phase:
@@ -69,6 +72,7 @@
 //! global script's is `global::<class GUID>`. [`ScriptDriver::instance_of`]
 //! maps an entity to its instance id (for save games and events).
 
+mod away;
 mod calls;
 mod classes;
 mod config;
@@ -93,6 +97,7 @@ mod returning;
 mod roles;
 mod world_commands;
 
+pub use away::AwayScript;
 pub(crate) use calls::{ArrivedCall, Caller};
 pub use config::{
     global_instance_id, instance_id_for, module_file, scripting_config_path, ScriptingConfig,
@@ -176,6 +181,11 @@ pub struct ScriptDriver {
     /// without a compiled module), by object entity.
     tracked: HashMap<Entity, Tracked>,
     by_instance: HashMap<String, Entity>,
+    /// Objects that are back and whose scripts have not started (`away`).
+    coming_back: HashMap<Entity, AwayScript>,
+    /// Instances that came back and are due their `on_return`, with the
+    /// seconds they were away.
+    returns_due: Vec<(String, f64)>,
     /// Class GUID → the runtime's class name (the module name).
     loaded: HashMap<ClassId, String>,
     /// Class GUID → its template (slot defaults decoded once), for
@@ -352,6 +362,8 @@ impl ScriptDriver {
             own_lifecycle: Some(reconcile::OwnLifecycle::new()),
             tracked: HashMap::new(),
             by_instance: HashMap::new(),
+            coming_back: HashMap::new(),
+            returns_due: Vec::new(),
             loaded: HashMap::new(),
             templates: HashMap::new(),
             globals: Vec::new(),

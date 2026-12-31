@@ -47,7 +47,7 @@ pub const LOCAL_PLUGINS_DIR: &str = "extensions";
 
 /// The `.gitignore` lines a project needs: build output, the per-machine
 /// generated trees and caches, the fetched packages, the user's editor layout,
-/// the saves of games played in the editor and the project's backups. Added when
+/// the saves and files of games played in the editor and the project's backups. Added when
 /// missing; the file is otherwise the user's.
 pub const IGNORED: &[&str] = &[
     "/target/",
@@ -58,6 +58,7 @@ pub const IGNORED: &[&str] = &[
     "/.pulsar/layout.json.bak",
     "/.pulsar/packages/",
     "/.pulsar/saves/",
+    "/.pulsar/files/",
     "/.pulsar/backups/",
     "/.pulsar/player_graphics.json",
     "/.pulsar/camera_bookmarks.json",
