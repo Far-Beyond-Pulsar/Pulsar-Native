@@ -121,6 +121,10 @@ fn numbers_of(director: &Director, refused: u64) -> String {
     let objects = each(&|zone| f64::from(zone.objects));
     let help = "Objects in it that players see.";
     family("zone_objects", "gauge", help, &objects);
+    let waits = each(&|zone| f64::from(u8::from(zone.logs_wait)));
+    let help = "Whether it has nothing but logs, such as what was dug, that the first zone has \
+                not stored yet: until then it does not rest.";
+    family("zone_logs_wait", "gauge", help, &waits);
     let parcels = each(&|zone| f64::from(zone.parcels));
     let help = "Parcels on their way to other zones, or waiting for them.";
     family("zone_waiting_parcels", "gauge", help, &parcels);
@@ -202,6 +206,7 @@ mod tests {
         let report = Report {
             load: 0.25,
             players: 7,
+            logs_wait: true,
             parcels: 3,
             parcel_bytes: 2048,
             full: 1,
@@ -215,6 +220,7 @@ mod tests {
             "pulsar_zone_up{zone=\"0\",server=\"a:1\"} 1",
             "pulsar_zone_load{zone=\"0\"} 0.25",
             "pulsar_zone_players{zone=\"0\"} 7",
+            "pulsar_zone_logs_wait{zone=\"0\"} 1",
             "# TYPE pulsar_zone_splits_total counter",
             "pulsar_refused_connections_total 4",
             "pulsar_zone_waiting_parcels{zone=\"0\"} 3",
