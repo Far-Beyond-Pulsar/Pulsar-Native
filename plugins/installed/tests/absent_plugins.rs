@@ -495,7 +495,6 @@ fn level_editor_ui(present: bool) {
     for (entry, disabled) in [
         ("light_point", true),
         ("light_directional", true),
-        ("environment_reflection_capture", true),
         ("mesh_cube", false),
         ("sky", false),
         ("wind", false),
