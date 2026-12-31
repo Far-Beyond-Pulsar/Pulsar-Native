@@ -274,6 +274,12 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
     settings("agent_permissions.json"),
     // Per-texture quality overrides (`helio_component::texture_groups`): rules and entries a person or the Memory Explorer writes, one entry per texture; larger than `streaming.texture_overrides_max_kb` (default 1 MiB) is ignored.
     settings("texture_groups.json"),
+    at(
+        "editor.lock",
+        Policy::DoesNotAccumulate(
+            "an empty file that an editor process locks while it has the project open",
+        ),
+    ),
     settings("layout.json"),
     settings("flamegraph_layout.json"),
     settings("content.key"),

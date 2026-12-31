@@ -316,6 +316,7 @@ mod tests {
             "target/debug/x",
             ".pulsar/cache/x",
             ".pulsar/content.key",
+            ".pulsar/editor.lock",
             ".pulsar/multiplayer_settings.toml",
             ".pulsar/trash/x",
             "private/notes",
