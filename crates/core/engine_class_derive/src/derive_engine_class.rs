@@ -8,7 +8,7 @@ use syn::{Data, DeriveInput, Field, Fields, parse_macro_input};
 use crate::field_attrs::has_sub_props_attr;
 use crate::gpu::{GpuLeafField, gpu_mirror_codegen, has_gpu_attr, parse_gpu_attr};
 use crate::properties::{
-    PropertyAttrOptions, PropertyCategoryDefinition, extract_class_category,
+    PropertyAttrOptions, PropertyCategoryDefinition, check_property_attr, extract_class_category,
     extract_property_categories, generate_property_metadata, generate_property_method_items,
     parse_property_attr, property_defaults_impl,
 };
@@ -221,6 +221,7 @@ fn scan_fields<'a>(
     };
     for field in &fields.named {
         let has_sub_props = has_sub_props_attr(field);
+        check_property_attr(field)?;
         let property_attr = parse_property_attr(field);
         let is_gpu = has_gpu_attr(field);
 
@@ -352,6 +353,7 @@ fn sub_props_extender(
                 category_default_collapsed,
                 category_order,
                 replicated,
+                limits,
                 type_info,
                 getter: nested_getter,
                 setter: nested_setter,
@@ -380,6 +382,7 @@ fn sub_props_extender(
                 category_default_collapsed,
                 category_order: remapped_category_order,
                 replicated,
+                limits,
                 type_info,
                 getter,
                 setter,

@@ -13,6 +13,9 @@ FileManager.EmptyFolderDesc: "Kliknij prawym przyciskiem myszy, aby utworzyć pl
 FileManager.ViewMode: "Tryb Podglądu"
 FileManager.SortBy: "Sortuj według"
 FileManager.Refresh: "Odśwież"
+FileManager.FilterByType: "Filtruj według typu"
+FileManager.AllTypes: "Wszystkie typy"
+FileManager.ShowingType: "Tylko %{kind}"
 
 # Context Menu Items
 FileManager.NewFile: "Nowy Plik"
@@ -148,3 +151,6 @@ FileManager.Import.ImportedNewFiles: "Zaimportowane nowe pliki: %{count}"
 FileManager.Import.AskNextTime: "Pytaj następnym razem"
 FileManager.PathsUpdated: "Pliki zaktualizowane do nowej ścieżki: %{count}"
 FileManager.PathsNotUpdated: "Te pliki nadal używają starej ścieżki, zmień je ręcznie: %{files}"
+FileManager.Import.Preview: "Podgląd %{file}"
+FileManager.Import.ShowPreview: "Pokaż, co dadzą te ustawienia"
+FileManager.Import.Previewing: "Odczytywanie pliku…"

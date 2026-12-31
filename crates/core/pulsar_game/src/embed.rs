@@ -553,6 +553,9 @@ impl EmbeddedGame {
         // EngineContext. This is the dylib's *own* engine_state global, isolated
         // from the editor's copy.
         pulsar_settings::register_all_settings(engine_state::settings::global_config());
+        // The dylib's settings are its own: without this a game played in the
+        // editor runs on the defaults, not on what the project saved.
+        crate::standalone::load_project_settings(&project_root);
         let engine_ctx = engine_state::EngineContext::new();
         engine_ctx.clone().set_global();
 

@@ -40,6 +40,7 @@ impl EngineClass for VmProbe {
             category_default_collapsed: false,
             category_order: None,
             replicated: true,
+            limits: pulsar_reflection::PropertyLimits::NONE,
             type_info,
             getter: Box::new(|c: &dyn EngineClass| {
                 Box::new(c.as_any().downcast_ref::<VmProbe>().unwrap().charges)

@@ -132,21 +132,33 @@ pub(super) fn card_note(class_name: &str, warning: Option<String>) -> Option<Str
     }
 }
 
-/// What the class's plugin says about the value of the live component
-/// instance, if anything.
+/// What is likely wrong with a value of `class_name`: what its plugin says, and
+/// the numbers that are outside their limits.
+pub(super) fn warning_about(
+    class_name: &str,
+    value: &dyn pulsar_reflection::EngineClass,
+) -> Option<String> {
+    let of_plugin = pulsar_world_registry::component_warning_check(class_name)
+        .and_then(|check| check(value.as_any()));
+    let outside = pulsar_world_registry::property_limits::outside(class_name, value);
+    let outside = outside.iter().map(|outside| format!("{outside}."));
+    let all: Vec<String> = of_plugin.into_iter().chain(outside).collect();
+    (!all.is_empty()).then(|| all.join(" "))
+}
+
+/// [`warning_about`] the live component instance.
 fn value_warning(
     world: &World,
     object_id: &crate::scene_edit::ObjectId,
     class_name: &str,
     index: usize,
 ) -> Option<String> {
-    let check = pulsar_world_registry::component_warning_check(class_name)?;
     crate::scene_edit::components::with_world_component(
         world,
         object_id,
         class_name,
         index,
-        |instance| check(instance.as_any()),
+        |instance| warning_about(class_name, instance),
     )
     .flatten()
 }
@@ -476,7 +488,7 @@ impl ObjectTypeFieldsSection {
             values: Rc::clone(&values),
         };
         let row = card.show(|| {
-            ui_common::render_property_row_runtime(
+            ui_common::render_limited_property_row(
                 &mut self.property_state,
                 "level",
                 // Per-INSTANCE editor identity: two cards of
@@ -486,6 +498,7 @@ impl ObjectTypeFieldsSection {
                 &prop.display_name,
                 prop.name,
                 prop.type_info,
+                prop.limits,
                 value.as_ref(),
                 write_back,
                 window,

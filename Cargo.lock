@@ -1759,6 +1759,7 @@ dependencies = [
  "serde_json",
  "smol",
  "syn 2.0.119",
+ "tempfile",
  "tool_registry",
  "tool_registry_macros",
  "tracing",
@@ -5292,6 +5293,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "gen-lsp-types"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b64887ac3a8083427ae935a7296db876871582cd57eac077564f8bc18fa49116"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -21469,6 +21480,7 @@ dependencies = [
  "directories",
  "enum-iterator",
  "env_logger",
+ "gen-lsp-types",
  "getrandom 0.3.4",
  "getrandom 0.4.4",
  "gpui-ce",
@@ -21479,7 +21491,6 @@ dependencies = [
  "itertools 0.14.0",
  "lazy_static",
  "linkme",
- "lsp-types",
  "markdown",
  "markup5ever_rcdom",
  "mermaid-rs-renderer",

@@ -9,7 +9,7 @@ use std::sync::{mpsc, Arc, Mutex};
 
 use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_content::ContentRoot;
-use pulsar_events::builtin::{GamesFound, InvitationAccepted, JoinCodeChanged};
+use pulsar_events::builtin::{GamesFound, InvitationAccepted, JoinCodeChanged, SessionStarted};
 use pulsar_net::udp::Datagrams;
 use pulsar_sessions::{
     peer_address, End, Found, HostError, Hosting, News, Readiness, Search, Session, SessionService,
@@ -124,6 +124,7 @@ impl SessionService for InMemory {
             let lobby = service.lobby.as_ref()?;
             let hosting = lobby.hosting.as_ref()?;
             (hosting.id == search.id).then(|| Found {
+                version: hosting.build.clone(),
                 address: ADDRESS.to_owned(),
                 name: "Somebody's game".to_owned(),
                 level: lobby.level.clone(),
@@ -392,5 +393,38 @@ fn an_invitation_waits_until_there_is_a_level() {
             !heard.lock().unwrap().is_empty()
         });
         assert_eq!(heard.lock().unwrap()[0].address, ADDRESS);
+    });
+}
+
+/// A list of games may still show one whose host is gone without a word.
+/// Joining it fails like any server that does not answer, and the game goes on
+/// as it was.
+#[test]
+fn a_listed_game_whose_host_is_gone_is_not_joined() {
+    in_project(Readiness::Ready, || {
+        let mut games = vec![in_menu(), in_menu()];
+        games[0].host_session(free_port(), "", "arena.level");
+        run_until(&mut games, "the host has an address to give", |g| {
+            stands(&g[0]).code.is_some()
+        });
+        let stale = service(|service| service.lobby.clone()).expect("it hosts");
+        // Gone, and the service did not notice.
+        games.remove(0);
+        service(|service| service.lobby = Some(stale));
+
+        let started = hear::<SessionStarted>(&games[0]);
+        let answered = hear::<GamesFound>(&games[0]);
+        games[0].find_sessions();
+        run_until(&mut games, "the search is answered", |_| {
+            !answered.lock().unwrap().is_empty()
+        });
+        assert_eq!(answered.lock().unwrap()[0].count, 1, "still listed");
+        games[0].join_session(ADDRESS, "", None);
+        run_until(&mut games, "there is no answer", |g| {
+            stands(&g[0]).state == SessionState::Offline && !started.lock().unwrap().is_empty()
+        });
+        assert_eq!(started.lock().unwrap()[0].kind, "no_answer");
+        assert_eq!(games[0].current_level(), Some("menu.level"));
+        service(|service| service.lobby = None);
     });
 }

@@ -2163,3 +2163,59 @@ fn write_the_split_level() {
         copy_folder(split_town().folder.path(), &stored_town());
     }
 }
+
+/// A level file damaged in any way is read or refused, never a crash, and a
+/// level that is read can be written and read again as itself.
+#[test]
+fn a_damaged_level_file_never_crashes_the_reader() {
+    let folder = tempfile::tempdir().unwrap();
+    let level = folder.path().join("town.level");
+    let whole = town_with_tavern();
+    let mut state = fuzz_seed();
+    for round in 0..1500 {
+        std::fs::write(&level, damaged(&whole, &mut state)).unwrap();
+        let Ok(first) = read(&level) else { continue };
+        std::fs::write(&level, first.level.to_string()).unwrap();
+        let second = read(&level).unwrap_or_else(|e| panic!("round {round}: {e}"));
+        assert_eq!(sorted(&second.level), sorted(&first.level), "round {round}");
+    }
+}
+
+/// `bytes` damaged in a way `state` chooses: cut short, a few bits flipped, or
+/// a run of it overwritten.
+fn damaged(bytes: &[u8], state: &mut u64) -> Vec<u8> {
+    let mut next = |below: usize| {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        (*state % below.max(1) as u64) as usize
+    };
+    let mut bytes = bytes.to_vec();
+    match next(3) {
+        0 => bytes.truncate(next(bytes.len())),
+        1 => {
+            for _ in 0..=next(4) {
+                let at = next(bytes.len());
+                bytes[at] ^= 1 << next(8);
+            }
+        }
+        _ => {
+            let at = next(bytes.len());
+            let end = (at + 1 + next(16)).min(bytes.len());
+            let with = next(256) as u8;
+            bytes[at..end].fill(with);
+        }
+    }
+    bytes
+}
+
+/// The seed of the damage: `PULSAR_FUZZ_SEED`, printed so a failure can be run again.
+fn fuzz_seed() -> u64 {
+    let seed = std::env::var("PULSAR_FUZZ_SEED")
+        .ok()
+        .and_then(|seed| seed.parse().ok())
+        .filter(|seed| *seed != 0)
+        .unwrap_or(0x9e37_79b9_7f4a_7c15);
+    println!("rerun with PULSAR_FUZZ_SEED={seed}");
+    seed
+}
