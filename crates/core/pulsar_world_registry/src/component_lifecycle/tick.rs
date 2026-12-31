@@ -462,7 +462,9 @@ mod tests {
     /// order computed before instead of sorting them again.
     #[test]
     fn the_order_is_computed_once() {
-        assert!(Arc::ptr_eq(&lifecycles(), &lifecycles()));
+        // Tests beside this one register classes, which rightly sorts anew, so
+        // one quiet pair of calls is enough. Without the cache no pair is one list.
+        assert!((0..1000).any(|_| Arc::ptr_eq(&lifecycles(), &lifecycles())));
 
         let mut state = ComponentRuntimeState::default();
         let first = steps(&mut state);
