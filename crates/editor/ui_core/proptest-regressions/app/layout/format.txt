@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 4b9c0f719fb0854e51d2dbd63a7c0862cabf36714d4f9989ea6f7c50393e7ee0 # shrinks to layout = SavedWindowLayout { dock: DockAreaState { version: None, center: PanelState { panel_name: "TabPanel", children: [], info: Tabs { active_index: 0 } }, left_dock: None, right_dock: None, bottom_dock: None, zoomed: None }, window: None, sidebar: SavedSidebar { section: Files, pinned: [], groups: [], collapsed_groups: [], expanded_folders: [], panes: PaneStack { panes: [Pane { kind: Editors, collapsed: false, weight: 2.0 }, Pane { kind: Content, collapsed: false, weight: 3.0 }] }, drawer_width: None }, popouts: [], dormant: [], chrome: SavedChrome { file_manager_docked: false, file_manager_height: 400.0, file_manager_folder: None } }, damage = [(Index(0), 128)], keep = Some(Index(62320081330138479))

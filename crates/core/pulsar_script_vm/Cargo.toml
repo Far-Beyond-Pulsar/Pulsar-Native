@@ -24,6 +24,7 @@ thiserror         = { workspace = true }
 tracing           = { workspace = true }
 
 [dev-dependencies]
+proptest = { workspace = true }
 pulsar_script_vm_test_library = { workspace = true }
 
 [lints]

@@ -1,6 +1,7 @@
 //! Binary module encoding: round trips against JSON and header
 //! checks.
 
+use proptest::prelude::*;
 use pulsar_script_vm::{
     BinOp, Constant, DebugInfo, EventDecl, EventField, EventRef, Function, Import, Instr, Module,
     ModuleDecodeError, Param, Signature, SourceLoc, Subscription, SubscriptionScope, Type, UnOp,
@@ -155,95 +156,162 @@ fn binary_round_trips_and_matches_json() {
     );
 }
 
-/// A small deterministic generator (no extra dependencies): many random
-/// modules must survive JSON -> binary -> JSON unchanged.
-#[test]
-fn random_modules_round_trip() {
-    let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
-    let mut next = move || {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        seed
-    };
-    let types = [
-        Type::Unit,
-        Type::Bool,
-        Type::Int,
-        Type::Float,
-        Type::Str,
-        Type::Entity,
-        Type::component("C"),
-        Type::object("Vec3"),
+/// Any type, nested a few levels.
+fn any_type() -> impl Strategy<Value = Type> {
+    let leaf = prop_oneof![
+        Just(Type::Unit),
+        Just(Type::Bool),
+        Just(Type::Int),
+        Just(Type::Float),
+        Just(Type::Str),
+        Just(Type::Entity),
+        ".{0,8}".prop_map(Type::component),
+        ".{0,8}".prop_map(Type::object),
     ];
-    for round in 0..200 {
-        let mut module = Module::new(format!("M{round}"));
-        for _ in 0..next() % 6 {
-            module.constants.push(match next() % 4 {
-                0 => Constant::Bool(next() % 2 == 0),
-                1 => Constant::Int(next() as i64),
-                2 => Constant::Float(f64::from_bits(next() & 0x7fef_ffff_ffff_ffff)),
-                _ => Constant::Str(format!("s{}", next())),
-            });
-        }
-        for f in 0..next() % 4 {
-            let ty = |n: u64| types[(n % types.len() as u64) as usize].clone();
-            let code = (0..next() % 10)
-                .map(|_| match next() % 5 {
-                    0 => Instr::Const {
-                        dst: (next() % 8) as u16,
-                        index: (next() % 4) as u32,
-                    },
-                    1 => Instr::Binary {
-                        op: BinOp::Add,
-                        dst: 1,
-                        a: 2,
-                        b: (next() % 60000) as u16,
-                    },
-                    2 => Instr::Call {
-                        func: 0,
-                        args: (0..next() % 3).map(|r| r as u16).collect(),
-                        dst: None,
-                    },
-                    3 => Instr::Return {
-                        value: Some((next() % 3) as u16),
-                    },
-                    _ => Instr::Branch {
-                        cond: 0,
-                        then: next() as u32,
-                        otherwise: 0,
-                    },
-                })
-                .collect();
-            module.functions.push(Function {
-                name: format!("f{f}"),
-                exported: next() % 2 == 0,
-                params: (0..next() % 3).map(|_| ty(next())).collect(),
-                ret: ty(next()),
-                registers: (0..next() % 5).map(|_| ty(next())).collect(),
-                code,
-                debug: (next() % 2 == 0).then(|| {
-                    let mut d = DebugInfo::default();
-                    d.record(0, &SourceLoc::node("g", format!("n{}", next())));
-                    d
+    leaf.prop_recursive(3, 16, 4, |inner| {
+        prop_oneof![
+            inner.clone().prop_map(Type::list),
+            (inner.clone(), inner.clone()).prop_map(|(k, v)| Type::map(k, v)),
+            prop::collection::vec(inner, 0..4).prop_map(Type::Tuple),
+        ]
+    })
+}
+
+/// Any constant. A list's items need not match its element type: the format
+/// stores what it is given, and the verifier refuses it later.
+fn any_constant() -> impl Strategy<Value = Constant> {
+    // No NaN or infinity: JSON cannot hold them.
+    let float = prop::num::f64::NORMAL | prop::num::f64::ZERO | prop::num::f64::SUBNORMAL;
+    let leaf = prop_oneof![
+        any::<bool>().prop_map(Constant::Bool),
+        any::<i64>().prop_map(Constant::Int),
+        float.prop_map(Constant::Float),
+        ".{0,12}".prop_map(Constant::Str),
+        (".{0,8}", ".{0,12}").prop_map(|(ty, json)| Constant::Value { ty, json }),
+    ];
+    leaf.prop_recursive(3, 16, 4, |inner| {
+        prop_oneof![
+            prop::collection::vec(inner.clone(), 0..4).prop_map(Constant::Tuple),
+            (any_type(), prop::collection::vec(inner.clone(), 0..4))
+                .prop_map(|(element, items)| Constant::List { element, items }),
+            (
+                any_type(),
+                any_type(),
+                prop::collection::vec((inner.clone(), inner), 0..3)
+            )
+                .prop_map(|(key, value, entries)| Constant::Map {
+                    key,
+                    value,
+                    entries
                 }),
-            });
-        }
-        // Binary is exact (JSON float parsing may round the last digit, so
-        // the JSON leg compares against the JSON-parsed module).
-        assert_eq!(
-            Module::decode(&module.to_binary()).unwrap(),
-            module,
-            "round {round}"
-        );
+        ]
+    })
+}
+
+fn any_instr() -> impl Strategy<Value = Instr> {
+    prop_oneof![
+        any::<(u16, u32)>().prop_map(|(dst, index)| Instr::Const { dst, index }),
+        any::<(u16, u16, u16)>().prop_map(|(dst, a, b)| Instr::Binary {
+            op: BinOp::Add,
+            dst,
+            a,
+            b
+        }),
+        (
+            any::<u32>(),
+            prop::collection::vec(any::<u16>(), 0..4),
+            any::<Option<u16>>()
+        )
+            .prop_map(|(func, args, dst)| Instr::Call { func, args, dst }),
+        any::<(u16, u32, u32)>().prop_map(|(cond, then, otherwise)| Instr::Branch {
+            cond,
+            then,
+            otherwise
+        }),
+        any::<Option<u16>>().prop_map(|value| Instr::Return { value }),
+    ]
+}
+
+fn any_function() -> impl Strategy<Value = Function> {
+    (
+        ".{0,8}",
+        any::<bool>(),
+        prop::collection::vec(any_type(), 0..3),
+        any_type(),
+        prop::collection::vec(any_type(), 0..5),
+        prop::collection::vec(any_instr(), 0..10),
+        prop::option::of(".{0,8}"),
+    )
+        .prop_map(
+            |(name, exported, params, ret, registers, code, node)| Function {
+                name,
+                exported,
+                params,
+                ret,
+                registers,
+                code,
+                debug: node.map(|node| {
+                    let mut debug = DebugInfo::default();
+                    debug.record(0, &SourceLoc::node("g", node));
+                    debug
+                }),
+            },
+        )
+}
+
+fn any_module() -> impl Strategy<Value = Module> {
+    (
+        ".{0,12}",
+        prop::collection::vec(any_constant(), 0..5),
+        prop::collection::vec(any_function(), 0..4),
+    )
+        .prop_map(|(name, constants, functions)| {
+            let mut module = Module::new(name);
+            module.constants = constants;
+            module.functions = functions;
+            module
+        })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn any_module_survives_binary_and_json(module in any_module()) {
+        prop_assert_eq!(&Module::decode(&module.to_binary()).unwrap(), &module);
+        // Binary is exact. JSON float parsing may round the last digit, so
+        // the JSON leg compares against the JSON-parsed module.
         let from_json = Module::from_json(&module.to_json().unwrap()).unwrap();
         let decoded = Module::decode(&from_json.to_binary()).unwrap();
-        assert_eq!(decoded, from_json, "round {round}");
-        assert_eq!(
-            decoded.to_json().unwrap(),
-            from_json.to_json().unwrap(),
-            "round {round}"
-        );
+        prop_assert_eq!(&decoded, &from_json);
+        prop_assert_eq!(decoded.to_json().unwrap(), from_json.to_json().unwrap());
+    }
+
+    /// Reading bytes that are no module is an error, never a crash.
+    #[test]
+    fn random_bytes_are_errors(bytes in prop::collection::vec(any::<u8>(), 0..256)) {
+        prop_assert!(Module::decode(&bytes).is_err());
+        let mut with_header = BINARY_MAGIC.to_vec();
+        with_header.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+        with_header.extend_from_slice(&bytes);
+        // Some bodies are valid modules: only a crash would be wrong.
+        let _ = Module::decode(&with_header);
+    }
+
+    /// A damaged module may still read as some module, but never crashes.
+    #[test]
+    fn damaged_modules_never_crash(
+        module in any_module(),
+        damage in prop::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 1..8),
+        keep in any::<prop::sample::Index>(),
+    ) {
+        let mut bytes = module.to_binary();
+        for (at, byte) in damage {
+            let at = at.index(bytes.len());
+            bytes[at] = byte;
+        }
+        let _ = Module::decode(&bytes);
+        let _ = Module::decode(&bytes[..keep.index(bytes.len())]);
     }
 }
 
