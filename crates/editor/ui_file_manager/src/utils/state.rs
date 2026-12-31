@@ -80,6 +80,13 @@ impl FileManagerDrawer {
             if !self.show_hidden_files && hidden.contains(&i.name, i.is_folder) {
                 return false;
             }
+            let other_type = self
+                .type_filter
+                .as_deref()
+                .is_some_and(|kind| !i.is_folder && i.display_name() != kind);
+            if other_type {
+                return false;
+            }
             if self.file_filter_query.is_empty() {
                 return true;
             }
@@ -140,6 +147,22 @@ impl FileManagerDrawer {
 
     /// The listing of `f` as last read (empty before the first read arrives);
     /// reading is [`Self::request_folder_listing`]'s, off the UI thread.
+    /// The file types the type filter can offer: those of the files in the
+    /// selected folder, and the one already chosen.
+    pub(crate) fn shown_types(&self) -> Vec<String> {
+        let Some(folder) = self.selected_folder.as_deref() else {
+            return Vec::new();
+        };
+        let mut types: std::collections::BTreeSet<String> = self
+            .cached_items_for_folder(folder)
+            .iter()
+            .filter(|item| !item.is_folder)
+            .map(|item| item.display_name().to_owned())
+            .collect();
+        types.extend(self.type_filter.clone());
+        types.into_iter().collect()
+    }
+
     pub(crate) fn cached_items_for_folder(&self, f: &Path) -> Vec<FileItem> {
         match &self.directory_cache {
             Some((cached, items)) if cached == f => items.clone(),

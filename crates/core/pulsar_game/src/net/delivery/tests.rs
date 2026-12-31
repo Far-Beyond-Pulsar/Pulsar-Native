@@ -452,3 +452,122 @@ fn a_stranger_has_no_view() {
     assert_eq!(sea.server.players(), 1, "they are there");
     assert!(!is_told);
 }
+
+/// Far more moves every send than the budget lets through: what is nearest is
+/// told of most often, and everything is still told of again and again.
+#[test]
+fn a_small_budget_starves_nothing() {
+    const NEAR: u32 = 100;
+    const ALL: u32 = 400;
+    const BUDGET: u64 = 8 * 1024;
+    let settings = NetSettings {
+        bytes_per_s: BUDGET,
+        burst_bytes: BUDGET / 4,
+        ..settings()
+    };
+    let mut grid = Grid::arena(&layout(settings.position_step, settings.cell_size));
+    let mut places: Vec<_> = (0..ALL).map(|_| None).collect();
+    let [x, y, z] = SHIP;
+    let mut publish = |grid: &mut Grid, tick: u32| {
+        for (n, place) in places.iter_mut().enumerate() {
+            let distance = if (n as u32) < NEAR { 1.0 } else { 9.0 };
+            let height = f64::from(tick % 100) * 0.01;
+            let lanes = [x + distance, y + height, z, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+            assert_eq!(grid.set(n as u32 + 1, LEVEL_FRAME, place, &lanes), Ok(()));
+        }
+    };
+    let server = serve_with(None, settings);
+    let made = (1..=ALL).map(|net| Made {
+        net,
+        spawn: ServerMessage::Spawn {
+            net,
+            stable_id: net.to_string(),
+            name: String::new(),
+            class: String::new(),
+            copy_of: String::new(),
+            role: String::new(),
+            values: 0,
+            schema: 0,
+        },
+        everywhere: false,
+    });
+    let mut news = News {
+        made: made.collect(),
+        ..News::default()
+    };
+    let mut tick = 0;
+    let mut send = |grid: &mut Grid, news: News| {
+        tick += 1;
+        publish(grid, tick);
+        let publication = Publication {
+            tick,
+            frame: grid.publish().0,
+            news,
+            ..Publication::default()
+        };
+        let order = Order::Publish(Box::new(publication));
+        server.orders.send(order).expect("it runs");
+    };
+    send(&mut grid, std::mem::take(&mut news));
+    let mut bot = server.bot();
+    bot.look_from(SHIP);
+    server.until(20, "everything is shown", |now| {
+        send(&mut grid, News::default());
+        bot.tick(now);
+        std::thread::sleep(Duration::from_millis(25));
+        bot.objects().count() == ALL as usize
+    });
+    // For each object: the newest tick seen, when, how often it changed and
+    // the longest it did not.
+    let start = Instant::now();
+    let mut seen: HashMap<u32, (u32, Instant, u32, Duration)> = HashMap::new();
+    let sent_before = server.shown.lock().loads[0].sent_bytes;
+    while start.elapsed() < Duration::from_secs(8) {
+        send(&mut grid, News::default());
+        bot.tick(server.now());
+        let now = Instant::now();
+        for object in bot.objects() {
+            let net: u32 = object.id.parse().expect("its number");
+            let it = seen
+                .entry(net)
+                .or_insert((object.tick, now, 0, Duration::ZERO));
+            if it.0 != object.tick {
+                *it = (object.tick, now, it.2 + 1, it.3.max(now - it.1));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let took = start.elapsed().as_secs_f64();
+    let (end, sent) = {
+        let shown = server.shown.lock();
+        (Instant::now(), shown.loads[0].sent_bytes - sent_before)
+    };
+    assert_eq!(seen.len(), ALL as usize);
+    let longest = seen
+        .values()
+        .map(|(_, last, _, gap)| (*gap).max(end - *last));
+    let longest = longest.max().expect("objects");
+    let fewest = |near: bool| {
+        let of = seen.iter().filter(|(net, _)| (**net <= NEAR) == near);
+        of.map(|(_, it)| it.2).min().expect("objects")
+    };
+    let total = |near: bool| {
+        let of = seen.iter().filter(|(net, _)| (**net <= NEAR) == near);
+        let (sum, count) = of.fold((0, 0), |(sum, count), (_, it)| (sum + it.2, count + 1));
+        f64::from(sum) / f64::from(count)
+    };
+    println!(
+        "near {:.1} updates (fewest {}), far {:.1} (fewest {}), longest gap {longest:?}, \
+         {:.0} B/s of {BUDGET}",
+        total(true),
+        fewest(true),
+        total(false),
+        fewest(false),
+        sent as f64 / took,
+    );
+    assert!(fewest(true) >= 3 && fewest(false) >= 3, "one was starved");
+    assert!(longest < Duration::from_secs(4), "one waited {longest:?}");
+    assert!(total(true) >= total(false) * 0.95, "the nearest come first");
+    let most = (BUDGET * 3 / 2) as f64;
+    assert!(sent as f64 / took < most, "the budget was not kept");
+}

@@ -33,7 +33,7 @@ use super::protocol::{
 use super::refused::RefusedPlayers;
 use super::states::Row;
 use super::voices::{Voices, MAX_VOICE};
-use super::{id_of, layout, number_of, NetSettings, ServerStats, StepTimes};
+use super::{id_of, layout, number_of, NetSettings, PlayerLoad, ServerStats, StepTimes};
 
 /// How long the thread waits for the game before it looks at the socket.
 const POLL: Duration = Duration::from_millis(1);
@@ -73,6 +73,8 @@ pub(super) struct Shown {
     /// it.
     pub who: Vec<(u32, Option<String>)>,
     pub stats: ServerStats,
+    /// One for each player, as of the latest send.
+    pub loads: Vec<PlayerLoad>,
 }
 
 struct Player {
@@ -499,6 +501,16 @@ impl Delivery {
             shown.stats.sends += 1;
             shown.stats.busy += self.times.network();
             shown.stats.times = std::mem::take(&mut self.times);
+            let first = self.numbers.unwrap_or(0);
+            let host = &self.host;
+            shown.loads.clear();
+            shown
+                .loads
+                .extend(self.players.keys().map(|&id| PlayerLoad {
+                    player: first + id,
+                    queued_bytes: host.queued(id, Channel::Main) + host.queued(id, Channel::Bulk),
+                    sent_bytes: host.sent_bytes(id),
+                }));
         }
     }
 

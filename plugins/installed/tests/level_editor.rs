@@ -455,12 +455,7 @@ fn a_mesh_and_a_material_that_are_not_there_lead_to_their_objects() {
             "mesh_asset": mesh,
             "material_slots": { "slots": [{ "name": "a", "material_asset": material }] },
         });
-        components::add_component(
-            &mut world,
-            &id.to_owned(),
-            "StaticMeshComponent".into(),
-            data,
-        );
+        components::add_component(&mut world, id, "StaticMeshComponent".into(), data);
     };
     place("cliff", "meshes/gone.fbx", "");
     place("arch", "", "materials/gone.json");

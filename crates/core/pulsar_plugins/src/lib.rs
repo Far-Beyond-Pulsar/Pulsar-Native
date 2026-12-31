@@ -341,8 +341,8 @@ pub use contracts::{AbsentOptional, ContractKind, Problem, ProvidedContract, Req
 #[doc(hidden)]
 pub mod contribution;
 pub use contribution::{
-    active_contributions, active_summaries, all_summaries, contributions, linked_contributions,
-    Contribution, ContributionSource, Summary,
+    active_contributions, active_summaries, all_summaries, contributions, duplicates,
+    linked_contributions, Contribution, ContributionSource, Summary,
 };
 
 /// A registration a plugin's root crate can submit (`inventory`): it names
@@ -940,6 +940,16 @@ pub fn activate_project(
         );
     }
     activate_with(&resolution, Some(project));
+    // After activating: only what the project has on can clash.
+    for twice in duplicates(&active_contributions()) {
+        tracing::error!(
+            "`{}` registers two `{}` contributions with the id `{}`, so one of them is never \
+             used. Rename one of them in that plugin, or turn the plugin off for this project",
+            twice.origin,
+            twice.category,
+            twice.id
+        );
+    }
     resolution
 }
 

@@ -25,6 +25,7 @@ mod integration {
     mod loose_ground;
     mod loose_ground_saved;
     mod mesh_reimport;
+    mod moved_project;
     mod multiplayer;
     mod node_animations;
     mod npcs_behaviors;

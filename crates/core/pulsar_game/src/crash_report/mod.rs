@@ -63,6 +63,7 @@ const REPORTS: Budget = Budget {
 /// The player was told why the game does not start: not of a crash as well.
 static TOLD_WHY: AtomicBool = AtomicBool::new(false);
 static VERSION: OnceLock<&'static str> = OnceLock::new();
+static ENGINE: OnceLock<&'static str> = OnceLock::new();
 static RECORDING: Mutex<Recording> = Mutex::new(Recording::Undecided);
 static REPORTED: AtomicUsize = AtomicUsize::new(0);
 
@@ -88,6 +89,10 @@ struct Run {
 
 pub(crate) fn set_version(version: &'static str) {
     let _ = VERSION.set(version);
+}
+
+pub(crate) fn set_engine(engine: &'static str) {
+    let _ = ENGINE.set(engine);
 }
 
 /// Print from a thread of its own, into the log's file too: what a script
@@ -228,9 +233,12 @@ fn begin_as(name: String, settings: CrashReports) {
     } else {
         run_log::off();
     }
+    let program = pulsar_crash::program();
     tracing::info!(
         game = run.name,
         version = VERSION.get().copied().unwrap_or("unknown"),
+        build = program.as_ref().map_or("unknown", text::build_of),
+        engine = ENGINE.get().copied().unwrap_or("unknown"),
         system = pulsar_crash::system_name(),
         "This run"
     );
@@ -290,9 +298,12 @@ fn report(ending: &Ending) {
         _ => format!("crash_{}_{}.txt", run.file, number + 1),
     };
     let when = chrono::Local::now().format("%Y-%m-%d %H:%M:%S %:z");
+    let program = pulsar_crash::program();
     let about = About {
         name: &run.name,
         version: VERSION.get().copied(),
+        engine: ENGINE.get().copied(),
+        program: program.as_ref(),
         when: &when.to_string(),
         ran_for: run.started.elapsed(),
         send_to: &run.settings.send_to,

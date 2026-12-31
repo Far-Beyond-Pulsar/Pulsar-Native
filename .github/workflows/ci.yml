@@ -94,6 +94,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo repo-check design
 
+      # The pages in the `docs` submodule link to headings, pictures and files
+      # that exist, and their JSON and TOML examples parse.
+      - name: Docs gate
+        if: ${{ !cancelled() }}
+        run: cargo repo-check docs
+
       # Every submodule must pin a commit on its upstream default branch, so main
       # never depends on a dependency's feature branch. Merge the dependency PR
       # first, re-pin to its main, then merge here; pins still waiting on an
@@ -356,6 +362,30 @@ jobs:
         timeout-minutes: 80
         run: scripts/run-tests.sh
 
+      # A test that rewrites a committed file would change what the tests after it read, and nobody
+      # would see it. New files are left alone: builds make them.
+      - name: The tests changed no committed file
+        if: ${{ !cancelled() }}
+        run: |
+          changed=$(git status --porcelain --untracked-files=no --ignore-submodules=untracked)
+          if [ -n "$changed" ]; then
+            echo "the test run changed committed files:"
+            echo "$changed"
+            exit 1
+          fi
+
+      # The results and what produced them: revision, target, configuration and tool versions.
+      - name: Keep the test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: test-results-linux
+          path: |
+            target/nextest/ci/junit.xml
+            target/nextest/ci/run-info.json
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Windows and macOS: compile only, no tests. Runs on staging, nightly and by
   # hand, never per pull request: a Windows or macOS minute costs 2x or 10x a
   # Linux minute, and a break caught overnight is cheap to fix.
@@ -522,6 +552,37 @@ jobs:
 
       - name: Run tests
         run: scripts/run-tests.sh --untested-plugins
+
+      # The results and what produced them: revision, target, configuration and tool versions.
+      - name: Keep the test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: test-results-untested-plugins
+          path: |
+            target/nextest/ci/junit.xml
+            target/nextest/ci/run-info.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Each optional feature of the engine, compiled without the others (scripts/check-features.sh). Not on pull
+  # requests: it compiles the renderer several times.
+  features:
+    name: each optional feature compiles on its own
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-packages
+      - uses: ./.github/actions/setup-rust
+
+      - name: Check every feature
+        run: scripts/check-features.sh
 
   # What one plugin pays to use another (Pulsar-Native#2750), and what a project's
   # dedicated server is built from: nothing else sees an api get slow, or a plugin

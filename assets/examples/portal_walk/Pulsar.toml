@@ -1,0 +1,7 @@
+# Pulsar project: Portal Walk: walk through a portal into a second room and reach the green pad.
+# Open it with: just run-linked --project-path assets/examples/portal_walk
+[project]
+name = "Portal Walk"
+version = "0.1.0"
+
+[plugins]

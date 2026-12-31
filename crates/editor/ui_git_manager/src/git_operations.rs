@@ -15,7 +15,7 @@ mod remote_ops;
 mod repository;
 mod stash;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 mod worktree;
 
 pub use branch::*;

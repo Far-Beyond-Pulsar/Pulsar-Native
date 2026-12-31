@@ -19,7 +19,7 @@ use pulsar_scenedb::AssetId;
 
 use crate::texture_resize::write_bmp;
 
-const SIZE: u32 = 512;
+pub(crate) const SIZE: u32 = 512;
 
 /// A scene with a GPU copy, or `None` without an adapter.
 fn scene_on_a_gpu() -> Option<SharedScene> {
@@ -39,7 +39,7 @@ fn scene_on_a_gpu() -> Option<SharedScene> {
     Some(Arc::new(RwLock::new(scene)))
 }
 
-fn image(dir: &Path, index: u32) -> (AssetId, LoadedTexture) {
+pub(crate) fn image(dir: &Path, index: u32) -> (AssetId, LoadedTexture) {
     let path = dir.join(format!("settle-{index}.bmp"));
     write_bmp(&path, SIZE);
     (
