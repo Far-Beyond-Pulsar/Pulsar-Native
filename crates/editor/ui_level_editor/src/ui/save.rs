@@ -990,9 +990,16 @@ mod tests {
     #[test]
     fn a_full_disk_leaves_the_level_that_was() {
         // The signal of the limit would end the program where a full disk only
-        // fails the write.
+        // fails the write. macOS takes the variable that says where the libraries
+        // are away from its own programs, the shell among them.
+        const LIBRARIES: &str = "DYLD_FALLBACK_LIBRARY_PATH";
+        let script = format!(
+            "[ -z \"$LIBRARIES\" ] || export {LIBRARIES}=\"$LIBRARIES\"; \
+             trap '' XFSZ; ulimit -f 64; exec \"$0\" \"$@\""
+        );
         let output = std::process::Command::new("sh")
-            .args(["-c", "trap '' XFSZ; ulimit -f 64; exec \"$0\" \"$@\""])
+            .args(["-c", &script])
+            .env("LIBRARIES", std::env::var_os(LIBRARIES).unwrap_or_default())
             .arg(std::env::current_exe().unwrap())
             .arg("ui::save::tests::the_save_on_a_full_disk")
             .args(["--exact", "--ignored", "--nocapture"])
