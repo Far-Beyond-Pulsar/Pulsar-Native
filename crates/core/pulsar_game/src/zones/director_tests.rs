@@ -355,7 +355,7 @@ fn a_zone_whose_logs_wait_does_not_rest_and_gets_a_server() {
         };
         director.hear(id, hello, now);
     }
-    let mut step = |director: &mut Director, id, logs_wait| {
+    let mut step = |director: &mut Director, id: ServerId, logs_wait: bool| {
         now += STEP;
         for (id, zone) in [(1, FIRST), (id, bare)] {
             let report = Report {
