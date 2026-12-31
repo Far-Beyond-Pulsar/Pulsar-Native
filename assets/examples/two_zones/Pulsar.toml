@@ -1,0 +1,7 @@
+# Pulsar project: Two Zones, a small multiplayer sample: one world that two servers share.
+# How to run it is in README.md.
+[project]
+name = "Two Zones"
+version = "0.1.0"
+
+[plugins]
