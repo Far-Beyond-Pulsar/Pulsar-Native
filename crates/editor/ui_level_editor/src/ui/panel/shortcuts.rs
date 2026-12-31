@@ -81,8 +81,8 @@ impl LevelEditorPanel {
         }
         {
             let mut state = self.shared_state.write();
-            let world = !state.editor.world_gizmo;
-            state.editor.set_world_gizmo(world);
+            let space = crate::state::next_gizmo_space(state.editor.gizmo_space);
+            state.editor.set_gizmo_space(space);
         }
         self.notify_tool_views(cx);
     }
