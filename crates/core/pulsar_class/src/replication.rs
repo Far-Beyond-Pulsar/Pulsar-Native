@@ -15,10 +15,12 @@ use pulsar_scenedb::{Entity, World};
 use serde::{Deserialize, Serialize};
 
 mod log;
+mod saved;
 mod shared;
 mod state;
 
 pub use log::{logs, Entries, Heads, ReplicatedLogRegistration, MAX_PIECE};
+pub use saved::{saved_log, SavedLogRegistration};
 pub use shared::{shared_states, SharedStateRegistration};
 pub use state::{is_same_everywhere, states, ReplicatedStateRegistration};
 
