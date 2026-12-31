@@ -1111,6 +1111,8 @@ impl SceneDomain {
         // construct pump delivers nothing until Stop (the game's own session
         // constructs, once per frame, during Play).
         self.construct_pump.suspend_for_play();
+        // A game has every region of the sublevels.
+        engine_backend::scene::sublevel_display::set_playing(&self.world(), true);
         self.editor_mode = EditorMode::Play;
     }
 
@@ -1137,6 +1139,7 @@ impl SceneDomain {
     /// the restored world.
     pub fn exit_play_mode(&mut self) {
         self.lacks_closed_regions = false;
+        engine_backend::scene::sublevel_display::set_playing(&self.world(), false);
         if let Some(before) = self.play_entities.take() {
             let mut world = self.world_mut();
             let spawned: Vec<Entity> = world

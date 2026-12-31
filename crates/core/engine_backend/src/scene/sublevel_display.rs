@@ -19,6 +19,8 @@
 //! In a game, only the game's tick does it ([`set_game_paced`]): a sublevel
 //! comes and goes between two ticks, never while a level is still loading, and
 //! a saved game knows it from what play did.
+//!
+//! A sublevel that is split into regions can be shown in part ([`regions`]).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -34,6 +36,13 @@ use pulsar_scene_model::Parent;
 use pulsar_scenedb::{Entity, World};
 
 use crate::scene::runtime_level::{PreparedLevelFile, RuntimeLevel};
+
+mod regions;
+pub use regions::{
+    choices, choose_closed, displays_in_regions, openings, set_choices, set_playing, Choice,
+    DisplayRegion, DisplayRegions, Opened, Opening, ShownRegions,
+};
+use regions::{Fetch, Request};
 
 /// How deep displays may nest (a level that shows a level that shows a level ...).
 const MAX_DEPTH: usize = 8;
@@ -89,6 +98,7 @@ fn out_of_date(world: &World) -> Vec<Entity> {
             stale.push(*owner);
         }
     }
+    stale.extend(regions::out_of_date(world));
     // A display that was removed or disabled leaves its contents behind.
     for (owner, _) in world.query::<&LevelInstanceState>() {
         if !want.contains_key(&owner) {
@@ -105,84 +115,87 @@ fn out_of_date(world: &World) -> Vec<Entity> {
 /// touched only to apply the result.
 enum Slot {
     Pending,
-    Ready(Arc<PreparedLevelFile>),
+    Ready(Arc<Fetch>),
     Failed(String),
 }
 
-type Fetched = Result<Arc<PreparedLevelFile>, String>;
+type Fetched = Result<Arc<Fetch>, String>;
 
 /// The files on their way for one world's displays (its extension, so they go
 /// with it). A file no display wants any more is dropped by the next sync
 /// ([`unwanted`]): kept, it would hold a whole level and show an old
 /// version of the file to whoever asked for it next.
 #[derive(Default)]
-struct OnTheWay(Mutex<HashMap<PathBuf, Slot>>);
+struct OnTheWay(Mutex<HashMap<Request, Slot>>);
 
 impl OnTheWay {
-    fn slots(&self) -> MutexGuard<'_, HashMap<PathBuf, Slot>> {
+    fn slots(&self) -> MutexGuard<'_, HashMap<Request, Slot>> {
         self.0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// A worker's result, unless nobody waits for it any more.
-    fn arrived(&self, path: &Path, slot: Slot) {
-        if let Some(waiting) = self.slots().get_mut(path) {
+    fn arrived(&self, request: &Request, slot: Slot) {
+        if let Some(waiting) = self.slots().get_mut(request) {
             *waiting = slot;
         }
     }
 }
 
-/// Whether the display of `level` has nothing to do yet because its file is
-/// still being prepared.
-fn is_waiting(world: &World, level: &str) -> bool {
-    resolve(level).is_some_and(|path| {
-        matches!(
-            world.extension::<OnTheWay>().slots().get(&path),
-            Some(Slot::Pending)
-        )
-    })
+/// Whether the display on `owner` has nothing to do yet because what it shows
+/// next of `level` is still being prepared.
+fn is_waiting(world: &World, owner: Entity, level: &str) -> bool {
+    // Regions that close need no file, so they do not wait for one that opens.
+    let closes = regions::change(world, owner, level).is_some_and(|it| !it.closing.is_empty());
+    !closes
+        && regions::request(world, owner, level).is_some_and(|request| {
+            matches!(
+                world.extension::<OnTheWay>().slots().get(&request),
+                Some(Slot::Pending)
+            )
+        })
 }
 
 /// The files on their way that none of the `stale` displays waits for: the
-/// display went, or names another level now.
-fn unwanted(world: &World, want: &HashMap<Entity, String>, stale: &[Entity]) -> Vec<PathBuf> {
+/// display went, or names another level or other regions now.
+fn unwanted(world: &World, want: &HashMap<Entity, String>, stale: &[Entity]) -> Vec<Request> {
     let on_the_way = world.extension::<OnTheWay>();
-    let slots = on_the_way.slots();
-    if slots.is_empty() {
+    if on_the_way.slots().is_empty() {
         return Vec::new();
     }
-    let wanted: HashSet<PathBuf> = stale
+    let wanted: HashSet<Request> = stale
         .iter()
-        .filter_map(|owner| resolve(want.get(owner)?))
+        .filter_map(|owner| regions::request(world, *owner, want.get(owner)?))
         .collect();
+    let slots = on_the_way.slots();
     slots
         .keys()
-        .filter(|path| !wanted.contains(*path))
+        .filter(|request| !wanted.contains(*request))
         .cloned()
         .collect()
 }
 
-/// Start preparing `path` on a worker (once: the slot is already `Pending`).
-fn start_prepare(on_the_way: &Arc<OnTheWay>, path: PathBuf) {
-    let worker_path = path.clone();
+/// Start preparing `request` on a worker (once: the slot is already `Pending`).
+fn start_prepare(on_the_way: &Arc<OnTheWay>, request: Request) {
+    let asked_for = request.clone();
     let asked = Arc::downgrade(on_the_way);
     let spawned = editor_task_queue::spawn_thread(
         editor_task_queue::ThreadSpec::new("sublevel-prepare", editor_task_queue::ThreadRole::Io)
             .owner("engine_backend"),
         move || {
-            let slot = match RuntimeLevel::prepare_for_project(&worker_path) {
-                Ok(prepared) => Slot::Ready(Arc::new(prepared)),
-                Err(error) => Slot::Failed(error.to_string()),
+            let slot = match regions::read(&asked_for) {
+                Ok(fetch) => Slot::Ready(Arc::new(fetch)),
+                Err(error) => Slot::Failed(error),
             };
             if let Some(on_the_way) = asked.upgrade() {
-                on_the_way.arrived(&worker_path, slot);
+                on_the_way.arrived(&asked_for, slot);
             }
         },
     );
     if let Err(error) = spawned {
         on_the_way.arrived(
-            &path,
+            &request,
             Slot::Failed(format!("no thread to load it: {error}")),
         );
     }
@@ -197,41 +210,39 @@ enum Mode {
     Deferred,
 }
 
-/// The prepared level at `path`, or `None` while a worker still has it (the
-/// display keeps what it shows and is looked at again next sync).
+/// What `request` asks for, or `None` while a worker still has it (the display
+/// keeps what it shows and is looked at again next sync).
 fn fetch(
     world: &World,
-    path: &Path,
+    request: &Request,
     mode: Mode,
-    taken: &mut HashMap<PathBuf, Fetched>,
+    taken: &mut HashMap<Request, Fetched>,
 ) -> Option<Fetched> {
-    if let Some(done) = taken.get(path) {
+    if let Some(done) = taken.get(request) {
         return Some(done.clone());
     }
     let result: Fetched = match mode {
-        Mode::Blocking => RuntimeLevel::prepare_for_project(path)
-            .map(Arc::new)
-            .map_err(|error| error.to_string()),
+        Mode::Blocking => regions::read(request).map(Arc::new),
         Mode::Deferred => {
             let on_the_way = world.extension::<OnTheWay>();
             let mut slots = on_the_way.slots();
-            match slots.remove(path) {
-                Some(Slot::Ready(prepared)) => Ok(prepared),
+            match slots.remove(request) {
+                Some(Slot::Ready(fetch)) => Ok(fetch),
                 Some(Slot::Failed(error)) => Err(error),
                 Some(Slot::Pending) => {
-                    slots.insert(path.to_path_buf(), Slot::Pending);
+                    slots.insert(request.clone(), Slot::Pending);
                     return None;
                 }
                 None => {
-                    slots.insert(path.to_path_buf(), Slot::Pending);
+                    slots.insert(request.clone(), Slot::Pending);
                     drop(slots);
-                    start_prepare(&on_the_way, path.to_path_buf());
+                    start_prepare(&on_the_way, request.clone());
                     return None;
                 }
             }
         }
     };
-    taken.insert(path.to_path_buf(), result.clone());
+    taken.insert(request.clone(), result.clone());
     Some(result)
 }
 
@@ -244,7 +255,7 @@ pub fn needs_level_instance_sync(world: &World) -> bool {
     stale.iter().any(|owner| {
         want.get(owner)
             .filter(|level| !level.is_empty())
-            .is_none_or(|level| !is_waiting(world, level))
+            .is_none_or(|level| !is_waiting(world, *owner, level))
     }) || !unwanted(world, &want, &stale).is_empty()
 }
 
@@ -300,43 +311,45 @@ fn refused(world: &World, owner: Entity, level: &str) -> Option<&'static str> {
 
 /// One pass: rebuild every display that is out of date. Returns whether
 /// anything changed.
-fn pass(world: &mut World, mode: Mode, taken: &mut HashMap<PathBuf, Fetched>) -> bool {
+fn pass(world: &mut World, mode: Mode, taken: &mut HashMap<Request, Fetched>) -> bool {
     let want = desired(world);
     let stale = out_of_date(world);
     let gone = unwanted(world, &want, &stale);
     if !gone.is_empty() {
         let on_the_way = world.extension::<OnTheWay>();
         let mut slots = on_the_way.slots();
-        for path in gone {
-            slots.remove(&path);
+        for request in gone {
+            slots.remove(&request);
         }
     }
     let mut changed = false;
     for owner in stale {
         let Some(level) = want.get(&owner).filter(|level| !level.is_empty()) else {
             // Removed, disabled or emptied: its contents go.
-            clear_members(world, owner);
-            world.remove::<LevelInstanceState>(owner);
+            take_out(world, owner);
             changed = true;
             continue;
         };
+        // Shown already, and only other regions of it are wanted.
+        if let Some(change) = regions::change(world, owner, level) {
+            changed |= change_regions(world, owner, level, change, mode, taken);
+            continue;
+        }
         let refusal = refused(world, owner, level);
-        let path = if refusal.is_none() {
-            resolve(level)
-        } else {
-            None
-        };
+        let request = refusal
+            .is_none()
+            .then(|| regions::request(world, owner, level))
+            .flatten();
         // The level file, from a worker in deferred mode. While it is not
         // there, the display keeps what it shows and is visited again.
-        let fetched = match &path {
-            Some(path) => match fetch(world, path, mode, taken) {
+        let fetched = match &request {
+            Some(request) => match fetch(world, request, mode, taken) {
                 Some(fetched) => Some(fetched),
                 None => continue,
             },
             None => None,
         };
-        clear_members(world, owner);
-        world.remove::<LevelInstanceState>(owner);
+        take_out(world, owner);
         changed = true;
         let state = |loaded| LevelInstanceState {
             level: level.clone(),
@@ -353,12 +366,54 @@ fn pass(world: &mut World, mode: Mode, taken: &mut HashMap<PathBuf, Fetched>) ->
             continue;
         };
         match fetched {
-            Ok(prepared) => show(world, owner, level, &prepared),
+            Ok(fetch) => {
+                show(world, owner, level, &fetch.level);
+                if let Some(shown) = fetch.shown() {
+                    world.insert(owner, shown);
+                }
+            }
             Err(error) => {
                 tracing::warn!(level = %level, "sublevel display could not load its level: {error}");
                 world.insert(owner, state(false));
             }
         }
+    }
+    changed
+}
+
+/// The display on `owner` shows nothing from here on.
+fn take_out(world: &mut World, owner: Entity) {
+    clear_members(world, owner);
+    world.remove::<LevelInstanceState>(owner);
+    world.remove::<ShownRegions>(owner);
+}
+
+/// Close and open what `change` says of the display on `owner`, which shows
+/// `level`. Returns whether anything changed.
+fn change_regions(
+    world: &mut World,
+    owner: Entity,
+    level: &str,
+    change: regions::Change,
+    mode: Mode,
+    taken: &mut HashMap<Request, Fetched>,
+) -> bool {
+    let mut changed = !change.closing.is_empty();
+    if changed {
+        regions::close(world, owner, &change.closing);
+    }
+    let Some(request) = regions::request(world, owner, level) else {
+        return changed;
+    };
+    let Some(fetched) = fetch(world, &request, mode, taken) else {
+        return changed;
+    };
+    changed = true;
+    let opened = fetched.and_then(|fetch| regions::open(world, owner, &change.opening, &fetch));
+    if let Err(error) = opened {
+        // Read all of it again, which says what is wrong with it.
+        tracing::warn!(level = %level, "sublevel display could not open a region: {error}");
+        take_out(world, owner);
     }
     changed
 }

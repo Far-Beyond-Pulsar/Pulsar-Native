@@ -280,6 +280,13 @@ impl LevelEditorPanel {
                         None => None,
                     };
                     let known_file = continued.as_ref().and_then(|level| level.file.clone());
+                    // What is closed in its sublevels, before any of them shows.
+                    let sublevels = engine_state::get_project_path()
+                        .zip(load_path.as_ref())
+                        .map(|(project, path)| {
+                            crate::state::regions::remembered_sublevels(project.as_ref(), path)
+                        })
+                        .unwrap_or_default();
                     let mut prepared = match (load_path, unsaved) {
                         (Some(path), Some(contents)) => {
                             let mut prepared =
@@ -333,6 +340,10 @@ impl LevelEditorPanel {
                     {
                         let mut scene = scene_db.write_traced();
                         level_io::clear_for_hydration(&mut scene.world);
+                        engine_backend::scene::sublevel_display::set_choices(
+                            &scene.world,
+                            sublevels,
+                        );
                     }
 
                     let mut objects = std::mem::take(&mut prepared.objects).into_iter().peekable();

@@ -257,6 +257,7 @@ fn a_level_nobody_waits_for_any_more_is_dropped() {
 
     sync_level_instances_deferred(&mut world);
     assert_eq!(on_the_way.slots().len(), 1);
+    let asked: Request = on_the_way.slots().keys().next().unwrap().clone();
     world.despawn(shown);
     assert!(needs_level_instance_sync(&world));
     sync_level_instances_deferred(&mut world);
@@ -264,7 +265,7 @@ fn a_level_nobody_waits_for_any_more_is_dropped() {
     assert!(!needs_level_instance_sync(&world));
 
     // The worker that still had the file brings it to nobody.
-    on_the_way.arrived(Path::new(&level), Slot::Failed("late".into()));
+    on_the_way.arrived(&asked, Slot::Failed("late".into()));
     assert!(on_the_way.slots().is_empty());
 }
 
@@ -366,4 +367,113 @@ fn a_level_that_shows_itself_is_refused() {
         "the nested display did not expand"
     );
     assert_eq!(members_of(&world, door).len(), 1);
+}
+
+/// Two displays of a split level, one of them turned: each shows the regions
+/// that are chosen for it, and opening one reads only the files of that region.
+#[test]
+fn a_split_sublevel_is_shown_in_regions() {
+    let dir = tempfile::tempdir().unwrap();
+    let far = r#", {"id": "far", "name": "Far", "object_type": "Empty",
+        "transform": {"position": [9000.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "parent": null, "visible": true, "locked": false, "props": {}}"#;
+    // Lamps have a place; an object without components would have none.
+    let level = write_level_with(dir.path(), "isle.level", far, SAVED_LIGHT);
+    let path = Path::new(&level);
+    let ids = level_files::split_into_regions(path, &level, |_| Default::default())
+        .unwrap()
+        .ids;
+    let size = level_files::region_size(path).unwrap().unwrap();
+    let near = size.region_at([5.0, 0.0, 0.0]);
+    let away = size.region_at([9000.0, 0.0, 0.0]);
+    let close = |regions: &[level_files::Region]| {
+        Some(level_files::ClosedRegions {
+            size,
+            regions: regions.iter().copied().collect(),
+        })
+    };
+
+    let mut world = World::new();
+    let first = display_on(&mut world, "first", &level, [100.0, 0.0, 0.0]);
+    let second = display_on(&mut world, "second", &level, [200.0, 0.0, 0.0]);
+    world
+        .get_mut::<Transform>(second)
+        .unwrap()
+        .get_mut()
+        .rotation = [0.0, 90.0, 0.0];
+    let id = |world: &World, entity| world.stable_id_of(entity).unwrap().to_owned();
+    let (first_id, second_id) = (id(&world, first), id(&world, second));
+    choose_closed(&world, &first_id, &level, close(&[near, away]));
+    choose_closed(&world, &second_id, &level, close(&[away]));
+    sync_level_instances(&mut world);
+
+    let member = |world: &World, owner: &str, name: &str| {
+        world.entity_for(&format!("{}{}", member_prefix(owner), ids[name]))
+    };
+    assert!(member(&world, &first_id, "hall").is_none());
+    assert!(member(&world, &first_id, "far").is_none());
+    assert!(member(&world, &second_id, "lamp").is_some());
+    assert!(member(&world, &second_id, "far").is_none());
+    assert!(!needs_level_instance_sync(&world));
+
+    // What the other region holds can be anything behind the head of its file.
+    let folder = level_files::objects_folder(path);
+    let damaged: Vec<_> = ["hall", "lamp"]
+        .iter()
+        .map(|name| {
+            let name = format!("{}.object", ids[*name]);
+            let file = std::fs::read_dir(&folder)
+                .unwrap()
+                .map(|it| it.unwrap().path().join(&name))
+                .find(|it| it.is_file())
+                .unwrap();
+            let text = std::fs::read_to_string(&file).unwrap();
+            let end = text.find("\n  }").unwrap() + 4;
+            std::fs::write(&file, format!("{}, <<<<<<<", &text[..end])).unwrap();
+            (file, text)
+        })
+        .collect();
+    choose_closed(&world, &first_id, &level, close(&[near]));
+    sync_level_instances(&mut world);
+    assert!(member(&world, &first_id, "far").is_some(), "it opened");
+    assert!(member(&world, &first_id, "hall").is_none());
+    assert!(member(&world, &second_id, "far").is_none(), "only of one");
+    for (file, text) in damaged {
+        std::fs::write(file, text).unwrap();
+    }
+
+    let shown = displays_in_regions(&world);
+    let open: Vec<_> = shown
+        .iter()
+        .map(|it| {
+            let open = it.regions.iter().filter(|region| region.is_open);
+            (
+                it.owner.as_str(),
+                open.map(|region| region.region).collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        open,
+        [
+            (first_id.as_str(), vec![away]),
+            (second_id.as_str(), vec![near])
+        ]
+    );
+
+    // A region closes without the disk, and a game has every region.
+    choose_closed(&world, &second_id, &level, close(&[near, away]));
+    sync_level_instances(&mut world);
+    assert!(member(&world, &second_id, "lamp").is_none());
+    set_game_paced(&world, true);
+    sync_level_instances(&mut world);
+    for owner in [&first_id, &second_id] {
+        for name in ["hall", "lamp", "far"] {
+            assert!(member(&world, owner, name).is_some(), "{owner} {name}");
+        }
+    }
+    set_game_paced(&world, false);
+    sync_level_instances(&mut world);
+    assert!(member(&world, &first_id, "far").is_some());
+    assert!(member(&world, &first_id, "hall").is_none());
 }

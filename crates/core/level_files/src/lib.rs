@@ -42,7 +42,8 @@ pub use object::{is_unique_id, Descriptor};
 pub use one_file::FileVersion;
 pub use outside::{Changed, Outside, Stamps, Unsaved};
 pub use regions::{
-    read_in_part, regions_of, ClosedRegions, ReadFiles, ReadInPart, ReadSome, Region, RegionSize,
+    heads_cache, read_in_part, read_only, region_size, regions_of, ClosedRegions, ReadFiles,
+    ReadInPart, ReadSome, Region, RegionSize,
 };
 pub use split::{Saved, SplitLevel};
 

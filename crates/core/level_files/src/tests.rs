@@ -1507,6 +1507,33 @@ fn a_closed_region_is_not_read_when_the_level_opens() {
     assert_eq!(names(&some.unwrap().level), ["Lamp"]);
 }
 
+/// What a level that shows this one reads when it opens a region of it.
+#[test]
+fn only_the_files_of_the_wanted_regions_are_read() {
+    let project = split_town();
+    let cache = project.folder.path().join("cache/heads.json");
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    change(&mut level, "Lamp")["transform"] = json!({"position": [5000.0, 0.0, 0.0]});
+    change(&mut level, "Town")["transform"] = json!({"position": [1.0, 0.0, 1.0]});
+    save(&project, &mut split.unwrap(), &level, &[]);
+    let whole = read(&project.level).unwrap().level;
+    let size = RegionSize::DEFAULT;
+    let far = BTreeSet::from([size.region_at([5000.0, 0.0, 0.0])]);
+
+    // The files of the others can be anything behind their heads.
+    let file = objects_folder(&project.level).join(file_of(&id_of(&whole, "Inn")));
+    let text = std::fs::read_to_string(&file).unwrap();
+    let end = text.find("\n  }").unwrap() + 4;
+    std::fs::write(&file, format!("{}, <<<<<<<", &text[..end])).unwrap();
+
+    let only = read_only(&project.level, size, &far, Some(&cache)).unwrap();
+    assert_eq!(names(&only.unwrap().level), ["Lamp"]);
+    let other = read_only(&project.level, RegionSize::LOWEST, &far, Some(&cache));
+    assert!(other.unwrap().is_none(), "regions of another size");
+}
+
 /// A copy of the level or a game reads objects too, and the editor does not have
 /// what they read.
 #[test]
