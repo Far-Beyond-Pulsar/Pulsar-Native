@@ -13,7 +13,7 @@ use one you can, or draw it with a script and commit the script.
 |---|---|
 | `assets/images/logo.png`, `assets/images/logo_round.png` | Made by Tristan J. Poland (the files name the author "TJ Gaming"), in Canva; `logo_round.png` is the same picture cut round. Under the repository's licence |
 | `assets/images/Splash.png` | The same author, in Canva. Under the repository's licence; a Canva stock element in it, if any, is under Canva's terms |
-| The "P" app icon: `assets/images/logo_sqrkl.png`, `logo_sqrkl.ico`, `logo_sqrkl_mac.png`, `logo_sqrkl_mac.icns`, `logo_sqrkl_pure.icns` | Commissioned from Jessie, a paid artist. **The terms are not on file** |
+| The "P" app icon: `assets/images/logo_sqrkl.png`, `logo_sqrkl.ico`, `logo_sqrkl_mac.png`, `logo_sqrkl_mac.icns` | Commissioned from Jessie, a paid artist. **The terms are not on file** |
 
 ## Third-party work
 
