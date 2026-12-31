@@ -14,10 +14,6 @@ const BUILD_ERROR_SOUND: &[u8] = include_bytes!(concat!(
     "/../../../assets/sound/error.mp3"
 ));
 
-/// `success.mp3` is mastered 10 LU louder than `error.mp3` (-8 and -18 LUFS,
-/// Pulsar-Native#2659): played at -10 dB, both cues are as loud at one volume.
-const SUCCESS_GAIN: f32 = 0.316;
-
 /// The default output's mixer. The device's sink itself cannot live in a
 /// static: on macOS its CoreAudio stream is not `Send`. It is opened once and
 /// leaked, as a static would keep it, so the mixer keeps playing.
@@ -27,14 +23,14 @@ pub fn play_build_success() {
     if !enabled("play_success_sound") {
         return;
     }
-    play(BUILD_SUCCESS_SOUND, SUCCESS_GAIN);
+    play(BUILD_SUCCESS_SOUND);
 }
 
 pub fn play_build_error() {
     if !enabled("play_error_sound") {
         return;
     }
-    play(BUILD_ERROR_SOUND, 1.0);
+    play(BUILD_ERROR_SOUND);
 }
 
 fn enabled(key: &str) -> bool {
@@ -62,7 +58,7 @@ fn volume() -> f32 {
         .clamp(0.0, 1.0) as f32
 }
 
-fn play(sound: &'static [u8], gain: f32) {
+fn play(sound: &'static [u8]) {
     // Device setup and MP3 decoding can take a moment. Keep it off the UI task.
     editor_task_queue::spawn_named(
         editor_task_queue::ThreadSpec::new("ui build: play", editor_task_queue::ThreadRole::Io)
@@ -90,7 +86,7 @@ fn play(sound: &'static [u8], gain: f32) {
             };
 
             let player = Player::connect_new(mixer);
-            player.set_volume(volume() * gain);
+            player.set_volume(volume());
             player.append(decoder);
             player.detach();
         },
@@ -111,9 +107,12 @@ mod tests {
     }
 
     #[test]
-    fn the_success_cue_is_not_much_louder_than_the_error_cue() {
-        let success = rms(BUILD_SUCCESS_SOUND) * f64::from(SUCCESS_GAIN);
-        // Within 6 dB.
-        assert!(success < rms(BUILD_ERROR_SOUND) * 2.0, "{success}");
+    fn neither_cue_is_much_louder_than_the_other() {
+        let (success, error) = (rms(BUILD_SUCCESS_SOUND), rms(BUILD_ERROR_SOUND));
+        // Within 6 dB, since both play at one volume.
+        assert!(
+            success < error * 2.0 && error < success * 2.0,
+            "{success} {error}"
+        );
     }
 }
