@@ -6,12 +6,13 @@ use bincode::{Decode, Encode};
 use engine_backend::scene::level_streaming::layers::LayerState;
 use pulsar_scene_model::piloted::{Ask, Stand};
 use pulsar_scenedb::cells::Ack;
+use pulsar_scenedb::stream::FrameKey;
 
 use super::states;
 use crate::logs::Piece;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 20;
+pub(super) const PROTOCOL: u32 = 21;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -369,17 +370,20 @@ pub(super) fn decode<T: Decode<()>>(mut bytes: &[u8]) -> impl Iterator<Item = Op
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Report {
     pub ack: Ack,
+    /// What that is relative to ([`super::on::On::key`]).
+    pub frame: FrameKey,
     pub view: [f64; 3],
 }
 
-const REPORT: usize = 4 + 8 + 3 * 8;
+const REPORT: usize = 4 + 8 + 8 + 3 * 8;
 
 impl Report {
     pub fn to_bytes(self) -> [u8; REPORT] {
         let mut bytes = [0; REPORT];
         bytes[..4].copy_from_slice(&self.ack.newest.to_le_bytes());
         bytes[4..12].copy_from_slice(&self.ack.received.to_le_bytes());
-        for (to, value) in bytes[12..].chunks_exact_mut(8).zip(self.view) {
+        bytes[12..20].copy_from_slice(&self.frame.0.to_le_bytes());
+        for (to, value) in bytes[20..].chunks_exact_mut(8).zip(self.view) {
             to.copy_from_slice(&value.to_le_bytes());
         }
         bytes
@@ -397,7 +401,8 @@ impl Report {
                 newest: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
                 received: u64::from_le_bytes(long(4)),
             },
-            view: [12, 20, 28].map(|at| f64::from_le_bytes(long(at))),
+            frame: FrameKey(u64::from_le_bytes(long(12))),
+            view: [20, 28, 36].map(|at| f64::from_le_bytes(long(at))),
         })
     }
 }
@@ -432,6 +437,58 @@ mod tests {
         // A length no message has asks for no memory.
         let huge = [7, 0xFC, 0xFF, 0xFF, 0xFF, 0xFF];
         assert_eq!(decode::<ServerMessage>(&huge).last(), Some(None));
+    }
+
+    /// Damaged and random datagrams: whatever arrives is read or refused, never a panic.
+    /// `PULSAR_FUZZ_SEED` runs a failed seed again.
+    #[test]
+    fn a_damaged_message_is_read_or_refused() {
+        let seed = std::env::var("PULSAR_FUZZ_SEED")
+            .ok()
+            .and_then(|seed| seed.parse().ok())
+            .filter(|seed| *seed != 0)
+            .unwrap_or(0x9e37_79b9_7f4a_7c15u64);
+        println!("rerun with PULSAR_FUZZ_SEED={seed}");
+        let mut state = seed;
+        let mut next = move |limit: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % limit as u64) as usize
+        };
+        // Every message there is, as it is sent.
+        let sent: Vec<Vec<u8>> = include_str!("protocol/golden.txt")
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .map(|(_, hex)| {
+                (0..hex.len())
+                    .step_by(2)
+                    .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).expect("hex"))
+                    .collect()
+            })
+            .collect();
+        for _ in 0..20_000 {
+            let mut bytes = sent[next(sent.len())].clone();
+            match next(4) {
+                0 => bytes.truncate(next(bytes.len())),
+                1 => {
+                    for _ in 0..=next(4) {
+                        let at = next(bytes.len());
+                        bytes[at] = next(256) as u8;
+                    }
+                }
+                // A length far longer than what follows.
+                2 => {
+                    let at = next(bytes.len());
+                    bytes.splice(at..at, [0xFD, 0, 0, 0, 0, 1, 0, 0, 0]);
+                }
+                _ => bytes = (0..next(64)).map(|_| next(256) as u8).collect(),
+            }
+            decode::<ServerMessage>(&bytes).for_each(drop);
+            decode::<ClientMessage>(&bytes).for_each(drop);
+            decode::<Loose>(&bytes).for_each(drop);
+            let _ = Report::from_bytes(&bytes);
+        }
     }
 
     #[test]
@@ -518,9 +575,13 @@ mod tests {
                 newest: 70_000,
                 received: u64::MAX - 5,
             },
+            frame: FrameKey(31),
             view: [1.5, -2.0e9, 0.0],
         };
         assert_eq!(Report::from_bytes(&report.to_bytes()), Some(report));
         assert_eq!(Report::from_bytes(&report.to_bytes()[1..]), None);
     }
 }
+
+#[cfg(test)]
+mod golden;

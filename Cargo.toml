@@ -382,6 +382,9 @@ members = [
     "tools/hack_gen",
     "tools/workspace_hack",
     "tools/sdk_roots",
+    # The example plugin (plugins/examples/tint/README.md): in the workspace so that every check builds it, installed nowhere.
+    "plugins/examples/tint",
+    "plugins/examples/tint/api",
     # The plugin catalog's fixture plugin (plugins/installed/tests/projects/catalog.rs).
     "plugins/installed/tests/fixtures/catalog_plugin",
     "plugins/installed/tests/fixtures/catalog_plugin/component",
@@ -429,10 +432,10 @@ resolver = "2"
 version = "0.1.0"
 edition = "2021"
 license = "MPL-2.0"
-repository = "https://github.com/anomalyco/Pulsar-Native"
+repository = "https://github.com/Far-Beyond-Pulsar/Pulsar-Native"
 rust-version = "1.81"
 authors = ["Tristan J. Poland"]
-homepage = "https://github.com/anomalyco/Pulsar-Native"
+homepage = "https://github.com/Far-Beyond-Pulsar/Pulsar-Native"
 keywords = ["game-engine", "editor"]
 
 ###################################
@@ -1070,7 +1073,7 @@ serde_path_to_error = "0.1"
 socket2 = "0.6"
 schemars = "1.2.0"
 smallvec = "1.15.1"
-image = { version = "0.25.9", default-features = false, features = ["png", "jpeg", "bmp", "tga", "gif", "webp"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "tga", "gif", "webp"] }
 image_dds = { version = "0.7.2", default-features = false, features = ["ddsfile", "image"] }
 bevy_mikktspace = "1.0"
 png = "0.18.1"
@@ -1100,7 +1103,7 @@ ropey = { version = "=2.0.0-beta.1", features = ["metric_utf16", "metric_lines_l
 ###################################
 
 windows = {version = "0.62.2", default-features = false}
-open = "5.0"
+open = "5.3.5"
 quote = "1.0"
 rust-embed = { version = "8", features = ["interpolate-folder-path", "include-exclude"] }
 crossbeam-channel = "0.5"
@@ -1135,7 +1138,7 @@ libloading = "0.9"
 # Dioxus's hot patching: the loader of a patch, and its table.
 subsecond = "0.7.10"
 subsecond-types = "0.7.10"
-uuid = { version = "1.4", features = ["v4"] }
+uuid = { version = "1.11", features = ["v4"] }
 tokio = { version = "1", features = ["full"] }
 clap = { version = "4", features = ["derive", "env"] }
 sha2 = "0.11"
@@ -1225,7 +1228,7 @@ pulsar_script_vm_test_library = { path = "crates/core/pulsar_script_vm/tests/fix
 pulsar_secrets = { path = "crates/core/pulsar_secrets" }
 pulsar_state_sync = { path = "crates/core/pulsar_state_sync" }
 pulsar_workspace_hack = { path = "tools/workspace_hack" }
-rayon = "1"
+rayon = "1.12"
 reqwest = { version = "0.13", default-features = false }
 ring = "0.17"
 rust-i18n-macro = "4.2.1"
@@ -1240,6 +1243,65 @@ tracing-appender = "0.2.4"
 ui_live_edit = { path = "crates/editor/ui_live_edit" }
 winresource = "0.1"
 zstd = "0.13"
+alacritty_terminal = { git = "https://github.com/zed-industries/alacritty.git", rev = "828457c9ff1f7ea0a0469337cc8a37ee3a1b0590" }
+alsa = "0.11"
+arboard = { version = "3.6.1", default-features = false }
+atomic_refcell = "0.1"
+bcdec_rs = "0.2"
+blueprint_compiler = { path = "plugins/vendor/blueprint_editor/compiler" }
+cpal = "0.18"
+crc32fast = "1"
+crossterm = "0.28"
+egui = "0.36.1"
+egui-winit = { version = "0.36.1", default-features = false }
+flate2 = "1"
+futures-channel = "0.3"
+getrandom03 = { version = "0.3", package = "getrandom" }
+gltf = { version = "1", default-features = false }
+gpui = { package = "gpui-ce", path = "crates/ui/wgpui" }
+graphy-render = { path = "crates/third-party/graphy/crates/graphy-render" }
+graphy-render-wgpu = { path = "crates/third-party/graphy/crates/graphy-render-wgpu" }
+jni = "0.22"
+lz4_flex = { version = "0.11", default-features = false }
+meshopt = "=0.7.0"
+microfont = "3.7.8"
+miniz_oxide = "0.8"
+mockaco-diff = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
+mockaco-renderer = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
+nalgebra = { version = "0.35", default-features = false }
+nokhwa = { version = "0.10", default-features = false }
+npcs_api = { path = "plugins/vendor/npcs/api" }
+objc2-avf-audio = { version = "0.3", default-features = false }
+objc2-core-audio = { version = "0.3.1", default-features = false }
+objc2-core-audio-types = { version = "0.3.1", default-features = false }
+ort = { version = "=2.0.0-rc.15", default-features = false }
+oxc_allocator = "=0.152.0"
+oxc_ast = "=0.152.0"
+oxc_parser = "=0.152.0"
+oxc_span = "=0.152.0"
+profiling_impl_web = { path = "crates/external/pulsar-profiling/crates/profiling_impl_web" }
+pulsar_image_format = { git = "https://github.com/Far-Beyond-Pulsar/PIF-rs", rev = "01038358552251f72d9b99ece44d776931a201c3" }
+pulsar_script_conformance = { path = "crates/core/pulsar_script_conformance" }
+ratatui = "0.29"
+rerecast = { version = "=1.0.0", default-features = false }
+resvg = "0.47.0"
+rust-discord-activity = { git = "https://github.com/Far-Beyond-Pulsar/Discord-RPC-RS", rev = "2f07922277bc3632fd124e46d28008fc542367fc" }
+rustc-hash = "2.1"
+rustc_version = "0.4"
+rustix = { version = "0.38", default-features = false }
+salva3d = "0.10"
+solid-fbx = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
+solid-gltf = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
+solid-obj = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
+solid-rs = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
+solid-unreal = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
+solid-usd = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
+spade = "2.15"
+sum-tree = { version = "0.2.2", package = "gpui_sum_tree" }
+tar = "0.4"
+tiny_http = "0.12"
+wgsl_std = { path = "crates/third-party/psgc/crates/wgsl_std" }
+which = "8"
 
 
 

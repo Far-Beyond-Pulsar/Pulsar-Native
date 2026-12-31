@@ -72,3 +72,20 @@ pub fn rename_object_references(
         }
     }
 }
+
+/// The texts of the fields of the component `instance` that name an object.
+pub fn object_references(world: &World, instance: Entity) -> Vec<String> {
+    let mut texts = Vec::new();
+    let Some(class) = attachments::meta(world, instance).map(|meta| meta.class_name.clone()) else {
+        return texts;
+    };
+    let Some(registration) = pulsar_plugins::registered::<ObjectReferenceRegistration>()
+        .find(|registration| registration.class_name == class)
+    else {
+        return texts;
+    };
+    if let Some(mut value) = clone_instance_value(world, instance) {
+        (registration.visit)(value.as_mut(), &mut |text| texts.push(text.clone()));
+    }
+    texts
+}

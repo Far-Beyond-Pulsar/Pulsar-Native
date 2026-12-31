@@ -18,6 +18,8 @@ ignored = [
 name = "pulsar_engine"
 path = "src/main.rs"
 [dependencies]
+# Which build this is, for crash reports, and catching the crash itself.
+pulsar_crash = { workspace = true }
 pulsar_install_layout = { workspace = true }
 # horizon.workspace = true
 anyhow.workspace = true
@@ -155,8 +157,9 @@ shared-dylibs = [
 static-bundle = ["link-plugins"]
 
 [target.'cfg(windows)'.dependencies]
-pulsar_crash = { workspace = true }
 windows = { workspace = true, features = ["Win32_System_Diagnostics_Debug", "Win32_System_LibraryLoader"] }
+# Reads the registered pulsar:// handler (uri/registration.rs).
+winreg = { workspace = true }
 
 # Windows on ARM has no static DXC, so the engine installs and loads Microsoft's (dxc.rs).
 [target.'cfg(all(windows, target_arch = "aarch64"))'.dependencies]

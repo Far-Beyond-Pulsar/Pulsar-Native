@@ -1,9 +1,9 @@
 name: CI
 
-# Pull requests run the Linux jobs only, and drafts none. main, staging, the nightly and
+# Pull requests run the Linux jobs only, and drafts none. staging, the nightly on main and
 #   gh workflow run CI --ref <branch> -f full=true
 # also compile-check Windows and macOS and run the packaging smoke test there.
-# Branch pushes run nothing, and release.yml handles releases.
+# Other branch pushes run nothing, main's included, and release.yml handles releases.
 
 on:
   pull_request:
@@ -16,7 +16,6 @@ on:
       - "LICENSE*"
   push:
     branches:
-      - main
       - staging
     paths-ignore: *documents
   schedule:
@@ -41,7 +40,7 @@ env:
   GIT_CONFIG_KEY_0: submodule.fetchJobs
   GIT_CONFIG_VALUE_0: "8"
 
-# jactionlint ignore=shellcheck
+# arbitre ignore=shellcheck
 jobs:
   # The checks that compile nothing of the engine. Each runs even if one before
   # it failed.
@@ -95,6 +94,18 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo repo-check design
 
+      # What a shader reads from a buffer has the layout of the Rust struct that fills it
+      # (architecture/shader-rows.txt).
+      - name: Shader row gate
+        if: ${{ !cancelled() }}
+        run: cargo repo-check shaders
+
+      # The pages in the `docs` submodule link to headings, pictures and files
+      # that exist, and their JSON and TOML examples parse.
+      - name: Docs gate
+        if: ${{ !cancelled() }}
+        run: cargo repo-check docs
+
       # Every submodule must pin a commit on its upstream default branch, so main
       # never depends on a dependency's feature branch. Merge the dependency PR
       # first, re-pin to its main, then merge here; pins still waiting on an
@@ -107,7 +118,7 @@ jobs:
         run: scripts/submodule-pins.sh check
 
       - if: ${{ !cancelled() }}
-        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: cargo-shear@1.14.1,cargo-deny@0.22.3
 
@@ -129,6 +140,10 @@ jobs:
       - name: Licence policy
         if: ${{ !cancelled() }}
         run: python3 -I scripts/third-party-notices.py --check
+
+      - name: The release notes always say what breaks and how to upgrade
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s .github/scripts
 
       # Check for stray TODO comments without issue reference
       - name: todo comment check
@@ -310,7 +325,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
         with:
           cache: "true"
@@ -343,7 +358,7 @@ jobs:
       # A prebuilt binary: compiling nextest from source cost minutes per run.
       - name: Install nextest
         if: ${{ !cancelled() }}
-        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: nextest
 
@@ -353,9 +368,33 @@ jobs:
         timeout-minutes: 80
         run: scripts/run-tests.sh
 
-  # Windows and macOS: compile only, no tests. Runs on main, nightly and by
+      # A test that rewrites a committed file would change what the tests after it read, and nobody
+      # would see it. New files are left alone: builds make them.
+      - name: The tests changed no committed file
+        if: ${{ !cancelled() }}
+        run: |
+          changed=$(git status --porcelain --untracked-files=no --ignore-submodules=untracked)
+          if [ -n "$changed" ]; then
+            echo "the test run changed committed files:"
+            echo "$changed"
+            exit 1
+          fi
+
+      # The results and what produced them: revision, target, configuration and tool versions.
+      - name: Keep the test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: test-results-linux
+          path: |
+            target/nextest/ci/junit.xml
+            target/nextest/ci/run-info.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Windows and macOS: compile only, no tests. Runs on staging, nightly and by
   # hand, never per pull request: a Windows or macOS minute costs 2x or 10x a
-  # Linux minute, and a break caught on main or overnight is cheap to fix.
+  # Linux minute, and a break caught overnight is cheap to fix.
   # Windows builds the release profile, here and in the smoke test, as
   # release.yml does: a debug `wgpui_dylib` passes the linker's 65535 export
   # limit (LNK1189), and even a check links it, for the build scripts that do.
@@ -383,7 +422,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
         with:
           cache: "true"
@@ -395,7 +434,7 @@ jobs:
   # the source tree, run it headless for a few frames and check that
   # begin_play, a runtime spawn and an event handler ran, from game.pak and
   # from loose files. Linux on every pull request; every supported platform on
-  # main, nightly and by hand.
+  # staging, nightly and by hand.
   package-smoke:
     name: packaging smoke test (${{ matrix.run_on }})
     needs: linux
@@ -424,7 +463,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
         with:
           cache: "true"
@@ -456,6 +495,8 @@ jobs:
       # A released game that crashes leaves a report. How a crash is caught differs on every system,
       # so this is the one lane that runs it on all three. The tests run these examples.
       - name: Crash reports
+        # The Linux job runs these tests too.
+        if: ${{ matrix.run_on != 'ubuntu-latest' }}
         run: |
           CRASH="-p pulsar_game -p pulsar_crash"
           cargo build $PROFILE $CRASH $IMPL --lib --example crashing_game --example crash
@@ -480,6 +521,8 @@ jobs:
       # Headless Blueprint compile (#879) through the plugin's
       # ScriptLanguage::compile_project.
       - name: Blueprint headless compile
+        # The Linux job runs these tests too.
+        if: ${{ matrix.run_on != 'ubuntu-latest' }}
         run: "cargo test $PROFILE -p pulsar_package $IMPL --test integration blueprint_compile::"
 
       # #889: the generated project (main.rs now calls
@@ -506,15 +549,46 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
 
-      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: nextest
 
       - name: Run tests
         run: scripts/run-tests.sh --untested-plugins
+
+      # The results and what produced them: revision, target, configuration and tool versions.
+      - name: Keep the test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: test-results-untested-plugins
+          path: |
+            target/nextest/ci/junit.xml
+            target/nextest/ci/run-info.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Each optional feature of the engine, compiled without the others (scripts/check-features.sh). Not on pull
+  # requests: it compiles the renderer several times.
+  features:
+    name: each optional feature compiles on its own
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-packages
+      - uses: ./.github/actions/setup-rust
+
+      - name: Check every feature
+        run: scripts/check-features.sh
 
   # What one plugin pays to use another (Pulsar-Native#2750), and what a project's
   # dedicated server is built from: nothing else sees an api get slow, or a plugin
@@ -533,9 +607,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-build
-        with:
-          free-disk: "false"
+      - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
 
       # The plugins as a game links them, without the editor. Built first: the

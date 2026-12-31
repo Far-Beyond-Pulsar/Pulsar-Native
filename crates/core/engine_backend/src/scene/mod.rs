@@ -14,6 +14,7 @@
 /// The geometry of a file a component names.
 pub mod asset_geometry;
 mod camera_shots;
+pub mod debug_tables;
 mod level_part;
 pub mod level_view;
 mod load_budget;
@@ -79,6 +80,7 @@ pub mod texture_resize;
 pub mod tool_handle;
 // Relinking components when the file index changes what carries an asset id.
 pub mod asset_links;
+pub mod asset_users;
 // The host half of GPU texture-demand feedback (read back, decode, submit).
 #[cfg(feature = "render")]
 pub mod texture_demand_feedback;

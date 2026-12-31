@@ -11,6 +11,7 @@ use engine_backend::scene::frames::frame_time;
 use engine_backend::scene::level_streaming::{layers, missed, StreamingSettings};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{HydrationProgress, LevelHydration};
+use pulsar_scene_model::camera_cuts;
 use pulsar_solids::absent;
 
 use super::loading::AssetWait;
@@ -172,6 +173,7 @@ impl TickLoop {
     fn restore(&mut self, incoming: Incoming, mut restore: Restore) -> Turn {
         let budget = self.hydration_budget();
         let done = restore.step(&mut self.scene_store.write_in_turn().world, budget);
+        self.not_restored(restore.take_problems());
         self.levels.stage = if done {
             Stage::Surroundings { incoming }
         } else {
@@ -241,6 +243,7 @@ impl TickLoop {
         let saves = self.save_store();
         let shape = Shape {
             zone: self.zone_of_level(),
+            classes_stay: self.net.is_some() || self.saves.keeps_world(),
         };
         let (send, result) = std::sync::mpsc::channel();
         if self.levels.blocking {
@@ -357,7 +360,7 @@ impl TickLoop {
                 editor_camera,
                 saved,
             },
-            hydration: Box::new(hydration),
+            hydration: Box::new(hydration.taking_ids()),
         };
     }
 
@@ -371,6 +374,9 @@ impl TickLoop {
         } = incoming;
         {
             let mut store = self.scene_store.write_in_turn();
+            // A view that keeps its camera (one gameplay pushes) shows another
+            // place from here on: nothing drawn before is its history.
+            camera_cuts::cut(&mut store.world);
             if self.levels.blocking {
                 // A blocking load has the whole level, sublevels and assets,
                 // before its first tick.

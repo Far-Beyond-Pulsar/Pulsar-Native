@@ -8,11 +8,14 @@ mod projects {
     mod catalog;
     mod contracts;
     mod disabled_plugin_events;
+    mod example_plugin;
     mod foliage_settings;
     mod gameplay_defaults;
     mod languages;
     mod lifecycle;
+    mod material_errors;
     mod npcs;
+    mod quality_presets;
     mod script_natives_plugins;
     mod texture_option_defaults;
     mod traits;

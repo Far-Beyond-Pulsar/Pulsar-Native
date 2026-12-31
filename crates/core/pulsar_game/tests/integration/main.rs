@@ -1,6 +1,7 @@
 #![expect(clippy::disallowed_methods)]
 
 mod component_event_routing;
+mod failed_starts;
 #[cfg(feature = "client")]
 mod free_camera;
 mod generated_project_compiles;

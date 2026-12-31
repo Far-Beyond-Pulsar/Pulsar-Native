@@ -86,6 +86,23 @@ impl V2 {
 
 script_value_type!(V2);
 
+#[derive(Clone, Default)]
+struct Flat;
+script_value_type!(Flat);
+pulsar_script_vm::script_plain_value!(Flat, "Flat");
+
+// A claim for the name `V2` by a type that is not registered under it.
+struct NotV2;
+pulsar_script_vm::script_plain_value!(NotV2, "V2");
+
+#[test]
+fn only_a_type_that_said_so_holds_no_references() {
+    let types = pulsar_script_vm::TypeRegistry::global();
+    assert!(types.holds_no_references("Flat"));
+    assert!(!types.holds_no_references("V2"));
+    assert!(!types.holds_no_references("Nothing"));
+}
+
 fn health() -> Type {
     Type::component("Health")
 }

@@ -56,6 +56,12 @@ done < <(sed -n 's/^ *"dir": "\(.*\)",\{0,1\}\r\{0,1\}$/\1/p' "$sdk/pulsar-sdk.j
 [ "$packages" -gt 0 ] || { echo "the engine SDK lists no packages" >&2; exit 1; }
 echo "engine SDK: $packages packages"
 
+# The sample games a first project starts from.
+examples="$(dirname "$manifest")/examples"
+for sample in coin_run first_person platformer_2d; do
+  [ -f "$examples/$sample/Pulsar.toml" ] || { echo "the archive has no sample $sample" >&2; exit 1; }
+done
+
 # A library named by a path of the machine that built it is found here and on no other Mac.
 if [ "$(uname)" = Darwin ]; then
   programs="$root/$(dirname "$entry")"

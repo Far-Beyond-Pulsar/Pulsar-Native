@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use crate::scene::pick::DeferredRayTest;
+use pulsar_solids::Leg;
 
 /// An object the ray may hit.
 pub(super) struct Candidate {
@@ -23,6 +24,27 @@ pub(super) struct Candidate {
     pub coarse: Option<f32>,
     /// What is still to test, on a thread that may wait.
     pub tests: Vec<DeferredRayTest>,
+}
+
+impl Candidate {
+    /// What a ray that is `leg` there hits of it, by the distance along the
+    /// whole ray: `None` when the leg ends before the object.
+    pub fn on(self, leg: &Leg) -> Option<Self> {
+        let leg = *leg;
+        Some(Self {
+            bounds: leg.along(self.bounds)?,
+            hit: self.hit.and_then(|at| leg.along(at)),
+            coarse: self.coarse.and_then(|at| leg.along(at)),
+            tests: self
+                .tests
+                .into_iter()
+                .map(|test| -> DeferredRayTest {
+                    Box::new(move || test().and_then(|at| leg.along(at)))
+                })
+                .collect(),
+            ..self
+        })
+    }
 }
 
 /// The first object a ray hits.

@@ -152,6 +152,8 @@ geometry_kernel = { workspace = true }
 pulsar_findings = { workspace = true }
 vehicles_sim = { workspace = true }
 vehicles_assets = { workspace = true }
+# What the terrain hands its renderer (tests/integration/voxel_sea.rs).
+helio-voxel-world = { workspace = true }
 # Water by the litre (tests/integration/fluids_online.rs).
 fluids_sim = { workspace = true }
 toml = { workspace = true }
@@ -235,6 +237,8 @@ parking_lot = { workspace = true }
 plugin_manager = { workspace = true }
 catalog_fixture_plugin = { path = "tests/fixtures/catalog_plugin", features = ["editor"] }
 catalog_fixture_component = { path = "tests/fixtures/catalog_plugin/component" }
+# The example plugin with what it adds to the editor (tests/projects/example_plugin.rs).
+tint_example_plugin = { path = "../examples/tint", features = ["editor"] }
 # The trait proof (tests/projects/traits.rs): a fixture plugin defining a trait and a role,
 # a Blueprint implementing the trait, and the game dispatching to both.
 trait_fixture_plugin = { path = "tests/fixtures/trait_plugin" }
@@ -258,7 +262,7 @@ winit = { workspace = true }
 # A planet that pulls (tests/integration/character.rs).
 pulsar_gravity = { workspace = true }
 # The bad network of the multiplayer test (tests/integration/multiplayer.rs).
-pulsar_net = { path = "../../crates/core/pulsar_net" }
+pulsar_net = { workspace = true }
 # The simulated scene a test stands in for, and what the apis cost (tests/plugin_api_costs.rs).
 physics_api = { workspace = true }
 character_api = { workspace = true }
@@ -306,7 +310,7 @@ helio-pass-shadow = { workspace = true }
 helio-pass-shadow-matrix = { workspace = true }
 helio-pass-portal-cull = { workspace = true }
 helio-pass-foliage-place = { workspace = true }
-blueprint_compiler = { path = "../vendor/blueprint_editor/compiler" }
+blueprint_compiler = { workspace = true }
 graphy-blueprint = { workspace = true }
 
 # The game instance and level switching, end to end (tests/integration/game_instance.rs):

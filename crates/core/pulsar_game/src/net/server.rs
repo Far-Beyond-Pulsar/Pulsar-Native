@@ -27,12 +27,15 @@ use super::across::{Across, Near};
 use super::delivery::{Delivery, Shown};
 use super::door::Door;
 use super::fields::{Fields, PropertyWatch};
+use super::frames::Frames;
 use super::grid::{Complaints, Grid};
 use super::logs::Told;
+use super::on::{Base, On};
 use super::orders::{Heard, Order, Speaks, To, Unloaded};
 use super::protocol::{ServerMessage, Steered};
 use super::refused::RefusedPlayers;
-use super::{layout, schema, Lanes, NetSettings, ServerStats};
+use super::status::ServerStatus;
+use super::{layout, schema, Lanes, NetSettings, PlayerLoad, ServerStats};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
 use crate::tick::TickLoop;
 use crate::zones::{Zone, ZoneMap};
@@ -69,6 +72,10 @@ pub(super) struct Object {
     pub answered: Vec<u8>,
     /// Its transform as last said, if it is not in the grid.
     pub said_place: Vec<u8>,
+    /// What that was relative to.
+    pub on: On,
+    /// What it is loose on.
+    pub base: Option<Base>,
     pub stable_id: String,
     pub seen: Seen,
     /// The player on another machine it belongs to.
@@ -141,6 +148,10 @@ pub(super) struct Server {
     pub(super) logs: Told,
     /// The players were told of what plugins simulate.
     pub(super) told_states: bool,
+    /// Whether there was a player at this send.
+    pub(super) has_players: bool,
+    /// What play changed in the level's scenery.
+    pub(super) scenery: super::scenery::Told,
     /// It was said that a zone does not tell of that.
     pub(super) said_no_states: bool,
     /// Where the copies of the objects next to this zone were at the last send.
@@ -182,6 +193,10 @@ pub(super) struct Server {
     /// This server has one zone of its world: gateways talk to the players,
     /// with numbers of their own for the objects.
     pub(super) zone: bool,
+    /// What replicated objects are relative to, as the players know it.
+    pub(super) frames: Frames,
+    /// Where the rigid frames that are not replicated were at the last send.
+    pub(super) stood_frames: HashMap<Entity, Stood>,
     /// What it and the zones next to it tell each other.
     pub(super) across: Option<Across>,
     /// The span of time of the last send, which servers of one world count
@@ -198,6 +213,7 @@ impl Server {
         settings: NetSettings,
         started: Instant,
         refused: Arc<RefusedPlayers>,
+        about: ServerStatus,
     ) -> std::io::Result<Self> {
         let layout = layout(settings.position_step, settings.cell_size);
         let grid = Grid::arena(&layout);
@@ -219,7 +235,8 @@ impl Server {
             shown.clone(),
             started,
         )
-        .refusing(Arc::clone(&refused));
+        .refusing(Arc::clone(&refused))
+        .telling(about);
         let description = ServiceDescription::new(
             "Multiplayer server",
             "multiplayer",
@@ -270,6 +287,8 @@ impl Server {
             owners: None,
             logs: Told::default(),
             told_states: false,
+            has_players: false,
+            scenery: Default::default(),
             said_no_states: false,
             copies: HashMap::new(),
             players: BTreeMap::new(),
@@ -295,8 +314,14 @@ impl Server {
             capture: Duration::ZERO,
             zone: false,
             across: None,
+            frames: Frames::default(),
+            stood_frames: HashMap::new(),
             slot: 0,
         }
+    }
+
+    pub fn player_loads(&self) -> Vec<PlayerLoad> {
+        self.shown.lock().loads.clone()
     }
 
     pub fn stats(&self) -> ServerStats {
@@ -343,6 +368,8 @@ impl Server {
         }
         self.numbers.clear();
         self.copies.clear();
+        self.stood_frames.clear();
+        self.frames = Frames::default();
         self.rules = None;
         self.logs = Told::default();
         self.told_states = false;
@@ -621,6 +648,7 @@ impl Server {
         }
         let start = Instant::now();
         self.tick += 1;
+        self.look_at_scenery(game, now);
         let destroyed = self.capture(game);
         self.capture = start.elapsed();
         game.note_ended(destroyed);

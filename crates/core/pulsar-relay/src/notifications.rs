@@ -208,6 +208,8 @@ pub struct NotificationStore {
     sent: DashMap<String, Notification>,
     /// Which servers it talks to; also those of this machine in tests.
     pub(crate) home_server: fn(&str) -> Result<reqwest::Url>,
+    /// Where GitHub answers; another place in tests.
+    pub(crate) github: String,
 }
 
 #[derive(Debug, Clone)]
@@ -223,6 +225,7 @@ impl NotificationStore {
             connected_users: DashMap::new(),
             sent: DashMap::new(),
             home_server: validated_home_server,
+            github: "https://api.github.com".to_owned(),
         }
     }
 
@@ -234,7 +237,7 @@ impl NotificationStore {
             .context("Failed to build HTTP client")?;
 
         let resp = client
-            .get("https://api.github.com/user")
+            .get(format!("{}/user", self.github))
             .header("Accept", "application/json")
             .bearer_auth(token)
             .send()
@@ -272,7 +275,7 @@ impl NotificationStore {
             .map_or(0, |d| d.as_secs());
         self.verified_users
             .get(username)
-            .map(|v| now - v.verified_at < 3600)
+            .map(|v| now.saturating_sub(v.verified_at) < 3600)
             .unwrap_or(false)
     }
 
@@ -491,8 +494,9 @@ impl NotificationStore {
                 tracing::info!("[NotificationWS] received auth token ({} chars)", t.len());
                 t
             }
-            Some(Ok(other)) => {
-                tracing::warn!("[NotificationWS] expected text token, got {:?}", other);
+            // Not what it holds: that may be the token in another frame type.
+            Some(Ok(_)) => {
+                tracing::warn!("[NotificationWS] expected a text token, got another frame");
                 return;
             }
             Some(Err(e)) => {
@@ -643,6 +647,9 @@ mod home_server_tests {
         assert!(validated_home_server("https://relay.example.com").is_ok());
         assert!(validated_home_server("https://relay.example.com/").is_ok());
         assert!(validated_home_server("https://93.184.216.34:8443").is_ok());
+        assert!(validated_home_server("https://100.128.0.1").is_ok());
+        assert!(validated_home_server("https://192.1.0.1").is_ok());
+        assert!(validated_home_server("https://[2606:4700::1111]").is_ok());
     }
 
     #[test]
@@ -650,6 +657,8 @@ mod home_server_tests {
         for url in [
             "http://relay.example.com",
             "https://localhost",
+            "https://relay.localhost",
+            "https://relay.internal",
             "https://127.0.0.1",
             "https://10.1.2.3",
             "https://192.168.1.1",
@@ -660,6 +669,11 @@ mod home_server_tests {
             "https://[::ffff:10.0.0.1]",
             "https://relay",
             "https://printer.local",
+            "https://[fe80::1]",
+            "https://[::]",
+            "https://0.1.2.3",
+            "https://192.0.0.8",
+            "https://203.0.113.5",
             "ftp://relay.example.com",
             "not a url",
         ] {
@@ -679,6 +693,42 @@ mod delivery_tests {
     async fn a_name_of_a_private_address_is_not_asked() {
         let own = reqwest::Url::parse("https://localhost/").unwrap();
         assert!(client_for(&own).await.is_err());
+    }
+
+    #[test]
+    fn a_sign_in_lasts_an_hour() {
+        let store = NotificationStore::new();
+        assert!(!store.is_user_verified("ann"));
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        for (ago, verified) in [(0, true), (3500, true), (3601, false)] {
+            let verified_at = now.as_secs() - ago;
+            store
+                .verified_users
+                .insert("ann".into(), VerifiedUser { verified_at });
+            assert_eq!(store.is_user_verified("ann"), verified, "{ago} s ago");
+            assert!(!store.is_user_verified("bob"));
+        }
+    }
+
+    #[test]
+    fn a_notification_goes_to_every_connection_that_is_open() {
+        let store = NotificationStore::new();
+        let (first, mut to_first) = mpsc::unbounded_channel();
+        let (second, mut to_second) = mpsc::unbounded_channel();
+        assert!(!store.is_user_online("bob"));
+        store.register_connection("bob", first.clone());
+        store.register_connection("bob", second.clone());
+        store.push_notification(note("1"));
+        assert_eq!(to_first.try_recv().unwrap().id, "1");
+        assert_eq!(to_second.try_recv().unwrap().id, "1");
+
+        store.unregister_connection("bob", &first);
+        assert!(store.is_user_online("bob") && !store.is_user_online("ann"));
+        store.push_notification(note("2"));
+        assert!(to_first.try_recv().is_err());
+        assert_eq!(to_second.try_recv().unwrap().id, "2");
+        store.unregister_connection("bob", &second);
+        assert!(!store.is_user_online("bob"));
     }
 
     #[test]

@@ -127,6 +127,7 @@ pub(crate) fn cook_content(
     } else {
         // Before the walk: what a placed component needs is written beside (or
         // into) the assets the walk then gathers.
+        cook.take_placed_within();
         prepare_placed(project, &cook.placed, cancelled)?;
     }
     collect_asset_dependencies(
@@ -161,7 +162,10 @@ pub(crate) fn cook_content(
     );
     cook.add_asset_ids(&cooked_assets);
     let (mut registry_out, mut asset_files) = cook.cook_assets(cooked_assets)?;
-    cook.add_prepared_textures(&mut asset_files, cancelled)?;
+    if !options.server {
+        let overrides = cook.add_texture_overrides();
+        cook.add_prepared_textures(&mut asset_files, &overrides, cancelled)?;
+    }
     cook.add_selected_pipelines(&file_types, &mut registry_out, &mut asset_files)?;
     cook.add_input_assets(&compiled.classes, &mut registry_out, &mut asset_files)?;
     cook.add_id_table();
@@ -637,6 +641,26 @@ impl Cook<'_> {
             }
         }
         self.placed.extend(placed);
+    }
+
+    /// Keep what the placed components place themselves (a foliage volume's
+    /// plants), for preparation.
+    fn take_placed_within(&mut self) {
+        let mut asked = BTreeSet::new();
+        let mut within = Vec::new();
+        for component in &self.placed {
+            if !asked.insert((&component.class_name, component.data.to_string())) {
+                continue;
+            }
+            match asset_preparation::placed_within(self.project, component) {
+                Ok(placed) => within.extend(placed),
+                Err(error) => self.report.warnings.push(format!(
+                    "what a placed {} places could not be read, so nothing is prepared for it: {error}",
+                    component.class_name
+                )),
+            }
+        }
+        self.placed.extend(within);
     }
 
     /// The project-relative path of the level file a display names.
