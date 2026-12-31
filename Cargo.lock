@@ -16013,7 +16013,6 @@ dependencies = [
  "helio-pass-air-light",
  "helio-pass-buffer-view",
  "helio-pass-debug-overlay",
- "helio-pass-denoise",
  "helio-pass-editor-markers",
  "helio-pass-fxaa",
  "helio-pass-gtao",
