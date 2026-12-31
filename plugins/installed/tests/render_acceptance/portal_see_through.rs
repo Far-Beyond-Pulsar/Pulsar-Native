@@ -1,9 +1,12 @@
-//! What a portal shows of what lets light through: glass and water,
+//! What a portal shows of what lets light through: glass, particles and water,
 //! against the same standing where the portal shows it, and none of what stands
 //! behind the opening in the camera's own world.
 
 use super::portal_views::{differences, Place, Stage, FAR};
 use super::*;
+use installed_plugins::particles_plugin::particles_component::{
+    ParticleEmitterComponent, ParticleEmitterShape,
+};
 use installed_plugins::water_plugin::water_component::WaterVolumeComponent;
 use ui_level_editor::commands::TypedComponent;
 
@@ -116,6 +119,41 @@ fn glass_seen_through_a_portal_is_the_picture_of_glass_standing_there() {
     assert!(shown > 500, "the pane does not show: {shown}");
     assert!(wrong * 50 <= shown, "{wrong} of {shown} pixels are off");
     assert_eq!(behind, 0, "glass behind the opening shows in it");
+}
+
+/// Still particles fill the same part of the opening, and none come through it
+/// from behind.
+#[test]
+fn particles_are_seen_through_a_portal() {
+    let Some(stage) = Stage::new() else { return };
+    let r = stage.radius;
+    let cloud = |state: &mut LevelEditorState, x: f32| {
+        let color = [0.1, 1.0, 0.2, 1.0];
+        let emitter = ParticleEmitterComponent {
+            max_particles: 4000,
+            emit_rate: 40_000.0,
+            lifetime: 600.0,
+            lifetime_variation: 0.0,
+            shape: ParticleEmitterShape::Sphere,
+            spawn_radius: 0.6 * r,
+            velocity: [0.0; 3],
+            velocity_variation: [0.0; 3],
+            start_size: 0.15 * r,
+            end_size: 0.15 * r,
+            start_color: color,
+            end_color: color,
+            ..Default::default()
+        };
+        add(state, [x, 0.0, -2.0 * r], TypedComponent::new(emitter));
+    };
+    let [(standing, shown), (through, seen), (_, behind)] = three(&stage, "particles", 40, cloud);
+    let wrong = off(&through, &standing, &opening(&stage));
+    assert!(shown > 500, "the particles do not show: {shown}");
+    assert!(
+        seen.abs_diff(shown) * 20 <= shown && wrong * 10 <= shown,
+        "{seen} pixels for {shown}, {wrong} of them off"
+    );
+    assert_eq!(behind, 0, "particles behind the opening show in it");
 }
 
 /// A pool beyond a portal has its surface there, its own colour and all, and
