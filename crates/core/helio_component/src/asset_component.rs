@@ -7,7 +7,7 @@ use std::any::Any;
 use std::path::{Component, Path, PathBuf};
 
 use pulsar_scenedb::{AssetDependency, AssetId, AssetPayload};
-use ui_types_common::AssetKind;
+pub use ui_types_common::AssetKind;
 
 /// The component an asset of a kind becomes when dropped in a level.
 /// Skipped while its plugin is disabled.

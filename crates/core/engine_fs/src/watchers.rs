@@ -420,7 +420,7 @@ fn apply_events(file_index: &ProjectFileIndex, ops: Vec<IndexOp>) {
                 if !crate::virtual_fs::exists(&path).unwrap_or(true) {
                     continue;
                 }
-                if let Err(error) = file_index.refresh_path(&path) {
+                if let Err(error) = file_index.refresh_if_there(&path) {
                     tracing::warn!(%error, path = %path.display(), "Could not update project file index from filesystem event");
                 }
                 publish_asset_update(&path);
@@ -443,7 +443,7 @@ fn apply_move(file_index: &ProjectFileIndex, from: &Path, to: &Path) {
     // A file at the old name again (the original renamed to a backup, then
     // written anew): the ids stay where they are.
     if !case_only && crate::virtual_fs::exists(from).unwrap_or(false) {
-        if let Err(error) = file_index.refresh_path(from) {
+        if let Err(error) = file_index.refresh_if_there(from) {
             tracing::warn!(%error, path = %from.display(), "Could not update project file index from filesystem event");
         }
     } else {
@@ -461,7 +461,7 @@ fn apply_move(file_index: &ProjectFileIndex, from: &Path, to: &Path) {
     // within the burst takes them on with the next move; one removed again is
     // held like any removal.
     if crate::virtual_fs::exists(to).unwrap_or(false) {
-        if let Err(error) = file_index.refresh_path(to) {
+        if let Err(error) = file_index.refresh_if_there(to) {
             tracing::warn!(%error, path = %to.display(), "Could not update project file index from filesystem event");
         }
     }
@@ -497,15 +497,54 @@ pulsar_plugins::registration!(AssetChangeKind);
 
 /// Publish the asset update a file changed on disk is, if a plugin names one.
 fn publish_asset_update(path: &Path) {
-    let Some(kind) =
-        pulsar_plugins::registered::<AssetChangeKind>().find_map(|change| (change.kind_of)(path))
-    else {
-        return;
-    };
+    if let Some(kind) = registered_kind(path) {
+        publish(kind, path);
+    }
+}
+
+fn registered_kind(path: &Path) -> Option<ui_types_common::AssetKind> {
+    pulsar_plugins::registered::<AssetChangeKind>().find_map(|change| (change.kind_of)(path))
+}
+
+fn publish(kind: ui_types_common::AssetKind, path: &Path) {
     if crate::virtual_fs::is_file(path) {
         pulsar_events::publish_asset_updated(
             pulsar_events::AssetUpdated::new(kind).with_path(path),
         );
+    }
+}
+
+/// Files a session's sync put in place under `project_root`: what names them
+/// may have been applied before they arrived, and have remembered that they
+/// were missing. An open index lists them and their ids now, and each asset
+/// is published as updated, so that it is loaded (again).
+///
+/// Unlike [`publish_asset_update`] this covers the kinds whose writer publishes
+/// for itself (an imported mesh): here that was on another machine.
+pub(crate) fn adopt_synced_files(project_root: &Path, files: &[PathBuf]) {
+    use ui_types_common::AssetKind;
+    if files.is_empty() {
+        return;
+    }
+    // Before the updates: whoever hears one resolves ids.
+    if let Some(index) = crate::project_file_index_for_path(project_root) {
+        index.adopt_synced(files);
+    }
+    for path in files {
+        let by_extension = || {
+            let extension = path.extension()?.to_str()?;
+            let kind = AssetKind::from_extension(extension);
+            // Data says nothing of what reads it, and a class update names
+            // the class's folder, not a file.
+            (!matches!(
+                kind,
+                AssetKind::Unknown | AssetKind::Data | AssetKind::Blueprint
+            ))
+            .then_some(kind)
+        };
+        if let Some(kind) = registered_kind(path).or_else(by_extension) {
+            publish(kind, path);
+        }
     }
 }
 

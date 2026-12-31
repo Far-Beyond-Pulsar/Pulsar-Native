@@ -136,9 +136,14 @@ impl RoleSelection {
 /// The level's `world_settings` object in a level file's JSON text; empty for
 /// unreadable text.
 pub fn world_settings_of(level_json: &str) -> Value {
-    serde_json::from_str::<Value>(level_json)
+    // Only this part of it: a level can be 100 MB, nearly all of it objects.
+    #[derive(serde::Deserialize)]
+    struct Level {
+        world_settings: Option<Value>,
+    }
+    serde_json::from_str::<Level>(level_json)
         .ok()
-        .and_then(|mut level| level.get_mut("world_settings").map(Value::take))
+        .and_then(|level| level.world_settings)
         .filter(Value::is_object)
         .unwrap_or_else(|| Value::Object(Default::default()))
 }

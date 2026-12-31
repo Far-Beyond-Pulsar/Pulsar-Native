@@ -65,7 +65,7 @@ impl SceneInteraction {
                 };
                 corners
                     .into_iter()
-                    .all(|corner| self.view.project(corner).is_some_and(inside))
+                    .all(|corner| self.shown(corner).is_some_and(inside))
                     .then(|| (id.0.clone(), entity))
             })
             .collect();
@@ -98,7 +98,7 @@ impl SceneInteraction {
 
     /// The screen rectangle's four sides and the eye's plane, in the local space of `transform`.
     fn selection_volume(&self, a: Vec2, b: Vec2, transform: TransformValue) -> SelectionVolume {
-        let (lo, hi) = (a.min(b), a.max(b));
+        let (lo, hi) = self.seen_box(a.min(b), a.max(b));
         let (left, right) = (2.0 * lo.x - 1.0, 2.0 * hi.x - 1.0);
         let (bottom, top) = (1.0 - 2.0 * hi.y, 1.0 - 2.0 * lo.y);
         let row = |i| self.view.matrix.row(i);
@@ -125,6 +125,28 @@ impl SceneInteraction {
         SelectionVolume::new(planes.to_vec(), eye)
     }
 
+    /// The box of the straight picture that holds what the lens shows on the
+    /// sides of the box from `lo` to `hi`.
+    fn seen_box(&self, lo: Vec2, hi: Vec2) -> (Vec2, Vec2) {
+        const STEPS: u8 = 8;
+        let Some(lens) = &self.lens else {
+            return (lo, hi);
+        };
+        let sides = (0..=STEPS).flat_map(|step| {
+            let at = lo.lerp(hi, f32::from(step) / f32::from(STEPS));
+            [
+                Vec2::new(at.x, lo.y),
+                Vec2::new(at.x, hi.y),
+                Vec2::new(lo.x, at.y),
+                Vec2::new(hi.x, at.y),
+            ]
+        });
+        sides.map(|at| lens.seen_at(at)).fold(
+            (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
+            |(least, most), at| (least.min(at), most.max(at)),
+        )
+    }
+
     /// The object a ray from `origin` (world) along `direction` hits first. Waits for geometry
     /// that must be read; a thread that must not takes [`Self::pick_query`].
     pub fn pick(&self, world: &World, origin: DVec3, direction: Vec3) -> Option<String> {
@@ -133,15 +155,42 @@ impl SceneInteraction {
             .map(|picked| picked.id)
     }
 
-    /// The objects a ray from `origin` (world) along `direction` may hit.
+    /// The objects a ray from `origin` (world) along `direction` may hit. It
+    /// goes through the openings of passages (portals) on its way.
     pub fn pick_query(&self, world: &World, origin: DVec3, direction: Vec3) -> PickQuery {
         let direction = direction.normalize_or_zero();
         if direction == Vec3::ZERO {
             return PickQuery::default();
         }
-        let ray = Cast::new(self.view, origin, direction);
+        let candidates = pulsar_solids::legs(&pulsar_solids::passages(world), origin, direction)
+            .iter()
+            .flat_map(|leg| {
+                let hit = self.straight_candidates(world, leg);
+                hit.into_iter().filter_map(|hit| hit.on(leg))
+            })
+            .collect();
+        PickQuery { candidates }
+    }
+
+    /// The view that positions beside `leg` are taken from: its own start, so
+    /// they stay exact beyond an opening that leads far away.
+    fn view_of(&self, leg: &pulsar_solids::Leg) -> View {
+        if leg.start == 0.0 {
+            return self.view;
+        }
+        View {
+            origin: leg.origin,
+            ..self.view
+        }
+    }
+
+    /// The objects the endless ray along `leg` may hit, by their distance
+    /// along it.
+    fn straight_candidates(&self, world: &World, leg: &pulsar_solids::Leg) -> Vec<Candidate> {
+        let view = self.view_of(leg);
+        let ray = Cast::new(view, leg.origin, leg.direction);
         let selected = world.selected_entity();
-        let candidates = world
+        world
             .query::<&StableId>()
             .filter_map(|(entity, id)| {
                 if !world.is_shown(entity) {
@@ -151,8 +200,10 @@ impl SceneInteraction {
                 let mut candidate = match view_icon(world, entity) {
                     // An object with an editor icon (a light's billboard) picks
                     // by its icon, not by a box around nothing.
+                    // It is drawn over the picture, so an opening shows none.
+                    Some(_) if leg.start > 0.0 => return None,
                     Some(size) => {
-                        let at = icon_hit(self.view, transform, size, ray.origin, direction)?;
+                        let at = icon_hit(view, transform, size, ray.origin, ray.direction)?;
                         Candidate {
                             id: String::new(),
                             yields: true,
@@ -165,7 +216,7 @@ impl SceneInteraction {
                     // Otherwise by what it draws: an object without content (an
                     // empty, a folder, a mesh not loaded yet) is picked in the
                     // hierarchy.
-                    None => content_candidate(world, entity, transform, self.view, &ray)?,
+                    None => content_candidate(world, entity, transform, view, &ray)?,
                 };
                 // A generated part picks its owner.
                 let target = selection_target(world, entity);
@@ -176,8 +227,7 @@ impl SceneInteraction {
                 candidate.yields = Some(target) != selected;
                 Some(candidate)
             })
-            .collect();
-        PickQuery { candidates }
+            .collect()
     }
 
     /// What a click does with the object it hit: selects it (or nothing, over empty space) and
@@ -265,9 +315,16 @@ impl SceneInteraction {
         }
         let entity = world.entity_for(id)?;
         let transform = world_transform_of(world, entity)?;
-        let origin = self.view.relative(origin.to_array());
-        let (local_origin, local_direction) = local_ray(transform, self.view, origin, direction)?;
-        nearest_sub_object(world, entity, local_origin, local_direction).map(|hit| hit.handle)
+        pulsar_solids::legs(&pulsar_solids::passages(world), origin, direction)
+            .iter()
+            .find_map(|leg| {
+                let view = self.view_of(leg);
+                let origin = view.relative(leg.origin.to_array());
+                let (origin, direction) = local_ray(transform, view, origin, leg.direction)?;
+                nearest_sub_object(world, entity, origin, direction)
+                    .filter(|hit| leg.along(hit.distance).is_some())
+                    .map(|hit| hit.handle)
+            })
     }
 
     /// Surface point beneath a viewport ray, ignoring the object currently

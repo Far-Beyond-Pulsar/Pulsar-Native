@@ -15,16 +15,18 @@ mod integration {
     mod fluids_own;
     mod fluids_planets;
     mod fluids_saved;
-    mod foliage_package;
     mod foliage_solid;
     mod game_instance;
     mod game_loop;
     mod gameplay_framework;
     mod geometry;
     mod level_streaming_physics;
+    mod long_journey;
+    mod long_road;
     mod loose_ground;
     mod loose_ground_saved;
     mod mesh_reimport;
+    mod moved_project;
     mod multiplayer;
     mod node_animations;
     mod npcs_behaviors;
@@ -37,6 +39,7 @@ mod integration {
     mod npcs_voxel;
     mod npcs_watched;
     mod npcs_zones;
+    mod outpost;
     mod overlap_events;
     mod planets_players;
     mod planets_zones;
@@ -44,6 +47,7 @@ mod integration {
     mod random_world_blueprint;
     mod raycast_blueprint;
     mod sample_games;
+    mod sample_zones;
     mod save_game;
     mod scripting_plugins;
     mod server_build;

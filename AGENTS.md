@@ -122,7 +122,7 @@ just check        cargo check
 just build        cargo build -p pulsar_engine
 just test         this repository's tests, as CI runs them (just test-all: the submodules' too)
 just clippy       lint this repository's crates, as CI does (just clippy-all: the submodules' too)
-just arch         the gates: core and editor depend on no plugin or tool and name no kind; file access; plugins use each other through contracts; a game has every file its crates embed; editor panels follow the design system
+just arch         the gates: core and editor depend on no plugin or tool and name no kind; file access; plugins use each other through contracts; a game has every file its crates embed; editor panels follow the design system; shaders read buffers as Rust lays them out
 just submodule-init   git submodule update --init --recursive
 cargo run -p plugin_builder   build every plugin except render_bps as its own DLL (its root crate, feature `dll`) and install it
 just build-linked   build the editor (release) with EVERY installed plugin linked into the executable (`--features link-plugins` on `pulsar_engine`); no plugin DLLs

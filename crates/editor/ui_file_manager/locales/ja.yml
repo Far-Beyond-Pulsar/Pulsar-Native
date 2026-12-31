@@ -13,6 +13,9 @@ FileManager.EmptyFolderDesc: "右クリックでファイルまたはフォル�
 FileManager.ViewMode: "表示モード"
 FileManager.SortBy: "並べ替え"
 FileManager.Refresh: "更新"
+FileManager.FilterByType: "種類で絞り込む"
+FileManager.AllTypes: "すべての種類"
+FileManager.ShowingType: "%{kind} のみ表示"
 
 # コンテキストメニュー項目
 FileManager.NewFile: "新規ファイル"
@@ -145,3 +148,6 @@ FileManager.Import.ImportedNewFiles: "新しいファイルを %{count} 個イ�
 FileManager.Import.AskNextTime: "次回は確認する"
 FileManager.PathsUpdated: "新しいパスに更新したファイル: %{count}"
 FileManager.PathsNotUpdated: "次のファイルはまだ古いパスを使っています。手動で変更してください: %{files}"
+FileManager.Import.Preview: "%{file} のプレビュー"
+FileManager.Import.ShowPreview: "この設定で作られるものを表示"
+FileManager.Import.Previewing: "ファイルを読み込み中…"

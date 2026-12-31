@@ -22,6 +22,7 @@ use super::feed::ZoneSays;
 use super::merge::Merge;
 use super::orders::{Heard, Order};
 use super::refused::RefusedPlayers;
+use super::status::ServerStatus;
 use super::{layout, NetSettings, PlayerLoad, ServerStats};
 use crate::clock::Instant;
 use crate::zones::desk::{Desk, Told};
@@ -127,6 +128,7 @@ impl Gateway {
         let host = pulsar_net::game::Host::new(Box::new(socket), password, settings.timeout_us)
             .map_err(|error| OpenGatewayError::Host(error.to_string()))?;
         let radius = f64::from(settings.radius);
+        let max = settings.max_players;
         let range = Range {
             enter: radius,
             exit: radius + f64::from(settings.margin),
@@ -141,7 +143,8 @@ impl Gateway {
         let ends = (receiver, hear);
         let delivery = Delivery::new(host, settings, world, ends, shown.clone(), started)
             .as_gateway(merge.base())
-            .refusing(Arc::clone(&refused));
+            .refusing(Arc::clone(&refused))
+            .telling(ServerStatus::here(max, password.is_some()));
         let description = ServiceDescription::new(
             "Multiplayer gateway",
             "multiplayer",

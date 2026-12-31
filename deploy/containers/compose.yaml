@@ -1,0 +1,47 @@
+# A dedicated game server, and on request a join-code relay or a UDP proxy.
+# Nothing here calls a service of anybody else.
+#
+#   SERVER_DIR=out/ SERVER=mygame-server docker compose up
+#   ... docker compose --profile relay up     with a relay
+#   ... docker compose --profile proxy up     players come in through nginx
+services:
+  server:
+    build:
+      context: .
+      dockerfile: game-server.Dockerfile
+      additional_contexts:
+        package: ${SERVER_DIR:?the folder that pulsar package --server made}
+      args:
+        SERVER: ${SERVER:?the name of the server program in that folder}
+    command: ["--port", "7777", "--world", "/data/world"]
+    ports:
+      - "${PORT:-7777}:7777/udp"
+    volumes:
+      - world:/data
+    restart: unless-stopped
+
+  relay:
+    profiles: [relay]
+    build:
+      context: .
+      dockerfile: relay.Dockerfile
+      additional_contexts:
+        package: ${RELAY_DIR:-./out/relay}
+    # The relay tells each end where the other is, so it must see their own
+    # addresses.
+    network_mode: host
+    restart: unless-stopped
+
+  proxy:
+    profiles: [proxy]
+    image: nginx:1.29
+    volumes:
+      - ./proxy.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "${PROXY_PORT:-7778}:7777/udp"
+    depends_on:
+      - server
+    restart: unless-stopped
+
+volumes:
+  world:

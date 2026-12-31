@@ -24,6 +24,7 @@ use crate::scripting::test_fixtures::*;
 
 mod across;
 mod directed;
+mod far_squares;
 mod files;
 mod frames;
 mod gateway;
@@ -37,6 +38,7 @@ mod planets;
 mod players;
 mod scripted;
 mod served;
+mod shared_scenery;
 mod slots;
 mod streaming;
 mod sublevels;
