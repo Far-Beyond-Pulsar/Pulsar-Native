@@ -346,6 +346,27 @@ pub(crate) fn render_banners(
             )
             .into_any_element();
     }
+
+    if let Some(notice) = gm.notice.clone() {
+        let info = cx.theme().info;
+        return chrome::banner(info)
+            .items_center()
+            .child(
+                Icon::new(IconName::Info)
+                    .size(tokens::ICON_ROW)
+                    .text_color(info),
+            )
+            .child(div().flex_1().text_xs().child(notice))
+            .child(
+                Button::new("dismiss-notice")
+                    .icon(IconName::Close)
+                    .tooltip("Dismiss")
+                    .ghost()
+                    .compact()
+                    .on_click(cx.listener(|this, _, _, cx| this.dismiss_notice(cx))),
+            )
+            .into_any_element();
+    }
     div().into_any_element()
 }
 

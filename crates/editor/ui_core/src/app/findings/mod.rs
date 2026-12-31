@@ -44,6 +44,7 @@ pub(crate) fn watch<T: 'static>(cx: &mut Context<T>) {
                     if run_project {
                         pulsar_findings::publish(device::SOURCE, device::collect());
                         pulsar_findings::publish(project::SOURCE, project::collect());
+                        pulsar_findings::publish(project::SETTINGS, project::settings());
                         pulsar_findings::publish(project::PACKAGES, project::packages());
                     }
                     let sources = pulsar_findings::collect_registered(&previous);

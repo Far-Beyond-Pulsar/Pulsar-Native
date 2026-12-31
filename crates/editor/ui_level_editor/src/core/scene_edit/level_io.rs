@@ -14,6 +14,7 @@ use super::split_files::ClosedObject;
 use super::{ComponentInstance, ObjectId, SceneObjectData};
 
 use engine_backend::scene::classes::rebuild_class_instance_from;
+use engine_backend::scene::hierarchy_transform;
 use engine_backend::scene::level_streaming::{layers, placeless};
 use engine_backend::scene::{SceneWorldExt, SiblingIndex};
 
@@ -62,7 +63,7 @@ pub fn save_to_file_with_settings<P: AsRef<Path>>(
 /// the components built from class slots and the generated child objects
 /// are left out, since loading rebuilds them from the class. User objects
 /// parented under a generated child are saved under its nearest saved
-/// ancestor.
+/// ancestor, at the same place in the world.
 pub(crate) fn level_contents(
     world: &World,
     registry: &ClassRegistry,
@@ -103,8 +104,21 @@ pub(super) fn contents_of(
         if generated.contains(&obj.id) {
             continue;
         }
-        while let Some(parent) = obj.parent.clone().filter(|p| generated.contains(p)) {
-            obj.parent = parent_of.get(&parent).cloned().flatten();
+        if let Some(made) = obj.parent.clone().filter(|p| generated.contains(p)) {
+            while let Some(parent) = obj.parent.clone().filter(|p| generated.contains(p)) {
+                obj.parent = parent_of.get(&parent).cloned().flatten();
+            }
+            // Where it is, as its new parent sees it. The same numbers when
+            // both parents are in one place: converting would round them.
+            let place = |id: &str| {
+                let entity = world.entity_for(id)?;
+                hierarchy_transform::world_transform_of(world, entity)
+            };
+            let moved = place(&made) != obj.parent.as_deref().and_then(place);
+            if let Some(pose) = place(&obj.id).filter(|_| moved) {
+                let parent = obj.parent.as_deref().and_then(|p| world.entity_for(p));
+                obj.transform = hierarchy_transform::local_for_world(world, parent, &pose).into();
+            }
         }
         obj.children.retain(|child| !generated.contains(child));
         let mut list = get_components(world, &obj.id);
@@ -310,6 +324,11 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
     let preserved_bindings = existing_file
         .map(|file| unmigrated_bindings(&class_names, file.blueprint_bindings))
         .unwrap_or_default();
+    // Each component's data says which version of its class wrote it.
+    let mut components = components;
+    for component in components.values_mut().flatten() {
+        pulsar_class::records::stamp_version(&component.class_name, &mut component.data);
+    }
     let level_file = LevelFile {
         version: engine_backend::scene::hierarchy_transform::PARENT_RELATIVE_FILE_VERSION.into(),
         objects,
@@ -947,12 +966,8 @@ pub(super) fn prepare_level_value_for_hydration<P: AsRef<Path>>(
     let size = RegionSize::of(&value);
     let level_file: LevelFile =
         serde_json::from_value(value).map_err(|e| format!("Failed to parse JSON: {e}"))?;
-    if !level_file.version.starts_with("2.") && !level_file.version.starts_with("1.") {
-        return Err(format!(
-            "Unsupported scene version: {}. Expected 1.x or 2.x",
-            level_file.version
-        ));
-    }
+    engine_backend::scene::level_version::check_level_version(&level_file.version)
+        .map_err(|why| format!("Unsupported scene version: {why}"))?;
     let mut frames = engine_backend::scene::frames::FramesRead::default();
     let no_world = World::new();
     for object in &level_file.objects {

@@ -156,6 +156,7 @@ impl Day {
                     waits_for: Vec::new(),
                     empty: has.is_empty(),
                     line: line.map(|(_, line)| line),
+                    ..Report::default()
                 };
                 self.director.hear(id, ServerSays::Report(report), self.now);
             }

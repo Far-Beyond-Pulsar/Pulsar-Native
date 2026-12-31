@@ -125,6 +125,26 @@ impl Stance {
     }
 }
 
+/// How whoever moves an object says it holds itself, for what animates it: an
+/// animation graph parameter can follow each of these. Whoever moves the object
+/// puts it there and keeps it current.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Posture {
+    pub crouching: bool,
+    pub swimming: bool,
+    /// Off the ground and not swimming: it jumps or falls.
+    pub falling: bool,
+}
+
+impl Posture {
+    /// Say on `object` how it holds itself now.
+    pub fn say(self, world: &mut World, object: Entity) {
+        if world.get::<Posture>(object) != Some(&self) {
+            world.insert(object, self);
+        }
+    }
+}
+
 /// On an object that a server moves, on a player's machine: it is put where
 /// the server has it. What would move it here (its controller, its script)
 /// leaves it there, and what shows it can see how it goes.
@@ -135,6 +155,34 @@ pub struct Mirrored {
     /// How fast what it stands in carries it (the inside of a ship), where
     /// whoever simulates it says so: that part of `velocity` is not its own.
     pub carried: [f32; 3],
+}
+
+/// On an object that a character controller walks: how far its animation has
+/// taken it (root motion) that nothing has walked yet. What animates it does
+/// not move it then. The controller takes this and walks it, so walls stop it.
+/// For a character a player controls over a network
+/// ([`Piloted`](crate::piloted::Piloted)), what makes its steps takes this into
+/// them instead, so that both machines walk it and a correction plays it again.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Drawn(Vec3);
+
+/// The most that waits to be walked, metres: more is a teleport, and no
+/// animation's.
+const MOST_DRAWN: f32 = 5.0;
+
+impl Drawn {
+    /// The animation takes it `by` further, in the world's axes.
+    pub fn add(&mut self, by: [f32; 3]) {
+        let by = Vec3::from(by);
+        if by.is_finite() {
+            self.0 = (self.0 + by).clamp_length_max(MOST_DRAWN);
+        }
+    }
+
+    /// What waits, which the caller walks now.
+    pub fn take(&mut self) -> Vec3 {
+        std::mem::take(&mut self.0)
+    }
 }
 
 /// How long the velocity takes to get most of the way to a new one, seconds.

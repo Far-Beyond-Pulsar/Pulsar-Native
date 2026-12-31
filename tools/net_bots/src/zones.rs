@@ -275,12 +275,21 @@ pub fn run_gateway(scenario: &str, folder: &Path, number: u8) -> Result<()> {
     configure(&scenario)?;
     let local = ([127, 0, 0, 1], 0).into();
     let mut gateway = if scenario.servers == 0 {
-        Gateway::open(number, &read_map(folder)?, SECRET, local, None, None)?
+        Gateway::open(
+            number,
+            &read_map(folder)?,
+            SECRET,
+            local,
+            None,
+            None,
+            Default::default(),
+        )?
     } else {
         let director = directed::director_of(folder)?;
         let stop = AtomicBool::new(false);
         let director = (director.as_str(), SECRET);
-        Gateway::open_directed(number, director, local, None, None, &stop)?
+        let refused = Default::default();
+        Gateway::open_directed(number, director, local, None, None, refused, &stop)?
             .ok_or("nobody told it to stop")?
     };
     let give_up = Instant::now() + Duration::from_secs(20);

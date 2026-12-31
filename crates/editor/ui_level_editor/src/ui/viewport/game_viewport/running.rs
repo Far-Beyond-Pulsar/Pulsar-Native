@@ -1,6 +1,7 @@
 //! The game Play is running, however it is hosted: in the editor's own
 //! process ([`InEditorGame`], a project whose gameplay is scripts) or as the
-//! project's compiled library ([`PieHost`], native gameplay).
+//! project's compiled library ([`PieHost`], native gameplay). It is made,
+//! used and dropped on its own thread (`game_thread`).
 //!
 //! A panic of an in-editor game stops it and is reported; it never unwinds
 //! into the editor (the library form catches its panics at its boundary).

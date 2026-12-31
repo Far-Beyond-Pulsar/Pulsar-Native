@@ -10,9 +10,9 @@
 //! preview.
 
 mod form;
-mod installs;
+pub(crate) mod installs;
 mod platforms;
-mod requirements;
+pub(crate) mod requirements;
 mod steps;
 
 use std::collections::{HashMap, HashSet};
@@ -60,7 +60,7 @@ pub(crate) struct Palette {
 }
 
 impl Palette {
-    fn of(cx: &App) -> Self {
+    pub(crate) fn of(cx: &App) -> Self {
         let t = cx.theme();
         Self {
             bg: t.background,

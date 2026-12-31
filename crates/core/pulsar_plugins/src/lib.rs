@@ -330,7 +330,9 @@ pub use credit::{credit_logo, Credit, CreditLogo};
 mod external;
 pub use external::{External, ExternalFile};
 mod icon;
+mod unreadable;
 pub use icon::{icon_of, IconFormat, PluginIcon};
+pub use unreadable::UnreadableList;
 mod translation;
 pub use translation::{translated, translated_by, Translations};
 mod contracts;
@@ -459,27 +461,67 @@ pub(crate) fn add_installed(descriptor: PluginDescriptor) {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProjectPlugins {
     pub listed: BTreeMap<String, bool>,
+    /// The file the list should come from cannot be read as one:
+    /// [`Self::listed`] is what could be told from it
+    /// ([`Self::of_unreadable`]).
+    pub unreadable: Option<UnreadableList>,
 }
 
 impl ProjectPlugins {
     /// The list in a `Pulsar.toml`'s source (empty without a `[plugins]`
     /// table).
-    pub fn parse(project_file: &str) -> Result<Self, String> {
-        let value: toml::Table = toml::from_str(project_file).map_err(|error| error.to_string())?;
+    pub fn parse(project_file: &str) -> Result<Self, UnreadableList> {
+        let wrong =
+            |at: Option<usize>, message: String| UnreadableList::new(project_file, at, message);
+        let value: toml::Table = toml::from_str(project_file).map_err(|error| {
+            wrong(
+                error.span().map(|span| span.start),
+                error.message().to_owned(),
+            )
+        })?;
         let Some(table) = value.get("plugins") else {
             return Ok(Self::default());
         };
-        let table = table
-            .as_table()
-            .ok_or("`plugins` in Pulsar.toml must be a table of plugin ids")?;
+        let table = table.as_table().ok_or_else(|| {
+            wrong(
+                project_file.find("plugins"),
+                "`plugins` in Pulsar.toml must be a table of plugin ids".to_owned(),
+            )
+        })?;
         let mut listed = BTreeMap::new();
         for (id, enabled) in table {
-            let enabled = enabled
-                .as_bool()
-                .ok_or_else(|| format!("plugin `{id}` in Pulsar.toml must be true or false"))?;
+            let enabled = enabled.as_bool().ok_or_else(|| {
+                wrong(
+                    project_file.find(id.as_str()),
+                    format!("plugin `{id}` in Pulsar.toml must be true or false"),
+                )
+            })?;
             listed.insert(id.clone(), enabled);
         }
-        Ok(Self { listed })
+        Ok(Self {
+            listed,
+            unreadable: None,
+        })
+    }
+
+    /// What to go by while a project's file cannot be read as a list: a plugin
+    /// is on or off where a line of the file still says so, and off where the
+    /// file names it otherwise. So none that the project turned off runs. When
+    /// not even the text can be read, every plugin is off.
+    pub fn of_unreadable(list: UnreadableList) -> Self {
+        Self {
+            listed: list.listed(),
+            unreadable: Some(list),
+        }
+    }
+
+    /// Whether the project turns plugin `id` on or off; `None` leaves it to the
+    /// plugin's default.
+    pub fn says(&self, id: &str) -> Option<bool> {
+        self.listed.get(id).copied().or_else(|| {
+            let doubtful = self.unreadable.as_ref().is_some_and(|it| it.may_name(id));
+            doubtful.then_some(false)
+        })
     }
 
     /// The list in a project's `Pulsar.toml`, given its text, or `None` when
@@ -487,7 +529,7 @@ impl ProjectPlugins {
     /// files: the caller reads it through the filesystem library
     /// (`engine_state::project_plugins`), so a remote project's list is read
     /// like a local one's.
-    pub fn from_project_file(source: Option<&str>) -> Result<Self, String> {
+    pub fn from_project_file(source: Option<&str>) -> Result<Self, UnreadableList> {
         match source {
             Some(source) => Self::parse(source),
             None => Ok(Self::default()),
@@ -532,6 +574,51 @@ impl Resolution {
             .collect()
     }
 
+    /// `problem` with everything behind it: when the provider it names is off
+    /// for a missing requirement of its own, that is followed down to what the
+    /// project, or whoever installed the plugins, can change.
+    pub fn explain(&self, problem: &Problem) -> String {
+        let chain = self.chain(problem);
+        let (Some(consumer), [first, rest @ ..]) = (problem.consumer(), chain.as_slice()) else {
+            return problem.to_string();
+        };
+        let mut text = format!("plugin {consumer} {}", first.need());
+        for link in rest {
+            text.push_str(", which ");
+            text.push_str(&link.need());
+        }
+        text.push_str(&format!("; {consumer} is disabled"));
+        text
+    }
+
+    /// The problem at the bottom of `problem`'s chain ([`Self::explain`]).
+    pub fn cause<'a>(&'a self, problem: &'a Problem) -> &'a Problem {
+        self.chain(problem).last().copied().unwrap_or(problem)
+    }
+
+    /// `problem`, then why the provider it names is off, and so on.
+    fn chain<'a>(&'a self, problem: &'a Problem) -> Vec<&'a Problem> {
+        let mut chain = vec![problem];
+        while let Some(Problem::ProviderDisabled {
+            provider,
+            by_project: false,
+            ..
+        }) = chain.last()
+        {
+            let next = self
+                .problems
+                .iter()
+                .find(|next| next.consumer() == Some(provider));
+            match next {
+                // Each plugin is dropped once, so this ends; the check keeps
+                // it so for a resolution put together by hand.
+                Some(next) if !chain.contains(&next) => chain.push(next),
+                _ => break,
+            }
+        }
+        chain
+    }
+
     /// The problems that name plugin `id` (as consumer or provider).
     pub fn problems_of<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a Problem> + 'a {
         self.problems
@@ -573,7 +660,7 @@ pub fn resolve(installed: &[PluginDescriptor], project: &ProjectPlugins) -> Reso
             problems.push(Problem::NotInstalled { plugin: id.clone() });
         }
     }
-    let listed_off = |id: &str| project.listed.get(id) == Some(&false);
+    let listed_off = |id: &str| project.says(id) == Some(false);
     let met = |enabled: &BTreeSet<String>, required: &RequiredContract| {
         providers_of(installed, required)
             .iter()
@@ -585,9 +672,7 @@ pub fn resolve(installed: &[PluginDescriptor], project: &ProjectPlugins) -> Reso
         .iter()
         .filter(|plugin| {
             project
-                .listed
-                .get(&plugin.id)
-                .copied()
+                .says(&plugin.id)
                 .unwrap_or(plugin.enabled_by_default)
         })
         .map(|plugin| plugin.id.clone())
@@ -805,6 +890,16 @@ pub fn active_resolution() -> Option<Resolution> {
         .map(|active| active.resolution.clone())
 }
 
+/// Why the activated project's plugin list could not be read, if it could not
+/// ([`ProjectPlugins::of_unreadable`]).
+pub fn unreadable_list() -> Option<UnreadableList> {
+    ACTIVE
+        .read()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .as_ref()
+        .and_then(|active| active.project.as_ref()?.unreadable.clone())
+}
+
 /// Back to no activated set: every linked plugin enabled.
 pub fn deactivate() {
     *ACTIVE.write().unwrap_or_else(|poison| poison.into_inner()) = None;
@@ -818,20 +913,21 @@ pub(crate) fn bump_generation() {
 
 /// Resolve the project at `project_root`'s list (`project`, as its caller
 /// read it) against the installed plugins and activate the result (problems
-/// are logged and returned). An unreadable list activates every installed
-/// plugin's default.
+/// are logged and returned). A list that cannot be read turns no plugin on
+/// that it may have turned off ([`ProjectPlugins::of_unreadable`]), and is told
+/// of in [`unreadable_list`].
 pub fn activate_project(
     project_root: &Path,
-    project: Result<ProjectPlugins, String>,
+    project: Result<ProjectPlugins, UnreadableList>,
 ) -> Resolution {
     let project = project.unwrap_or_else(|error| {
-        tracing::error!("the project's plugin list: {error}; using every plugin's default");
-        ProjectPlugins::default()
+        tracing::error!("the project's plugin list: {error}; plugins it may turn off are off");
+        ProjectPlugins::of_unreadable(error)
     });
     let project = without_other_projects_plugins(project_root, project);
     let resolution = resolve(installed(), &project);
     for problem in &resolution.problems {
-        tracing::warn!("{problem}");
+        tracing::warn!("{}", resolution.explain(problem));
     }
     tracing::info!(
         enabled = ?resolution.enabled,
