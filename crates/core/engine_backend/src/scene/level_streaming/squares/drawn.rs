@@ -290,7 +290,9 @@ impl Far {
     }
 
     /// Begin to make the stand-in of `square` without what is gone.
-    fn cut_out(&mut self, square: ChunkId, cutter: &SquareCutterRegistration) {
+    /// A loop that blocks on its loads has it made here: it takes no longer to
+    /// step than the worker would need.
+    fn cut_out(&mut self, square: ChunkId, cutter: &SquareCutterRegistration, blocking: bool) {
         let without = self.gone_of(square);
         let (Some(Some(asset)), Some(owners)) = (self.made.get(&square), self.owners.get(&square))
         else {
@@ -299,10 +301,15 @@ impl Far {
         let (tell, made) = channel();
         let (asset, owners) = (asset.clone(), owners.clone());
         let (gone, cut) = (Arc::clone(&without), cutter.without);
-        editor_task_queue::pools::spawn_background(move || {
+        let make = move || {
             profiling::profile_scope!("level_streaming::cut_square");
             let _ = tell.send(cut(&asset, &owners, &gone));
-        });
+        };
+        if blocking {
+            make();
+        } else {
+            editor_task_queue::pools::spawn_background(make);
+        }
         self.cutting.insert(square, Cutting { without, made });
     }
 
@@ -613,7 +620,7 @@ impl LevelStreaming {
         for drawn in std::mem::take(&mut far.replaced) {
             take_out(world, drawn);
         }
-        self.put_in_cut(world, &mut far);
+        self.put_in_cut(world, &mut far, budget == Duration::MAX);
         far.comes.truncate(AT_ONCE);
         for square in std::mem::take(&mut far.comes) {
             let at = self.place_of(&far, square);
@@ -657,7 +664,7 @@ impl LevelStreaming {
 
     /// Put the stand-ins without what is gone into the world that are done, and
     /// have those made that are still to be.
-    fn put_in_cut(&self, world: &mut World, far: &mut Far) {
+    fn put_in_cut(&self, world: &mut World, far: &mut Far, blocking: bool) {
         for (square, without, value) in far.cut() {
             let Some(Some(asset)) = far.made.get(&square) else {
                 continue;
@@ -690,7 +697,7 @@ impl LevelStreaming {
         next.retain(|square| !far.cutting.contains_key(square));
         next.truncate(CUT_AT_ONCE.saturating_sub(far.cutting.len()));
         for square in next {
-            far.cut_out(square, cutter);
+            far.cut_out(square, cutter, blocking);
         }
     }
 
