@@ -42,57 +42,81 @@ pub fn send_friend_request(target_username: &str) -> Result<(), FriendsError> {
         target_username
     );
 
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-
     // Always push notification to the target user's relay.
     // For self-friending the target is ourselves, so it reaches our own sessions.
-    if let Ok(target_home_servers) = gist_storage::read_engine_friends_file_meta(target_username) {
-        let from_home_server = gist_storage::read_engine_friends_file_meta(&username)
-            .ok()
-            .and_then(|hs| hs.into_iter().next());
-
-        for home_server in &target_home_servers {
-            let body = serde_json::json!({
-                "id": format!("{}-{}-{}", username, target_username, now),
-                "notification_type": "FriendRequest",
-                "from_username": &username,
-                "to_username": target_username,
-                "from_home_server": from_home_server.clone(),
-                "message": format!("{} sent you a friend request", username),
-                "created_at": now,
-            });
-            let url = format!("{}/api/v1/notifications", home_server.trim_end_matches('/'));
-            let client = reqwest::blocking::Client::builder()
-                .timeout(Duration::from_secs(10))
-                .user_agent("Pulsar-Engine")
-                .build()
-                .map_err(|e| FriendsError::Network(e.to_string()))?;
-            match client.post(&url).json(&body).send() {
-                Ok(r) if r.status().is_success() => {
-                    tracing::info!("[FriendsService] notification pushed to {}", home_server);
-                }
-                Ok(r) => {
-                    tracing::warn!(
-                        "[FriendsService] notification push to {} returned HTTP {}",
-                        home_server,
-                        r.status()
-                    );
-                }
-                Err(e) => {
-                    tracing::warn!(
-                        "[FriendsService] failed to push notification to {}: {}",
-                        home_server,
-                        e
-                    );
-                }
-            }
+    if let Ok(theirs) = gist_storage::read_engine_friends_file_meta(target_username) {
+        if let Err(error) = notify("FriendRequest", &username, target_username, &theirs) {
+            tracing::warn!("[FriendsService] {target_username} is not told: {error:?}");
         }
     }
 
     Ok(())
+}
+
+/// Tell `target` something through our own home server: it knows that we are
+/// `username`, and `target`'s home servers ask it. An error when it reached none
+/// of `target_servers`.
+fn notify(
+    kind: &str,
+    username: &str,
+    target: &str,
+    target_servers: &[String],
+) -> Result<(), FriendsError> {
+    let network = |error: reqwest::Error| FriendsError::Network(error.to_string());
+    let own = gist_storage::read_engine_friends_file_meta(username)?;
+    let own = own.first();
+    let own = own.ok_or_else(|| FriendsError::Network("no home server configured".into()))?;
+    let at_home = format!("{}/api/v1", own.trim_end_matches('/'));
+    let client = reqwest::blocking::Client::builder()
+        // Our home server waits for theirs, for ten seconds at most.
+        .timeout(Duration::from_secs(20))
+        .user_agent("Pulsar-Engine")
+        .build()
+        .map_err(network)?;
+
+    #[derive(serde::Deserialize)]
+    struct SignedIn {
+        server_token: String,
+    }
+    let token = pulsar_auth::load_access_token()
+        .ok()
+        .flatten()
+        .ok_or(FriendsError::NotAuthenticated)?;
+    let signed_in: SignedIn = client
+        .post(format!("{at_home}/auth/github"))
+        .json(&serde_json::json!({ "token": token }))
+        .send()
+        .and_then(|answer| answer.error_for_status()?.json())
+        .map_err(network)?;
+
+    let mut result = Err(FriendsError::Network("no home server known".into()));
+    for server in target_servers {
+        let sent = client
+            .post(format!("{at_home}/notifications/relay"))
+            .bearer_auth(&signed_in.server_token)
+            .json(&serde_json::json!({
+                "notification_type": kind,
+                "from_username": username,
+                "from_home_server": own,
+                "target_username": target,
+                "target_home_server": server,
+            }))
+            .send()
+            .and_then(|answer| answer.error_for_status());
+        match sent {
+            Ok(_) => {
+                tracing::info!("[FriendsService] {kind} for {target} delivered to {server}");
+                result = Ok(());
+            }
+            Err(error) => {
+                tracing::warn!("[FriendsService] {kind} not delivered to {server}: {error}");
+                if result.is_err() {
+                    result = Err(network(error));
+                }
+            }
+        }
+    }
+    result
 }
 
 pub fn accept_friend_request(target_username: &str) -> Result<(), FriendsError> {
@@ -170,7 +194,7 @@ pub fn take_notifications() -> Vec<serde_json::Value> {
 }
 
 /// Send a session invite notification to a mutual friend.
-/// Looks up the friend's home_server from cached entries and POSTs to their relay.
+/// Looks up the friend's home_server from cached entries.
 pub fn send_session_invite(target_username: &str) -> Result<(), FriendsError> {
     let username = gist_storage::get_own_username()?;
     let entries = gist_storage::get_own_friend_entries()?;
@@ -183,15 +207,6 @@ pub fn send_session_invite(target_username: &str) -> Result<(), FriendsError> {
         );
         return Err(FriendsError::NotFriends(target_username.to_string()));
     };
-
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-
-    let from_home_server = gist_storage::read_engine_friends_file_meta(&username)
-        .ok()
-        .and_then(|hs| hs.into_iter().next());
 
     // Determine which relay to send to: friend's home_server, or our own as fallback
     let target_servers: Vec<String> = if let Some(hs) = &friend.home_server {
@@ -218,49 +233,7 @@ pub fn send_session_invite(target_username: &str) -> Result<(), FriendsError> {
         own
     };
 
-    let body = serde_json::json!({
-        "id": format!("session_invite-{}-{}-{}", username, target_username, now),
-        "notification_type": "SessionInvite",
-        "from_username": &username,
-        "to_username": target_username,
-        "from_home_server": from_home_server.clone(),
-        "message": format!("{} wants to start a session with you", username),
-        "created_at": now,
-    });
-
-    for home_server in &target_servers {
-        let url = format!("{}/api/v1/notifications", home_server.trim_end_matches('/'));
-        let client = reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(10))
-            .user_agent("Pulsar-Engine")
-            .build()
-            .map_err(|e| FriendsError::Network(e.to_string()))?;
-        match client.post(&url).json(&body).send() {
-            Ok(r) if r.status().is_success() => {
-                tracing::info!(
-                    "[FriendsService] session invite pushed to {} via {}",
-                    target_username,
-                    home_server
-                );
-            }
-            Ok(r) => {
-                tracing::warn!(
-                    "[FriendsService] session invite push to {} returned HTTP {}",
-                    home_server,
-                    r.status()
-                );
-            }
-            Err(e) => {
-                tracing::warn!(
-                    "[FriendsService] failed to push session invite to {}: {}",
-                    home_server,
-                    e
-                );
-            }
-        }
-    }
-
-    Ok(())
+    notify("SessionInvite", &username, target_username, &target_servers)
 }
 
 pub fn is_authenticated() -> bool {
