@@ -2218,6 +2218,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a77b57ca5f8cc834a94656d3186a8c515a7ba9026af03cf7694c29908b169205"
 
 [[package]]
+name = "circular-buffer"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "662f6b21c6e889ee4e3f449e197c40f03603472fcd40c709093d386e3dca07cf"
+
+[[package]]
 name = "clade_editor"
 version = "0.1.0"
 dependencies = [
@@ -5834,7 +5840,7 @@ dependencies = [
  "backtrace",
  "bincode",
  "bytemuck",
- "circular-buffer",
+ "circular-buffer 1.2.1",
  "clipboard-rs",
  "core-video",
  "cosmic-text",
@@ -15645,6 +15651,7 @@ dependencies = [
  "crc32fast",
  "engine_fs",
  "getrandom 0.4.4",
+ "parking_lot",
  "pulsar_macros",
  "pulsar_reflection",
  "pulsar_script_vm",
@@ -15849,7 +15856,7 @@ dependencies = [
  "cgl",
  "chacha20",
  "chrono",
- "circular-buffer",
+ "circular-buffer 2.0.1",
  "clipboard-rs",
  "clipboard-win",
  "cmov",
@@ -16147,7 +16154,6 @@ dependencies = [
  "num-iter",
  "num-rational",
  "num-traits",
- "num_cpus",
  "objc-sys",
  "objc2 0.5.2",
  "objc2 0.6.4",
