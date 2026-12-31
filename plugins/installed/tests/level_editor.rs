@@ -457,7 +457,7 @@ fn a_mesh_and_a_material_that_are_not_there_lead_to_their_objects() {
         });
         components::add_component(
             &mut world,
-            &id.to_owned(),
+            id,
             "StaticMeshComponent".into(),
             data,
         );
