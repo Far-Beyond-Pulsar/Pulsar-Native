@@ -583,7 +583,7 @@ fn write_one(
 mod tests {
     use super::*;
     use crate::commands::{execute_command, SceneCommand};
-    use crate::scene_edit::{self, ObjectType, SceneObjectData, Transform};
+    use crate::scene_edit::{ObjectType, SceneObjectData, Transform};
     use pulsar_scenedb::World;
 
     fn add_object(state: &mut LevelEditorState, name: &str) {
@@ -1037,8 +1037,9 @@ mod tests {
         let path = dir.path().join("h.level");
         let state = state_with_object("First");
         let ids = |world: &World| -> Vec<String> {
-            let objects = scene_edit::get_all_objects(world).into_iter();
-            let mut ids: Vec<_> = objects.map(|object| object.id).collect();
+            let mut ids: Vec<_> = (world.query::<&engine_backend::scene::StableId>())
+                .map(|(_, id)| id.0.clone())
+                .collect();
             ids.sort();
             ids
         };
