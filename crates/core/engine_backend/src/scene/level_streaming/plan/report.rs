@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 
+use pulsar_class::CLASS_INSTANCE;
+
 use super::groups::Grouped;
 use super::{own_reaches, Sizes, StreamingSettings, Tree};
 use crate::scene::hierarchy_transform::file_has_world_space_transforms;
@@ -18,6 +20,11 @@ pub enum KeptReason {
     CoordinateSpace,
     /// A component's class declares no reach.
     UndeclaredClass(String),
+    /// It is of the script class `class`, and the class is not put into cells.
+    ScriptClass {
+        class: String,
+        why: ClassStays,
+    },
     /// A component's class declares a reach but this one has none (a mesh
     /// that is not a `.mesh` file, a directional light).
     UnknownReach(String),
@@ -43,6 +50,19 @@ pub enum KeptReason {
     KeptBySave,
     /// A legacy Blueprint binding.
     BlueprintBinding,
+}
+
+/// Why a placed script class stays one object that acts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ClassStays {
+    /// No [`pulsar_class::LevelStreamingComponent`] says that it may leave.
+    NotAllowed,
+    /// A construction script makes its objects, at load.
+    ConstructionScript,
+    /// It may leave, but what it consists of cannot be made before the load: the
+    /// class or one of its components cannot be read, the class is turned off
+    /// on the object, or the level already has one of its objects.
+    CannotBeMade,
 }
 
 /// The objects one cause keeps in the world.
@@ -118,6 +138,10 @@ impl PreparedLevelFile {
             let reason = match reason {
                 KeptReason::ReferencedBy(by) => {
                     KeptReason::ReferencedBy(built.in_level(by).to_owned())
+                }
+                KeptReason::UndeclaredClass(class) if class == CLASS_INSTANCE => {
+                    let why = built.why_stays(&objects[at].id);
+                    why.unwrap_or_else(|| reason.clone())
                 }
                 reason => reason.clone(),
             };

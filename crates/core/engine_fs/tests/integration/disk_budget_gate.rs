@@ -53,7 +53,16 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// `text` without comment lines and without `#[cfg(test)]` items: each such
+/// What follows the attribute on `line`, when it compiles its item only in a
+/// test build: `#[cfg(test)]` or `#[cfg(all(test, ...))]`.
+fn test_only(line: &str) -> Option<&str> {
+    line.strip_prefix("#[cfg(test)]").or_else(|| {
+        let condition = line.strip_prefix("#[cfg(all(test,")?;
+        condition.split_once(")]").map(|(_, rest)| rest)
+    })
+}
+
+/// `text` without comment lines and without test-only items: each such
 /// attribute and what it gates, to the end of the line that ends it with `;`
 /// or to the brace closing the block it opens.
 fn shipped_code(text: &str) -> String {
@@ -67,7 +76,7 @@ fn shipped_code(text: &str) -> String {
             continue;
         }
         if !skipping {
-            let Some(rest) = line.strip_prefix("#[cfg(test)]") else {
+            let Some(rest) = test_only(line) else {
                 kept.push_str(line);
                 kept.push('\n');
                 continue;
@@ -250,6 +259,10 @@ fn folder_names_are_read_from_paths_and_joins_but_not_comments_or_tests() {
         #[cfg(test)]
         mod tests {
             const T: &str = ".pulsar/only-in-tests";
+        }
+        #[cfg(all(test, feature = "gpu"))]
+        mod gpu_tests {
+            const T: &str = ".pulsar/only-in-gpu-tests";
         }
         const D: &str = "kept in .pulsar/after.";
         "#,

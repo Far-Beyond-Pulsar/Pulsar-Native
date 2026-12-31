@@ -22,6 +22,92 @@ pub(crate) struct PropertyAttrOptions {
     pub(crate) replicated: bool,
     /// What the property goes back to when it is reset.
     pub(crate) default: FieldDefault,
+    /// `min`, `max` and `step` (`pulsar_reflection::PropertyLimits`).
+    pub(crate) min: Option<f64>,
+    pub(crate) max: Option<f64>,
+    pub(crate) step: Option<f64>,
+}
+
+impl PropertyAttrOptions {
+    /// The `PropertyLimits` of the property, as an expression.
+    fn limits(&self) -> proc_macro2::TokenStream {
+        let [min, max, step] = [self.min, self.max, self.step].map(|limit| match limit {
+            Some(limit) => quote! { ::core::option::Option::Some(#limit) },
+            None => quote! { ::core::option::Option::None },
+        });
+        quote! { pulsar_reflection::PropertyLimits { min: #min, max: #max, step: #step } }
+    }
+}
+
+/// The options that are a word of their own, and those that have a value.
+const FLAGS: [&str; 2] = ["replicated", "no_default"];
+const VALUES: [&str; 8] = [
+    "category",
+    "category_color",
+    "label",
+    "default",
+    "events",
+    "min",
+    "max",
+    "step",
+];
+
+/// Refuse what `#[property(...)]` would do nothing with: an option it does not
+/// know, a limit that is no number, and limits that no number keeps.
+pub(crate) fn check_property_attr(field: &Field) -> syn::Result<()> {
+    for attr in &field.attrs {
+        if !attr.path().is_ident("property") || matches!(attr.meta, Meta::Path(_)) {
+            continue;
+        }
+        let args = attr.parse_args_with(Punctuated::<Meta, syn::Token![,]>::parse_terminated)?;
+        for arg in &args {
+            let known = match arg {
+                Meta::Path(path) => FLAGS.iter().any(|name| path.is_ident(name)),
+                Meta::NameValue(pair) => VALUES.iter().any(|name| pair.path.is_ident(name)),
+                Meta::List(_) => false,
+            };
+            if !known {
+                return Err(syn::Error::new_spanned(
+                    arg,
+                    format!(
+                        "unknown #[property(...)] option; there are {} and `<name> = value` with {}",
+                        FLAGS.join(", "),
+                        VALUES.join(", "),
+                    ),
+                ));
+            }
+            if let Meta::NameValue(pair) = arg
+                && ["min", "max", "step"]
+                    .iter()
+                    .any(|name| pair.path.is_ident(name))
+                && number(&pair.value).is_none()
+            {
+                return Err(syn::Error::new_spanned(&pair.value, "expected a number"));
+            }
+        }
+        let options = parse_property_attr(field);
+        if let (Some(min), Some(max)) = (options.min, options.max)
+            && min > max
+        {
+            return Err(syn::Error::new_spanned(attr, "`min` is above `max`"));
+        }
+    }
+    Ok(())
+}
+
+/// A number as it is written in an attribute, `-1.5` too.
+fn number(value: &Expr) -> Option<f64> {
+    match value {
+        Expr::Lit(literal) => match &literal.lit {
+            Lit::Int(number) => number.base10_parse().ok(),
+            Lit::Float(number) => number.base10_parse().ok(),
+            _ => None,
+        },
+        Expr::Unary(unary) if matches!(unary.op, syn::UnOp::Neg(_)) => {
+            number(&unary.expr).map(|number| -number)
+        }
+        _ => None,
+    }
 }
 
 /// What a property says of its default (`pulsar_reflection::PropertyDefaults`).
@@ -95,6 +181,15 @@ pub(crate) fn parse_property_attr(field: &Field) -> PropertyAttrOptions {
             if let Meta::NameValue(name_value) = arg {
                 if name_value.path.is_ident("default") {
                     out.default = FieldDefault::Value(Box::new(name_value.value.clone()));
+                }
+                for (name, limit) in [
+                    ("min", &mut out.min),
+                    ("max", &mut out.max),
+                    ("step", &mut out.step),
+                ] {
+                    if name_value.path.is_ident(name) {
+                        *limit = number(&name_value.value);
+                    }
                 }
                 if name_value.path.is_ident("category")
                     && let Expr::Lit(expr_lit) = &name_value.value
@@ -273,6 +368,7 @@ pub(crate) fn generate_property_metadata(
     };
 
     let replicated = property_attr.replicated;
+    let limits = property_attr.limits();
 
     // Use Reflectable::type_info() to get runtime type information
     // This eliminates the need for PropertyType enum inference!
@@ -315,6 +411,7 @@ pub(crate) fn generate_property_metadata(
             category_default_collapsed: #category_default_collapsed_expr,
             category_order: #category_order_expr,
             replicated: #replicated,
+            limits: #limits,
             type_info: #type_info_expr,
             getter: #getter,
             setter: #setter,
@@ -455,6 +552,11 @@ pub(crate) fn generate_property_method_items(
             None => quote! { None },
         };
         let field_type = &field.ty;
+        let options = parse_property_attr(field);
+        let limits = options.limits();
+        // A script calls it, so it keeps the limits as a script's write does.
+        let keep_limits = (options.min.is_some() || options.max.is_some())
+            .then(|| quote! { #limits.clamp(&mut concrete.#field_name); });
 
         method_items.push(quote! {
             pulsar_reflection::MethodMetadata {
@@ -493,6 +595,7 @@ pub(crate) fn generate_property_method_items(
                         match value.downcast::<#field_type>() {
                             Ok(typed_value) => {
                                 concrete.#field_name = *typed_value;
+                                #keep_limits
                             }
                             Err(invalid_value) => {
                                 tracing::warn!(

@@ -211,6 +211,7 @@ impl ScriptDriver {
     /// start in the next frame, as they are to go on.
     pub(super) fn capture_away(&self, capture: &mut Capture) {
         let away = self.away.values().chain(self.coming_back.values());
+        let away = away.filter(|script| script.is_saved);
         let away = away.map(|script| script.saved());
         let away = away.map(|(id, state)| (id.to_owned(), state.clone()));
         capture.scripts_out.extend(away);

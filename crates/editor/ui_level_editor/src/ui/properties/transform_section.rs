@@ -106,9 +106,7 @@ fn axis_binding(
     }
     binding.snapped_to(move || {
         let state = snap_state.try_read()?;
-        state
-            .editor
-            .snap_typed_values
+        (state.editor.snap_typed_values && state.editor.location_snap > 0.0)
             // The step as typed (0.1, not 0.1f32's digits).
             .then(|| (f64::from(state.editor.location_snap) * 1e6).round() / 1e6)
     })
@@ -279,6 +277,13 @@ impl TransformSection {
             scale_z,
             collapsed: false,
         }
+    }
+
+    /// The text inputs of the position's three fields.
+    #[cfg(test)]
+    pub(crate) fn position_inputs(&self, cx: &App) -> [Entity<ui::input::InputState>; 3] {
+        [&self.position_x, &self.position_y, &self.position_z]
+            .map(|field| field.read(cx).input.clone())
     }
 
     /// Show a transform delivered by the object's subscription (a gizmo

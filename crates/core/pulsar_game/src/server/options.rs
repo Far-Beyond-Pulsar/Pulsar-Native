@@ -8,7 +8,7 @@ use crate::net::Certificate;
 
 /// Command-line options of a dedicated server. What is not given is the
 /// project's (`project.multiplayer`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct ServerOptions {
     /// The UDP port to listen on.
     pub port: Option<u16>,
@@ -60,6 +60,63 @@ pub struct ServerOptions {
     pub stdin: bool,
     /// Stop after this many ticks and print a report.
     pub ticks: Option<u64>,
+}
+
+/// Never with what `world` holds: a database's address may have its password.
+impl std::fmt::Debug for ServerOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Every field is named, so that a new one cannot be forgotten.
+        let Self {
+            port,
+            level,
+            max_players,
+            tick_rate,
+            password_file,
+            refused_players,
+            session_service,
+            browsers,
+            certificate,
+            certificate_key,
+            world,
+            zones,
+            zone,
+            gateway,
+            host,
+            director,
+            metrics,
+            zone_listen,
+            zone_secret_file,
+            content,
+            log,
+            stdin,
+            ticks,
+        } = self;
+        f.debug_struct("ServerOptions")
+            .field("port", port)
+            .field("level", level)
+            .field("max_players", max_players)
+            .field("tick_rate", tick_rate)
+            .field("password_file", password_file)
+            .field("refused_players", refused_players)
+            .field("session_service", session_service)
+            .field("browsers", browsers)
+            .field("certificate", certificate)
+            .field("certificate_key", certificate_key)
+            .field("world", &world.as_ref().map(|_| "<hidden>"))
+            .field("zones", zones)
+            .field("zone", zone)
+            .field("gateway", gateway)
+            .field("host", host)
+            .field("director", director)
+            .field("metrics", metrics)
+            .field("zone_listen", zone_listen)
+            .field("zone_secret_file", zone_secret_file)
+            .field("content", content)
+            .field("log", log)
+            .field("stdin", stdin)
+            .field("ticks", ticks)
+            .finish()
+    }
 }
 
 /// Where a server without `--password-file` takes its password.
@@ -335,5 +392,29 @@ mod tests {
         assert!(options.password().is_err(), "empty");
         std::fs::write(&path, "open sesame\n").unwrap();
         assert_eq!(options.password().unwrap().as_deref(), Some("open sesame"));
+    }
+
+    #[test]
+    fn a_tick_rate_on_the_command_line_wins_over_the_projects() {
+        let options = ServerOptions::from_args(["--tick-rate", "20"]).unwrap();
+        assert_eq!(options.step(), std::time::Duration::from_millis(50));
+        let project = ServerOptions::from_args(Vec::<String>::new()).unwrap();
+        let rate = f64::from(crate::net::setting(keys::TICK_RATE_HZ) as u32);
+        assert_eq!(
+            project.step(),
+            std::time::Duration::from_secs_f64(1.0 / rate)
+        );
+    }
+
+    #[test]
+    fn printing_the_options_does_not_show_a_database_password() {
+        let options = ServerOptions {
+            world: Some("postgres://server:hunter2@db/game".into()),
+            port: Some(7777),
+            ..ServerOptions::default()
+        };
+        let printed = format!("{options:?}");
+        assert!(!printed.contains("hunter2"), "{printed}");
+        assert!(printed.contains("7777"), "{printed}");
     }
 }

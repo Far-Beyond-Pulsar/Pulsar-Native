@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::scene_edit::Transform;
+use pulsar_class::OverridePlace;
 use tool_registry_macros::tool;
 
 /// List the project's classes (Blueprint / script classes) that can be
@@ -78,7 +79,8 @@ pub fn level_editor_place_class(
 }
 
 /// Show a placed class instance: its variables (default, current value,
-/// whether overridden) and its component slots with their overrides.
+/// whether overridden), its component slots with their overrides, and under
+/// `conflicts` the overrides that no longer fit the class and are not used.
 ///
 /// # Arguments
 /// * `id` - Id of the instance's root object.
@@ -110,7 +112,64 @@ pub fn level_editor_get_class_instance(ctx: &ToolContext, id: String) -> Result<
                 "path": o.path, "default": o.default, "value": o.value,
             })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
+        "conflicts": view.conflicts.iter().map(|c| {
+            let (variable, slot_id, path) = match &c.place {
+                OverridePlace::Variable(name) => (Some(name), None, None),
+                OverridePlace::Slot { slot_id, path } => (None, Some(slot_id), path.as_ref()),
+            };
+            json!({
+                "variable": variable, "slot_id": slot_id, "path": path,
+                "problem": format!("{:?}", c.misfit),
+                "value": c.value,
+                "can_move_to": c.targets.iter().map(|(id, name)| json!({
+                    "target": id, "name": name,
+                })).collect::<Vec<_>>(),
+            })
+        }).collect::<Vec<_>>(),
     }))
+}
+
+/// Give an override that no longer fits its class (one of the `conflicts` of
+/// level_editor_get_class_instance) to another variable or component of the
+/// class. To drop it instead, use level_editor_set_class_variable with `null`
+/// or level_editor_revert_class_slot.
+///
+/// # Arguments
+/// * `id` - Id of the instance's root object.
+/// * `variable` - Name of the variable of the conflict, if it has one.
+/// * `slot_id` - Slot id of the conflict, if it has one.
+/// * `target` - One of the conflict's `can_move_to` targets.
+#[tool(category = "level_editor")]
+pub fn level_editor_move_class_override(
+    ctx: &ToolContext,
+    id: String,
+    variable: Option<String>,
+    slot_id: Option<String>,
+    target: String,
+) -> Result<Value> {
+    let place = match (variable, slot_id) {
+        (Some(name), None) => OverridePlace::Variable(name),
+        (None, Some(slot_id)) => OverridePlace::Slot {
+            slot_id,
+            path: None,
+        },
+        _ => bail!("Give either `variable` or `slot_id`"),
+    };
+    let state_arc = edit_scene(ctx)?;
+    let mut state = state_arc.write();
+    require_object(&state, &id)?;
+    let registry = scene_edit::classes::project_registry();
+    let view = scene_edit::classes::class_instance_view(&state.scene.world(), &id, &registry)
+        .ok_or_else(|| anyhow!("'{id}' is not a placed class instance"))?;
+    let conflict = view.conflicts.iter().find(|it| it.place == place);
+    if !conflict.is_some_and(|it| it.targets.iter().any(|(to, _)| *to == target)) {
+        bail!("Not a conflict of this object, or not one of its targets");
+    }
+    let result = execute_command(
+        &mut state,
+        SceneCommand::MoveClassOverride { id, place, target },
+    );
+    Ok(command_json(&result))
 }
 
 /// Set a placed class instance's variable, or revert it to the class

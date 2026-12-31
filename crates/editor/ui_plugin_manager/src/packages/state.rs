@@ -469,6 +469,7 @@ pub fn size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pulsar_project::package_plugins::Origin;
 
     fn change(id: &str) -> Change {
         Change {
@@ -498,7 +499,12 @@ mod tests {
             Box::new(Review {
                 package: "a".into(),
                 version: "1.0.0".into(),
+                origin: Origin {
+                    github: "acme/a".into(),
+                    commit: "c".into(),
+                },
                 sha256: "s".into(),
+                before: None,
                 plugins: Vec::new(),
                 crates: Default::default(),
                 editor_crates: Default::default(),

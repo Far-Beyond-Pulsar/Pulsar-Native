@@ -488,6 +488,10 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "properties_edit_tests.rs"]
+mod edit_tests;
+
+#[cfg(test)]
 #[path = "properties_perf_tests.rs"]
 pub(super) mod perf_tests;
 

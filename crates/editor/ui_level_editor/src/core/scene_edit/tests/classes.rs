@@ -427,14 +427,16 @@ fn a_built_instance_is_described_without_its_class_files() {
         .unwrap()
         .intensity
         .intensity = 9.0;
-    let variables = classes::built_definition_of(world, &a).unwrap().variables();
+    let variables = classes::built_definition_of(world, &a)
+        .unwrap()
+        .class_variables();
     let from_disk = classes::class_instance_view(world, &a, &registry).unwrap();
     let folded = classes::folded_class_instance(world, &a, &registry).unwrap();
     let first_slot = slot(&dir, 0);
 
     std::fs::remove_dir_all(&dir).unwrap();
 
-    let view = classes::built_instance_view(world, &a, variables).unwrap();
+    let view = classes::built_instance_view(world, &a, &variables).unwrap();
     assert_eq!(view, from_disk);
     let built = classes::folded_built_instance(world, &a).unwrap();
     assert_eq!(built.class, folded.class);
@@ -1201,11 +1203,8 @@ fn what_is_under_a_made_object_stays_when_the_folder_around_the_class_goes() {
         let mut world = state.scene.world_mut();
         let around = objects::add_folder(&mut world, "Around", None);
         let lamp = place(&mut world, &dir, 0.0);
-        assert!(objects::reparent_object(
-            &mut world,
-            &lamp,
-            Some(around.clone())
-        ));
+        let moved = objects::reparent_object(&mut world, &lamp, Some(around.clone()));
+        assert!(moved.is_some());
         let made = children(&world, &lamp).remove(0);
         let under_made = objects::add_folder(&mut world, "Under the made one", Some(made.clone()));
         (around, lamp, made, under_made)
@@ -1290,4 +1289,197 @@ fn applying_an_override_to_the_class_is_one_undo_step() {
     editor_task_queue::writes::wait_for_saves();
     assert_eq!(class_intensity(), 9.0);
     assert_eq!(intensity(&state, &b), 9.0);
+}
+
+/// The class loses a component and a property that a placed object has values
+/// for. The object keeps them, the card and the Problems panel name them, a
+/// save writes them, and moving or removing one is an undo step.
+#[test]
+fn values_that_no_longer_fit_the_class_are_kept_shown_and_resolved() {
+    use crate::commands::{execute_command, SceneCommand};
+    use crate::state::LevelEditorState;
+    use crate::ui::class_conflict_findings;
+    use crate::ui::properties::object_type_fields::conflicts::{describe, discard, held};
+    use pulsar_class::{Misfit, OverridePlace};
+
+    let (project, dir) = project_with_lamp(1.0);
+    let _root = FallbackProjectRoot::set(project.path());
+    let registry = ClassRegistry::scan(project.path());
+    let (first, second) = (slot_after_load(&registry, &dir, 0), slot(&dir, 1));
+    let level = project.path().join("town.level");
+    let instance = json!({
+        "class": registry.by_name("Lamp").unwrap().id.to_string(),
+        "class_name": "Lamp",
+        "component_overrides": {
+            "lost": { "intensity": { "intensity": 9.0 } },
+            first.as_str(): { "wattage": 40.0 },
+        }
+    });
+    let object = json!({ "id": "a", "name": "Lamp a", "object_type": "Empty",
+        "visible": true, "locked": false, "props": {},
+        "transform": { "position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0],
+                       "scale": [1.0, 1.0, 1.0] } });
+    let file = json!({ "version": "2.1", "objects": [object],
+        "components": { "a": [{ "class_name": "ClassInstance", "enabled": true,
+                                "data": instance }] } });
+    std::fs::write(&level, file.to_string()).unwrap();
+
+    let prepared = engine_backend::scene::RuntimeLevel::prepare(&level, &registry).unwrap();
+    let found = class_conflict_findings::findings(&level, &prepared);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        found[0].title,
+        "1 object of class Lamp has values that no longer fit it"
+    );
+    assert!(
+        found[0].detail.contains("Lamp a (2)"),
+        "{}",
+        found[0].detail
+    );
+
+    let mut state = LevelEditorState::new();
+    {
+        let mut world = state.scene.world_mut();
+        place(&mut world, &dir, 0.0);
+    }
+    let id = {
+        let mut world = state.scene.world_mut();
+        let id = place(&mut world, &dir, 1.0);
+        let root = world.entity_for(&id).unwrap();
+        let instance = pulsar_class::ClassInstance::from_json(&instance).unwrap();
+        pulsar_class::world::store_class_instance(&mut world, root, &instance);
+        classes::rebuild_instance(&mut world, &id, &registry).unwrap();
+        id
+    };
+    let view = |state: &LevelEditorState| {
+        classes::class_instance_view(&state.scene.world(), &id, &registry)
+    };
+    let shown = view(&state).unwrap();
+    let lines: Vec<_> = shown
+        .conflicts
+        .iter()
+        .map(|it| (it.misfit, describe(it), held(&it.value)))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            (
+                Misfit::PropertyGone,
+                "LightComponent has no property wattage".to_string(),
+                vec!["40.0".to_string()]
+            ),
+            (
+                Misfit::ComponentGone,
+                "A component the class no longer has".to_string(),
+                vec!["intensity.intensity: 9.0".to_string()]
+            ),
+        ]
+    );
+    assert!(shown.slots.iter().all(|slot| slot.overridden.is_empty()));
+    let lost = &shown.conflicts[1];
+    let targets: Vec<&str> = lost.targets.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(targets, [second.as_str()], "the first has a value kept");
+
+    let kept = |state: &LevelEditorState| {
+        let world = state.scene.world();
+        classes::folded_built_instance(&world, &id)
+            .unwrap()
+            .component_overrides
+    };
+    assert_eq!(kept(&state).len(), 2, "what a save writes");
+
+    let moved = execute_command(
+        &mut state,
+        SceneCommand::MoveClassOverride {
+            id: id.clone(),
+            place: lost.place.clone(),
+            target: second.clone(),
+        },
+    );
+    assert!(moved.changed);
+    let child = children(&state.scene.world(), &id).remove(0);
+    let intensity = |state: &LevelEditorState| {
+        let child = children(&state.scene.world(), &id).remove(0);
+        light(&state.scene.world(), &child).intensity.intensity
+    };
+    assert_eq!(light(&state.scene.world(), &child).intensity.intensity, 9.0);
+    assert_eq!(view(&state).unwrap().conflicts.len(), 1);
+    assert!(state.scene.undo());
+    assert_eq!(intensity(&state), 2.0);
+    assert_eq!(view(&state).unwrap().conflicts, shown.conflicts);
+
+    for place in [
+        OverridePlace::Slot {
+            slot_id: first.clone(),
+            path: Some("wattage".into()),
+        },
+        lost.place.clone(),
+    ] {
+        assert!(execute_command(&mut state, discard(&id, &place)).changed);
+    }
+    assert!(view(&state).unwrap().conflicts.is_empty());
+    assert!(kept(&state).is_empty());
+}
+
+/// [`slot`] of a class nothing has loaded yet.
+fn slot_after_load(registry: &ClassRegistry, dir: &Path, index: usize) -> String {
+    registry.by_name("Lamp").unwrap().load_definition().unwrap();
+    slot(dir, index)
+}
+
+/// The card with values that no longer fit is drawn, before and after they are
+/// taken off.
+#[gpui::test]
+fn the_class_card_draws_values_that_no_longer_fit(cx: &mut gpui::TestAppContext) {
+    use crate::state::LevelEditorState;
+    use crate::ui::properties::object_type_fields::ObjectTypeFieldsSection;
+
+    let (project, dir) = project_with_lamp(1.0);
+    let _root = FallbackProjectRoot::set(project.path());
+    let mut state = LevelEditorState::new();
+    let id = {
+        let mut world = state.scene.world_mut();
+        let id = place(&mut world, &dir, 0.0);
+        let root = world.entity_for(&id).unwrap();
+        let mut instance = classes::class_instance(&world, &id).unwrap();
+        let lost = json!({ "intensity": { "intensity": 9.0 } });
+        instance.component_overrides.insert("lost".into(), lost);
+        let speed = instance.variable_overrides.entry("speed".into());
+        speed.or_insert(json!(8.0));
+        pulsar_class::world::store_class_instance(&mut world, root, &instance);
+        id
+    };
+    state.scene.select_object(Some(id.clone()));
+    let scene = state.scene.scene.clone();
+    let state = std::sync::Arc::new(parking_lot::RwLock::new(state));
+    cx.update(ui::init);
+    // The section reads the class's variables on an editor task.
+    cx.executor().allow_parking();
+    let (section, cx) = cx.add_window_view(|window, cx| {
+        ObjectTypeFieldsSection::new(id.clone(), scene, state.clone(), window, cx)
+    });
+    let conflicts = |section: &ObjectTypeFieldsSection| {
+        let view = section.class_view.as_ref();
+        view.map(|view| view.conflicts.len())
+    };
+    let mut draw_until = |wanted: usize| {
+        let started = std::time::Instant::now();
+        while section.read_with(cx, |section, _| conflicts(section)) != Some(wanted) {
+            assert!(started.elapsed().as_secs() < 20, "the card never shows it");
+            section.update(cx, |_, cx| cx.notify());
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear());
+        }
+        cx.update(|window, cx| window.draw(cx).clear());
+    };
+    draw_until(1);
+    crate::commands::execute_command(
+        &mut state.write(),
+        crate::commands::SceneCommand::RevertClassSlot {
+            id: id.clone(),
+            slot_id: "lost".into(),
+            path: None,
+        },
+    );
+    draw_until(0);
 }
