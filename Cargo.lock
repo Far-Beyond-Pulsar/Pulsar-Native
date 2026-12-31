@@ -13173,10 +13173,12 @@ dependencies = [
  "sha2",
  "tempfile",
  "thiserror 2.0.27",
+ "tokio",
  "toml 1.2.3+spec-1.1.0",
  "toml_edit 0.25.22+spec-1.1.0",
  "tracing",
  "unicode-normalization",
+ "wiremock",
 ]
 
 [[package]]
@@ -14820,8 +14822,11 @@ dependencies = [
  "dotenvy",
  "keyring",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
+ "tokio",
+ "wiremock",
 ]
 
 [[package]]

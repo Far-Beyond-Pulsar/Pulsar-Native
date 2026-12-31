@@ -16,5 +16,10 @@ reqwest = { workspace = true, features = ["blocking", "json", "form", "rustls-no
 keyring = { workspace = true }
 dotenvy = { workspace = true }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+rustls = { workspace = true, features = ["aws_lc_rs", "std"] }
+tokio = { workspace = true }
+wiremock = { workspace = true }
+
 [lints]
 workspace = true
