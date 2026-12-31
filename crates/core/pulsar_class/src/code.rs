@@ -25,6 +25,9 @@ pub struct CodeClass {
     /// Components every instance also has: each one's class name
     /// (`EngineClass::class_name`), which is how a class definition names it.
     pub requires: &'static [fn() -> &'static str],
+    /// The module it is written in, and its file and line.
+    pub module: &'static str,
+    pub place: &'static str,
 }
 
 inventory::collect!(CodeClass);
@@ -34,6 +37,43 @@ pub fn classes() -> Vec<&'static CodeClass> {
     let mut classes: Vec<_> = inventory::iter::<CodeClass>().collect();
     classes.sort_by_key(|class| class.name);
     classes
+}
+
+/// Whether every linked code class can be told from the others. Two that share
+/// a name or an identity would share a class id and a folder: placed instances
+/// of one would run the other. The error names both and where they are.
+pub fn check() -> Result<(), String> {
+    check_classes(&classes())
+}
+
+fn check_classes(classes: &[&CodeClass]) -> Result<(), String> {
+    let mut problems = Vec::new();
+    for (index, one) in classes.iter().enumerate() {
+        for other in &classes[index + 1..] {
+            // The same class, linked again by a rebuilt library.
+            if (one.module, one.name) == (other.module, other.name) {
+                continue;
+            }
+            let both = format!("{} and {}", one.described(), other.described());
+            // A folder's name is the same in either case on some systems.
+            if one.name.eq_ignore_ascii_case(other.name) {
+                problems.push(format!(
+                    "two Rust classes have the same name: {both}. Rename one of them"
+                ));
+            } else if one.identity == other.identity {
+                problems.push(format!(
+                    "two Rust classes are both \"{}\" to placed objects: {both}. One was \
+                     renamed from that name (`renamed_from`), so the other needs a new one",
+                    one.identity
+                ));
+            }
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("\n"))
+    }
 }
 
 /// A name-derived id: the same in every build and on every machine.
@@ -46,6 +86,10 @@ fn stable_id(kind: &str, name: &str) -> String {
 }
 
 impl CodeClass {
+    fn described(&self) -> String {
+        format!("{}::{} ({})", self.module, self.name, self.place)
+    }
+
     pub fn class_id(&self) -> ClassId {
         ClassId(stable_id("class", self.identity))
     }
@@ -120,8 +164,10 @@ pub(crate) fn by_id(id: &ClassId) -> Option<&'static CodeClass> {
 
 /// Write a class folder for every linked code class under
 /// [`code_classes_dir`], and remove the folders of
-/// classes that no longer exist. Unchanged files are not rewritten.
+/// classes that no longer exist. Unchanged files are not rewritten. Nothing is
+/// written when two classes cannot be told apart ([`check`]).
 pub fn export(project_root: &Path) -> std::io::Result<()> {
+    check().map_err(std::io::Error::other)?;
     export_classes(&code_classes_dir(project_root), &classes())
 }
 
@@ -159,6 +205,8 @@ mod tests {
         name: "Door",
         identity: "Door",
         requires: &[|| "StaticMeshComponent"],
+        module: "game::doors",
+        place: "src/doors.rs:4",
     };
 
     #[test]
@@ -208,11 +256,52 @@ mod tests {
             name: "Gate",
             identity: "Door",
             requires: &[],
+            ..DOOR
         };
         assert_eq!(renamed.class_id(), DOOR.class_id());
         assert_eq!(
             renamed.prefab()["components"][0]["slot_id"],
             stable_id("slot", "Door/Door")
         );
+    }
+
+    #[test]
+    fn two_classes_that_would_be_one_are_an_error_that_names_both() {
+        let castle = CodeClass {
+            module: "game::castle",
+            place: "src/castle.rs:9",
+            ..DOOR
+        };
+        let error = check_classes(&[&DOOR, &castle]).unwrap_err();
+        for part in [
+            "game::doors::Door (src/doors.rs:4)",
+            "game::castle::Door (src/castle.rs:9)",
+        ] {
+            assert!(error.contains(part), "{error}");
+        }
+
+        // One folder on Windows and macOS.
+        let lower = CodeClass {
+            name: "door",
+            identity: "door",
+            ..DOOR
+        };
+        assert!(check_classes(&[&DOOR, &lower]).is_err());
+
+        // A new class took the name another one was renamed from.
+        let gate = CodeClass {
+            name: "Gate",
+            ..DOOR
+        };
+        let error = check_classes(&[&DOOR, &gate]).unwrap_err();
+        assert!(error.contains("renamed_from"), "{error}");
+
+        // The same class again, and another one, are no problem.
+        let window = CodeClass {
+            name: "Window",
+            identity: "Window",
+            ..DOOR
+        };
+        assert_eq!(check_classes(&[&DOOR, &DOOR, &window]), Ok(()));
     }
 }

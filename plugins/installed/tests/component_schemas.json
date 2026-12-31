@@ -307,7 +307,7 @@
     ]
   },
   "CameraPostProcessComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "enabled: bool",
       "view_id: u32",
@@ -375,6 +375,7 @@
       "settings.highlights_min: f32",
       "settings.shadow_highlight_balance: f32",
       "settings.hue_shift: f32",
+      "settings.color_lut: ColorLutPath",
       "settings.lut_intensity: f32"
     ]
   },
@@ -1204,7 +1205,7 @@
     ]
   },
   "PostProcessVolumeComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "enabled: bool",
       "size: [f32;3]",
@@ -1292,6 +1293,7 @@
       "settings.highlights_min: f32",
       "settings.shadow_highlight_balance: f32",
       "settings.hue_shift: f32",
+      "settings.color_lut: ColorLutPath",
       "settings.lut_intensity: f32"
     ]
   },
@@ -1505,6 +1507,15 @@
       "mesh: Option<AssetRef<SkeletalMeshAssetKind>>",
       "receives_decals: bool",
       "virtual_geometry: bool"
+    ]
+  },
+  "SocketAttachmentComponent": {
+    "version": 1,
+    "fields": [
+      "target: String",
+      "socket: String",
+      "offset_position: [f32;3]",
+      "offset_rotation: [f32;3]"
     ]
   },
   "SoundEffectComponent": {

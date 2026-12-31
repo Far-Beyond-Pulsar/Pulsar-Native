@@ -41,6 +41,8 @@ const MAX_BODY: u64 = 2 * 1024 * 1024 * 1024;
 
 /// The folder of the slots in the player's data folder.
 pub(super) const SAVES: &str = "saves";
+/// The folder of what Blueprints write, beside it.
+const FILES: &str = "files";
 const EXTENSION: &str = "save";
 const PREVIOUS: &str = "save.old";
 
@@ -102,6 +104,13 @@ pub(crate) fn local_folder(name: &str) -> Option<PathBuf> {
 pub(super) fn data_folder(name: &str) -> Option<PathBuf> {
     let dirs = directories::ProjectDirs::from("", "", &game_folder(name))?;
     Some(dirs.data_dir().to_path_buf())
+}
+
+/// Where the game whose content is `content` keeps the files that its
+/// Blueprints write (`pulsar_std`'s File I/O nodes): beside the folder of its
+/// saves ([`SaveStore::of_content`]).
+pub(crate) fn files_folder(content: &ContentRoot) -> PathBuf {
+    SaveStore::of_content(content).dir.with_file_name(FILES)
 }
 
 fn disk(error: anyhow::Error) -> SaveError {
@@ -341,6 +350,9 @@ fn header(bytes: &[u8]) -> Result<Header, SaveError> {
     if version > FORMAT_VERSION {
         return Err(SaveError::Newer(version));
     }
+    if version == 0 {
+        return Err(SaveError::Damaged("it has no version".into()));
+    }
     let info = u32::from_le_bytes(fixed[12..16].try_into().expect("4 bytes")) as usize;
     if info > MAX_INFO {
         return Err(SaveError::Damaged("its description is too long".into()));
@@ -380,7 +392,8 @@ fn decode(bytes: &[u8]) -> Result<(SlotInfo, SaveData), SaveError> {
     let damaged = |what: String| SaveError::Damaged(what);
     let header = header(bytes)?;
     let rest = &bytes[HEADER..];
-    if rest.len() as u64 != header.info as u64 + header.body {
+    // Any number may stand there in a damaged file.
+    if (header.info as u64).checked_add(header.body) != Some(rest.len() as u64) {
         return Err(damaged("it is cut short".into()));
     }
     let (info, body) = rest.split_at(header.info);
@@ -492,6 +505,64 @@ mod tests {
         assert!(matches!(store.read("s"), Err(SaveError::Newer(_))));
     }
 
+    /// Each field of the header, wrong by itself: the save before it is loaded,
+    /// and nothing of the file is taken for a length to allocate.
+    #[test]
+    fn each_field_of_a_save_is_checked() {
+        let (_dir, store) = store();
+        store.write(&info("s", 1), &data("one")).unwrap();
+        store.write(&info("s", 2), &data("two")).unwrap();
+        let file = store.dir().join("s.save");
+        let good = std::fs::read(&file).unwrap();
+        let with = |at: usize, bytes: &[u8]| {
+            let mut broken = good.clone();
+            broken[at..at + bytes.len()].copy_from_slice(bytes);
+            broken
+        };
+        // A body whose checksum is right, but that is no save.
+        let sealed = |json: &[u8], length: u64| {
+            let mut body = length.to_le_bytes().to_vec();
+            body.extend(zstd::bulk::compress(json, 3).unwrap());
+            let about = serde_json::to_vec(&info("s", 2)).unwrap();
+            let mut bytes = good[..12].to_vec();
+            bytes.extend((about.len() as u32).to_le_bytes());
+            bytes.extend((body.len() as u64).to_le_bytes());
+            bytes.extend(checksum(&about, &body).to_le_bytes());
+            bytes.extend(about);
+            bytes.extend(body);
+            bytes
+        };
+        let other_schema = br#"{"level": 7}"#;
+        let cases = [
+            ("the mark", with(0, b"X")),
+            ("no version", with(8, &0u32.to_le_bytes())),
+            ("a long description", with(12, &u32::MAX.to_le_bytes())),
+            ("a short description", with(12, &1u32.to_le_bytes())),
+            ("a long body", with(16, &u64::MAX.to_le_bytes())),
+            ("a short body", with(16, &1u64.to_le_bytes())),
+            ("the checksum", with(24, &[0; 16])),
+            ("more after it", [good.as_slice(), b"x"].concat()),
+            ("no JSON", sealed(b"level", 5)),
+            (
+                "other fields",
+                sealed(other_schema, other_schema.len() as u64),
+            ),
+            ("a body that says it is huge", sealed(b"{}", u64::MAX)),
+            ("a body that says it is small", sealed(b"{}", 1)),
+        ];
+        for (what, broken) in cases {
+            std::fs::write(&file, broken).unwrap();
+            assert!(
+                matches!(read_file(&file), Err(SaveError::Damaged(_))),
+                "{what}: {:?}",
+                read_file(&file).map(|_| ())
+            );
+            assert_eq!(store.read("s").unwrap().1, data("one"), "{what}");
+        }
+        std::fs::write(&file, sealed(b"{}", 2)).unwrap();
+        assert!(read_file(&file).is_ok(), "the cases above are sealed right");
+    }
+
     #[test]
     fn a_slot_cannot_name_a_file_elsewhere() {
         for bad in ["", " a", "a/b", "..", "a.b", "C:x", "nul", "com1", "a\\b"] {
@@ -504,5 +575,133 @@ mod tests {
         assert_eq!(game_folder("My: Game?"), "My_ Game_");
         assert_eq!(game_folder("..."), "Pulsar Game");
         assert_eq!(game_folder(""), "Pulsar Game");
+    }
+
+    /// A saved game with something in every field, as the JSON a build of format `version`
+    /// writes. Written out, not made from the types: a field that is renamed would otherwise be
+    /// renamed here too, and saves that players have would lose it.
+    fn stored_json(version: u32) -> serde_json::Value {
+        let mut data = serde_json::json!({
+            "level": "scene/a.level",
+            "viewed_from": [[1.0, 2.0, 3.0]],
+            "destroyed": ["object_9"],
+            "objects": {
+                "object_1": {
+                    "parent": {"Object": "object_2"},
+                    "transform": {
+                        "position": [1.5, -2.0, 3.25],
+                        "rotation": [0.0, 90.0, 0.0],
+                        "scale": [1.0, 2.0, 1.0],
+                    },
+                    "visible": false,
+                    "components": [
+                        {"class": "Health", "slot": "body", "nth": 1, "enabled": false,
+                         "fields": {"current": 12.5}, "cleared": ["shield"]},
+                        {"class": "Lamp", "id": "c-1", "change": "Removed"},
+                        {"class": "Fire", "change": {"Added": {"heat": 3}}},
+                    ],
+                },
+                "play_1": {
+                    "parent": "None",
+                    "spawned": {
+                        "name": "Coin", "kind": "Folder", "class": {"class_path": "classes/Coin.class"},
+                        "copy_of": "object_1", "players": true, "role": "pulsar.player_character",
+                        "props": {"layer": "Night"},
+                    },
+                },
+            },
+            "scripts": {
+                "script_1": {
+                    "class": "Door", "class_version": 2,
+                    "variables": [
+                        {"id": "var-1", "name": "open", "ty": {"kind": "bool"}, "value": true},
+                        {"name": "seen", "ty": {"kind": "list", "name": {"kind": "entity"}}, "value": ["object_1"]},
+                    ],
+                    "latent": {
+                        "waits": [{
+                            "until": {"Seconds": 1.5},
+                            "frames": [["begin_play", 4]],
+                            "registers": [[{"kind": "int"}, 7]],
+                        }],
+                        "timers": [{
+                            "handle": 1, "key": "k", "function": "tick", "remaining": 0.5,
+                            "repeat": 2.0,
+                        }],
+                        "last_timer": 1,
+                        "event_timers": [{"id": 3, "remaining": 0.25, "interval": 1.0}],
+                    },
+                },
+            },
+            "sublevels": {"object_3": "scene/room.level"},
+            "left": [{
+                "level": "scene/b.level", "destroyed": ["object_5"], "objects": {}, "scripts": {},
+            }],
+            "players": {
+                "someone": {"level": "", "destroyed": [], "objects": {}, "scripts": {}},
+            },
+            "spawn_serial": 4,
+            "layers": {"Day": true, "Night": false, "Rain": "ready"},
+            "rules": {
+                "checkpoint": [0.0, 1.0, 0.0], "own_checkpoint": [2.0, 1.0, 0.0],
+                "match_seconds": 61.5, "won": true, "phase": "overtime", "phase_seconds": 1.5,
+            },
+        });
+        if version >= 2 {
+            data["layers"]["Snow"] = serde_json::json!({"state": false, "unloads": 2});
+            data["layers_shared"] = serde_json::json!({
+                "waiting": {"Snow": {"id": 7, "state": true, "unload_after": 1}},
+                "answered": [[1, 2]],
+            });
+            data["frames"] = serde_json::json!({"time": 600_000_000_000_i64, "poses": []});
+        }
+        data
+    }
+
+    fn stored(version: u32) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/saves/v{version}.save"))
+    }
+
+    /// Players keep their saves when a game is updated. These files stay as they are: when this
+    /// fails, a saved game that somebody has no longer loads, or loads without something.
+    #[test]
+    fn saves_of_earlier_builds_still_load_whole() {
+        for version in 1..=FORMAT_VERSION {
+            let file = stored(version);
+            assert!(
+                file.exists(),
+                "format {version} has no stored save: run the ignored test \
+                 `write_the_save_of_this_version`"
+            );
+            let (read_info, data) = read_file(&file).unwrap();
+            assert_eq!(
+                read_info,
+                SlotInfo {
+                    slot: String::new(),
+                    ..info("", 1_700_000_000)
+                }
+            );
+            assert_eq!(super::read_info(&file).unwrap(), read_info);
+            assert_eq!(
+                serde_json::to_value(&data).unwrap(),
+                stored_json(version),
+                "format {version}"
+            );
+        }
+    }
+
+    /// Writes the save of each format that has none. Format 1 had the same container, and spelled
+    /// all that is in its save as format 2 does.
+    #[test]
+    #[ignore = "writes into the repository; run it after raising FORMAT_VERSION"]
+    fn write_the_save_of_this_version() {
+        for version in 1..=FORMAT_VERSION {
+            if stored(version).exists() {
+                continue;
+            }
+            let data: SaveData = serde_json::from_value(stored_json(version)).unwrap();
+            let mut bytes = encode(&info("", 1_700_000_000), &data).unwrap();
+            bytes[8..12].copy_from_slice(&version.to_le_bytes());
+            std::fs::write(stored(version), bytes).unwrap();
+        }
     }
 }

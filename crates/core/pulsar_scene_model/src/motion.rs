@@ -155,13 +155,17 @@ pub struct Mirrored {
     /// How fast what it stands in carries it (the inside of a ship), where
     /// whoever simulates it says so: that part of `velocity` is not its own.
     pub carried: [f32; 3],
+    /// Whoever puts it does that as soon as its ground went on in a tick, so it
+    /// is not to be taken along with that again.
+    pub goes_along: bool,
 }
 
-/// On a character that a player controls over a network
-/// ([`Piloted`](crate::piloted::Piloted)): how far its animation has taken it
-/// (root motion) that no step has walked yet. What animates it does not move
-/// it then, and what makes its steps takes this into them, so that both
-/// machines walk it and a correction plays it again.
+/// On an object that a character controller walks: how far its animation has
+/// taken it (root motion) that nothing has walked yet. What animates it does
+/// not move it then. The controller takes this and walks it, so walls stop it.
+/// For a character a player controls over a network
+/// ([`Piloted`](crate::piloted::Piloted)), what makes its steps takes this into
+/// them instead, so that both machines walk it and a correction plays it again.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Drawn(Vec3);
 
@@ -190,6 +194,14 @@ const STEADY: f32 = 0.05;
 const A_JUMP: f32 = 3.0;
 
 impl Mirrored {
+    /// One that is put where its ground is in this tick.
+    pub fn along() -> Self {
+        Self {
+            goes_along: true,
+            ..Self::default()
+        }
+    }
+
     /// How fast it goes by itself. One that is not seen to go (it rests, or
     /// was just put somewhere) does not.
     pub fn own_velocity(&self) -> [f32; 3] {
@@ -244,6 +256,7 @@ mod tests {
         let mut mirrored = Mirrored {
             velocity: [21.0, 0.0, 0.0],
             carried: [20.0, 0.0, 0.0],
+            ..Mirrored::default()
         };
         assert_eq!(mirrored.own_velocity(), [1.0, 0.0, 0.0]);
         mirrored.velocity = [0.0; 3];

@@ -6,18 +6,25 @@ use std::sync::Arc;
 
 use engine_backend::scene::level_streaming::layers;
 use engine_backend::scene::{SceneWorldExt, SpawnObject};
+use glam::{DMat3, DMat4, DVec3};
 use pulsar_class::replication::{self, PlayerId};
 use pulsar_net::player::PlayerKey;
+use pulsar_scene_model::frames::{frame_time, FrameKey, RigidFrame, LEVEL_FRAME};
 use pulsar_scene_model::helm::Helm;
+use pulsar_scene_model::hierarchy_transform::{
+    from_matrix, local_for_entity, to_matrix, world_matrix_of, world_transform_of, write_transforms,
+};
 use pulsar_scene_model::motion::Mirrored;
 use pulsar_scene_model::piloted::Piloted;
 use pulsar_scene_model::talk;
-use pulsar_scene_model::Transform;
+use pulsar_scene_model::{Parent, Transform};
 use pulsar_scenedb::{Entity, World};
 
 use super::copies::Copies;
 use super::fields;
+use super::heard::Bearings;
 use super::logs::Waiting;
+use super::on::{frame_around, seen_from, Bases, On};
 use super::protocol::{
     Call, ClientMessage, ServerMessage, Steered, MAX_STEERED, MAX_STEERED_BYTES,
 };
@@ -34,12 +41,29 @@ const MAX_HELD: usize = 256;
 /// and at most where that is not what it said last.
 pub(super) const STEERS_PER_S: u64 = 60;
 const NEW_STEERS_PER_S: u64 = 120;
+/// Time that is further off than this is set at once, in seconds.
+const FAR_S: f64 = 1.0;
 
 #[derive(Clone, Copy)]
 struct Object {
     entity: Entity,
     /// Made here because the server said so (not part of the level).
     created: bool,
+    /// What it is on here.
+    on: On,
+    /// Where it was put last, and what that is relative to.
+    last: Option<(FrameKey, DVec3)>,
+}
+
+impl Object {
+    fn new(entity: Entity, created: bool) -> Self {
+        Self {
+            entity,
+            created,
+            on: On::Level,
+            last: None,
+        }
+    }
 }
 
 /// An object the server introduced that is not all here yet.
@@ -63,6 +87,10 @@ pub(super) struct Client {
     copies: Copies,
     /// Since this side joined.
     shown: Option<Shown>,
+    /// What objects are relative to.
+    heard: Bearings,
+    /// The frames here go by the server's time.
+    has_time: bool,
     /// The number of the player here.
     player: PlayerId,
     /// The level is here, and the server does not know: when it began there.
@@ -106,6 +134,8 @@ impl Client {
             objects: HashMap::new(),
             copies: Copies::default(),
             shown: None,
+            heard: Bearings::default(),
+            has_time: false,
             player: 0,
             ready: None,
             owned: HashSet::new(),
@@ -191,16 +221,10 @@ impl Client {
         // The level's own, if it only waits for someone to come near it.
         game.mirror_from_streaming(world, &stable_id);
         if let Some(entity) = world.entity_for(&stable_id) {
-            return Some(Object {
-                entity,
-                created: false,
-            });
+            return Some(Object::new(entity, false));
         }
         if let Some(entity) = copies.make(world, &copy_of, &stable_id) {
-            return Some(Object {
-                entity,
-                created: true,
-            });
+            return Some(Object::new(entity, true));
         }
         let entity = match (&game.scripts, class.is_empty()) {
             (Some(driver), false) => {
@@ -224,10 +248,7 @@ impl Client {
                 .map_err(|error| tracing::warn!("Could not mirror an object: {error}"))
                 .ok()?,
         };
-        Some(Object {
-            entity,
-            created: true,
-        })
+        Some(Object::new(entity, true))
     }
 
     /// Apply queued messages, in order, until one needs a level loaded.
@@ -248,13 +269,13 @@ impl Client {
                     self.ready = Some(since);
                     self.since = since;
                     if level.is_some() {
-                        self.change_level(game, level);
+                        self.change_level(game, level, since);
                     }
                 }
                 ServerMessage::Level { tick, level } => {
                     self.ready = Some(tick);
                     self.since = tick;
-                    self.change_level(game, level);
+                    self.change_level(game, level, tick);
                 }
                 ServerMessage::Spawn {
                     net,
@@ -294,12 +315,14 @@ impl Client {
                 ServerMessage::Gone { objects, .. } => {
                     for net in objects {
                         self.remote.end(net);
+                        self.heard.end(net);
                         self.let_go(game, net);
                     }
                 }
                 ServerMessage::Destroyed { stable_id } => {
                     let mut store = store.write_traced();
                     if let Some(entity) = store.world.entity_for(&stable_id) {
+                        self.take_out_of(&mut store.world, entity);
                         Self::remove(game, &mut store.world, entity);
                     }
                     // Also one that was here: its layer may be about to bring it
@@ -328,7 +351,7 @@ impl Client {
                 ServerMessage::Call(call) => self.call(game, call),
                 ServerMessage::Log { since, piece } => self.logs.add(since, piece),
                 ServerMessage::State { since, piece } => self.states.add(since, piece),
-                ServerMessage::Values { .. } => {}
+                ServerMessage::Values { .. } | ServerMessage::RefusedForGood { .. } => {}
             }
         }
     }
@@ -373,7 +396,7 @@ impl Client {
         if let Some(before) = self.piloted.take() {
             store.world.remove::<Piloted>(before);
             if store.world.is_alive(before) {
-                store.world.insert(before, Mirrored::default());
+                store.world.insert(before, Mirrored::along());
             }
         }
         let (Some(object), Some(driver)) = (self.objects.get(&self.pawn), &game.scripts) else {
@@ -580,6 +603,25 @@ impl Client {
         true
     }
 
+    /// `going` is about to go with all that is under it. What the server tells of
+    /// apart from that stays where it is, until that is heard of too: it may have
+    /// been taken out there.
+    fn take_out_of(&mut self, world: &mut World, going: Entity) {
+        for object in self.objects.values_mut() {
+            let above = |object: &Entity| world.parent_of(*object);
+            let mut above = std::iter::successors(above(&object.entity), above);
+            if !above.any(|above| above == going) {
+                continue;
+            }
+            let there = world_transform_of(world, object.entity);
+            let taken = world.reparent(object.entity, None).is_ok();
+            if let Some(there) = there.filter(|_| taken) {
+                write_transforms(world, &[(object.entity, there)]);
+            }
+            object.on = On::Level;
+        }
+    }
+
     fn let_go_in(&mut self, game: &mut TickLoop, world: &mut World, net: u32) {
         self.expected.remove(&net);
         if let Some(shown) = &mut self.shown {
@@ -593,12 +635,16 @@ impl Client {
             driver.unmirror(net);
         }
         if object.created {
+            self.take_out_of(world, object.entity);
             Self::remove(game, world, object.entity);
         }
     }
 
-    /// Every mirrored object is gone; the load of `level` replaces the world.
-    fn change_level(&mut self, game: &mut TickLoop, level: Option<String>) {
+    /// Every mirrored object is gone; the load of `level`, which began in tick
+    /// `since`, replaces the world.
+    fn change_level(&mut self, game: &mut TickLoop, level: Option<String>, since: u32) {
+        self.heard.forget_before(since);
+        self.has_time = false;
         self.expected.clear();
         self.owned.clear();
         self.held.clear();
@@ -630,11 +676,40 @@ impl Client {
 
     /// Make the expected objects whose state and values have arrived.
     fn spawn_arrived(&mut self, game: &mut TickLoop) {
-        let (remote, copies) = (&self.remote, &mut self.copies);
+        let (remote, copies, heard) = (&self.remote, &mut self.copies, &self.heard);
+        // One that waits for a part of the level to come near is here with it.
+        let bases = self.expected.keys().filter_map(|net| {
+            let (_, on, _) = remote.state(*net)?;
+            heard.name(On::of(*on)?.number()?)
+        });
+        let bases: HashSet<&str> = bases.collect();
+        let bases: HashSet<&str> = {
+            let store = game.scene_store.read_traced();
+            let mut bases = bases;
+            bases.retain(|id| store.world.entity_for(id).is_none());
+            bases
+        };
+        if !bases.is_empty() {
+            let store = game.scene_store.clone();
+            let mut store = store.write_traced();
+            for id in bases {
+                game.mirror_from_streaming(&mut store.world, id);
+            }
+        }
+        let is_here = {
+            let store = game.scene_store.read_traced();
+            let waits = self.expected.keys().filter(|net| {
+                let base = remote.state(**net).map(|(_, on, _)| *on);
+                base.is_some_and(|on| heard.base(&store.world, on, None).is_none())
+            });
+            let waits: HashSet<u32> = waits.copied().collect();
+            move |net: &u32| !waits.contains(net)
+        };
         let mut arrived: Vec<_> = self
             .expected
             .extract_if(|net, object| {
                 remote.state(*net).is_some()
+                    && is_here(net)
                     && remote.values(*net).count() >= usize::from(object.values)
                     && (object.copy_of.is_empty() || copies.ready(game, &object.copy_of))
             })
@@ -651,15 +726,24 @@ impl Client {
             if !self.replace(game, &mut store.world, net, &object.stable_id) {
                 continue;
             }
-            let Some((_, lanes)) = self.remote.state(net) else {
+            let Some((_, on, lanes)) = self.remote.state(net) else {
                 continue;
+            };
+            // It begins where it is in the world.
+            let Some(base) = self.heard.base(&store.world, *on, None) else {
+                continue;
+            };
+            let lanes = if *on == LEVEL_FRAME {
+                *lanes
+            } else {
+                lanes_of(&from_matrix(base * to_matrix(&transform_of(lanes))))
             };
             let (role, schema) = (object.role.clone(), object.schema);
             let world = &mut store.world;
-            let Some(object) = Self::spawn(game, world, &self.copies, object, lanes) else {
+            let Some(object) = Self::spawn(game, world, &self.copies, object, &lanes) else {
                 continue;
             };
-            world.insert(object.entity, Mirrored::default());
+            world.insert(object.entity, Mirrored::along());
             self.objects.insert(net, object);
             if let Some(driver) = &game.scripts {
                 let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
@@ -714,56 +798,181 @@ impl Client {
         }
     }
 
-    /// The server's state wins: write it wherever the local world differs.
-    fn enforce(&mut self, world: &mut World, now: u64) {
+    /// Take in what the server said of what objects are relative to, and have
+    /// the frames go as they do there.
+    fn hear_frames(&mut self, game: &mut TickLoop, now: u64) {
+        let news = self.remote.take_news();
         let Some(rules) = self.remote.rules() else {
             return;
         };
-        let schema = &rules.schema;
         let shown = self
             .shown
-            .get_or_insert_with(|| Shown::new(schema.clone(), rules.send_hz));
-        for net in self.objects.keys() {
-            if let Some((tick, lanes)) = self.remote.state(*net) {
-                shown.hear(*net, *tick, lanes);
+            .get_or_insert_with(|| Shown::new(rules.schema.clone(), rules.send_hz));
+        for (tick, time) in self.heard.hear(news) {
+            shown.hear_time(tick, time);
+        }
+        {
+            let store = game.scene_store.read_traced();
+            let (world, heard) = (&store.world, &self.heard);
+            let seen_from = |from, to, at, lanes: &Lanes| {
+                let there = to_matrix(&transform_of(lanes));
+                let there = heard.base(world, from, at)? * there;
+                Some(lanes_of(&seen_from(&heard.base(world, to, at)?, &there)))
+            };
+            for net in self.objects.keys() {
+                // Until what it is on is here, it stays where it is.
+                let state = self.remote.state(*net);
+                let state = state.filter(|(_, on, _)| heard.base(world, *on, None).is_some());
+                if let Some(state) = state {
+                    shown.hear(*net, state, &seen_from);
+                }
             }
         }
         shown.advance(now);
+        let time = shown.time();
+        let before = frame_time(&game.scene_store.read_traced().world);
+        if let Some(time) = time {
+            let is_far = time.seconds_since(before).abs() > FAR_S;
+            if is_far || !std::mem::replace(&mut self.has_time, true) {
+                game.start_frame_time(time, None);
+            } else {
+                game.set_frame_time(time);
+            }
+        }
+        if self.heard.has_frames() {
+            let store = game.scene_store.clone();
+            let mut store = store.write_traced();
+            self.heard
+                .lead(&mut store.world, time.unwrap_or(before), |tick| {
+                    shown.time_of(tick)
+                });
+        }
+    }
+
+    /// The frames went on, and what the server moves on them goes along, before
+    /// anything of this tick runs.
+    pub fn go_along(&mut self, game: &TickLoop) {
+        if self.shown.as_ref().is_some_and(|it| it.time().is_some()) {
+            self.put(&mut game.scene_store.write_traced().world, None);
+        }
+    }
+
+    /// The server's state wins: write it wherever the local world differs.
+    fn enforce(&mut self, world: &mut World, now: u64) {
         let seconds = now.saturating_sub(self.enforced) as f32 / 1e6;
         self.enforced = now;
-        for (net, object) in &self.objects {
-            // Where the player's own character is, its steps say, and where
-            // something is that a plugin moves for them, that does.
-            let walks = world.get::<Piloted>(object.entity);
-            let goes = world.get::<Helm>(object.entity);
-            if walks.is_some_and(Piloted::walks) || goes.is_some_and(Helm::is_ahead) {
-                continue;
-            }
-            let Some(lanes) = shown.place(*net) else {
+        self.put(world, Some(seconds));
+    }
+
+    /// Put the objects where they are shown. `after`: the time since this was
+    /// last done at the end of a tick, where the frames are as they were in the
+    /// middle of it; `None`: they just went on.
+    fn put(&mut self, world: &mut World, after: Option<f32>) {
+        let (Some(rules), Some(shown)) = (self.remote.rules(), &self.shown) else {
+            return;
+        };
+        let schema = &rules.schema;
+        let place = |net: u32| match after {
+            Some(_) => shown.place_before(net),
+            None => shown.place(net),
+        };
+        // What others are on comes first.
+        let mut order: Vec<(On, FrameKey, u32, Lanes)> = Vec::with_capacity(self.objects.len());
+        for net in self.objects.keys() {
+            let Some((key, lanes)) = place(*net) else {
                 continue;
             };
+            if let Some(on) = On::of(key) {
+                order.push((on, key, *net, lanes));
+            }
+        }
+        order.sort_unstable_by_key(|(on, _, net, _)| (on.depth(), *net));
+        let mut still = HashMap::new();
+        for (on, key, net, lanes) in order {
+            let Some(object) = self.objects.get_mut(&net) else {
+                continue;
+            };
+            let entity = object.entity;
+            self.heard.relate(world, entity, &mut object.on, on);
+            // Where the player's own character is, its steps say, and where
+            // something is that a plugin moves for them, that does.
+            let walks = world.get::<Piloted>(entity);
+            let goes = world.get::<Helm>(entity);
+            if walks.is_some_and(Piloted::walks) || goes.is_some_and(Helm::is_ahead) {
+                object.last = None;
+                continue;
+            }
+            let is_frame = world.get::<RigidFrame>(entity).is_some();
+            if is_frame
+                && world
+                    .stable_id_of(entity)
+                    .is_some_and(|id| self.heard.is_led(id))
+            {
+                continue;
+            }
             let Some(local) = world
-                .get::<Transform>(object.entity)
+                .get::<Transform>(entity)
                 .map(|t| pulsar_scenedb::SharedCell::load(t))
             else {
                 continue;
             };
-            let local = lanes_of(&local);
-            let differs = |i| schema.quantise(i, local[i]) != schema.quantise(i, lanes[i]);
-            let mut by = [0.0; 3];
+            let parent = world.get::<Parent>(entity).map(|parent| parent.0);
+            let base = match on {
+                On::Level | On::Under(_) => None,
+                On::Aboard(_) | On::Ground(_) => {
+                    let Some(base) = self.heard.base(world, key, None) else {
+                        continue;
+                    };
+                    Some(base)
+                }
+            };
+            // Where it is in the world, or under its parent if it is under that
+            // on the server.
+            let there = match base {
+                Some(base) => from_matrix(base * to_matrix(&transform_of(&lanes))),
+                None => transform_of(&lanes),
+            };
+            let is_as_there = matches!(on, On::Under(_)) || {
+                parent.is_none_or(|parent| {
+                    *still.entry(parent).or_insert_with(|| {
+                        world_matrix_of(world, parent).is_none_or(|it| it == DMat4::IDENTITY)
+                    })
+                })
+            };
+            let there = if is_as_there {
+                there
+            } else {
+                local_for_entity(world, entity, there)
+            };
+            let (from, to) = (lanes_of(&local), lanes_of(&there));
+            let differs = |i| schema.quantise(i, from[i]) != schema.quantise(i, to[i]);
             if (0..9).any(differs) {
-                if let Some(mut transform) = world.get_mut::<Transform>(object.entity) {
-                    *transform.get_mut() = transform_of(&lanes);
+                if let Some(mut transform) = world.get_mut::<Transform>(entity) {
+                    *transform.get_mut() = there;
                 }
-                by = std::array::from_fn(|axis| (lanes[axis] - local[axis]) as f32);
             }
-            let before = world.get::<Mirrored>(object.entity).copied();
-            if let Some(before) = before {
-                let mut mirrored = before;
-                mirrored.moved(by, seconds);
-                if mirrored != before {
-                    world.insert(object.entity, mirrored);
-                }
+            let Some(seconds) = after else {
+                continue;
+            };
+            // On a planet it goes as fast as it walks there. What carries it in
+            // a ship is known apart from that ([`Mirrored::carried`]).
+            let (at, axes) = match (on, base) {
+                (On::Ground(_), Some(base)) => (lanes, DMat3::from_mat4(base)),
+                _ => (to, DMat3::IDENTITY),
+            };
+            let at = DVec3::new(at[0], at[1], at[2]);
+            let last = object.last.replace((key, at));
+            let Some(before) = world.get::<Mirrored>(entity).copied() else {
+                continue;
+            };
+            let last = last.filter(|(before, _)| *before == key);
+            let Some((_, last)) = last else {
+                continue;
+            };
+            let mut mirrored = before;
+            mirrored.moved((axes * (at - last)).as_vec3().to_array(), seconds);
+            if mirrored != before {
+                world.insert(entity, mirrored);
             }
         }
     }
@@ -772,9 +981,24 @@ impl Client {
         let store = game.scene_store.read_traced();
         let camera =
             crate::camera_selection::select_world_camera(&store, game.view_targets().local_view());
-        if let Some(camera) = camera {
-            self.remote.look_from(camera.position.to_array());
-        }
+        let Some(camera) = camera else {
+            return;
+        };
+        let at = camera.position;
+        let world = &store.world;
+        let ground = self.heard.has_frames().then(|| {
+            let rides = camera
+                .identity
+                .and_then(|it| frame_around(world, it.object));
+            let pulls = || Some(Bases::of(world).pulls_at(at, None)?.object());
+            let ground = rides.or_else(pulls)?;
+            let number = self.heard.number_of(world.stable_id_of(ground)?)?;
+            let there = world_matrix_of(world, ground)?;
+            let seen = seen_from(&there, &DMat4::from_translation(at));
+            Some((On::Ground(number).key(), seen.position))
+        });
+        let (frame, view) = ground.flatten().unwrap_or((LEVEL_FRAME, at.to_array()));
+        self.remote.look_from(frame, view);
     }
 
     pub fn tick(&mut self, game: &mut TickLoop, now: u64, loading: bool) {
@@ -789,6 +1013,7 @@ impl Client {
                 }
                 self.write_fresh(game);
                 self.spawn_arrived(game);
+                self.hear_frames(game, now);
                 let mut store = game.scene_store.write_traced();
                 self.logs.take_in(&mut store.world, self.since);
                 self.states.take_in(&mut store.world, self.since);
@@ -824,6 +1049,15 @@ impl Client {
         now: u64,
     ) {
         self.remote.ask(turn, asks.iter().copied(), now);
+    }
+
+    /// The tick of the newest state of the object `id`.
+    #[cfg(test)]
+    pub fn heard_in(&self, world: &World, id: &str) -> Option<u32> {
+        let entity = world.entity_for(id)?;
+        let mut objects = self.objects.iter();
+        let (net, _) = objects.find(|(_, object)| object.entity == entity)?;
+        Some(self.remote.state(*net)?.0)
     }
 
     #[cfg(test)]

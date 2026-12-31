@@ -36,6 +36,18 @@ pub(super) enum GpuError {
     },
 }
 
+/// Whether the player wants the graphics API that `advice` warns of anyway,
+/// which the project's settings ask for.
+fn insists(advice: &engine_state::known_issues::Advice) -> bool {
+    let (avoid, instead) = (advice.avoid.label(), advice.instead.label());
+    let question = format!(
+        "{}\n\n{}\n\nThis game is set to use {avoid}. Use {instead} instead? Choose Yes unless \
+         you accept this risk.",
+        advice.issue.title, advice.issue.description
+    );
+    crate::crash_report::ask_player(&question) == Some(false)
+}
+
 impl GpuContext {
     pub(super) fn new(display: winit::event_loop::OwnedDisplayHandle) -> Self {
         let policy = engine_state::settings::DevicePolicy::project();
@@ -50,7 +62,7 @@ impl GpuContext {
         Self {
             instance: wgpu::Instance::new(
                 wgpu::InstanceDescriptor {
-                    backends: policy.choose_backends().backends,
+                    backends: policy.choose_backends(insists).backends,
                     flags: wgpu::InstanceFlags::empty(),
                     ..wgpu::InstanceDescriptor::new_without_display_handle()
                 }

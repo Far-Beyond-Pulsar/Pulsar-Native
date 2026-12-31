@@ -32,12 +32,19 @@ mod bot;
 mod browsers;
 mod capture;
 mod client;
+mod complaints;
 mod copies;
 mod delivery;
+pub(crate) mod door;
+mod ended;
 mod feed;
 mod fields;
+mod frames;
+#[cfg(test)]
+mod frames_tests;
 mod gateway;
 mod grid;
+mod heard;
 mod identity;
 mod logs;
 #[cfg(test)]
@@ -45,6 +52,7 @@ mod logs_tests;
 #[cfg(test)]
 mod match_tests;
 mod merge;
+mod on;
 mod online;
 #[cfg(test)]
 mod online_tests;
@@ -53,6 +61,7 @@ mod orders;
 mod player_tests;
 mod post;
 mod protocol;
+mod refused;
 mod remote;
 mod server;
 mod session;
@@ -72,6 +81,8 @@ pub use gateway::{Gateway, GatewayStatus, OpenGatewayError};
 pub(crate) use identity::HeldKey;
 pub(crate) use online::{found, FoundGames, Searching};
 pub use post::ServeZoneError;
+pub use refused::RefusedPlayers;
+pub(crate) use refused::FILE as REFUSED_FILE;
 pub use session::{standing, SessionState, Standing};
 pub use slots::InStep;
 
@@ -446,6 +457,46 @@ impl TickLoop {
         Ok(bound)
     }
 
+    /// Keep the players that this server does not let in in `file`, instead of
+    /// beside the saves. Call it before the session begins.
+    pub fn set_refused_players(&mut self, file: impl Into<std::path::PathBuf>) {
+        self.refused = Some(file.into());
+    }
+
+    fn refused_players(&self) -> Result<RefusedPlayers, String> {
+        match self.refused.clone().or_else(|| self.refused_players_file()) {
+            Some(file) => RefusedPlayers::open(file),
+            // No content yet, so no place.
+            None => Ok(RefusedPlayers::default()),
+        }
+    }
+
+    /// Do as whoever runs this server says of its players.
+    pub(crate) fn obey_host(&mut self, command: door::Command) -> Result<String, String> {
+        match self.net.as_deref().map(|net| &net.side) {
+            Some(Side::Server { server, .. }) if !server.zone => {
+                door::Door::obey(&**server, command)
+            }
+            Some(Side::Server { .. }) => Err("Players join this world at its gateways".into()),
+            _ => Err("This game has no players of other machines: it is not the server".into()),
+        }
+    }
+
+    /// The player `player` leaves this server's game, and with `for_good` is not
+    /// let in again: what scripts ask for. In a world in zones their gateway
+    /// does it.
+    pub fn remove_player(
+        &mut self,
+        player: pulsar_class::replication::PlayerId,
+        reason: &str,
+        for_good: bool,
+    ) -> Result<(), String> {
+        match self.net.as_deref_mut().map(|net| &mut net.side) {
+            Some(Side::Server { server, .. }) => server.remove(player, reason, for_good),
+            _ => Err("Only the server of a multiplayer game removes a player".into()),
+        }
+    }
+
     fn open_server(
         &mut self,
         address: SocketAddr,
@@ -461,7 +512,8 @@ impl TickLoop {
         let host = pulsar_net::game::Host::new(way, password, settings.timeout_us)
             .map_err(|e| e.to_string())?;
         let started = Instant::now();
-        let mut server = server::Server::new(host, settings, started)
+        let refused = Arc::new(self.refused_players()?);
+        let mut server = server::Server::new(host, settings, started, refused)
             .map_err(|e| format!("Cannot start the network thread: {e}"))?;
         server.someone_plays = !dedicated;
         if let Some(driver) = &self.scripts {
@@ -661,6 +713,17 @@ impl TickLoop {
         }
         self.net = self.follow_session(net, now, loading);
         self.note_session();
+    }
+
+    /// The frames went on: what a server moves on them goes along.
+    pub(crate) fn mirrored_go_along(&mut self) {
+        let Some(mut net) = self.net.take() else {
+            return;
+        };
+        if let Side::Client(client) = &mut net.side {
+            client.go_along(self);
+        }
+        self.net = Some(net);
     }
 
     /// Tell the other side this one is leaving.
