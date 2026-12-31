@@ -419,6 +419,8 @@ pub struct LevelHydration {
     /// Objects added to a level that is in the world already (a streaming
     /// cell): the rules a whole level is repaired by do not run.
     part: bool,
+    /// See [`Self::taking_ids`].
+    takes_ids: bool,
     ahead: engine_fs::read_ahead::ReadAhead,
 }
 
@@ -459,8 +461,18 @@ impl LevelHydration {
             roots: Vec::new(),
             extras,
             part: false,
+            takes_ids: false,
             ahead: Default::default(),
         })
+    }
+
+    /// Its objects have the ids of the file also where an object in the world
+    /// has one of them already, which gets another. For a game: what stays from
+    /// level to level counts its ids from the start of the program, and so may
+    /// have one that an earlier run gave to an object of the save.
+    pub fn taking_ids(mut self) -> Self {
+        self.takes_ids = true;
+        self
     }
 
     /// How far along it is, 0 to 1 (by units of work, not time).
@@ -511,6 +523,12 @@ impl LevelHydration {
                         self.advance(HydrationStage::Objects);
                         continue;
                     };
+                    if self.takes_ids {
+                        if let Some(holder) = world.entity_for(&obj.id) {
+                            tracing::debug!(id = %obj.id, "An object that stays gets another id");
+                            pulsar_scene_model::give_new_id(world, holder);
+                        }
+                    }
                     validate_object(world, &mut self.seen, obj)?;
                     self.frames.add(world, &obj.id, &obj.name, &obj.props)?;
                     self.cursor += 1;

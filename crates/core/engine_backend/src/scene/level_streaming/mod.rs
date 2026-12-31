@@ -32,6 +32,7 @@ pub mod missed;
 mod plan;
 mod run;
 pub mod sources;
+pub mod squares;
 mod store;
 mod unload;
 mod written;
