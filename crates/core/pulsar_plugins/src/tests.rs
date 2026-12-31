@@ -202,6 +202,40 @@ fn the_project_list_is_its_plugins_table() {
     assert!(ProjectPlugins::parse("plugins = 3").is_err());
 }
 
+/// A typing error on one line loses neither what the other lines say nor that
+/// the line itself may have turned a plugin off.
+#[test]
+fn a_list_with_an_error_turns_no_plugin_on_that_it_may_turn_off() {
+    let installed: Vec<_> = ["p.on", "p.off", "p.typo", "p.noted", "p.silent"]
+        .iter()
+        .map(|id| plugin(id, &[], true))
+        .collect();
+    let enabled = |text: &str| {
+        let error = ProjectPlugins::parse(text).unwrap_err();
+        let project = ProjectPlugins::of_unreadable(error.clone());
+        (resolve(&installed, &project).enabled, error)
+    };
+    let text =
+        "[plugins]\n\"p.on\" = true\n\"p.off\" = false # slow\n\"p.typo\" = fasle\n# \"p.noted\"\n";
+    let (on, error) = enabled(text);
+    assert_eq!(error.line, Some(4));
+    assert!(on.iter().eq(["p.noted", "p.on", "p.silent"]), "{on:?}");
+    // One that is no typing error but no list either.
+    let (on, error) = enabled("[plugins]\n\"p.off\" = false\n\"p.typo\" = 0\n");
+    assert_eq!(error.line, Some(3));
+    assert!(!on.contains("p.off") && !on.contains("p.typo"), "{on:?}");
+    // The error can be anywhere in the file.
+    let (on, error) = enabled("[plugins\n\"p.off\" = false\n[project]\nname = \"x\"\n");
+    assert_eq!(error.line, Some(1));
+    assert!(!on.contains("p.off") && on.contains("p.silent"), "{on:?}");
+
+    // Nothing is known of a file that cannot be opened.
+    let unopened = UnreadableList::no_text("denied").in_file("a/Pulsar.toml");
+    assert!(unopened.to_string().ends_with("Pulsar.toml: denied"));
+    let project = ProjectPlugins::of_unreadable(unopened);
+    assert!(resolve(&installed, &project).enabled.is_empty());
+}
+
 #[test]
 fn defaults_apply_where_the_list_is_silent() {
     let installed = [plugin("p.a", &[], true), plugin("p.b", &[], false)];
@@ -259,6 +293,20 @@ fn requirements_come_along_unless_the_list_turns_them_off() {
             by_project: false,
         },
         "a provider dropped for its own requirement is named as disabled"
+    );
+    // The direct link alone does not say what to change; the chain does.
+    assert_eq!(
+        resolution.explain(&resolution.problems[1]),
+        "plugin p.other needs contract p.top.rows, provided by p.top, which needs contract \
+         p.base.rows, provided by p.base, which the project disables; p.other is disabled"
+    );
+    assert_eq!(
+        resolution.cause(&resolution.problems[1]),
+        &resolution.problems[0]
+    );
+    assert_eq!(
+        resolution.explain(&resolution.problems[0]),
+        resolution.problems[0].to_string()
     );
 }
 
@@ -528,4 +576,25 @@ fn a_layout_fingerprint_changes_with_the_type_and_its_version() {
         library::fingerprint::<Probe>(),
         library::fingerprint::<Bumped>()
     );
+}
+
+#[test]
+fn two_registrations_with_one_id_are_found() {
+    let summary = |origin: &'static str, category: &'static str, id: &str| Summary {
+        category,
+        id: id.to_string(),
+        label: id.to_string(),
+        origin,
+        children: Vec::new(),
+    };
+    let all = [
+        summary("a", "classes", "Door"),
+        summary("a", "classes", "Door"),
+        // The same id in another category or plugin is another thing.
+        summary("a", "panels", "Door"),
+        summary("b", "classes", "Door"),
+    ];
+    let found = duplicates(&all);
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].origin, found[0].category), ("a", "classes"));
 }

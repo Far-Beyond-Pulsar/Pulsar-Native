@@ -8,7 +8,7 @@ use crate::net::Certificate;
 
 /// Command-line options of a dedicated server. What is not given is the
 /// project's (`project.multiplayer`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct ServerOptions {
     /// The UDP port to listen on.
     pub port: Option<u16>,
@@ -19,6 +19,8 @@ pub struct ServerOptions {
     pub tick_rate: Option<u32>,
     /// The file that holds what players must know to join.
     pub password_file: Option<PathBuf>,
+    /// The players who are not let in, instead of the file beside the saves.
+    pub refused_players: Option<PathBuf>,
     /// The session service that players find this server with, instead of the
     /// project's.
     pub session_service: Option<String>,
@@ -53,10 +55,68 @@ pub struct ServerOptions {
     pub content: Option<PathBuf>,
     /// Also write the log to this file.
     pub log: Option<PathBuf>,
-    /// A line `stop` on the standard input stops it.
+    /// A line `stop` on the standard input stops it, and others are about its
+    /// players.
     pub stdin: bool,
     /// Stop after this many ticks and print a report.
     pub ticks: Option<u64>,
+}
+
+/// Never with what `world` holds: a database's address may have its password.
+impl std::fmt::Debug for ServerOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Every field is named, so that a new one cannot be forgotten.
+        let Self {
+            port,
+            level,
+            max_players,
+            tick_rate,
+            password_file,
+            refused_players,
+            session_service,
+            browsers,
+            certificate,
+            certificate_key,
+            world,
+            zones,
+            zone,
+            gateway,
+            host,
+            director,
+            metrics,
+            zone_listen,
+            zone_secret_file,
+            content,
+            log,
+            stdin,
+            ticks,
+        } = self;
+        f.debug_struct("ServerOptions")
+            .field("port", port)
+            .field("level", level)
+            .field("max_players", max_players)
+            .field("tick_rate", tick_rate)
+            .field("password_file", password_file)
+            .field("refused_players", refused_players)
+            .field("session_service", session_service)
+            .field("browsers", browsers)
+            .field("certificate", certificate)
+            .field("certificate_key", certificate_key)
+            .field("world", &world.as_ref().map(|_| "<hidden>"))
+            .field("zones", zones)
+            .field("zone", zone)
+            .field("gateway", gateway)
+            .field("host", host)
+            .field("director", director)
+            .field("metrics", metrics)
+            .field("zone_listen", zone_listen)
+            .field("zone_secret_file", zone_secret_file)
+            .field("content", content)
+            .field("log", log)
+            .field("stdin", stdin)
+            .field("ticks", ticks)
+            .finish()
+    }
 }
 
 /// Where a server without `--password-file` takes its password.
@@ -68,7 +128,7 @@ const WORLD_VARIABLE: &str = "PULSAR_WORLD";
 
 pub const USAGE: &str = "usage: <game>-server [--port N] [--level LEVEL] [--max-players N]\n\
     \n                     [--tick-rate HZ] [--password-file FILE] [--world WHERE]\
-    \n                     [--session-service NAME]\
+    \n                     [--session-service NAME] [--refused-players FILE]\
     \n                     [--browsers | --certificate FILE --certificate-key FILE]\
     \n                     [--content DIR] [--log FILE] [--stdin] [--ticks N]\
     \n                     [--zones FILE (--zone NAME | --gateway N\
@@ -81,6 +141,9 @@ pub const USAGE: &str = "usage: <game>-server [--port N] [--level LEVEL] [--max-
     \n  --tick-rate HZ        how often the world is simulated (1 to 240)\
     \n  --password-file FILE  who may join: players must give the text in FILE\
     \n                        (also PULSAR_NET_PASSWORD)\
+    \n  --refused-players FILE  the players who are not let in, instead of\
+    \n                        refused_players.json beside the game's saves; servers\
+    \n                        may share it\
     \n  --session-service NAME  the service that players find this server with, instead\
     \n                        of the project's (`none`: by address only); the log has\
     \n                        what they join with\
@@ -100,7 +163,10 @@ pub const USAGE: &str = "usage: <game>-server [--port N] [--level LEVEL] [--max-
     \n  --content DIR         read content from DIR instead of <exe dir>/Content or the project\
     \n  --log FILE            also write the log to FILE, up to the project's limit\
     \n  --stdin               stop as on Ctrl+C when the line `stop` comes in on\
-    \n                        the standard input, for a program that started it\
+    \n                        the standard input, for a program that started it.\
+    \n                        Also about players: `players`, `remove NUMBER\
+    \n                        [REASON]`, `refuse NUMBER|IDENTITY [REASON]`,\
+    \n                        `allow IDENTITY` and `refused`; the log answers\
     \n  --ticks N             run N ticks, print a report, then exit\n\
     \n  One world on several servers, each with a part of the ground:\
     \n  --zones FILE          the zones, their servers and their ground; the same\
@@ -164,6 +230,7 @@ impl ServerOptions {
                     options.tick_rate = Some(rate);
                 }
                 "--password-file" => options.password_file = Some(value()?.into()),
+                "--refused-players" => options.refused_players = Some(value()?.into()),
                 "--session-service" => options.session_service = Some(value()?),
                 "--browsers" => options.browsers = true,
                 "--certificate" => options.certificate = Some(value()?.into()),
@@ -325,5 +392,29 @@ mod tests {
         assert!(options.password().is_err(), "empty");
         std::fs::write(&path, "open sesame\n").unwrap();
         assert_eq!(options.password().unwrap().as_deref(), Some("open sesame"));
+    }
+
+    #[test]
+    fn a_tick_rate_on_the_command_line_wins_over_the_projects() {
+        let options = ServerOptions::from_args(["--tick-rate", "20"]).unwrap();
+        assert_eq!(options.step(), std::time::Duration::from_millis(50));
+        let project = ServerOptions::from_args(Vec::<String>::new()).unwrap();
+        let rate = f64::from(crate::net::setting(keys::TICK_RATE_HZ) as u32);
+        assert_eq!(
+            project.step(),
+            std::time::Duration::from_secs_f64(1.0 / rate)
+        );
+    }
+
+    #[test]
+    fn printing_the_options_does_not_show_a_database_password() {
+        let options = ServerOptions {
+            world: Some("postgres://server:hunter2@db/game".into()),
+            port: Some(7777),
+            ..ServerOptions::default()
+        };
+        let printed = format!("{options:?}");
+        assert!(!printed.contains("hunter2"), "{printed}");
+        assert!(printed.contains("7777"), "{printed}");
     }
 }

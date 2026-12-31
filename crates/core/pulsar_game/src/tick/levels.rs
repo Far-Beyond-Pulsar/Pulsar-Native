@@ -338,6 +338,9 @@ fn open_file_index() {
 struct Shape {
     /// Only what this zone has.
     zone: Option<(Arc<ZoneMap>, Zone)>,
+    /// Others follow what scripts do, or it is kept as it is played: no script
+    /// leaves the world.
+    classes_stay: bool,
 }
 
 /// The slow, file-reading half of a switch. Runs on a worker. `left`: how the
@@ -380,8 +383,12 @@ fn prepare(
         .find(|(name, _)| same_level(name, &level))
         .map(|(_, file)| file.clone());
     if let (None, None, None) = (&source, &saved, &shape.zone) {
-        if let Some((mut prepared, cells)) = open_cooked(content, &level) {
+        // The objects of classes in its cells would come and go.
+        let is_usable = |cells: &StreamedCells| !(shape.classes_stay && cells.has_classes());
+        let cooked = open_cooked(content, &level).filter(|(_, cells)| is_usable(cells));
+        if let Some((mut prepared, cells)) = cooked {
             prepared.read_classes();
+            prepared.validate().map_err(|e| e.to_string())?;
             let settings = serde_json::json!({ "world_settings": prepared.world_settings() });
             let settings = settings.to_string();
             return Ok(Prepared {
@@ -401,6 +408,9 @@ fn prepare(
     // Here, not as the tick builds the instances. Before the sublevels take
     // a copy of the registry.
     prepared.read_classes();
+    if shape.classes_stay {
+        prepared.keep_classes_loaded();
+    }
     let layers = prepared.layers();
     let zone = shape.zone.as_ref();
     if saved.is_some() || zone.is_some() {
@@ -421,20 +431,22 @@ fn prepare(
     let json = level_files::read_text(&path).map_err(|e| format!("{e:#}"))?;
     let roles = pulsar_traits::WorldRoles::for_level(&json, &root);
     let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&json));
-    // What the save knows about is there from the start and stays. So does what
-    // only this zone has: no other server could say where it is. Its folders
-    // stay too, in every zone, for it to come to. The scenery of a level is on
+    // What the save knows about is there from the start, and leaves later like
+    // anything play changed. What only this zone has stays: no other server
+    // could say where it is. Its folders stay too, in every zone, for it to
+    // come to. The scenery of a level is on
     // every server, and each has what is around its players.
     //
     // Limit: what is in a layer leaves with it, also under an object that one
     // zone has and that is no folder. What is out when that object goes to
     // another zone does not go with it and is lost there.
-    let mut kept = saved
+    let known = saved
         .as_ref()
         .map_or_else(HashSet::new, |saved| saved.save.strings());
-    kept.extend(part.shared_out.iter().chain(part.folders.ids()).cloned());
+    let kept = part.shared_out.iter().chain(part.folders.ids());
+    let kept = kept.cloned().collect();
     let cells = prepared
-        .split_for_streaming(&kept)
+        .split_for_save(&kept, &known)
         .map(|cells| keep_cells_on_disk(cells.without(&gone), content));
     if !gone.is_empty() {
         // Those that are in no cell never come back.

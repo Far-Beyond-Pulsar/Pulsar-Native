@@ -13,7 +13,10 @@ use std::time::Duration;
 use character_plugin::CharacterComponent;
 use engine_backend::scene::{SceneWorldExt, Transform};
 use glam::DVec3;
-use installed_plugins as _;
+use helio_pass_water_sim::{Extent, RoundWater};
+use helio_voxel_world::frame::PlanetFrame;
+use installed_plugins::voxel_plugin::voxel_component::runtime as terrain;
+use installed_plugins::water_plugin::water_component::waters;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
@@ -143,4 +146,48 @@ fn the_raft_sails_and_the_far_side_is_swum() {
         "{}",
         day.height
     );
+}
+
+/// Whether the planet's sea is drawn: a sea, not the lake without a size that
+/// stands in for one.
+fn sea_is_drawn(world: &World) -> bool {
+    let rounds = waters::publish_rounds(world, &mut Vec::new()).expect("the sea is round");
+    let rounds = rounds.downcast::<Vec<RoundWater>>().expect("round waters");
+    let [sea] = rounds.as_slice() else {
+        panic!("one sea: {rounds:?}");
+    };
+    matches!(sea.extent, Extent::Sea)
+}
+
+#[test]
+fn the_sea_shows_once_a_renderer_has_the_ground() {
+    let _session = session();
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/examples/voxel_sea");
+    let project = tempfile::tempdir().unwrap();
+    copy(&example, project.path());
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+    pulsar_settings::register_all_settings(engine_state::settings::global_config());
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
+    game.set_blocking_level_loads(true);
+    game.request_level("scene/default.level");
+    game.tick_once();
+
+    let mut store = game.scene_store.write();
+    let world = &mut store.world;
+    assert!(!sea_is_drawn(world), "its ground is not built");
+    assert!(terrain::wait_for_voxel_worlds(
+        world,
+        Duration::from_secs(120)
+    ));
+    assert!(!sea_is_drawn(world), "no renderer has its ground");
+
+    let frame = terrain::publish_payload(world, &mut Vec::new()).expect("the planet");
+    let frame = frame
+        .downcast::<PlanetFrame>()
+        .expect("the terrain's frame");
+    for volume in &frame.volumes {
+        let answers = volume.requests.answers.as_ref().expect("an inbox");
+        answers.set_drawn();
+    }
+    assert!(sea_is_drawn(world), "its ground is on the screen");
 }

@@ -247,7 +247,8 @@ fn main() {
 
     // create and run GPUI application
     compositor::configure();
-    let (gpui_app, renderer_backends) = startup::build_gpui_application(&engine_context);
+    let (gpui_app, renderer_backends) =
+        startup::build_gpui_application(&engine_context, skip_notice);
     let hardware_profile = startup::gather_hardware_profile(renderer_backends);
 
     gpui_app.run(move |cx: &mut gpui::App| {
@@ -394,6 +395,20 @@ fn install_flamegraph_scope_hook() {
 /// Declare the startup tasks and their dependencies, then run them in order.
 /// A failed task ends the process.
 fn run_init_graph(init_ctx: &mut InitContext) {
+    let graph = engine_init_graph();
+
+    // Execute the initialization graph
+    {
+        profiling_v1::scope!("pulsar: init graph execute");
+        if let Err(e) = graph.execute(init_ctx) {
+            tracing::error!("Engine initialization failed: {}", e);
+            std::process::exit(1);
+        }
+    }
+}
+
+/// The startup steps and what each needs done first.
+fn engine_init_graph() -> InitGraph {
     let mut graph = InitGraph::new();
 
     // Logging (no dependencies)
@@ -423,12 +438,12 @@ fn run_init_graph(init_ctx: &mut InitContext) {
         steps::backend::run
     );
 
-    // Engine Context (no dependencies)
+    // Engine Context (depends on logging: it reports what it restores)
     init_task!(
         graph,
         ENGINE_CONTEXT,
         "Engine Context",
-        [],
+        [LOGGING],
         steps::engine_context::run
     );
 
@@ -468,12 +483,36 @@ fn run_init_graph(init_ctx: &mut InitContext) {
         steps::uri_registration::run
     );
 
-    // Execute the initialization graph
-    {
-        profiling_v1::scope!("pulsar: init graph execute");
-        if let Err(e) = graph.execute(init_ctx) {
-            tracing::error!("Engine initialization failed: {}", e);
-            std::process::exit(1);
-        }
+    graph
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::*;
+
+    /// The services start in one order, each after what it reads.
+    #[test]
+    fn the_engine_starts_in_dependency_order() {
+        let order: Vec<&str> = engine_init_graph()
+            .build_order()
+            .expect("no cycle and nothing missing")
+            .iter()
+            .map(|id| id.as_str())
+            .collect();
+        assert_eq!(
+            order,
+            [
+                "logging",
+                "appdata",
+                "engine_context",
+                "dev_detect",
+                "runtime",
+                "backend",
+                "set_global",
+                "discord",
+                "settings",
+                "uri_registration",
+            ]
+        );
     }
 }

@@ -252,6 +252,14 @@
       "control_yaw_deg: f32"
     ]
   },
+  "CameraArmComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "probe_radius: f32",
+      "layers: String"
+    ]
+  },
   "CameraCraneComponent": {
     "version": 1,
     "fields": [
@@ -265,7 +273,7 @@
     ]
   },
   "CameraLensComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "enabled: bool",
       "view_id: u32",
@@ -285,6 +293,7 @@
       "af_u: f32",
       "af_v: f32",
       "af_radius: f32",
+      "focus_target: String",
       "af_speed: f32",
       "tilt_deg: f32",
       "tilt_axis_deg: f32",
@@ -307,7 +316,7 @@
     ]
   },
   "CameraPostProcessComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "enabled: bool",
       "view_id: u32",
@@ -375,6 +384,7 @@
       "settings.highlights_min: f32",
       "settings.shadow_highlight_balance: f32",
       "settings.hue_shift: f32",
+      "settings.color_lut: ColorLutPath",
       "settings.lut_intensity: f32"
     ]
   },
@@ -492,7 +502,7 @@
     ]
   },
   "ClimateComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "enabled: bool",
       "kind: ClimateKind",
@@ -501,6 +511,7 @@
       "gravity_m_s2: f32",
       "one_face: bool",
       "sun_side: [f32;3]",
+      "star: String",
       "sun_latitude_deg: f32",
       "day_and_night_c: f32",
       "air_km: f32",
@@ -576,13 +587,14 @@
     ]
   },
   "DecalComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "enabled: bool",
       "size: [f32;3]",
       "color: [f32;3]",
       "opacity: f32",
       "depth_fade: f32",
+      "max_angle: f32",
       "sort_order: i32",
       "fade_screen_size: f32",
       "albedo_texture: helio_component::asset_paths::TexturePath",
@@ -864,6 +876,12 @@
     "fields": [
       "lod_levels: Vec<LODLevel>",
       "lod_bias: f32"
+    ]
+  },
+  "LevelStreamingComponent": {
+    "version": 1,
+    "fields": [
+      "leaves_when_far: bool"
     ]
   },
   "Light2DComponent": {
@@ -1204,7 +1222,7 @@
     ]
   },
   "PostProcessVolumeComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "enabled: bool",
       "size: [f32;3]",
@@ -1292,6 +1310,7 @@
       "settings.highlights_min: f32",
       "settings.shadow_highlight_balance: f32",
       "settings.hue_shift: f32",
+      "settings.color_lut: ColorLutPath",
       "settings.lut_intensity: f32"
     ]
   },
@@ -1505,6 +1524,15 @@
       "mesh: Option<AssetRef<SkeletalMeshAssetKind>>",
       "receives_decals: bool",
       "virtual_geometry: bool"
+    ]
+  },
+  "SocketAttachmentComponent": {
+    "version": 1,
+    "fields": [
+      "target: String",
+      "socket: String",
+      "offset_position: [f32;3]",
+      "offset_rotation: [f32;3]"
     ]
   },
   "SoundEffectComponent": {
@@ -1784,13 +1812,14 @@
     ]
   },
   "WaterVolumeComponent": {
-    "version": 2,
+    "version": 3,
     "fields": [
       "enabled: bool",
       "size: [f32;3]",
       "surface_height_offset: f32",
       "bounded: bool",
       "surface_file: String",
+      "liquid_density: f32",
       "follows_weather: bool",
       "wave_amplitude: f32",
       "wave_frequency: f32",

@@ -1,6 +1,7 @@
 //! `TaskQueue`: submitting tasks, listing them and tuning the worker pools.
 
 use crate::clock::SystemTime;
+use crate::shared::TaskShared;
 use parking_lot::{Condvar, Mutex};
 use std::future::Future;
 use std::panic::Location;
@@ -10,7 +11,7 @@ use tracing::Level;
 
 use crate::context::TaskContext;
 use crate::log::TaskLog;
-use crate::shared::now_ms;
+use crate::shared::{now_ms, Outcome};
 use crate::state::{QueueInner, QueueState, QueuedWork, Work};
 use crate::track::{self, TaskOutcome, Tracked};
 use crate::types::{
@@ -22,6 +23,10 @@ use crate::workers::{ensure_worker_threads, spawn_watchdog};
 /// The smallest pools: what a machine of four cores or fewer gets.
 pub(crate) const MIN_ON_DEMAND_WORKERS: usize = 3;
 pub(crate) const MIN_DEDICATED_WORKERS: usize = 2;
+/// Submitted tasks that may wait for a worker at once. Far past what editor
+/// work reaches, so only a runaway producer meets it. Saving files does not go
+/// through this list ([`crate::writes`]), so no save is ever refused.
+pub(crate) const MAX_PENDING_TASKS: usize = 4096;
 pub(crate) const MAX_WORKERS_PER_POOL: usize = 16;
 
 /// The pools' sizes at start, from the machine's parallelism: a long task
@@ -134,6 +139,26 @@ impl TaskQueue {
         )
     }
 
+    /// [`Self::submit`] as a child of the task `parent`: cancelling the parent,
+    /// or any task above it, cancels this one too, also when the parent has
+    /// already finished. A child of a cancelled task never runs.
+    #[track_caller]
+    pub fn submit_child(
+        &self,
+        parent: &TaskContext,
+        description: TaskDescription,
+        work: impl FnOnce(TaskContext) -> Result<(), String> + Send + 'static,
+    ) -> TaskId {
+        let origin = Location::caller();
+        self.enqueue_under(
+            Some(&parent.shared),
+            description,
+            TaskModel::Blocking,
+            origin,
+            Box::new(move |ctx| Box::pin(async move { work(ctx) })),
+        )
+    }
+
     /// Submit an async editor task. The future runs on a pool worker, inside
     /// the task's span; it must `.await` to wait and never block in a poll.
     /// It need not be `Send`: it is created and polled on one worker thread.
@@ -159,18 +184,63 @@ impl TaskQueue {
         origin: &Location<'_>,
         work: Work,
     ) -> TaskId {
+        self.enqueue_under(None, description, model, origin, work)
+    }
+
+    fn enqueue_under(
+        &self,
+        parent: Option<&Arc<TaskShared>>,
+        description: TaskDescription,
+        model: TaskModel,
+        origin: &Location<'_>,
+        work: Work,
+    ) -> TaskId {
         let duration = match description.duration {
             TaskDuration::Foreground | TaskDuration::Persistent => TaskDuration::Short,
             other => other,
         };
         let shared = self.inner.create(&description, model, true, origin);
         let id = shared.id;
-        self.inner.state.lock().pending.push(QueuedWork {
-            id,
-            duration,
-            shared,
-            work,
-        });
+        let born_cancelled = {
+            // Under the lock [`Self::cancel`] holds, so a child submitted while
+            // its parent is being cancelled is not missed.
+            let mut state = self.inner.state.lock();
+            let born_cancelled = parent.is_some_and(|parent| {
+                parent.children.lock().push(Arc::clone(&shared));
+                parent.cancelled.load(Ordering::Acquire)
+            });
+            if born_cancelled {
+                shared.cancelled.store(true, Ordering::Release);
+                if let Some(record) = state.records.get_mut(&id) {
+                    record.snapshot.status = TaskStatus::Cancelled;
+                    record.snapshot.finished_at = Some(SystemTime::now());
+                }
+            } else if state.pending.len() >= MAX_PENDING_TASKS {
+                drop(state);
+                // Recorded as failed instead of waiting: the submitter may be the
+                // UI thread, and dropping `work` tells whoever awaits its result.
+                self.inner.finish(
+                    &shared,
+                    Outcome::Failed(format!(
+                        "not run: {MAX_PENDING_TASKS} tasks are already waiting"
+                    )),
+                );
+                return id;
+            } else {
+                state.pending.push(QueuedWork {
+                    id,
+                    duration,
+                    shared: Arc::clone(&shared),
+                    work,
+                });
+            }
+            born_cancelled
+        };
+        if born_cancelled {
+            shared.set_state(TaskActivity::Finished);
+            shared.emit(Level::WARN, "its parent was cancelled; it never ran");
+            self.inner.changed();
+        }
         self.inner.ready.notify_all();
         id
     }
@@ -304,35 +374,56 @@ impl TaskQueue {
     }
 
     /// Cancel a queued job immediately or request cooperative cancellation
-    /// from a running job. Work can check this through `TaskContext`.
+    /// from a running job. Work can check this through `TaskContext`. Tasks
+    /// submitted as its children ([`Self::submit_child`]) are cancelled with
+    /// it, and theirs with them. Returns whether anything was left to cancel.
     pub fn cancel(&self, id: TaskId) -> bool {
-        let shared;
-        let was_queued;
+        let mut queued = Vec::new();
+        let mut running = Vec::new();
         {
             let mut state = self.inner.state.lock();
-            let Some(record) = state.records.get_mut(&id) else {
+            let Some(record) = state.records.get(&id) else {
                 return false;
             };
-            shared = Arc::clone(&record.shared);
-            match record.snapshot.status {
-                TaskStatus::Queued => {
-                    shared.cancelled.store(true, Ordering::Release);
-                    record.snapshot.status = TaskStatus::Cancelled;
-                    record.snapshot.finished_at = Some(SystemTime::now());
-                    was_queued = true;
-                    state.pending.retain(|work| work.id != id);
+            let mut tree = vec![Arc::clone(&record.shared)];
+            while let Some(shared) = tree.pop() {
+                tree.extend(shared.children.lock().iter().cloned());
+                // A finished task may still have children at work, and must
+                // hand the cancellation on to children it submits later.
+                let status = state
+                    .records
+                    .get(&shared.id)
+                    .map(|record| record.snapshot.status);
+                match status {
+                    Some(TaskStatus::Queued) => {
+                        shared.cancelled.store(true, Ordering::Release);
+                        if let Some(record) = state.records.get_mut(&shared.id) {
+                            record.snapshot.status = TaskStatus::Cancelled;
+                            record.snapshot.finished_at = Some(SystemTime::now());
+                        }
+                        state.pending.retain(|work| work.id != shared.id);
+                        queued.push(shared);
+                    }
+                    Some(TaskStatus::Running) => {
+                        shared.cancelled.store(true, Ordering::Release);
+                        running.push(shared);
+                    }
+                    _ => {
+                        if !shared.children.lock().is_empty() {
+                            shared.cancelled.store(true, Ordering::Release);
+                        }
+                    }
                 }
-                TaskStatus::Running => {
-                    shared.cancelled.store(true, Ordering::Release);
-                    was_queued = false;
-                }
-                TaskStatus::Succeeded | TaskStatus::Failed | TaskStatus::Cancelled => return false,
             }
         }
-        if was_queued {
+        if queued.is_empty() && running.is_empty() {
+            return false;
+        }
+        for shared in queued {
             shared.set_state(TaskActivity::Finished);
             shared.emit(Level::WARN, "cancelled while still queued; it never ran");
-        } else {
+        }
+        for shared in running {
             shared.emit(
                 Level::WARN,
                 "cancellation requested; the task must observe it to stop",

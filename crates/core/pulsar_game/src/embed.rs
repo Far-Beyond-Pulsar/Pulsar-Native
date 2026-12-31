@@ -553,6 +553,9 @@ impl EmbeddedGame {
         // EngineContext. This is the dylib's *own* engine_state global, isolated
         // from the editor's copy.
         pulsar_settings::register_all_settings(engine_state::settings::global_config());
+        // The dylib's settings are its own: without this a game played in the
+        // editor runs on the defaults, not on what the project saved.
+        crate::standalone::load_project_settings(&project_root);
         let engine_ctx = engine_state::EngineContext::new();
         engine_ctx.clone().set_global();
 
@@ -665,6 +668,9 @@ impl EmbeddedGame {
     /// to the free camera, and an ejected player flies it.
     fn sync_freecam(&mut self) {
         let control = self.session.tick_loop.control();
+        if let Some(start) = control.take_spectator_start() {
+            self.freecam.lock().start_spectating(start);
+        }
         let suspended = control.input_mode() == crate::game_control::InputMode::Ui
             || (!control.is_ejected() && (control.input_locked() || self.pawn_shows_the_game()));
         self.freecam.lock().set_suspended(suspended);
@@ -685,6 +691,10 @@ impl EmbeddedGame {
     /// character to leave.
     fn toggle_eject(&mut self) -> bool {
         let control = self.session.tick_loop.control().clone();
+        // The game decides how long its spectator flies.
+        if control.is_spectating() {
+            return false;
+        }
         if control.is_ejected() {
             control.land(self.freecam.lock().position());
             return true;

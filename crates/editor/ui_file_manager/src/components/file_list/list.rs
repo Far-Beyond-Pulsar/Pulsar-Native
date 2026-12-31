@@ -62,11 +62,10 @@ impl FileManagerDrawer {
 /// Virtualised list/details view with the sortable column header.
 pub(super) fn render_list_view(
     d: &mut FileManagerDrawer,
-    items: &[FileItem],
+    items: std::rc::Rc<[FileItem]>,
     w: &mut Window,
     cx: &mut Context<FileManagerDrawer>,
 ) -> impl IntoElement {
-    let items: Vec<FileItem> = items.to_vec();
     let n = items.len();
     if n == 0 {
         return v_flex().flex_1().min_h_0().into_any_element();

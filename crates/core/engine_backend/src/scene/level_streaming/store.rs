@@ -54,26 +54,66 @@ struct CellIn {
     components: Value,
 }
 
+impl<'a> CellOut<'a> {
+    fn of(cell: &'a SceneFile) -> Self {
+        let locked = cell.objects.iter().enumerate();
+        Self {
+            objects: &cell.objects,
+            locked: locked
+                .filter_map(|(at, object)| object.locked.then_some(at))
+                .collect(),
+            components: &cell.components,
+        }
+    }
+}
+
+impl CellIn {
+    fn into_objects(mut self) -> (Vec<SceneObject>, Value) {
+        for at in self.locked {
+            if let Some(object) = self.objects.get_mut(at) {
+                object.locked = true;
+            }
+        }
+        (self.objects, self.components)
+    }
+}
+
 pub(super) fn encode(cell: &SceneFile) -> serde_json::Result<Vec<u8>> {
-    let locked = cell.objects.iter().enumerate();
-    serde_json::to_vec(&CellOut {
-        objects: &cell.objects,
-        locked: locked
-            .filter_map(|(at, object)| object.locked.then_some(at))
-            .collect(),
-        components: &cell.components,
-    })
+    serde_json::to_vec(&CellOut::of(cell))
+}
+
+/// The objects and components of a part of a level, for a field of something that
+/// is sent.
+pub(super) mod part {
+    use serde::{Deserialize as _, Deserializer, Serialize as _, Serializer};
+
+    use super::{CellIn, CellOut, SceneFile};
+
+    pub(in super::super) fn serialize<S: Serializer>(
+        part: &SceneFile,
+        to: S,
+    ) -> Result<S::Ok, S::Error> {
+        CellOut::of(part).serialize(to)
+    }
+
+    /// Without the level's format, which the reader has.
+    pub(in super::super) fn deserialize<'de, D: Deserializer<'de>>(
+        from: D,
+    ) -> Result<SceneFile, D::Error> {
+        let (objects, components) = CellIn::deserialize(from)?.into_objects();
+        Ok(SceneFile {
+            objects,
+            components,
+            ..SceneFile::default()
+        })
+    }
 }
 
 /// `level`: an empty part of the level, for its format.
 pub(super) fn decode(level: &SceneFile, bytes: &[u8]) -> Result<SceneFile, String> {
-    let mut cell: CellIn = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    for at in cell.locked {
-        if let Some(object) = cell.objects.get_mut(at) {
-            object.locked = true;
-        }
-    }
-    Ok(part_of(level, cell.objects, cell.components))
+    let cell: CellIn = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let (objects, components) = cell.into_objects();
+    Ok(part_of(level, objects, components))
 }
 
 /// A cell's number and its objects, or why they could not be read.
@@ -378,6 +418,7 @@ mod tests {
                 })
                 .collect(),
             unit_of: ids.into_iter().zip(0..).collect(),
+            classes: Default::default(),
             names: Vec::new(),
             store: Some(serve(Source::shared(Box::new(disk)), level).unwrap()),
         };
@@ -404,7 +445,7 @@ mod tests {
     /// first step with the layer off.
     fn left_of_a_layer() -> (LevelStreaming, World, Arc<AtomicUsize>, Sender<()>) {
         let (mut cells, reads, let_through) = on_disk(3);
-        cells.kept = (0..3).collect();
+        cells.kept = (0..3).map(|unit| (unit, true)).collect();
         let mut world = World::new();
         let settings = serde_json::json!({"layers_off_at_start": "quest"});
         layers::begin(&world, cells.layers(), &settings, Default::default());
@@ -456,7 +497,7 @@ mod tests {
     #[test]
     fn what_is_left_of_many_cells_does_not_leave_in_one_tick() {
         let (mut cells, _, let_through) = in_cells(2, 1);
-        cells.kept = (0..2).collect();
+        cells.kept = (0..2).map(|unit| (unit, true)).collect();
         let mut world = World::new();
         let settings = serde_json::json!({"layers_off_at_start": "quest"});
         layers::begin(&world, cells.layers(), &settings, Default::default());
@@ -486,7 +527,7 @@ mod tests {
     fn few_cells_are_read_at_once_for_what_is_left() {
         let count = 3 * LATE_AT_ONCE;
         let (mut cells, reads, let_through) = in_cells(count, 1);
-        cells.kept = (0..count).collect();
+        cells.kept = (0..count).map(|unit| (unit, true)).collect();
         let mut world = World::new();
         let settings = serde_json::json!({"layers_off_at_start": "quest"});
         layers::begin(&world, cells.layers(), &settings, Default::default());
@@ -514,7 +555,7 @@ mod tests {
         const FAR: [[f64; 3]; 1] = [[1.0e6, 0.0, 0.0]];
         let count = 3 * LATE_AT_ONCE;
         let (mut cells, reads, let_through) = in_cells(count, 1);
-        cells.kept = (0..count).collect();
+        cells.kept = (0..count).map(|unit| (unit, true)).collect();
         let mut world = World::new();
         let settings = serde_json::json!({"layers_off_at_start": "quest"});
         layers::begin(&world, cells.layers(), &settings, Default::default());
@@ -734,7 +775,7 @@ mod tests {
     #[test]
     fn a_cell_that_cannot_be_read_is_tried_once_for_a_save() {
         let (mut cells, reads, let_through) = on_disk(4);
-        cells.kept = (0..4).collect();
+        cells.kept = (0..4).map(|unit| (unit, true)).collect();
         cells.cells[0].stored.as_mut().unwrap().len += 1;
         for _ in 0..4 {
             let_through.send(()).unwrap();
@@ -751,7 +792,7 @@ mod tests {
     #[test]
     fn a_cell_is_read_once_for_all_that_stays_of_it() {
         let (mut cells, reads, let_through) = on_disk(5);
-        cells.kept = (0..4).collect();
+        cells.kept = (0..4).map(|unit| (unit, true)).collect();
         let mut world = World::new();
         let settings = serde_json::json!({"layers_off_at_start": "quest"});
         layers::begin(&world, cells.layers(), &settings, Default::default());

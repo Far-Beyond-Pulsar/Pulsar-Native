@@ -486,6 +486,44 @@ fn a_kerb_is_climbed_and_a_ramp_jumped() {
     assert!(ids.iter().all(|id| heard.contains(id)), "{heard:?}");
 }
 
+/// Down a slipway into still water: the water carries the body, the wheels
+/// leave the ground and it floats upright, as deep as it weighs.
+#[test]
+fn a_car_driven_into_water_floats() {
+    const SEA: f64 = -0.3;
+    let _session = open();
+    let mut level = Level::new();
+    // The quay ends at z = -5; from there the slipway goes 10 m down.
+    level.ground("quay", [0.0, -0.5, 7.5], 0.0, [10.0, 0.5, 12.5], "concrete");
+    let a = 10.0_f64.to_radians();
+    let slipway = [0.0, -30.0 * a.sin() - 0.5 * a.cos(), -5.0 - 30.0 * a.cos()];
+    level.ground("slipway", slipway, -10.0, [10.0, 0.5, 30.0], "concrete");
+    let sea = level.object("sea", [0.0; 3], 0.0);
+    let water = json!({
+        "bounded": false, "surface_height_offset": SEA, "wave_amplitude": 0.0,
+    });
+    level.place(sea, "WaterVolumeComponent", water);
+
+    let car = level.car("car", [0.0, 0.0, 0.0], 0.0, json!({}));
+    level.ready(&[car]);
+    level.run(1.0);
+    assert_eq!(level.vehicle(&car).grounded_wheels, 4, "dry on the quay");
+
+    level.set(&car, |car| car.throttle = 0.3);
+    level.until(30.0, |level| {
+        level.at(car.object).z < -8.0 && level.vehicle(&car).grounded_wheels == 0
+    });
+    level.set(&car, |car| car.throttle = 0.0);
+    level.run(20.0);
+
+    assert_eq!(level.vehicle(&car).grounded_wheels, 0, "it is afloat");
+    assert!(level.upright(&car) > 0.98);
+    // 1150 kg in a box 1.7 m by 3.8 m is 0.18 m under; the box begins 0.35 m
+    // above the car's origin.
+    let under = SEA - level.at(car.object).y;
+    assert!((under - 0.53).abs() < 0.15, "{}", level.at(car.object));
+}
+
 #[test]
 fn a_hill_is_climbed_and_held() {
     let _session = open();

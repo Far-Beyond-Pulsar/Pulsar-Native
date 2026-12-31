@@ -1236,6 +1236,118 @@ fn the_index_knows_every_object_from_the_heads() {
     assert_eq!(all(&cached), all(&fresh));
 }
 
+/// The cache is what makes the next open fast: the heads are not read again.
+#[test]
+fn the_index_takes_what_did_not_change_from_its_cache() {
+    let project = split_town();
+    let cache = project.folder.path().join("cache/index.json");
+    let (index, _) = Index::open(&project.level, Some(&cache)).unwrap();
+    let inn = index.iter().find(|it| it.name == "Inn").unwrap().id.clone();
+    let text = std::fs::read_to_string(&cache).unwrap();
+    std::fs::write(&cache, text.replace("\"Inn\"", "\"Of the cache\"")).unwrap();
+    let (index, _) = Index::open(&project.level, Some(&cache)).unwrap();
+    assert_eq!(index.get(&inn).unwrap().name, "Of the cache");
+
+    // Its file is another one now, so it is read, and the cache made anew.
+    let file = objects_folder(&project.level).join(file_of(&inn));
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("\"Inn\"", "\"Tavern\"")).unwrap();
+    let (index, _) = Index::open(&project.level, Some(&cache)).unwrap();
+    assert_eq!(index.get(&inn).unwrap().name, "Tavern");
+    let text = std::fs::read_to_string(&cache).unwrap();
+    assert!(text.contains("\"Tavern\"") && !text.contains("\"Of the cache\""));
+}
+
+#[test]
+fn the_index_follows_what_is_not_saved() {
+    let project = split_town();
+    let (mut index, _) = Index::open(&project.level, None).unwrap();
+    let mut inn = index.iter().find(|it| it.name == "Inn").unwrap().clone();
+    let id = inn.id.clone();
+    inn.name = "Tavern".into();
+    index.set(inn);
+    assert_eq!(index.get(&id).unwrap().name, "Tavern");
+    assert_eq!(index.remove(&id).unwrap().name, "Tavern");
+    assert!(index.get(&id).is_none() && index.remove(&id).is_none());
+    assert_eq!(index.len(), 3);
+}
+
+#[test]
+fn a_new_level_is_made_split_before_it_has_a_file() {
+    let (mut level, mut other) = (town(), town());
+    let converted = make_new_split(&mut level).unwrap();
+    assert_eq!((converted.objects, converted.ids.len()), (4, 4));
+    assert_eq!(level["world_settings"]["split_into_regions"], true);
+    let inn = id_of(&level, "Inn");
+    assert_eq!(converted.ids["object_2"], inn);
+    let lamp = id_of(&level, "Lamp");
+    assert_eq!(
+        level["components"][&lamp][0]["data"]["lights"],
+        json!([inn])
+    );
+    // No other level has the same ids, and a second time changes nothing.
+    make_new_split(&mut other).unwrap();
+    assert_ne!(id_of(&other, "Inn"), inn);
+    let before = level.clone();
+    assert!(make_new_split(&mut level).unwrap().ids.is_empty());
+    assert_eq!(level, before);
+
+    let mut bare = json!({ "objects": [] });
+    assert_eq!(make_new_split(&mut bare).unwrap().objects, 0);
+    assert_eq!(
+        bare["world_settings"],
+        json!({ "split_into_regions": true })
+    );
+    let nameless = make_new_split(&mut json!({ "objects": [{ "name": "Inn" }] }));
+    assert!(nameless.is_err());
+}
+
+/// What was changed here and by another program is only in question where the
+/// two differ.
+#[test]
+fn what_is_not_saved_is_in_conflict_where_another_program_did_otherwise() {
+    let project = split_town();
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    let split = split.unwrap();
+    let unsaved = |level: &Value, deleted: &[&String]| {
+        let deleted = deleted.iter().map(|id| (*id).clone()).collect();
+        let places = Default::default();
+        split
+            .unsaved(level, &deleted, &places, &Heads::default())
+            .unwrap()
+    };
+    let [town, mill, inn, lamp] = ["Town", "Mill", "Inn", "Lamp"].map(|name| id_of(&level, name));
+    let file = |id: &str| objects_folder(&project.level).join(file_of(id));
+    let hide = |id: &str| {
+        let text = std::fs::read_to_string(file(id)).unwrap();
+        let hidden = text.replace("\"visible\": true", "\"visible\": false");
+        assert_ne!(text, hidden);
+        std::fs::write(file(id), hidden).unwrap();
+    };
+    hide(&town);
+    hide(&mill);
+    hide(&inn);
+    std::fs::remove_file(file(&lamp)).unwrap();
+    let mut stamps = Stamps::default();
+    let mut look = || split.outside(&project.level, &Touched::All, &mut stamps);
+    assert!(look().unwrap().look_again);
+    let theirs = look().unwrap();
+    assert_eq!((theirs.changed.len(), theirs.deleted.len()), (3, 1));
+
+    assert!(theirs.conflicts(&unsaved(&level, &[])).is_empty());
+    // The town is hidden here too, the mill locked and the inn deleted.
+    change(&mut level, "Town")["visible"] = false.into();
+    change(&mut level, "Mill")["locked"] = true.into();
+    let mine = unsaved(&level, &[&inn, &lamp]);
+    let differ = HashSet::from([mill, inn]);
+    assert_eq!(theirs.conflicts(&mine), differ);
+    // The lamp, deleted there, is another one here.
+    change(&mut level, "Lamp")["locked"] = true.into();
+    assert!(theirs.conflicts(&unsaved(&level, &[])).contains(&lamp));
+}
+
 /// The head is read without the rest, however long either is.
 #[test]
 fn a_head_is_read_without_the_rest() {
@@ -1487,6 +1599,7 @@ fn a_closed_region_is_not_read_when_the_level_opens() {
     // A save leaves what was not read alone, and writes what was only if it
     // changed.
     let mut split = part.split;
+    assert_eq!(split.unread(), BTreeSet::from([lamp.clone()]));
     let before = files(project.folder.path());
     let saved = save(&project, &mut split, &part.level, &[]);
     assert_eq!((saved.written, saved.deleted), (0, 0));
@@ -1503,8 +1616,13 @@ fn a_closed_region_is_not_read_when_the_level_opens() {
     let none = read_in_part(&project.level, &ClosedRegions::none(size), Some(&cache));
     assert!(none.unwrap().is_none());
     std::fs::write(&file, text).unwrap();
-    let some = split.read_some(&project.level, &BTreeSet::from([lamp]));
-    assert_eq!(names(&some.unwrap().level), ["Lamp"]);
+    let some = split
+        .read_some(&project.level, &BTreeSet::from([lamp]))
+        .unwrap();
+    assert_eq!(names(&some.level), ["Lamp"]);
+    assert_eq!(split.unread().len(), 1, "until that is known");
+    split.know(&some.files);
+    assert!(split.unread().is_empty());
 }
 
 /// A copy of the level or a game reads objects too, and the editor does not have
@@ -1537,6 +1655,39 @@ fn a_file_that_is_read_is_only_known_when_that_is_said() {
     assert!(split.differ(&some.files).is_empty());
     let saved = save(&project, &mut split, &level, &[]);
     assert_eq!((saved.written, saved.conflicts.len()), (1, 0));
+}
+
+/// Of objects that are deleted or changed here meanwhile nothing is taken over.
+#[test]
+fn what_is_left_out_of_the_read_files_is_not_known() {
+    let project = split_town();
+    let Read { level, split, .. } = read(&project.level).unwrap();
+    let split = split.unwrap();
+    let [town, mill, inn, lamp] = ["Town", "Mill", "Inn", "Lamp"].map(|name| id_of(&level, name));
+    let file = |id: &str| objects_folder(&project.level).join(file_of(id));
+    for id in [&mill, &inn] {
+        let text = std::fs::read_to_string(file(id)).unwrap();
+        std::fs::write(file(id), text.replace("true", "false")).unwrap();
+    }
+    for id in [&town, &lamp] {
+        std::fs::remove_file(file(id)).unwrap();
+    }
+    let ids = [&town, &mill, &inn, &lamp].map(Clone::clone);
+    let mut files = split
+        .read_some(&project.level, &BTreeSet::from(ids.clone()))
+        .unwrap()
+        .files;
+    assert_eq!(split.differ(&files), HashSet::from(ids));
+    files.retain(|id| id == inn || id == lamp);
+    assert_eq!(
+        split.differ(&files),
+        HashSet::from([inn.clone(), lamp.clone()])
+    );
+    let mut known = split;
+    known.know(&files);
+    assert_eq!(known.parent_of(&mill), Some(town.as_str()), "as before");
+    assert_eq!(known.parent_of(&inn), None);
+    assert!(known.has(&town) && !known.has(&lamp));
 }
 
 /// What is said to have no place is open with every region closed, and so is
@@ -2087,4 +2238,135 @@ fn a_save_in_one_file_does_not_replace_another_programs() {
     assert_eq!(file_version(&level).unwrap(), None);
     let saved = save_one_file(&level, &town().to_string().into_bytes(), Some(&now)).unwrap();
     assert!(matches!(saved, SavedOneFile::Saved(_)));
+}
+
+/// A split level that an earlier build wrote.
+fn stored_town() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/fixtures/split_3_0")
+}
+
+fn copy_folder(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let to = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_folder(&entry.path(), &to);
+        } else {
+            std::fs::copy(entry.path(), to).unwrap();
+        }
+    }
+}
+
+/// When this fails, levels that people have no longer open, or open without something. The files
+/// stay as they are.
+#[test]
+fn a_split_level_of_an_earlier_build_is_read_whole_and_saved_unchanged() {
+    // Reading takes a lock beside the level.
+    let folder = tempfile::tempdir().unwrap();
+    copy_folder(&stored_town(), folder.path());
+    let before = files(folder.path());
+    assert_eq!(before.len(), 5, "a header and 4 objects");
+    let level = folder.path().join("town.level");
+    let was = read(&level).unwrap();
+    assert!(was.problems.is_empty(), "{:?}", was.problems);
+
+    let town = town();
+    assert_eq!(names(&was.level), ["Town", "Mill", "Inn", "Lamp"]);
+    let id = |name| id_of(&was.level, name);
+    for (name, parent) in [("Mill", "Town"), ("Inn", "Town")] {
+        assert_eq!(named(&was.level, name)["parent"], id(parent).as_str());
+    }
+    for name in ["Town", "Mill", "Inn", "Lamp"] {
+        for field in ["transform", "object_type", "visible", "locked", "props"] {
+            assert_eq!(
+                named(&was.level, name)[field],
+                named(&town, name)[field],
+                "{name} {field}"
+            );
+        }
+    }
+    assert_eq!(
+        was.level["components"][id("Inn")],
+        town["components"]["object_2"]
+    );
+    assert_eq!(
+        was.level["components"][id("Lamp")][0]["data"],
+        json!({"lights": [id("Inn")], "label": "Inn"})
+    );
+    let settings = &was.level["world_settings"];
+    assert_eq!(settings["player_start"], id("Lamp").as_str());
+    assert_eq!(settings["level_streaming"], true);
+
+    // A save of the same level writes no file, so an update of the engine is no change to all
+    // files of a project in version control.
+    let project = Project { folder, level };
+    let mut split = was.split.unwrap();
+    let saved = save(&project, &mut split, &was.level, &[]);
+    assert_eq!((saved.written, saved.deleted), (0, 0), "{saved:?}");
+    assert_eq!(files(project.folder.path()), before);
+}
+
+#[test]
+#[ignore = "writes into the repository; run it after changing SPLIT_VERSION, with a new folder"]
+fn write_the_split_level() {
+    if !stored_town().exists() {
+        copy_folder(split_town().folder.path(), &stored_town());
+    }
+}
+
+/// A level file damaged in any way is read or refused, never a crash, and a
+/// level that is read can be written and read again as itself.
+#[test]
+fn a_damaged_level_file_never_crashes_the_reader() {
+    let folder = tempfile::tempdir().unwrap();
+    let level = folder.path().join("town.level");
+    let whole = town_with_tavern();
+    let mut state = fuzz_seed();
+    for round in 0..1500 {
+        std::fs::write(&level, damaged(&whole, &mut state)).unwrap();
+        let Ok(first) = read(&level) else { continue };
+        std::fs::write(&level, first.level.to_string()).unwrap();
+        let second = read(&level).unwrap_or_else(|e| panic!("round {round}: {e}"));
+        assert_eq!(sorted(&second.level), sorted(&first.level), "round {round}");
+    }
+}
+
+/// `bytes` damaged in a way `state` chooses: cut short, a few bits flipped, or
+/// a run of it overwritten.
+fn damaged(bytes: &[u8], state: &mut u64) -> Vec<u8> {
+    let mut next = |below: usize| {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        (*state % below.max(1) as u64) as usize
+    };
+    let mut bytes = bytes.to_vec();
+    match next(3) {
+        0 => bytes.truncate(next(bytes.len())),
+        1 => {
+            for _ in 0..=next(4) {
+                let at = next(bytes.len());
+                bytes[at] ^= 1 << next(8);
+            }
+        }
+        _ => {
+            let at = next(bytes.len());
+            let end = (at + 1 + next(16)).min(bytes.len());
+            let with = next(256) as u8;
+            bytes[at..end].fill(with);
+        }
+    }
+    bytes
+}
+
+/// The seed of the damage: `PULSAR_FUZZ_SEED`, printed so a failure can be run again.
+fn fuzz_seed() -> u64 {
+    let seed = std::env::var("PULSAR_FUZZ_SEED")
+        .ok()
+        .and_then(|seed| seed.parse().ok())
+        .filter(|seed| *seed != 0)
+        .unwrap_or(0x9e37_79b9_7f4a_7c15);
+    println!("rerun with PULSAR_FUZZ_SEED={seed}");
+    seed
 }

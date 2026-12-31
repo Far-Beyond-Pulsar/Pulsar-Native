@@ -71,9 +71,9 @@ pub struct GameViewport {
     display_refresh_millihertz: Arc<AtomicU32>,
     /// Whether this tab currently owns input (click to capture, Esc to release).
     captured: bool,
-    /// Shift and Ctrl as last forwarded to the game: GPUI reports them only
-    /// as modifier changes, never as keys.
-    modifiers_down: [bool; 3],
+    /// Shift, Ctrl and Alt, left and right, as last forwarded to the game:
+    /// GPUI reports them only as modifier changes, never as keys.
+    modifiers_down: [bool; 6],
     /// The keys and mouse buttons the game was told are down.
     held: Vec<InputEvent>,
     /// Where the panel was last painted, in window coordinates: pointer
@@ -142,7 +142,7 @@ impl GameViewport {
             frames_published: Default::default(),
             display_refresh_millihertz: Default::default(),
             captured: false,
-            modifiers_down: [false; 3],
+            modifiers_down: [false; 6],
             held: Vec::new(),
             bounds: Default::default(),
             was_active: false,
@@ -286,7 +286,7 @@ impl GameViewport {
 
     /// Let go, in the game, of every key and mouse button it was told is down.
     fn let_go(&mut self) {
-        self.modifiers_down = [false; 3];
+        self.modifiers_down = [false; 6];
         for held in std::mem::take(&mut self.held) {
             self.forward(InputEvent { pressed: 0, ..held });
         }
@@ -376,14 +376,23 @@ impl GameViewport {
         }
     }
 
-    /// Shift, Ctrl and Alt reach the game as the keys `ShiftLeft` (60),
-    /// `ControlLeft` (55) and `AltLeft` (50), down and up, while the tab is
-    /// captured. AltGr is Ctrl with Alt, and types.
-    fn forward_modifiers(&mut self, modifiers: Modifiers) {
+    /// Shift, Ctrl and Alt reach the game as the keys of the side they are on
+    /// (`ShiftLeft` 60, `ShiftRight` 61, `ControlLeft` 55, `ControlRight` 56,
+    /// `AltLeft` 50, `AltRight` 51), down and up, while the tab is captured.
+    /// Where the window does not say the side, they are the left keys. AltGr
+    /// is the right Alt, or Ctrl with it, as the system reports it.
+    fn forward_modifiers(&mut self, modifiers: Modifiers, sides: Option<ModifierSides>) {
+        let sides = sides.unwrap_or(ModifierSides {
+            left: modifiers,
+            right: Modifiers::default(),
+        });
         let keys = [
-            (modifiers.shift, 60u32),
-            (modifiers.control, 55u32),
-            (modifiers.alt, 50u32),
+            (sides.left.shift, 60u32),
+            (sides.right.shift, 61u32),
+            (sides.left.control, 55u32),
+            (sides.right.control, 56u32),
+            (sides.left.alt, 50u32),
+            (sides.right.alt, 51u32),
         ];
         for (slot, (down, code)) in keys.into_iter().enumerate() {
             if self.modifiers_down[slot] != down {
@@ -407,7 +416,7 @@ impl GameViewport {
         cx: &mut Context<Self>,
     ) {
         if self.captured {
-            self.forward_modifiers(event.modifiers);
+            self.forward_modifiers(event.modifiers, event.sides);
             cx.stop_propagation();
         }
     }

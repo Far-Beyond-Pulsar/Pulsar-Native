@@ -70,68 +70,6 @@ impl FileManagerDrawer {
         self.mark_directory_cache_dirty();
     }
 
-    pub fn get_filtered_items(&mut self) -> Vec<FileItem> {
-        let Some(f) = self.selected_folder.clone() else {
-            return Vec::new();
-        };
-        let mut items = self.cached_items_for_folder(&f);
-        let hidden = HiddenFiles::current();
-        items.retain(|i| {
-            if !self.show_hidden_files && hidden.contains(&i.name, i.is_folder) {
-                return false;
-            }
-            if self.file_filter_query.is_empty() {
-                return true;
-            }
-            i.name
-                .to_lowercase()
-                .contains(&self.file_filter_query.to_lowercase())
-        });
-        items.sort_by(|a, b| {
-            let c = match self.sort_by {
-                SortBy::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-                SortBy::Modified => a.modified.cmp(&b.modified),
-                SortBy::Size => a.size.cmp(&b.size),
-                SortBy::Type => a.display_name().cmp(b.display_name()),
-            };
-            match self.sort_order {
-                SortOrder::Ascending => c,
-                SortOrder::Descending => c.reverse(),
-            }
-        });
-        items.sort_by_key(|i| !i.is_folder);
-
-        // Append ghost (deleted) file items when deleted-files mode is active
-        if self.show_deleted_files {
-            let project = self.project_path.clone();
-            for entry in &self.deleted_files {
-                let full_path = project
-                    .as_ref()
-                    .map(|p| p.join(&entry.path))
-                    .unwrap_or_else(|| entry.path.clone());
-                let name = full_path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("")
-                    .to_string();
-                items.push(FileItem {
-                    path: entry.path.clone(),
-                    name,
-                    file_type_def: None,
-                    is_folder: false,
-                    class_language: None,
-                    size: 0,
-                    modified: None,
-                    is_ghost: true,
-                    restore_commit: Some(entry.commit_hash.clone()),
-                    read_only_mount: None,
-                });
-            }
-        }
-
-        items
-    }
-
     pub fn mark_directory_cache_dirty(&mut self) {
         self.directory_cache_dirty = true;
         self.tree_files.invalidate();
@@ -140,10 +78,10 @@ impl FileManagerDrawer {
 
     /// The listing of `f` as last read (empty before the first read arrives);
     /// reading is [`Self::request_folder_listing`]'s, off the UI thread.
-    pub(crate) fn cached_items_for_folder(&self, f: &Path) -> Vec<FileItem> {
+    pub(crate) fn cached_items_for_folder(&self, f: &Path) -> std::rc::Rc<[FileItem]> {
         match &self.directory_cache {
             Some((cached, items)) if cached == f => items.clone(),
-            _ => Vec::new(),
+            _ => std::rc::Rc::default(),
         }
     }
 
@@ -195,7 +133,7 @@ impl FileManagerDrawer {
                 drawer.directory_load = None;
                 // The user moved on while it was read: that folder asks again.
                 if drawer.selected_folder.as_deref() == Some(target.as_path()) {
-                    drawer.directory_cache = Some((target, items));
+                    drawer.directory_cache = Some((target, items.into()));
                     drawer.content_revision = drawer.content_revision.wrapping_add(1);
                     cx.notify();
                 }
@@ -549,13 +487,13 @@ mod tests {
             drawer.unwrap().update(cx, |drawer, _| {
                 drawer.selected_folder = Some(root.clone());
                 let items = drawer.folder_reader().read_items_for_folder(&root);
-                drawer.directory_cache = Some((root.clone(), items));
+                drawer.directory_cache = Some((root.clone(), items.into()));
                 [false, true].map(|shown| {
                     drawer.show_hidden_files = shown;
                     let items = drawer.get_filtered_items();
                     items
-                        .into_iter()
-                        .map(|i| i.name)
+                        .iter()
+                        .map(|i| i.name.clone())
                         .filter(|n| n != ".pulsar")
                         .collect::<Vec<_>>()
                 })

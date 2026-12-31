@@ -6,7 +6,7 @@ publish = false
 version = "0.1.34"
 
 [package.metadata.cargo-shear]
-ignored = ["crossbeam-channel", "pulsar_content", "pulsar_script_object_model", "ui"]
+ignored = ["crossbeam-channel", "pulsar_script_object_model", "ui"]
 
 [dev-dependencies]
 gpu_test = { workspace = true }
@@ -127,7 +127,8 @@ render     = ["dep:helio", "dep:helio-core", "dep:helio-presets", "dep:helio-sce
 # The live SceneDB inspector bridge (a shared-memory debug agent). Not part of `render`: only a debugging session needs it.
 scenedb-inspector = ["render", "dep:scenedb-inspector-agent"]
 editor-ui  = ["dep:gpui-ce", "dep:ui"]
-pie        = ["dep:pulsar_pie_abi", "dep:libloading", "dep:pulsar_library_image", "dep:crossbeam-channel", "dep:wgpu"]
+# Loads a game library into the editor to play it. It reaches into the renderer, so it brings `render`.
+pie        = ["render", "dep:pulsar_pie_abi", "dep:libloading", "dep:pulsar_library_image", "dep:crossbeam-channel", "dep:wgpu"]
 # Hot-reload `.wgsl` edits into the running renderer (Helio's
 # `shader-hot-reload`). Helio enables it by default, so this only matters when
 # helio is built with `default-features = false`. Set
@@ -144,7 +145,7 @@ ash = { workspace = true, optional = true }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `std::time` panics in a browser (the `clock` module).
 web-time = { workspace = true }
-tokio = { version = "1", default-features = false, features = ["sync"] }
+tokio = { workspace = true, features = ["sync"] }
 
 [target.'cfg(windows)'.dependencies]
 # `services::gpu_clock` reads a DX12 queue's clock calibration, `services::card_memory` its adapter's memory.

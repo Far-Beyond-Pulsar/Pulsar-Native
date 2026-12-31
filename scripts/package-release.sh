@@ -179,9 +179,10 @@ fi
 native() {
   if command -v cygpath > /dev/null; then cygpath -w "$1"; else printf '%s\n' "$1"; fi
 }
-PULSAR_SDK="$(native "$root")" cargo run --locked -p pulsar_project --bin pulsar-sdk-export -- "$(native "$bin/sdk")"
+PULSAR_SDK="$(native "$root")" cargo run --locked -p pulsar_project --bin pulsar-sdk-export -- "$(native "$bin/sdk")" "$(git -C "$root" rev-parse HEAD)"
 
 cp LICENSE.md "$docs/"
+scripts/package-examples.sh "$docs/examples"
 
 # The licences of everything shipped: the crates the editor links, and what Cargo does not know about.
 python=""
@@ -248,6 +249,9 @@ ${needs:-}
 Open a project:
 
     $start
+
+The examples folder holds three small finished games: coin_run, first_person and platformer_2d. Copy one
+to a folder of your own, open the copy and press Play. None of them needs Rust.
 
 A blank project: https://github.com/Far-Beyond-Pulsar/Template-Blank
 README

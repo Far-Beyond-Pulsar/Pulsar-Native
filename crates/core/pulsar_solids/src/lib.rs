@@ -48,8 +48,9 @@
 //! anyone keeps blocks.
 //!
 //! Where one place leads to another that is not beside it (a portal), what
-//! spreads through open space goes on there ([`passages`]), and what moves
-//! into one comes out of the other ([`entered`], [`CrossingRegistration`]).
+//! spreads through open space goes on there ([`passages`]), a ray that looks
+//! into one goes on out of the other ([`legs`]), and what moves into one comes
+//! out of the other ([`entered`], [`CrossingRegistration`]).
 //!
 //! A source is shared with the reader's thread and answers there. It never
 //! needs the scene, a renderer or the frame's thread.
@@ -64,11 +65,13 @@ use glam::{DQuat, DVec2, DVec3, Vec3};
 use pulsar_scenedb::{Entity, World};
 
 pub mod absent;
+mod legs;
 pub mod loose;
 pub mod map;
 mod passage;
 pub mod round;
 
+pub use legs::{Leg, legs};
 pub use passage::{Crossing, CrossingRegistration, crossed, entered};
 
 /// The surface of what does not say what it is made of.
@@ -511,6 +514,14 @@ pub trait SolidSource: Send + Sync {
     /// already, and what is in it not known to that thread yet.
     fn all_coming(&self, out: &mut Vec<Region>) {
         out.extend(self.coming());
+    }
+
+    /// The box around its ground while that is still on its way to the screen:
+    /// from before there is any ([`Self::coming`]) until it was drawn once. What
+    /// lies on it (a planet's sea) is not shown without it. None after that, and,
+    /// as unless a source says otherwise, when it cannot tell or draws nothing.
+    fn undrawn(&self) -> Option<Region> {
+        None
     }
 
     /// Adds the objects that take along, wherever they go, what comes with them

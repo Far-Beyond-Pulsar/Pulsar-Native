@@ -132,7 +132,7 @@ fn a_folders_contents_follow_it_without_being_rewritten() {
     objects::set_transform(world, &item, Some([1.0, 2.0, 3.0]), None, None);
 
     // Put in the folder (which is at the origin), the object stays where it is.
-    assert!(objects::reparent_object(world, &item, Some(folder.clone())));
+    assert!(objects::reparent_object(world, &item, Some(folder.clone())).is_some());
     let entity = world.entity_for(&item).unwrap();
     assert_eq!(
         world_transform_of(world, entity).unwrap().position,
@@ -177,7 +177,7 @@ fn reparenting_to_the_root_keeps_the_world_pose() {
     let entity = world.entity_for(&item).unwrap();
     assert_eq!(world_transform_of(world, entity).unwrap().position[0], 11.0);
 
-    assert!(objects::reparent_object(world, &item, None));
+    assert!(objects::reparent_object(world, &item, None).is_some());
 
     assert_eq!(
         objects::get_object(world, &item)
@@ -204,7 +204,7 @@ fn restoring_a_reparent_puts_the_object_back_where_it_was() {
     objects::set_transform(world, &item, Some([1.0, 0.0, 0.0]), None, None);
     let before = history::capture_history_subset(world, std::slice::from_ref(&item));
 
-    assert!(objects::reparent_object(world, &item, Some(folder.clone())));
+    assert!(objects::reparent_object(world, &item, Some(folder.clone())).is_some());
     // Kept in place in the world: local x is -9 under the folder.
     let local_x = objects::get_object(world, &item)
         .unwrap()

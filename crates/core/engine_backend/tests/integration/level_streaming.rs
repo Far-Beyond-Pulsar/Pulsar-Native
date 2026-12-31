@@ -9,7 +9,7 @@ use engine_backend::scene::level_streaming::{
     StreamingRole, StreamingRoleRegistration, StreamingSource,
 };
 use engine_backend::scene::{
-    PreparedLevelFile, RuntimeLevel, SceneWorldExt, Transform, Visibility,
+    PreparedLevelFile, RuntimeLevel, SceneWorldExt, Transform, TransformValue, Visibility,
 };
 use engine_class_derive::{engine_class, register_world_component};
 use pulsar_scene_model::attachments;
@@ -19,9 +19,12 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod classes;
 mod files;
 mod on_the_way;
 mod scenery;
+mod shared;
+mod travel;
 
 mod unload;
 

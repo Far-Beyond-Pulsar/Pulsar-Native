@@ -8,6 +8,10 @@ description = "Packages a Pulsar project as a standalone game (Pulsar-Native#926
 name = "pulsar"
 path = "src/main.rs"
 
+[package.metadata.cargo-shear]
+# What `#[pulsar_game::class]` expands to in tests/required_component.rs.
+ignored = ["engine_class_derive", "pulsar_reflection"]
+
 [features]
 # Compile every class headlessly in `pulsar package` / `pulsar build-scripts`
 # (ScriptLanguage::compile_project, #879): each language is a plugin (Blueprints,
@@ -66,8 +70,11 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 thiserror = { workspace = true }
 plugin_editor_api = { workspace = true }
-# The class name of a level display: the levels it shows ship too.
-helio_component = { workspace = true }
+# The class name of a level display: the levels it shows ship too. `gpu`: the
+# textures made ready for the GPU (`content::textures`).
+helio_component = { workspace = true, features = ["gpu"] }
+# Decodes and compresses several textures at once.
+rayon = { workspace = true }
 pulsar_world_registry.workspace = true
 engine_backend = { workspace = true }
 # The project's packages: the package commands, and restoring before a package.
@@ -75,6 +82,8 @@ package_manager = { workspace = true }
 # Generates the game project's crates before Cargo builds them.
 pulsar_project = { workspace = true }
 plugin_manager = { workspace = true }
+# The thread that reads what a run of the project's game says.
+editor_task_queue = { workspace = true }
 
 [dev-dependencies]
 # The packaged-game test (`tests/packaged_physics.rs`) watches the threads and the clock.
@@ -86,6 +95,8 @@ pulsar_scenedb = { workspace = true }
 # Repositories of packages made for the tests.
 git2 = { workspace = true }
 pulsar_core = { workspace = true }
+# The textures of the packaged-game test, and that its game makes none.
+image = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

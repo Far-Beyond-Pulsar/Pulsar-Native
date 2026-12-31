@@ -20,6 +20,10 @@ pub fn exists(path: &Path) -> bool {
     path.exists()
 }
 
+pub fn is_file(path: &Path) -> bool {
+    path.is_file()
+}
+
 /// Every file under `dir` in name order; `enter` chooses the directories to descend into.
 /// A missing `dir` holds no files.
 pub fn files(dir: &Path, enter: &dyn Fn(&Path) -> bool) -> Result<Vec<PathBuf>> {

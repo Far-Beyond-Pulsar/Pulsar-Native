@@ -273,8 +273,40 @@ impl ScriptDriver {
                 },
             );
         }
+        self.end_components(world, &tree);
         world.despawn_tree(entity);
         report.destroyed.push(entity);
+    }
+
+    /// Lend the host's component session for one run of the driver. Take it
+    /// back with [`take_components`](Self::take_components).
+    pub(crate) fn lend_components(
+        &mut self,
+        session: pulsar_world_registry::ComponentRuntimeState,
+        events: pulsar_events::EventHub,
+    ) {
+        self.lent_components = Some((session, events));
+    }
+
+    pub(crate) fn take_components(
+        &mut self,
+    ) -> Option<pulsar_world_registry::ComponentRuntimeState> {
+        self.lent_components.take().map(|(session, _)| session)
+    }
+
+    /// Run `end_play` for the components of the objects in `tree` while they
+    /// are still in the world. Call it just before despawning them.
+    pub(super) fn end_components(&mut self, world: &mut World, tree: &[Entity]) {
+        let (session, events) = if let Some((session, events)) = self.lent_components.as_mut() {
+            (session, &*events)
+        } else if let Some(own) = self.own_lifecycle.as_mut() {
+            own.parts()
+        } else {
+            return;
+        };
+        let ends = |owner| tree.contains(&owner);
+        session.end_owned(world, events, &ends);
+        pulsar_world_registry::flush_component_events(world, events);
     }
 }
 

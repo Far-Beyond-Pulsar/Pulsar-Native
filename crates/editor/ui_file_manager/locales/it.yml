@@ -13,6 +13,9 @@ FileManager.EmptyFolderDesc: "Fai clic con il tasto destro per creare file o car
 FileManager.ViewMode: "Modalità Visualizzazione"
 FileManager.SortBy: "Ordina per"
 FileManager.Refresh: "Aggiorna"
+FileManager.FilterByType: "Filtra per tipo"
+FileManager.AllTypes: "Tutti i tipi"
+FileManager.ShowingType: "Solo %{kind}"
 
 # Context Menu Items
 FileManager.NewFile: "Nuovo File"
@@ -137,3 +140,6 @@ FileManager.Import.ImportedNewFiles: "%{count} nuovi file sono stati importati"
 FileManager.Import.AskNextTime: "Chiedi la prossima volta"
 FileManager.PathsUpdated: "File aggiornati al nuovo percorso: %{count}"
 FileManager.PathsNotUpdated: "Questi file usano ancora il vecchio percorso, modificali a mano: %{files}"
+FileManager.Import.Preview: "Anteprima di %{file}"
+FileManager.Import.ShowPreview: "Mostra cosa producono queste impostazioni"
+FileManager.Import.Previewing: "Lettura del file…"

@@ -456,3 +456,67 @@ fn a_crate_of_the_game_that_needs_a_newer_version_asks_again() {
         "{lock}"
     );
 }
+
+#[test]
+fn a_review_says_what_is_new_since_the_package_was_last_allowed() {
+    let f = Fixture::new();
+    f.own_registry();
+    f.publish("talk_sdk", "1.0.0");
+    f.release_for("1.0.0", "// first", "", "talk_sdk = \"1\"\n");
+    f.sync();
+    f.add();
+    let review = || package_plugins::review(&f.project, &f.sdk(), &f.trust, "acme.talk").unwrap();
+    let first = review();
+    assert_eq!(first.origin.github, "acme/talk");
+    assert_eq!(first.origin.commit.len(), 40);
+    assert_eq!(first.before, None);
+    assert!(first.new_crates().is_empty(), "nothing to compare with");
+    assert_eq!(first.comparison(), None);
+    f.trust.allow_package(&f.project, &first).unwrap();
+
+    // Other code, one crate more, and the other as it was.
+    f.publish("spy", "0.1.0");
+    let dependencies = "talk_sdk = \"1\"\nspy = \"0.1\"\n";
+    f.release_for("1.0.1", "// second", "", dependencies);
+    f.with(|ctx, project| update(ctx, project, None)).unwrap();
+    let mut second = review();
+    let before = second.before.clone().expect("1.0.0 was allowed");
+    assert_eq!(before.version, "1.0.0");
+    assert_eq!(before.origin, first.origin);
+    let new: Vec<String> = second.new_crates().into_iter().collect();
+    assert!(
+        matches!(&new[..], [only] if only.starts_with("spy 0.1.0 ")),
+        "{new:?}"
+    );
+    assert_eq!(
+        second.comparison().unwrap(),
+        format!(
+            "https://github.com/acme/talk/compare/{}...{}",
+            first.origin.commit, second.origin.commit
+        )
+    );
+    assert_eq!(second.moved_from(), None);
+    assert_eq!(
+        package_plugins::awaiting(&f.project, &f.trust),
+        ["acme.talk"],
+        "what was allowed before allows nothing of this"
+    );
+
+    // The same package from another repository has no comparison.
+    second.origin.github = "somebody/talk".into();
+    assert_eq!(second.moved_from(), Some("acme/talk"));
+    assert_eq!(second.comparison(), None);
+}
+
+#[test]
+fn a_permission_from_before_origins_were_kept_still_holds() {
+    let f = allowed_with_a_crate("// an older editor");
+    let file = f.trust.permissions_file();
+    let mut kept: serde_json::Value = serde_json::from_str(&read(&file)).unwrap();
+    let removed = kept["allowed"][0].as_object_mut().unwrap().remove("of");
+    assert!(removed.is_some(), "{kept}");
+    write(&file, &kept.to_string());
+    assert!(package_plugins::awaiting(&f.project, &f.trust).is_empty());
+    let review = package_plugins::review(&f.project, &f.sdk(), &f.trust, "acme.talk").unwrap();
+    assert_eq!(review.before, None);
+}

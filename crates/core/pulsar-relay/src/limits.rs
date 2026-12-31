@@ -1,5 +1,5 @@
-//! How often sessions may be created: anybody may ask for one, so what one
-//! address and everyone together can make the relay keep is limited.
+//! How often one address, and everyone together, may ask for what anybody may
+//! ask for: a session, or that the relay fetches a notification.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
@@ -8,19 +8,11 @@ use std::time::Instant;
 
 use axum::http::HeaderMap;
 
-/// Sessions one address may create at once, and how many more each second.
-const FROM_ONE: Rate = Rate {
-    most: 10.0,
-    per_s: 1.0 / 6.0,
-};
-/// The same for all of them.
-const FROM_ALL: Rate = Rate {
-    most: 200.0,
-    per_s: 20.0,
-};
 /// Addresses remembered.
 const MAX_ADDRESSES: usize = 16_384;
 
+/// How many at once, and how many more each second.
+#[derive(Clone, Copy)]
 struct Rate {
     most: f64,
     per_s: f64,
@@ -60,44 +52,64 @@ struct State {
     addresses: HashMap<IpAddr, Allowance>,
 }
 
-/// Counts the sessions that are created, by who asks.
-pub struct SessionLimits(Mutex<State>);
-
-impl Default for SessionLimits {
-    fn default() -> Self {
-        Self(Mutex::new(State {
-            everyone: Allowance::new(&FROM_ALL, Instant::now()),
-            addresses: HashMap::new(),
-        }))
-    }
+/// Counts what is asked for, by who asks.
+pub struct Limits {
+    from_one: Rate,
+    from_all: Rate,
+    state: Mutex<State>,
 }
 
-impl SessionLimits {
-    /// Whether `client` may create one more session now. `None`: it is not
+impl Limits {
+    fn new((most, per_s): (f64, f64), all: (f64, f64)) -> Self {
+        let from_all = Rate {
+            most: all.0,
+            per_s: all.1,
+        };
+        Self {
+            from_one: Rate { most, per_s },
+            from_all,
+            state: Mutex::new(State {
+                everyone: Allowance::new(&from_all, Instant::now()),
+                addresses: HashMap::new(),
+            }),
+        }
+    }
+
+    /// For sessions that are created.
+    pub fn for_sessions() -> Self {
+        Self::new((10.0, 1.0 / 6.0), (200.0, 20.0))
+    }
+
+    /// For notifications. One address may be another relay, with many people.
+    pub fn for_notifications() -> Self {
+        Self::new((60.0, 1.0), (500.0, 50.0))
+    }
+
+    /// Whether `client` may ask once more now. `None`: it is not
     /// known who asks, so only the limit for everyone holds.
     pub fn admits(&self, client: Option<IpAddr>) -> bool {
         self.admits_at(client, Instant::now())
     }
 
     fn admits_at(&self, client: Option<IpAddr>, now: Instant) -> bool {
-        let mut state = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(client) = client.map(customer) {
             if state.addresses.len() >= MAX_ADDRESSES {
                 state.addresses.retain(|_, address| {
-                    address.refill(&FROM_ONE, now);
-                    address.left < FROM_ONE.most
+                    address.refill(&self.from_one, now);
+                    address.left < self.from_one.most
                 });
             }
             if state.addresses.len() >= MAX_ADDRESSES && !state.addresses.contains_key(&client) {
                 return false;
             }
             let address = state.addresses.entry(client);
-            let address = address.or_insert_with(|| Allowance::new(&FROM_ONE, now));
-            if !address.take(&FROM_ONE, now) {
+            let address = address.or_insert_with(|| Allowance::new(&self.from_one, now));
+            if !address.take(&self.from_one, now) {
                 return false;
             }
         }
-        state.everyone.take(&FROM_ALL, now)
+        state.everyone.take(&self.from_all, now)
     }
 }
 
@@ -143,7 +155,7 @@ mod tests {
 
     #[test]
     fn one_address_creates_only_so_many() {
-        let limits = SessionLimits::default();
+        let limits = Limits::for_sessions();
         let now = Instant::now();
         let many = |from: &str, now| {
             (0..50)
@@ -160,7 +172,7 @@ mod tests {
 
     #[test]
     fn everyone_together_creates_only_so_many() {
-        let limits = SessionLimits::default();
+        let limits = Limits::for_sessions();
         let now = Instant::now();
         let created = (0..1000).filter(|_| limits.admits_at(None, now)).count();
         assert_eq!(created, 200);

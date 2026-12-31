@@ -50,6 +50,7 @@ ui_friends.workspace = true
 # Engine
 engine_state.workspace = true
 engine_fs = { workspace = true }
+pulsar_content = { workspace = true }
 # The receiver type of `engine_fs::events` (class problems rescan on file changes).
 tokio = { workspace = true, features = ["sync"] }
 pulsar_settings.workspace = true

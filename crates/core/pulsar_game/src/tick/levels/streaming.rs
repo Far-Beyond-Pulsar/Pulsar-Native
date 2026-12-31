@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use engine_backend::scene::hierarchy_transform::world_transform_of;
 use engine_backend::scene::level_streaming::{
-    events, layers, sources, AreaState, LevelStreaming, StreamedCells,
+    events, layers, sources, AreaState, LevelStreaming, Shared, StreamedCells, UnitNow,
 };
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{resolve_level_assets, sublevel_display};
@@ -16,6 +16,7 @@ use pulsar_settings::project::{SceneryDistance, Watch};
 use super::pace::Who;
 use super::{Incoming, STREAMING_BUDGET};
 use crate::save::sublevels;
+use crate::scripting::driver::StreamedScripts;
 use crate::tick::TickLoop;
 use crate::view_target::ViewTargets;
 
@@ -170,6 +171,37 @@ impl TickLoop {
         }
     }
 
+    /// What play changed in the scenery of the level, for the players
+    /// ([`LevelStreaming::share`]).
+    pub(crate) fn share_scenery(
+        &mut self,
+        anew: bool,
+        most: usize,
+        is_told_of: &dyn Fn(&str) -> bool,
+    ) -> Vec<Shared> {
+        let Some(streaming) = &mut self.levels.streaming else {
+            return Vec::new();
+        };
+        let store = self.scene_store.read_traced();
+        self.saves
+            .follow_unloads(&store.world, streaming, &mut self.zoned);
+        streaming.share(&store.world, anew, most, is_told_of)
+    }
+
+    /// The scenery with the object `unit` is as `now` on the server; `None`: as
+    /// the level has it. `false`: not yet ([`LevelStreaming::hear_shared`]).
+    pub(crate) fn mirror_scenery(
+        &mut self,
+        unit: &str,
+        now: Option<&UnitNow>,
+    ) -> Result<bool, String> {
+        let Some(streaming) = &mut self.levels.streaming else {
+            return Err("the level here does not stream".to_owned());
+        };
+        let mut store = self.scene_store.write_in_turn();
+        streaming.hear_shared(&mut store.world, unit, now)
+    }
+
     /// The server destroyed the object `stable_id` of the level, which is not
     /// here, or not any more.
     pub(crate) fn destroyed_elsewhere(&mut self, world: &World, stable_id: &str) {
@@ -216,11 +248,10 @@ impl TickLoop {
         let mut streaming = LevelStreaming::new(cells);
         // Before the surroundings come in, which are not to bring in more.
         follow_scenery_distance(&mut streaming);
-        // Who shares a world, or keeps it on disk as it is played, knows its
-        // changed objects by the ones that are in it.
-        if self.net.is_none() && !self.saves.keeps_world() {
-            streaming.let_changed_leave();
-        }
+        // What players share is kept in the world one by one
+        // (`Self::keep_from_streaming`), and a kept world asks for what is out.
+        streaming.let_changed_leave();
+        streaming.leave_with_scripts(StreamedScripts::new(self.scripts.clone()));
         let scripts = self.scripts.clone();
         streaming.ask_what_is_held(move |world| {
             let driver = scripts.as_ref().map(|driver| driver.lock());

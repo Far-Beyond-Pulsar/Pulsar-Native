@@ -44,6 +44,7 @@ use crate::save::store::{check_slot, file_name};
 use crate::save::track::ChangeTracker;
 use crate::save::{encode, SaveStore, SlotInfo};
 
+mod auto;
 mod keep;
 mod left;
 
@@ -88,9 +89,16 @@ struct LeaveJob {
 
 /// Which [`Job`] is done, and on what.
 enum Done {
-    Written { slot: String },
-    Deleted { slot: String },
-    Left { level: String },
+    Written {
+        slot: String,
+        not_saved: Vec<String>,
+    },
+    Deleted {
+        slot: String,
+    },
+    Left {
+        level: String,
+    },
 }
 
 /// `capture` against the file of `level`, as a load reads it.
@@ -110,10 +118,12 @@ impl Job {
         match self {
             Self::Write(job) => {
                 profiling::profile_scope!("save::write");
+                let mut not_saved = Vec::new();
                 let written = compare(&job.content, &job.info.level, job.source, job.capture)
                     .and_then(|mut data| {
                         // The jobs before this one are through with them.
                         data.left = left::saved_levels(&job.left);
+                        not_saved.clone_from(&data.not_saved);
                         job.store
                             .write(&job.info, &data)
                             .map_err(|error| error.to_string())
@@ -127,6 +137,7 @@ impl Job {
                 (
                     Done::Written {
                         slot: job.info.slot,
+                        not_saved,
                     },
                     written,
                 )
@@ -164,6 +175,7 @@ pub(crate) struct SaveFlow {
     /// Where the world is kept as it is played (a dedicated server).
     keep: Option<keep::Keep>,
     played: Duration,
+    auto: Option<auto::Autosave>,
 }
 
 impl SaveFlow {
@@ -250,6 +262,19 @@ impl TickLoop {
             Some(dir) => Some(SaveStore::at(dir)),
             None => Some(SaveStore::of_content(&self.content_for_levels()?)),
         }
+    }
+
+    /// Where a server of this game keeps whom it refuses, also one that has no
+    /// slots; `None` before any content is installed.
+    pub(crate) fn refused_players_file(&self) -> Option<std::path::PathBuf> {
+        let folder = match &self.saves.dir {
+            Some(dir) => dir.clone(),
+            None => {
+                let store = SaveStore::of_content(&self.content_for_levels()?);
+                store.dir().to_path_buf()
+            }
+        };
+        Some(folder.join(crate::net::REFUSED_FILE))
     }
 
     /// Tell the component systems where the player's own files go, once.
@@ -366,9 +391,25 @@ impl TickLoop {
     }
 
     fn save_problem(&mut self, message: String) {
+        self.tell_problem(pulsar_events::ProblemSeverity::Error, message);
+    }
+
+    /// The save or the load went well but for one thing.
+    fn save_warning(&mut self, message: String) {
+        self.tell_problem(pulsar_events::ProblemSeverity::Warning, message);
+    }
+
+    /// Say what of a save could not be put back into the level.
+    pub(super) fn not_restored(&mut self, problems: Vec<String>) {
+        for problem in problems {
+            self.save_warning(format!("Not as it was saved: {problem}"));
+        }
+    }
+
+    fn tell_problem(&mut self, severity: pulsar_events::ProblemSeverity, message: String) {
         if self.collect_problems {
             self.script_problems.push(pulsar_events::ScriptProblem {
-                severity: pulsar_events::ProblemSeverity::Error,
+                severity,
                 message,
                 ..Default::default()
             });
@@ -379,6 +420,9 @@ impl TickLoop {
     /// played, before scripts run.
     pub(super) fn sync_save_session(&mut self, elapsed: Duration) {
         self.saves.played += elapsed;
+        if let Some(auto) = &mut self.saves.auto {
+            auto.since += elapsed;
+        }
         let played = self.saves.played.as_secs_f64();
         let store = self.scene_store.read_traced();
         crate::scripting::graphics_natives::attach(&store.world, &self.control);
@@ -444,6 +488,14 @@ impl TickLoop {
     /// Take the saves asked for since the last tick, and move the written
     /// ones along.
     pub(super) fn advance_saves(&mut self) {
+        let not_restored = self.scripts.as_ref().map_or_else(Vec::new, |driver| {
+            let mut driver = driver
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            std::mem::take(&mut driver.not_restored)
+        });
+        self.not_restored(not_restored);
+        self.request_autosave();
         for SaveRequest { slot, store, reply } in std::mem::take(&mut self.saves.requested) {
             // A host's own save is one also where the world is kept.
             if let (Some(keep), None) = (&mut self.saves.keep, &store) {
@@ -656,8 +708,11 @@ impl TickLoop {
             return self.game_not_saved(String::new(), "the save thread ended early".into());
         };
         match (done, result) {
-            (Done::Written { slot }, Ok(())) => {
+            (Done::Written { slot, not_saved }, Ok(())) => {
                 tracing::info!(%slot, "Game saved");
+                for problem in not_saved {
+                    self.save_warning(format!("Save Game '{slot}' left out {problem}"));
+                }
                 self.events.publish(
                     Channel::Global,
                     GameSaved {
@@ -666,7 +721,7 @@ impl TickLoop {
                     },
                 );
             }
-            (Done::Written { slot }, Err(error)) => self.game_not_saved(slot, error),
+            (Done::Written { slot, .. }, Err(error)) => self.game_not_saved(slot, error),
             (Done::Deleted { slot }, Ok(())) => tracing::info!(%slot, "Save deleted"),
             (Done::Deleted { slot }, Err(error)) => {
                 tracing::error!("Delete Save '{slot}' failed: {error}");

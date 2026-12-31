@@ -1,5 +1,5 @@
 // The menus of Coin Run, drawn by `ui/Menu.widget`: the title, the pause menu,
-// the options and the save slots. A round starts with the title up, with the
+// the options, the save slots and the question before a save is replaced. A round starts with the title up, with the
 // input mode `UI`, so the controls move between the buttons (mouse, keyboard or
 // gamepad) and not the character.
 //
@@ -12,15 +12,32 @@
 export default class Menu extends ScriptClass {
     @ownComponent menu!: WidgetComponent;
 
-    // What shows: "title", "pause", "options", "save", "load" or "game".
+    // What shows: "title", "pause", "options", "save", "load", "replace" or "game".
     screen: string = "title";
+    // The slot the player is asked about before its save is replaced.
+    asked_slot: string = "";
     paused: boolean = false;
     // 0: borderless, 1: a 1280x720 window, 2: a 1920x1080 window.
     window_choice: int = 0;
     frame_rate: int = 0;
+    // 0: slow, 1: normal, 2: fast.
+    look_speed: int = 1;
+    invert_look: boolean = false;
 
     begin_play(): void {
+        // The look settings are files of the game, so they outlast a restart.
+        if (std.file_exists("look_slow")) {
+            this.look_speed = 0;
+        } else if (std.file_exists("look_fast")) {
+            this.look_speed = 2;
+        }
+        this.invert_look = std.file_exists("look_inverted");
         this.show_title();
+    }
+
+    // A respawned character starts with the default look, so it is set again.
+    tick(delta: number): void {
+        this.apply_look();
     }
 
     // Show one panel, or none while the game is played.
@@ -30,6 +47,7 @@ export default class Menu extends ScriptClass {
         this.menu.set_choice("Pause", screen == "pause" ? "visible" : "collapsed");
         this.menu.set_choice("Options", screen == "options" ? "visible" : "collapsed");
         this.menu.set_choice("Slots", screen == "save" || screen == "load" ? "visible" : "collapsed");
+        this.menu.set_choice("Confirm", screen == "replace" ? "visible" : "collapsed");
     }
 
     show_title(): void {
@@ -57,19 +75,30 @@ export default class Menu extends ScriptClass {
         this.show_frame_rate();
         this.show_upscaling();
         this.show_bloom();
+        this.show_look();
     }
 
     // The save slots, to write one or to read one.
     show_slots(screen: string): void {
         this.show(screen);
         this.menu.set_text("SlotsTitle", screen == "save" ? "Save game" : "Load game");
-        this.menu.set_text("Slot1", save.exists("slot1") ? "Slot 1: saved game" : "Slot 1: empty");
-        this.menu.set_text("Slot2", save.exists("slot2") ? "Slot 2: saved game" : "Slot 2: empty");
-        this.menu.set_text("Slot3", save.exists("slot3") ? "Slot 3: saved game" : "Slot 3: empty");
+        this.menu.set_text("Slot1", "Slot 1: " + this.describe("slot1"));
+        this.menu.set_text("Slot2", "Slot 2: " + this.describe("slot2"));
+        this.menu.set_text("Slot3", "Slot 3: " + this.describe("slot3"));
         this.menu.set_focus("Slot1Button");
     }
 
+    // What a slot holds: when it was saved and how long the game had been played.
+    describe(slot: string): string {
+        if (!save.exists(slot)) {
+            return "empty";
+        }
+        let minutes: int = (save.play_time_of(slot) / 60.0) as int;
+        return std.format_human(save.time_of(slot)) + ", " + (minutes as string) + " min played";
+    }
+
     start(): void {
+        this.apply_look();
         this.paused = false;
         this.show("game");
         this.menu.clear_focus();
@@ -173,13 +202,47 @@ export default class Menu extends ScriptClass {
     }
 
     use_slot(slot: string): void {
-        if (this.screen == "save") {
-            this.show_pause();
-            this.menu.set_text("PauseStatus", "Saving...");
-            save.save(slot);
+        if (this.screen == "load") {
+            if (save.exists(slot)) {
+                save.load(slot);
+            }
         } else if (save.exists(slot)) {
-            save.load(slot);
+            this.ask_to_replace(slot);
+        } else {
+            this.write(slot);
         }
+    }
+
+    // Saving over a save loses it, so the player says yes first. The button that
+    // keeps it has the focus: pressing Enter twice does not lose anything.
+    ask_to_replace(slot: string): void {
+        this.asked_slot = slot;
+        this.show("replace");
+        let number: string = "1";
+        if (slot == "slot2") {
+            number = "2";
+        } else if (slot == "slot3") {
+            number = "3";
+        }
+        this.menu.set_text("ConfirmTitle", "Replace slot " + number + "?");
+        this.menu.set_text("ConfirmDetail", "It holds " + this.describe(slot));
+        this.menu.set_focus("KeepSaveButton");
+    }
+
+    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-55-56-59.clicked")
+    replace_save(): void {
+        this.write(this.asked_slot);
+    }
+
+    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-55-56-61.clicked")
+    keep_save(): void {
+        this.show_slots("save");
+    }
+
+    write(slot: string): void {
+        this.show_pause();
+        this.menu.set_text("PauseStatus", "Saving...");
+        save.save(slot);
     }
 
     @on("GameSaved", "global")
@@ -263,6 +326,58 @@ export default class Menu extends ScriptClass {
         this.show_bloom();
     }
 
+    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-11-12-63.clicked")
+    next_look_speed(): void {
+        std.file_delete("look_slow");
+        std.file_delete("look_fast");
+        this.look_speed += 1;
+        if (this.look_speed > 2) {
+            this.look_speed = 0;
+            std.file_write("look_slow", "");
+        } else if (this.look_speed == 2) {
+            std.file_write("look_fast", "");
+        }
+        this.apply_look();
+        this.show_look();
+    }
+
+    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-11-12-65.clicked")
+    toggle_invert_look(): void {
+        this.invert_look = !this.invert_look;
+        if (this.invert_look) {
+            std.file_write("look_inverted", "");
+        } else {
+            std.file_delete("look_inverted");
+        }
+        this.apply_look();
+        this.show_look();
+    }
+
+    // Degrees the view turns for one unit of mouse or stick.
+    apply_look(): void {
+        let player: Entity = game.player();
+        if (CharacterComponent.of(player).exists) {
+            let degrees: number = 1.0;
+            if (this.look_speed == 0) {
+                degrees = 0.5;
+            } else if (this.look_speed == 2) {
+                degrees = 2.0;
+            }
+            CharacterComponent.of(player).set_look_speed(degrees, this.invert_look);
+        }
+    }
+
+    show_look(): void {
+        if (this.look_speed == 0) {
+            this.menu.set_text("LookSpeed", "Look speed: Slow");
+        } else if (this.look_speed == 2) {
+            this.menu.set_text("LookSpeed", "Look speed: Fast");
+        } else {
+            this.menu.set_text("LookSpeed", "Look speed: Normal");
+        }
+        this.menu.set_text("InvertY", this.invert_look ? "Invert look: On" : "Invert look: Off");
+    }
+
     @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-11-12-24.clicked")
     reset(): void {
         graphics.reset();
@@ -282,6 +397,8 @@ export default class Menu extends ScriptClass {
             this.back();
         } else if (this.screen == "save" || this.screen == "load") {
             this.leave_submenu();
+        } else if (this.screen == "replace") {
+            this.keep_save();
         } else if (this.screen == "pause") {
             this.start();
         }

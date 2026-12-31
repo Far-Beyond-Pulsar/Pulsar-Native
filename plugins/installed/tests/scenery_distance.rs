@@ -12,7 +12,7 @@ use pulsar_game::tick::TickLoop;
 use serde_json::{json, Value};
 
 #[path = "common/blueprint_game.rs"]
-#[allow(dead_code)]
+#[expect(dead_code)]
 mod blueprint_game;
 use blueprint_game::component;
 
@@ -90,4 +90,69 @@ fn a_low_scenery_distance_leaves_out_lone_meshes_and_lights_only() {
     assert_eq!(high, all);
     // Two machines that chose differently speak of the same cells.
     assert_eq!(in_world("low", &all), (vec!["near", "wall"], cells));
+}
+
+/// A mesh that was bent along a spline reaches over many cells from its object, which is in one:
+/// it is there from one end to the other, and what is small at its beginning is not.
+#[test]
+fn a_mesh_along_a_spline_is_there_from_one_end_to_the_other() {
+    use glam::Vec3;
+    use installed_plugins::meshes_plugin::meshes_component::components::SplineMeshAxis;
+    use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{
+        content_id_for_bytes, encode_asset,
+    };
+    use installed_plugins::meshes_plugin::meshes_component::mesh_files::load_mesh_asset_upload;
+    use installed_plugins::meshes_plugin::meshes_component::spline_mesh::{bend, BendSettings};
+
+    let project = tempfile::tempdir().unwrap();
+    let cube = std::path::Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../vendor/meshes/component/primitives/SM_Cube.mesh"
+    ));
+    engine_fs::virtual_fs::copy(cube, &project.path().join("cube.mesh")).unwrap();
+    // As the editor bakes it: a road of 600 m toward +X, in cells of 32 m.
+    let source = load_mesh_asset_upload(cube).expect("the cube is there");
+    let settings = BendSettings {
+        forward: SplineMeshAxis::X,
+        scale: 1.0,
+        roll_start: 0.0,
+        roll_end: 0.0,
+    };
+    let road = bend(&source, 600.0, settings, |d| Some((Vec3::X * d, Vec3::X))).unwrap();
+    assert!(road.bounds.max[0] > 599.0);
+    let bytes = encode_asset(&road, content_id_for_bytes(&road.geometry));
+    engine_fs::virtual_fs::write_file(&project.path().join("road.mesh"), &bytes).unwrap();
+
+    let placed = |id, x: f64, mesh: &str| {
+        let mesh = component("StaticMeshComponent", json!({ "mesh_asset": mesh }));
+        at(id, x, vec![mesh])
+    };
+    let road = |id, x: f64| {
+        let mut road = placed(id, x, "road.mesh");
+        road["transform"]["scale"] = json!([1.0, 1.0, 1.0]);
+        road
+    };
+    // A game begins at 0. The road that ends there and the one whose middle is there are
+    // seen, and a cube where that one begins is not. What is large is seen from farther:
+    // this road from 128 times the range of a small cell, so one beyond that is out.
+    let ids = ["ends", "crosses", "far", "cube"];
+    let level = json!({
+        "version": "2.3", "components": {}, "metadata": {},
+        "objects": [
+            road(ids[0], -620.0),
+            road(ids[1], -300.0),
+            road(ids[2], -20_000.0),
+            placed(ids[3], -300.0, "cube.mesh"),
+        ],
+        "world_settings": {
+            "level_streaming": true, "streaming_cell_size": 32.0, "streaming_load_range": 100.0
+        },
+    });
+    let level = level.to_string();
+    engine_fs::virtual_fs::write_file(&project.path().join("a.level"), level.as_bytes()).unwrap();
+    let content = ContentRoot::project(project.path());
+    pulsar_game::standalone::prepare_engine(&content).unwrap();
+    pulsar_content::set_current(Some(content));
+    pulsar_settings::register_all_settings(global_config());
+    assert_eq!(in_world("high", &ids).0, ["ends", "crosses"]);
 }

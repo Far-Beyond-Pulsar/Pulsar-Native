@@ -5,7 +5,7 @@
     1920,
     1080
   ],
-  "description": "Coin Run's menus: title, pause, options and the save slots. The script of the Menu class shows one panel at a time.",
+  "description": "Coin Run's menus: title, pause, options, the save slots and the question before a save is replaced. The script of the Menu class shows one panel at a time.",
   "parameters": [
     {
       "id": 1,
@@ -174,10 +174,70 @@
           "prop": "text"
         }
       ]
+    },
+    {
+      "id": 15,
+      "name": "Confirm",
+      "type": "choice",
+      "default": "collapsed",
+      "targets": [
+        {
+          "node": 55,
+          "prop": "visibility"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "ConfirmTitle",
+      "type": "text",
+      "default": "Replace slot 1?",
+      "targets": [
+        {
+          "node": 57,
+          "prop": "text"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "ConfirmDetail",
+      "type": "text",
+      "default": "",
+      "targets": [
+        {
+          "node": 58,
+          "prop": "text"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "name": "LookSpeed",
+      "type": "text",
+      "default": "Look speed: Normal",
+      "targets": [
+        {
+          "node": 64,
+          "prop": "text"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "InvertY",
+      "type": "text",
+      "default": "Invert look: Off",
+      "targets": [
+        {
+          "node": 66,
+          "prop": "text"
+        }
+      ]
     }
   ],
-  "next_node_id": 55,
-  "next_param_id": 15,
+  "next_node_id": 67,
+  "next_param_id": 20,
   "root": {
     "id": 1,
     "name": "Root",
@@ -636,6 +696,74 @@
                 ]
               },
               {
+                "id": 63,
+                "name": "LookSpeedButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 64,
+                    "name": "LookSpeedLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Look speed: Normal",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 65,
+                "name": "InvertButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 66,
+                    "name": "InvertLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Invert look: Off",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
                 "id": 24,
                 "name": "ResetButton",
                 "kind": "button",
@@ -994,7 +1122,7 @@
           "offsets": [
             0,
             0,
-            460,
+            560,
             0
           ],
           "alignment": [
@@ -1163,6 +1291,168 @@
                     "kind": "text",
                     "props": {
                       "text": "Back",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": 55,
+        "name": "ConfirmPanel",
+        "kind": "border",
+        "props": {
+          "background": "#1b1f2aee",
+          "border_color": "#ffffff22",
+          "border_width": 1,
+          "corner_radius": [
+            12,
+            12,
+            12,
+            12
+          ],
+          "visibility": "collapsed"
+        },
+        "slot": {
+          "anchor_min": [
+            0.5,
+            0.55
+          ],
+          "anchor_max": [
+            0.5,
+            0.55
+          ],
+          "offsets": [
+            0,
+            0,
+            560,
+            0
+          ],
+          "alignment": [
+            0.5,
+            0.5
+          ],
+          "auto_size": true
+        },
+        "children": [
+          {
+            "id": 56,
+            "name": "ConfirmPanelBox",
+            "kind": "vertical_box",
+            "slot": {
+              "padding": [
+                32,
+                32,
+                32,
+                20
+              ]
+            },
+            "children": [
+              {
+                "id": 57,
+                "name": "ConfirmTitle",
+                "kind": "text",
+                "props": {
+                  "text": "Replace slot 1?",
+                  "font_size": 32,
+                  "justify": "center",
+                  "color": "#f2f4f8",
+                  "weight": "bold"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                }
+              },
+              {
+                "id": 58,
+                "name": "ConfirmDetail",
+                "kind": "text",
+                "props": {
+                  "text": "",
+                  "font_size": 16,
+                  "justify": "center",
+                  "color": "#aab2c4"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    24
+                  ]
+                }
+              },
+              {
+                "id": 59,
+                "name": "ReplaceButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 60,
+                    "name": "ReplaceLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Replace the save",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 61,
+                "name": "KeepSaveButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 62,
+                    "name": "KeepSaveLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Keep the old save",
                       "font_size": 20,
                       "justify": "center",
                       "color": "#f2f4f8"
