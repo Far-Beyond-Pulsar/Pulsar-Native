@@ -16,6 +16,7 @@ pub(super) fn label(cmd: &SceneCommand) -> Option<&'static str> {
         SceneCommand::ReplaceWithClass { .. } => "LevelEditor.Undo.CreateClass",
         SceneCommand::SetClassVariable { .. }
         | SceneCommand::RevertClassSlot { .. }
+        | SceneCommand::MoveClassOverride { .. }
         | SceneCommand::ResetClassOverrides { .. } => "LevelEditor.Undo.Edit",
         _ => return None,
     })
@@ -27,6 +28,7 @@ pub(super) fn scope(cmd: &SceneCommand) -> Option<Vec<String>> {
     Some(match cmd {
         SceneCommand::SetClassVariable { id, .. }
         | SceneCommand::RevertClassSlot { id, .. }
+        | SceneCommand::MoveClassOverride { id, .. }
         | SceneCommand::ResetClassOverrides { id } => vec![id.clone()],
         // Placed objects are captured after the command, from its result.
         SceneCommand::InstantiateClass { .. } => Vec::new(),
@@ -51,6 +53,20 @@ pub(super) fn apply(
         }
         SceneCommand::RevertClassSlot { id, slot_id, path } => {
             revert_class_slot(state, &id, &slot_id, path.as_deref())
+        }
+        SceneCommand::MoveClassOverride { id, place, target } => {
+            let moved = crate::scene_edit::classes::move_override(
+                &mut state.scene.world_mut(),
+                &id,
+                &place,
+                &target,
+            );
+            if moved {
+                state.scene.bump_revision(true);
+                CommandResult::ok(vec![id])
+            } else {
+                CommandResult::noop("The value does not fit there, or something has one already")
+            }
         }
         SceneCommand::ResetClassOverrides { id } => reset_class_overrides(state, &id),
         SceneCommand::ReplaceWithClass {
