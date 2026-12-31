@@ -126,6 +126,9 @@ default = ["render", "editor-ui", "pie"]
 # features: a build without `render` (a dedicated server) has no wgpu.
 render     = ["dep:helio", "dep:helio-core", "dep:helio-presets", "dep:helio-scene-derivations", "dep:helio-graph-asset", "dep:pollster", "dep:helio-pass-postprocess", "dep:helio-scene-join", "dep:wgpu", "dep:bytemuck", "pulsar_scenedb/gpu", "pulsar_scene_model/gpu", "helio_component/gpu", "helio_textures/gpu", "engine_state/gpu", "dep:helio-feature-api", "dep:helio-frame-api", "dep:ash", "dep:windows"]
 # The live SceneDB inspector bridge (a shared-memory debug agent). Not part of `render`: only a debugging session needs it.
+# Nothing turns it on: build by hand with `cargo build -p pulsar_engine --features engine_backend/scenedb-inspector`
+# and start the editor from the `scenedb_inspector` client, which sets `SCENEDB_INSPECTOR_SHM` (without it, the agent
+# does nothing). See the `scenedb-inspector-agent` crate's documentation.
 scenedb-inspector = ["render", "dep:scenedb-inspector-agent"]
 editor-ui  = ["dep:gpui-ce", "dep:ui"]
 # Loads a game library into the editor to play it. It reaches into the renderer, so it brings `render`.
