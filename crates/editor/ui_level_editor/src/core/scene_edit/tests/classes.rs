@@ -1201,11 +1201,8 @@ fn what_is_under_a_made_object_stays_when_the_folder_around_the_class_goes() {
         let mut world = state.scene.world_mut();
         let around = objects::add_folder(&mut world, "Around", None);
         let lamp = place(&mut world, &dir, 0.0);
-        assert!(objects::reparent_object(
-            &mut world,
-            &lamp,
-            Some(around.clone())
-        ));
+        let moved = objects::reparent_object(&mut world, &lamp, Some(around.clone()));
+        assert!(moved.is_some());
         let made = children(&world, &lamp).remove(0);
         let under_made = objects::add_folder(&mut world, "Under the made one", Some(made.clone()));
         (around, lamp, made, under_made)
