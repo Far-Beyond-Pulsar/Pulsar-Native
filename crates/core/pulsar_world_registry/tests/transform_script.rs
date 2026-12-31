@@ -224,6 +224,45 @@ fn a_gated_object_cannot_be_moved_and_is_left_untouched() {
     );
 }
 
+/// A division by zero in a script does not reach what is drawn and saved.
+#[test]
+fn a_value_that_is_not_finite_is_refused_and_changes_nothing() {
+    let mut world = World::new();
+    let e = object(&mut world);
+    let before = world.get::<Transform>(e).unwrap().load();
+    let transform = pulsar_scenedb::component_id::<Transform>();
+    for method in [
+        "set_position",
+        "translate",
+        "set_rotation_degrees",
+        "set_scale",
+    ] {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let value = Vec3::new(1.0, bad, 1.0);
+            let error = world
+                .call_component_method(e, transform, method, &mut [Box::new(value)])
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("not a finite number"), "{method}: {error}");
+            assert_eq!(world.get::<Transform>(e).unwrap().load(), before);
+        }
+    }
+}
+
+#[test]
+fn a_child_has_a_position_in_its_parent_and_one_in_the_world() {
+    let mut world = World::new();
+    let (parent, child) = (object(&mut world), object(&mut world));
+    world.insert(child, pulsar_scene_model::Parent(parent));
+    let transform = pulsar_scenedb::component_id::<Transform>();
+    let mut read = |method| {
+        let value = world.call_component_method(child, transform, method, &mut []);
+        *value.unwrap().unwrap().downcast::<Vec3>().unwrap()
+    };
+    assert_eq!(read("position"), Vec3::new(1.0, 2.0, 3.0));
+    assert_eq!(read("world_position"), Vec3::new(2.0, 4.0, 6.0));
+}
+
 #[test]
 fn stale_and_missing_targets_fail_instead_of_writing() {
     let mut world = World::new();
@@ -249,6 +288,7 @@ fn getters_are_side_effect_free_but_not_deterministic() {
     let registry = NativeRegistry::with_engine_natives();
     for name in [
         "Transform::position",
+        "Transform::world_position",
         "Transform::rotation_degrees",
         "Transform::scale",
     ] {

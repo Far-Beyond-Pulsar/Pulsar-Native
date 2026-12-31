@@ -36,8 +36,8 @@ struct Server {
     shown: Arc<Mutex<Shown>>,
     started: Instant,
     /// It runs while this is there.
-    _orders: Sender<Order>,
-    _heard: Receiver<Heard>,
+    orders: Sender<Order>,
+    heard: Receiver<Heard>,
 }
 
 fn serve(far: Option<Ipv4Addr>) -> Server {
@@ -63,8 +63,8 @@ fn serve(far: Option<Ipv4Addr>) -> Server {
         address,
         shown,
         started,
-        _orders: orders,
-        _heard: heard,
+        orders,
+        heard,
     }
 }
 
@@ -188,4 +188,100 @@ fn a_client_of_another_version_is_turned_away() {
         let another = why.as_deref().is_some_and(|why| why.contains("version"));
         assert_eq!(another, !stays, "{version:?}: {why:?}");
     }
+}
+
+/// Whatever a client sends, the game is asked for no more than it may ask for.
+#[test]
+fn a_flood_reaches_the_game_only_as_fast_as_a_player_may_ask() {
+    let server = serve(None);
+    let mut client = server.client();
+    server.until(5, "it is in", |now| {
+        step(&mut client, now);
+        client.connected()
+    });
+    assert!(client.send(Channel::Main, &introduction(&client, Some(PROTOCOL))));
+    let call = |args: usize| {
+        ClientMessage::Call(Call {
+            net: 1,
+            function: 0,
+            args: vec![0; args],
+            seen: None,
+        })
+    };
+    let began = Instant::now();
+    assert!(client.send(Channel::Main, &encode(&call(MAX_CALL + 1))));
+    let (mut calls, mut asks, mut steers) = (0, 0, 0);
+    let mut number = 0;
+    server.until(10, "two seconds of it", |now| {
+        for _ in 0..4 {
+            number += 1;
+            client.send(Channel::Main, &encode(&call(0)));
+            let some = Loose::Asks {
+                turn: 1,
+                first: number,
+                asks: Vec::new(),
+            };
+            client.send_loose(&encode(&some), now);
+            let some = Loose::Steers {
+                number,
+                steered: Vec::new(),
+            };
+            client.send_loose(&encode(&some), now);
+        }
+        step(&mut client, now);
+        for heard in server.heard.try_iter() {
+            match heard {
+                Heard::Call { call, .. } => {
+                    assert!(call.args.is_empty(), "the long one came through");
+                    calls += 1;
+                }
+                Heard::Asks { .. } => asks += 1,
+                Heard::Steers { .. } => steers += 1,
+                _ => {}
+            }
+        }
+        began.elapsed() > Duration::from_secs(2)
+    });
+    // As many as a second allows may come at once.
+    let seconds = began.elapsed().as_secs_f64() + 1.0;
+    for (what, came, per_s) in [
+        ("calls", calls, CALLS_PER_S),
+        ("asks", asks, ASKS_PER_S),
+        ("steers", steers, STEERS_PER_S),
+    ] {
+        let most = per_s * seconds + 1.0;
+        assert!(number > 2 * most as u32, "it was no flood: {number}");
+        assert!(came > 0 && f64::from(came) <= most, "{came} {what}");
+    }
+    assert_eq!(server.players(), 1, "it stays connected");
+}
+
+/// In a long session much of the level is destroyed. Who joins then is told of
+/// all of it, or would see it standing.
+#[test]
+fn who_joins_late_is_told_of_all_that_was_destroyed() {
+    let server = serve(None);
+    let many = 10_000;
+    for n in 0..many {
+        let stable_id = format!("00000000-0000-0000-0000-{n:012}");
+        server.orders.send(Order::Destroyed { stable_id }).unwrap();
+    }
+    let mut client = server.client();
+    let mut told = std::collections::HashSet::new();
+    server.until(20, "all are told", |now| {
+        let mut events = Vec::new();
+        client.poll(now, &mut events);
+        client.flush(now);
+        for event in events {
+            let Event::Message(HOST, bytes) = event else {
+                continue;
+            };
+            for message in decode::<ServerMessage>(&bytes).flatten() {
+                if let ServerMessage::Destroyed { stable_id } = message {
+                    told.insert(stable_id);
+                }
+            }
+        }
+        told.len() == many
+    });
 }

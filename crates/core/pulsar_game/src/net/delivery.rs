@@ -4,7 +4,7 @@
 //! was overtaken is left out.
 
 use crate::clock::Instant;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 use std::net::IpAddr;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
@@ -21,6 +21,8 @@ use rayon::prelude::*;
 use crate::logs::{Name, Piece, Said};
 
 use super::allowance::Allowance;
+use super::complaints::Complaints;
+use super::ended::Ended;
 use super::orders::{Heard, Made, Order, Passed, Publication, Speech};
 use super::protocol::{
     decode, encode, read_asks, Answered, Call, ClientMessage, Loose, Report, ServerMessage,
@@ -35,8 +37,6 @@ use super::{id_of, layout, number_of, NetSettings, ServerStats, StepTimes};
 const POLL: Duration = Duration::from_millis(1);
 /// Reliable messages go out with every send, and this often when there is none.
 const FLUSH_US: u64 = 20_000;
-/// Destroyed objects of the level a late joiner is told about.
-pub(super) const MAX_DESTROYED: usize = 4096;
 /// Objects and segments one message says left: it has to fit
 /// [`MAX_MESSAGE`], and a player who jumps away leaves thousands behind.
 pub(super) const MAX_LEFT: usize = 4096;
@@ -110,6 +110,7 @@ pub(super) struct Delivery {
     layout: u64,
     players: BTreeMap<u32, Player>,
     voices: Voices,
+    complaints: Complaints,
     /// How each object is introduced to a player.
     spawns: HashMap<u32, Vec<u8>>,
     /// The same for those every player has.
@@ -120,7 +121,7 @@ pub(super) struct Delivery {
     log_numbers: HashMap<Name, usize>,
     /// What plugins simulate, as it is now.
     states: Row,
-    destroyed: VecDeque<String>,
+    destroyed: Ended,
     /// The layers of the level that play set.
     layers: BTreeMap<String, LayerState>,
     level: Option<String>,
@@ -176,12 +177,13 @@ impl Delivery {
             layout: layout(settings.position_step, settings.cell_size).fingerprint(),
             players: BTreeMap::new(),
             voices: Voices::default(),
+            complaints: Complaints::default(),
             spawns: HashMap::new(),
             everywhere: BTreeMap::new(),
             logs: Vec::new(),
             log_numbers: HashMap::new(),
             states: Row::default(),
-            destroyed: VecDeque::new(),
+            destroyed: Ended::default(),
             layers: BTreeMap::new(),
             level: None,
             since: 0,
@@ -322,10 +324,7 @@ impl Delivery {
                 }
             }
             Order::Destroyed { stable_id } => {
-                if self.destroyed.len() == MAX_DESTROYED {
-                    self.destroyed.pop_front();
-                }
-                self.destroyed.push_back(stable_id.clone());
+                self.destroyed.insert(stable_id.clone());
                 self.tell_all(&ServerMessage::Destroyed { stable_id });
             }
             Order::Layer {
@@ -336,10 +335,7 @@ impl Delivery {
             } => {
                 let state = to.state;
                 let before = self.layers.insert(layer.clone(), state);
-                if !objects.back.is_empty() {
-                    let back: HashSet<&String> = objects.back.iter().collect();
-                    self.destroyed.retain(|id| !back.contains(id));
-                }
+                self.destroyed.take_back(objects.back);
                 if is_unloaded || before != Some(state) {
                     self.tell_all(&ServerMessage::Layer {
                         layer,
@@ -469,6 +465,7 @@ impl Delivery {
     fn forget(&mut self, player: u32) -> bool {
         self.world.forget_player(player);
         self.voices.forget(player);
+        self.complaints.forget(player);
         let known = self.players.remove(&player).is_some();
         self.is_who_new |= known;
         if known {
@@ -689,7 +686,11 @@ impl Delivery {
                     None if self.players.get(&id).is_some_and(|p| p.identity.is_none()) => {
                         self.turn_away_for_version(id);
                     }
-                    None => tracing::warn!(player = id, "Unreadable message"),
+                    None => {
+                        if let Some(times) = self.complaints.about(id, self.now()) {
+                            tracing::warn!(player = id, times, "Unreadable messages");
+                        }
+                    }
                 },
                 Event::Loose(id, bytes) => self.hear_loose(id, &bytes),
                 Event::State(id, bytes) => {
@@ -810,8 +811,8 @@ impl Delivery {
         };
         if call.args.len() <= MAX_CALL && player.calls.take(now) {
             self.say(Heard::Call { player: id, call });
-        } else {
-            tracing::warn!(player = id, "Too many calls, or too long; one is dropped");
+        } else if let Some(times) = self.complaints.about(id, now) {
+            tracing::warn!(player = id, times, "Too many calls, or too long; dropped");
         }
     }
 
