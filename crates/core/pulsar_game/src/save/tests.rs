@@ -23,7 +23,10 @@ use crate::tick::TickLoop;
 use crate::scripting::test_fixtures::*;
 
 mod across;
+mod beta;
 mod directed;
+#[cfg(unix)]
+mod disk_full;
 mod files;
 mod frames;
 mod gateway;

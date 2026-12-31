@@ -583,12 +583,12 @@ fn write_one(
 mod tests {
     use super::*;
     use crate::commands::{execute_command, SceneCommand};
-    use crate::scene_edit::{ObjectType, SceneObjectData, Transform};
+    use crate::scene_edit::{self, ObjectType, SceneObjectData, Transform};
+    use pulsar_scenedb::World;
 
-    fn state_with_object(name: &str) -> StateArc {
-        let state = Arc::new(parking_lot::RwLock::new(LevelEditorState::new()));
+    fn add_object(state: &mut LevelEditorState, name: &str) {
         execute_command(
-            &mut state.write(),
+            state,
             SceneCommand::AddObject {
                 data: SceneObjectData {
                     id: String::new(),
@@ -606,6 +606,11 @@ mod tests {
                 parent_id: None,
             },
         );
+    }
+
+    fn state_with_object(name: &str) -> StateArc {
+        let state = Arc::new(parking_lot::RwLock::new(LevelEditorState::new()));
+        add_object(&mut state.write(), name);
         state
     }
 
@@ -976,5 +981,123 @@ mod tests {
         ));
         let written = std::fs::read_to_string(&path).unwrap();
         assert!(written.contains("Newer") && !written.contains("Older"));
+    }
+
+    /// A disk with no room, for which a limit on how large a file may grow stands
+    /// in: a write past it fails in its middle. The limit is a whole process's,
+    /// so the save is made by another run of this program.
+    #[cfg(unix)]
+    #[test]
+    fn a_full_disk_leaves_the_level_that_was() {
+        // The signal of the limit would end the program where a full disk only
+        // fails the write.
+        let output = std::process::Command::new("sh")
+            .args(["-c", "trap '' XFSZ; ulimit -f 64; exec \"$0\" \"$@\""])
+            .arg(std::env::current_exe().unwrap())
+            .arg("ui::save::tests::the_save_on_a_full_disk")
+            .args(["--exact", "--ignored", "--nocapture"])
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{said}\n{errors}");
+        assert!(said.contains("1 passed"), "{said}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "run by a_full_disk_leaves_the_level_that_was, with a limit on the size of files"]
+    fn the_save_on_a_full_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("g.level");
+        save_now(&state_with_object("Old"), &path, None).unwrap();
+        let old = std::fs::read(&path).unwrap();
+
+        let large = state_with_object(&"New".repeat(100_000));
+        assert!(save_now(&large, &path, None).is_err());
+        assert!(
+            large.read().scene.has_unsaved_changes,
+            "it is still to save"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+        assert_eq!(only_level_files(dir.path()), vec!["g.level".to_string()]);
+
+        // There is room again.
+        save_now(&state_with_object("Next"), &path, None).unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains("Next"));
+    }
+
+    /// One person edits, undoes and redoes while the level is saved again and
+    /// again, each file is loaded into another world, and the scene is read:
+    /// every file and every look at the scene shows a state it was in.
+    #[test]
+    fn saves_loads_undo_and_queries_at_once_see_whole_levels() {
+        const STEPS: usize = 400;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("h.level");
+        let state = state_with_object("First");
+        let ids = |world: &World| -> Vec<String> {
+            let objects = scene_edit::get_all_objects(world).into_iter();
+            let mut ids: Vec<_> = objects.map(|object| object.id).collect();
+            ids.sort();
+            ids
+        };
+        // The objects of every state the scene was in.
+        let been = parking_lot::Mutex::new(std::collections::HashSet::new());
+        let scene = state.read().scene.shared_scene();
+        been.lock().insert(ids(&scene.read().world));
+        let is_done = std::sync::atomic::AtomicBool::new(false);
+        let is_done = &is_done;
+        let whole = |found: Vec<String>, by: &str| {
+            assert!(been.lock().contains(&found), "{by} saw {found:?}");
+        };
+
+        let (saved, read) = std::thread::scope(|threads| {
+            let saves = threads.spawn(|| {
+                let mut count = 0;
+                while !is_done.load(Ordering::Acquire) || count == 0 {
+                    save_now(&state, &path, None).unwrap();
+                    let mut other = engine_backend::scene::new_scene();
+                    level_io::load_from_file(&mut other.world, &path).unwrap();
+                    whole(ids(&other.world), "a loaded level");
+                    count += 1;
+                }
+                count
+            });
+            let reads = threads.spawn(|| {
+                let mut count = 0;
+                while !is_done.load(Ordering::Acquire) || count == 0 {
+                    // Under the lock that the edit holds until it is noted.
+                    let _editor = state.read();
+                    whole(ids(&scene.read().world), "a query");
+                    count += 1;
+                }
+                count
+            });
+            let mut random = 0x9E37_79B9_7F4A_7C15_u64;
+            for step in 0..STEPS {
+                random ^= random << 13;
+                random ^= random >> 7;
+                random ^= random << 17;
+                let mut editor = state.write();
+                match random % 4 {
+                    0 | 1 => add_object(&mut editor, &format!("Step{step}")),
+                    2 => drop(editor.scene.undo()),
+                    _ => drop(editor.scene.redo()),
+                }
+                been.lock().insert(ids(&scene.read().world));
+                drop(editor);
+                std::thread::yield_now();
+            }
+            is_done.store(true, Ordering::Release);
+            (saves.join().unwrap(), reads.join().unwrap())
+        });
+        assert!(saved > 0 && read > 0);
+
+        // What is saved last is what the scene ended as.
+        save_now(&state, &path, None).unwrap();
+        let mut last = engine_backend::scene::new_scene();
+        level_io::load_from_file(&mut last.world, &path).unwrap();
+        assert_eq!(ids(&last.world), ids(&scene.read().world));
     }
 }
