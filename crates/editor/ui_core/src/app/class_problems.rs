@@ -106,7 +106,7 @@ fn scan(
     )
 }
 
-type FileEvents = tokio::sync::broadcast::Receiver<engine_fs::events::FsEvent>;
+pub(super) type FileEvents = tokio::sync::broadcast::Receiver<engine_fs::events::FsEvent>;
 
 /// Whether `event` is about a project file, build and VCS folders aside.
 fn is_project_file(event: &engine_fs::events::FsEvent, project: &std::path::Path) -> bool {
@@ -129,7 +129,7 @@ async fn project_file_change(files: &mut FileEvents, project: &std::path::Path) 
 }
 
 /// Whether any project file changed among the queued events. Takes all of them.
-fn project_files_changed(files: &mut FileEvents, project: &std::path::Path) -> bool {
+pub(super) fn project_files_changed(files: &mut FileEvents, project: &std::path::Path) -> bool {
     use tokio::sync::broadcast::error::TryRecvError;
     let mut changed = false;
     loop {
