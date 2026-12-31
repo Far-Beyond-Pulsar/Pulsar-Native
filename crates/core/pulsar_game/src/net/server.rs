@@ -397,6 +397,7 @@ impl Server {
         self.order(Order::Level {
             tick: self.since,
             level: self.level.clone(),
+            hash: game.level_hash(),
             start,
         });
         for stable_id in game.ended_before() {

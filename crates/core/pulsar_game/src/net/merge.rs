@@ -128,6 +128,8 @@ pub(super) struct Merge {
     destroyed: HashSet<String>,
     layers: BTreeMap<String, LayerSetting>,
     level: Option<String>,
+    /// [`TickLoop::level_hash`](crate::tick::TickLoop::level_hash) of it.
+    hash: Option<u64>,
     /// The tick at which it began.
     since: u32,
     tick: u32,
@@ -164,6 +166,7 @@ impl Merge {
             destroyed: HashSet::new(),
             layers: BTreeMap::new(),
             level: None,
+            hash: None,
             since: 0,
             tick: 0,
             next: News::default(),
@@ -247,7 +250,7 @@ impl Merge {
     /// Take what the server of `zone` said.
     pub fn hear_zone(&mut self, zone: Zone, says: ZoneSays, now: u64) {
         match says {
-            ZoneSays::Begin { level, start } => self.begin(zone, level, start, now),
+            ZoneSays::Begin { level, hash, start } => self.begin(zone, level, hash, start, now),
             ZoneSays::Others(others) => {
                 if let Some(zone) = self.zones.get_mut(&zone) {
                     zone.others = others;
@@ -312,7 +315,7 @@ impl Merge {
         }
     }
 
-    fn begin(&mut self, id: Zone, level: Option<String>, start: bool, now: u64) {
+    fn begin(&mut self, id: Zone, level: Option<String>, hash: Option<u64>, start: bool, now: u64) {
         let Some(zone) = self.zones.get_mut(&id) else {
             return;
         };
@@ -326,11 +329,13 @@ impl Merge {
         let Some(level) = level else {
             return;
         };
-        if self.level.as_ref().is_some_and(|here| *here != level) {
+        let is_other = self.level.as_ref().is_some_and(|here| *here != level);
+        let is_changed = self.hash.zip(hash).is_some_and(|(here, its)| here != its);
+        if is_other || is_changed {
             tracing::error!(
                 zone = id.0,
                 level,
-                "A zone plays another level; it is left out"
+                "A zone plays another level, or another version of it; it is left out"
             );
             return;
         }
@@ -338,9 +343,11 @@ impl Merge {
         if self.level.is_none() {
             self.since = self.tick + 1;
             self.level = Some(level.clone());
+            self.hash = hash;
             self.orders.push(Order::Level {
                 tick: self.since,
                 level: Some(level),
+                hash,
                 start,
             });
         }
