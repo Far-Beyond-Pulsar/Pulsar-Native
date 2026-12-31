@@ -2401,7 +2401,9 @@ fn a_decal_lies_on_voxel_ground() {
     let bare = harness.still_frames(&mut renderer, 0);
     bare.dump("voxel_ground");
     assert_eq!(blue(&bare).0, 0);
-    add_small_decal(&mut state, None, [1.5, 4.0, 1.5]);
+    // The ground is some metres under the eye, which first sees it 10 m ahead.
+    let decal = add_small_decal(&mut state, None, [6.0, 12.0, 6.0]);
+    move_to(&mut state, &decal, [0.0, -4.0, -10.0]);
     let painted = harness.still_frames(&mut renderer, 0);
     painted.dump("voxel_ground_decal");
     let change = painted.difference(&bare);
