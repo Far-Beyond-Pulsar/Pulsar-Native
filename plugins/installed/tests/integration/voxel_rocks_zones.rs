@@ -55,7 +55,6 @@ fn edits(game: &TickLoop) -> Option<usize> {
 
 /// The field's own rocks, once they are what the edits say.
 fn rocks(game: &TickLoop) -> Vec<LooseBody> {
-    at("rocks");
     let mut store = game.scene_store.write_traced();
     let built = wait_for_voxel_worlds(&mut store.world, Duration::from_secs(60));
     assert!(built, "the rocks are not built");
@@ -73,46 +72,6 @@ fn turned(one: &[LooseBody], other: &[LooseBody]) -> f64 {
     let pairs = one.iter().zip(other);
     let angles = pairs.map(|(a, b)| a.at.rotation.angle_between(b.at.rotation));
     angles.fold(0.0, f64::max).to_degrees()
-}
-
-// TEMPORARY, taken out in the next commit: whoever stands still for a second is looked at.
-static AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static STAGE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-fn at(stage: &str) {
-    static FROM: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-    let from = *FROM.get_or_init(|| {
-        std::thread::spawn(|| {
-            let mut seen = u64::MAX;
-            loop {
-                std::thread::sleep(Duration::from_millis(100));
-                let last = AT.load(std::sync::atomic::Ordering::SeqCst);
-                let now = FROM.get().unwrap().elapsed().as_millis() as u64;
-                if last != 0 && now > last + 1000 && seen != last {
-                    seen = last;
-                    let stage = STAGE.lock().unwrap().clone();
-                    eprintln!("EXPERIMENT stands still in {stage}");
-                    let s = std::env::var("JOB_OUT").unwrap_or_else(|_| ".".into());
-                    let id = std::process::id().to_string();
-                    let exe = std::env::current_exe().unwrap();
-                    let out = std::process::Command::new("cdbX64.exe")
-                        .env("_NT_SYMBOL_PATH", exe.parent().unwrap())
-                        .args(["-pv", "-p", &id, "-c", "~*kn 60; qd"])
-                        .stdin(std::process::Stdio::null())
-                        .output();
-                    let out = out
-                        .map(|o| o.stdout)
-                        .unwrap_or_else(|e| e.to_string().into_bytes());
-                    let _ = std::fs::write(format!("{s}/still-{id}-{last}.txt"), out);
-                }
-            }
-        });
-        Instant::now()
-    });
-    *STAGE.lock().unwrap() = stage.to_owned();
-    AT.store(
-        from.elapsed().as_millis() as u64 + 1,
-        std::sync::atomic::Ordering::SeqCst,
-    );
 }
 
 struct Play {
@@ -140,24 +99,16 @@ impl Play {
 
     fn tick(&mut self) {
         self.longest = self.longest.max(self.ran.elapsed());
-        if self.ran.elapsed() > Duration::from_secs(1) {
-            eprintln!("EXPERIMENT stood still {:?}", self.ran.elapsed());
-        }
         self.ran = Instant::now();
         let servers = self.servers.iter_mut().flatten();
         for game in servers.chain(&mut self.players) {
-            at("tick_once");
             game.tick_once();
-            at("install");
             // As a dedicated server does.
             let mut store = game.scene_store.write_traced();
             pulsar_world_registry::install_scene_subsystems(&mut store);
-            at("simulate");
             store.simulate();
         }
-        at("gateway step");
         assert!(self.gateway.step(), "the gateway goes on");
-        at("between ticks");
         std::thread::sleep(Duration::from_millis(2));
     }
 
@@ -254,15 +205,11 @@ fn servers_that_dig_a_rock_at_once_have_the_same_rock() {
     let since = turned(&before, &start);
     assert!(since > 5.0 * TUMBLE * APART, "{since} degrees");
     for (away, digs) in [(EAST, WEST), (WEST, EAST)] {
-        at("a server goes");
         play.servers[away] = None;
-        at("it is gone");
         play.dig(digs, 3, 1.0);
         play.agree();
         let zone = ["west", "east"][away];
-        at("a server comes");
         play.servers[away] = Some(play.shared.server(zone));
-        at("it is there");
         play.agree();
         play.join();
         play.agree();
@@ -271,5 +218,4 @@ fn servers_that_dig_a_rock_at_once_have_the_same_rock() {
         let end = Instant::now() + Duration::from_secs(2);
         play.until("it is kept", |_| Instant::now() > end);
     }
-    AT.store(0, std::sync::atomic::Ordering::SeqCst);
 }
