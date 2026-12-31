@@ -23,6 +23,9 @@ jobs:
     name: cargo audit
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write # to report a failed audit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -33,4 +36,27 @@ jobs:
           tool: cargo-audit@0.23.0
 
       - name: Audit Cargo.lock
-        run: cargo audit
+        shell: bash # with pipefail, so that `tee` does not hide a failure
+        run: cargo audit 2>&1 | tee "$RUNNER_TEMP/audit.txt"
+
+      # A scheduled run fails where nobody looks, so say so in an issue: one
+      # issue while it is open, and a comment on it for each later failure.
+      - name: Report a failed audit
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: The security audit fails
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            printf 'The security audit failed: %s\n\n```\n' "$RUN_URL"
+            tail -c 50000 "$RUNNER_TEMP/audit.txt" || echo 'The audit did not run.'
+            printf '```\n'
+          } > "$RUNNER_TEMP/body.md"
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 \
+            --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
+          fi
