@@ -1380,3 +1380,78 @@ fn parent_axes_move_a_child_along_its_parent() {
     assert!((after[0] - before[0]).abs() < 1e-4, "{before:?} {after:?}");
     TEST_GIZMO_SPACE.with(|it| it.set(None));
 }
+
+/// The two cubes, the right one stretched so that the middle of the box around
+/// both is not the average of their pivots.
+fn uneven_pair(mode: GizmoType) -> (World, SceneInteraction, Entity, Entity) {
+    let (mut world, interaction, left, right) = two_cubes(mode);
+    world.get_mut::<Transform>(right).unwrap().get_mut().scale = [3.0, 1.0, 1.0];
+    world.select_all(&[left, right]);
+    (world, interaction, left, right)
+}
+
+#[test]
+fn the_group_gizmo_stands_on_the_chosen_pivot() {
+    let (world, interaction, left, right) = uneven_pair(GizmoType::Translate);
+    let at = |choice| {
+        TEST_GIZMO_PIVOT.with(|it| it.set(Some(choice)));
+        interaction.selected(&world).unwrap().1.position
+    };
+    let x = |entity| world.get::<Transform>(entity).unwrap().load().position[0];
+    assert_eq!(at(GizmoPivot::Average)[0], 0.0);
+    assert_eq!(at(GizmoPivot::Active)[0], x(right));
+    assert_eq!(at(GizmoPivot::Individual)[0], 0.0);
+    let middle = at(GizmoPivot::BoundsCenter)[0];
+    assert!(middle > 0.2, "toward the wider cube: {middle}, {}", x(left));
+    TEST_GIZMO_PIVOT.with(|it| it.set(None));
+}
+
+/// A quarter turn about Z of the two cubes, with `choice` as the pivot.
+fn turned_pair(choice: GizmoPivot) -> [[f64; 3]; 2] {
+    TEST_GIZMO_PIVOT.with(|it| it.set(Some(choice)));
+    let (world, mut interaction, left, right) = uneven_pair(GizmoType::Rotate);
+    let pivot = DVec3::from_array(interaction.selected(&world).unwrap().1.position).as_vec3();
+    let length = interaction.view.length(pivot).unwrap();
+    let at = |angle: f32| {
+        (pivot + (Vec3::X * angle.cos() + Vec3::Y * angle.sin()) * length * 0.85).normalize()
+    };
+    // Only the quarter of a ring that faces the camera can be grabbed.
+    let start = if pivot.x > 0.5 {
+        std::f32::consts::PI - 0.5
+    } else {
+        0.5
+    };
+    assert!(interaction.try_start_drag(&world, DVec3::ZERO, at(start)));
+    interaction.update_drag(&world, DVec3::ZERO, at(start + std::f32::consts::FRAC_PI_2));
+    TEST_GIZMO_PIVOT.with(|it| it.set(None));
+    [left, right].map(|e| world.get::<Transform>(e).unwrap().load().position)
+}
+
+#[test]
+fn a_group_turns_about_the_chosen_pivot() {
+    let [left, right] = turned_pair(GizmoPivot::Individual);
+    assert!(
+        (left[0] + 2.0).abs() < 1e-4 && left[1].abs() < 1e-4,
+        "{left:?}"
+    );
+    assert!(
+        (right[0] - 2.0).abs() < 1e-4 && right[1].abs() < 1e-4,
+        "{right:?}"
+    );
+
+    let [left, right] = turned_pair(GizmoPivot::Active);
+    assert!(
+        (right[0] - 2.0).abs() < 1e-4,
+        "the active object stays: {right:?}"
+    );
+    assert!(
+        (left[0] - 2.0).abs() < 1e-3 && (left[1] + 4.0).abs() < 1e-3,
+        "{left:?}"
+    );
+
+    let [left, _] = turned_pair(GizmoPivot::Average);
+    assert!(
+        left[0].abs() < 1e-3 && (left[1] + 2.0).abs() < 1e-3,
+        "{left:?}"
+    );
+}

@@ -283,6 +283,12 @@ impl SceneInteraction {
             // Each object's own pivot is the point the group turns or
             // stretches about the shared pivot; its position follows from it.
             let own_pivot = pivot_point(&start, target.pivot_offset);
+            // With individual pivots each object is its own centre.
+            let pivot_start = if drag.individual && drag.mode != GizmoType::Translate {
+                DVec3::from_array(own_pivot)
+            } else {
+                pivot_start
+            };
             let offset = (DVec3::from_array(own_pivot) - pivot_start).as_vec3();
             let mut moved = start;
             match drag.mode {
