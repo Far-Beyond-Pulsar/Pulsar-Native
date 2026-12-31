@@ -4239,6 +4239,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "base64 0.23.1",
+ "directories",
  "editor_task_queue",
  "futures",
  "ignore",

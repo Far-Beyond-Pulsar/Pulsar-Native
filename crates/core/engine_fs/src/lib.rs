@@ -42,6 +42,7 @@ pub mod file_index;
 pub mod format_version;
 pub mod import_options;
 pub mod picker;
+pub mod private_paths;
 pub mod project_temp;
 pub mod providers;
 pub mod read_ahead;

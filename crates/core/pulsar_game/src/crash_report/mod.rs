@@ -18,7 +18,6 @@
 //! report), and one without a window, as tests are. [`FOLDER`] changes that.
 
 mod panics;
-mod private;
 pub(crate) mod run_log;
 mod text;
 
@@ -31,11 +30,11 @@ use std::time::{Duration, Instant};
 
 use editor_task_queue::{ThreadRole, ThreadSpec};
 use engine_fs::disk_budget::{self, Budget};
+use engine_fs::private_paths::Private;
 use pulsar_content::ContentRoot;
 use pulsar_settings::project::crash_reports::CrashReports;
 
 use crate::standalone::{self, LaunchOptions};
-use private::Private;
 use text::{About, Ending};
 
 /// Names a folder to write the log and reports in, whatever kind of run it is
@@ -299,7 +298,7 @@ fn report(ending: &Ending) {
         send_to: &run.settings.send_to,
         gpu: gpu.as_ref(),
     };
-    let private = Private::of_this_player();
+    let private = Private::of_this_user();
     let path = folder.join(&file);
     let write = |log: &(String, String)| {
         let text = private.without_in(&text::report(&about, ending, log));
