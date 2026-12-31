@@ -502,7 +502,7 @@
     ]
   },
   "ClimateComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "enabled: bool",
       "kind: ClimateKind",
@@ -511,6 +511,7 @@
       "gravity_m_s2: f32",
       "one_face: bool",
       "sun_side: [f32;3]",
+      "star: String",
       "sun_latitude_deg: f32",
       "day_and_night_c: f32",
       "air_km: f32",
