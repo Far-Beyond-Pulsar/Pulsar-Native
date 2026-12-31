@@ -43,7 +43,7 @@ fn drawer<'a>(
         drawer.selected_folder = Some(root.to_path_buf());
         let items = drawer
             .folder_reader()
-            .read_items_for_folder(&root.to_path_buf());
+            .read_items_for_folder(root);
         drawer.directory_cache = Some((root.to_path_buf(), items));
     });
     (drawer, cx)
