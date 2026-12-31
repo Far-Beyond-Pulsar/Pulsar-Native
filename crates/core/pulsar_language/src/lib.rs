@@ -35,7 +35,6 @@ use std::sync::Arc;
 pub use alternative::ServerAlternative;
 pub use native::{NativeLanguage, NativeRoot, NativeSources};
 pub use registry::LanguageRegistry;
-pub use starter::StarterSource;
 pub use script::{
     CheckContext, CompileDiagnostic, ComponentEventMetadata, CookOptimization, DiagnosticSeverity,
     NativeRegistry, ScriptLanguage,
@@ -46,6 +45,7 @@ pub use spec::{
     ProgressEvent, ProgressKind, ProgressText, QuickFix, QuickFixEdit, ReadinessRule, RootStrategy,
     ServerCommand, ServerCommandSpec, ServerContext, ServerHooks, ServerInstaller, ServerSignal,
 };
+pub use starter::StarterSource;
 
 #[doc(hidden)]
 pub use pulsar_plugins;
