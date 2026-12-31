@@ -2288,6 +2288,7 @@ impl HelioRenderer {
     /// laid out in: `(projection times view with the eye at the origin, size
     /// in logical pixels, half the visible height of an orthographic view)`.
     fn editor_projection(&self) -> (glam::Mat4, Vec2, Option<f32>) {
+        let (near, far) = self.clip_planes();
         let (forward, _, up) = self.camera_basis();
         let (w, h) = self.viewport_size;
         let size = self
@@ -2311,12 +2312,9 @@ impl HelioRenderer {
                 0.1,
                 10_000.0,
             ),
-            None => glam::camera::rh::proj::directx::perspective(
-                self.drawn_fov_y,
-                aspect,
-                0.1,
-                10_000.0,
-            ),
+            None => {
+                glam::camera::rh::proj::directx::perspective(self.drawn_fov_y, aspect, near, far)
+            }
         };
         // With the eye at the origin: the gizmo works in offsets from it.
         let view = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, forward, up);
@@ -2340,6 +2338,14 @@ impl HelioRenderer {
             right,
             up,
         }
+    }
+
+    /// The clip planes chosen for the free view ([`CameraInput::clip_planes`]).
+    fn clip_planes(&self) -> (f32, f32) {
+        self.camera_input.lock().map_or_else(
+            |_| CameraInput::default().clip_planes(),
+            |i| i.clip_planes(),
+        )
     }
 
     fn configure_gizmo_view(&mut self) {
@@ -2687,6 +2693,7 @@ mod moved_camera_tests {
 
 #[cfg(test)]
 mod camera_sync_tests {
+    use super::super::core::DEFAULT_LOOK_SENSITIVITY;
     use super::*;
 
     fn renderer() -> HelioRenderer {
@@ -2798,6 +2805,66 @@ mod camera_sync_tests {
         b.editor_mailbox().set_camera_sync_locked(true);
         assert!(b.sync_camera());
         assert!(near(b.cam.position, a.cam.position));
+    }
+
+    #[test]
+    fn the_look_sensitivity_scales_how_far_the_view_turns() {
+        let turned = |sensitivity: f32| {
+            let mut renderer = renderer();
+            let before = renderer.cam.forward();
+            {
+                let mut input = renderer.camera_input.lock().unwrap();
+                input.look_sensitivity = sensitivity;
+                input.mouse_delta_x = 40.0;
+            }
+            renderer.apply_camera_input(0.1);
+            before.angle_between(renderer.cam.forward())
+        };
+        let usual = turned(DEFAULT_LOOK_SENSITIVITY);
+        assert!(usual > 0.01);
+        assert!((turned(DEFAULT_LOOK_SENSITIVITY * 2.0) - usual * 2.0).abs() < 1e-4);
+        assert!((turned(0.0) - usual).abs() < 1e-4, "unset is the usual");
+    }
+
+    #[test]
+    fn the_chosen_clip_planes_shape_the_editor_projection() {
+        let renderer = renderer();
+        let depth = |z: f32| {
+            let (matrix, _, _) = renderer.editor_projection();
+            let clip = matrix * (renderer.camera_basis().0 * z).extend(1.0);
+            clip.z / clip.w
+        };
+        assert!(depth(0.5) > 0.0 && depth(20_000.0) > 1.0);
+        {
+            let mut input = renderer.camera_input.lock().unwrap();
+            input.near_clip = 1.0;
+            input.far_clip = 50_000.0;
+        }
+        assert!(depth(0.5) < 0.0, "nearer than the near plane");
+        assert!(depth(20_000.0) < 1.0, "within the far plane");
+    }
+
+    /// A bookmark holds the camera's place in the world, which the renderer's
+    /// moving GPU origin does not enter.
+    #[test]
+    fn a_bookmarked_camera_comes_back_exactly_after_the_origin_moved() {
+        let mut renderer = renderer();
+        let mut bookmark = renderer.editor_camera_state();
+        let start = bookmark;
+        bookmark.position = [6_400_000.125, 12.375, 0.0];
+        renderer.set_editor_camera_state(bookmark);
+        let near_it = helio::follow_origin(None, renderer.cam.position);
+
+        renderer.set_editor_camera_state(start);
+        let elsewhere = helio::follow_origin(Some(near_it), renderer.cam.position);
+        assert_ne!(elsewhere, near_it, "the origin rebased");
+
+        renderer.set_editor_camera_state(bookmark);
+        assert_eq!(renderer.editor_camera_state().position, bookmark.position);
+        let origin = helio::follow_origin(Some(elsewhere), renderer.cam.position);
+        let offset = (renderer.cam.position - origin).as_vec3();
+        let drawn_at = origin + offset.as_dvec3();
+        assert!(drawn_at.distance(renderer.cam.position) < 1e-3);
     }
 
     /// The camera after a second of a controller flying and turning it, at

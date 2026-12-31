@@ -99,6 +99,8 @@ pub enum HostRequest {
     AllowPlayer(String),
     /// Look for games to join (`TickLoop::find_sessions`).
     FindSessions,
+    /// Ask the server at an address what it is (`TickLoop::ask_server`).
+    AskServer(String),
     /// Let the player choose whom to invite (`TickLoop::invite_friends`).
     InviteFriends,
     /// End the game.
