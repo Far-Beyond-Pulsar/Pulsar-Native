@@ -18101,7 +18101,6 @@ version = "0.1.5"
 dependencies = [
  "anyhow",
  "editor_task_queue",
- "engine_backend",
  "engine_fs",
  "engine_state",
  "futures",
@@ -18112,7 +18111,6 @@ dependencies = [
  "mockaco-gpui",
  "mockaco-language",
  "mockaco-renderer",
- "parking_lot",
  "plugin_editor_api",
  "plugin_manager",
  "project_session",
@@ -18120,12 +18118,9 @@ dependencies = [
  "pulsar_lsp",
  "pulsar_plugins",
  "rust-i18n",
- "rust-i18n-macro",
- "rust-i18n-support",
  "schemars",
  "serde",
  "serde_json",
- "similar",
  "syn 2.0.119",
  "toml 1.2.3+spec-1.1.0",
  "tool_registry",
@@ -18133,9 +18128,7 @@ dependencies = [
  "tracing-subscriber",
  "ui",
  "ui_common",
- "ui_types_common",
  "uuid",
- "wgpui-base",
 ]
 
 [[package]]
