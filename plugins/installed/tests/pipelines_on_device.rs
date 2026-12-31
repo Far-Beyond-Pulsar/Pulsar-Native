@@ -14,6 +14,9 @@
 //! file (a voxel volume, a set of mesh instances) stays without it here and is
 //! covered by its own tests.
 //!
+//! Once all is built, the camera goes around the scene and no frame may make
+//! another pipeline.
+//!
 //! `cargo test -p installed_plugins --test pipelines_on_device`. A device takes
 //! the first error of a build only: fix it and run again.
 
@@ -39,6 +42,9 @@ const SIZE: u32 = 256;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// Every pipeline of the graph from cold, on a machine that also builds.
 const PATIENCE: Duration = Duration::from_secs(270);
+
+/// Frames drawn after that, once around the scene.
+const STEADY_FRAMES: usize = 48;
 
 /// The errors the engine logs: a bundle compiled off the frame that is refused
 /// is logged by its job and drawn without.
@@ -132,7 +138,7 @@ fn every_class() -> Vec<(String, Value)> {
 }
 
 /// Draws `scene` until a frame starts and ends with every pipeline it asks for
-/// built, and says what was refused on the way.
+/// built, then once around it, and says what was refused on the way.
 fn refused(
     scene: &SharedScene,
     device: &Arc<wgpu::Device>,
@@ -156,7 +162,7 @@ fn refused(
     });
     let view = target.create_view(&Default::default());
     let eye = glam::Vec3::new(0.0, 2.0, 6.0);
-    let camera = FrameView {
+    let camera = |eye: glam::Vec3| FrameView {
         coordinate_space: None,
         identity: None,
         blend: Default::default(),
@@ -193,7 +199,7 @@ fn refused(
             && helio_core::compile::in_flight() == 0;
         let asked = helio_core::compile::started();
         renderer.step_scene(&mut scene.write());
-        let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
+        let frame = renderer.prepare_frame(&camera(eye), [SIZE, SIZE]);
         if let Err(error) = renderer.render(frame, &view) {
             found.push(format!("a frame failed: {error}"));
             break;
@@ -220,6 +226,32 @@ fn refused(
             break;
         }
         std::thread::sleep(Duration::from_millis(10));
+    }
+    if found.is_empty() {
+        // From here the camera moves about a scene that was drawn whole: a
+        // pipeline made now is one a player would have seen the game stop for.
+        let asked = helio_core::compile::started();
+        helio_core::shader::take_build_cost();
+        for frame in 0..STEADY_FRAMES {
+            let turn = std::f32::consts::TAU * frame as f32 / STEADY_FRAMES as f32;
+            let eye = glam::Quat::from_rotation_y(turn) * eye;
+            renderer.step_scene(&mut scene.write());
+            let frame = renderer.prepare_frame(&camera(eye), [SIZE, SIZE]);
+            if let Err(error) = renderer.render(frame, &view) {
+                found.push(format!("a steady frame failed: {error}"));
+                break;
+            }
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        }
+        let late = helio_core::shader::take_build_cost();
+        let asked = helio_core::compile::started() - asked;
+        if late.pipelines > 0 || asked > 0 {
+            found.push(format!(
+                "after everything was built, steady frames made {} pipelines in the frame \
+                 ({:?}) and asked for {asked} more",
+                late.pipelines, late.pipeline_time
+            ));
+        }
     }
     println!(
         "{} compiles started, {:.1} s",
