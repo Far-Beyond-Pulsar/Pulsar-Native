@@ -49,7 +49,6 @@ Window.Title.Documentation: "Документация"
 
 # Menus
 Menu.App.AboutApp: О Pulsar Engine
-Menu.App.CheckUpdates: Проверить обновления
 Menu.App.Preferences: Настройки
 Menu.App.Settings: Параметры
 Menu.App.Hide: Скрыть Pulsar
@@ -58,13 +57,8 @@ Menu.App.ShowAll: Показать все
 Menu.App.QuitApp: Выйти из Pulsar
 
 Menu.File: Файл
-Menu.File.NewProject: Новый проект
 Menu.File.OpenFolder: Открыть папку
-Menu.File.OpenRecent: Открыть недавние
 Menu.File.RecentProjects: Недавние проекты
-Menu.File.ClearRecent: Очистить список
-Menu.File.SaveAll: Сохранить всё
-Menu.File.CloseFolder: Закрыть папку
 
 Menu.View: Вид
 Menu.View.FileExplorer: Проводник файлов
@@ -95,7 +89,6 @@ Menu.Tools.TypeDebugger: Отладчик типов
 Menu.Tools.Multiplayer: Мультиплеер
 
 Menu.Window: Окно
-Menu.Window.NewWindow: Новое окно
 Menu.Window.CloseWindow: Закрыть окно
 Menu.Window.Minimize: Свернуть
 Menu.Window.Zoom: Изменить масштаб

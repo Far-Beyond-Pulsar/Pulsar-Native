@@ -260,7 +260,7 @@ async fn liveness_check(State(state): State<AppState>) -> impl IntoResponse {
 }
 
 async fn readiness_check(State(state): State<AppState>) -> impl IntoResponse {
-    let status = state.health.check_health().await;
+    let status = state.health.check_readiness().await;
     match status.status.as_str() {
         "healthy" => (StatusCode::OK, Json(status)),
         "degraded" => (StatusCode::OK, Json(status)),

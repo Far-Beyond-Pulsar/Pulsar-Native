@@ -17,6 +17,8 @@ pulsar_events = { workspace = true }
 ui_types_common = { workspace = true }
 uuid = { workspace = true }
 anyhow = { workspace = true }
+# The home folder, which reports leave out (src/private_paths.rs).
+directories = { workspace = true }
 # Project sync: content hashes, parallel hashing, line merge, `.gitignore`.
 sha2 = { workspace = true }
 rayon = { workspace = true }
