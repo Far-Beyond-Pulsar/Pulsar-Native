@@ -80,7 +80,7 @@ pub use shared_state::SharedState;
 /// Paths [`register_reflected_list_editor!`] expands to, so a plugin root
 /// registering a list editor needs no GPUI-feature dependency of its own.
 #[doc(hidden)]
-pub use after_pause::{TYPING_PAUSE, after_pause};
+pub use after_pause::{after_pause, TYPING_PAUSE};
 
 pub mod reexports {
     pub use pulsar_reflection;

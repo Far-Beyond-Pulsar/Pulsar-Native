@@ -1131,10 +1131,7 @@ pub fn query(conn: &Connection, statement: &str, limit: usize) -> Res<Value> {
                 .into(),
         );
     }
-    let columns: Vec<String> = stmt
-        .column_names()
-        .map(str::to_owned)
-        .collect();
+    let columns: Vec<String> = stmt.column_names().map(str::to_owned).collect();
     let mut rows = sql(stmt.query([]))?;
     let mut out = Vec::new();
     let mut truncated = false;
