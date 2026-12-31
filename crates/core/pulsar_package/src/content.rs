@@ -806,11 +806,7 @@ impl Cook<'_> {
                 return Ok(());
             }
         };
-        for asset in squares
-            .squares
-            .iter_mut()
-            .filter_map(|it| it.asset.as_mut())
-        {
+        for asset in squares.assets_mut() {
             let Some((id, file)) = self.resolver.resolve(asset) else {
                 continue;
             };
