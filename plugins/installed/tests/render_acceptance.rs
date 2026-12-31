@@ -31,8 +31,8 @@ use installed_plugins::meshes_plugin::meshes_component::components::{
 };
 use pulsar_reflection::REGISTRY;
 use pulsar_scenedb::Entity;
-use serde_json::{Value, json};
-use ui_level_editor::commands::{SceneCommand, execute_command};
+use serde_json::{json, Value};
+use ui_level_editor::commands::{execute_command, SceneCommand};
 use ui_level_editor::scene_edit::components;
 use ui_level_editor::scene_edit::{ObjectType, Transform};
 use ui_level_editor::{LevelEditorState, SceneObjectData};
@@ -520,8 +520,8 @@ fn set_mesh_movability(state: &LevelEditorState, id: &str, movability: ObjectMov
 
 /// The bright, opaque, emissive surface every acceptance mesh draws with, so
 /// it shows against the empty scene without depending on lights.
-fn emissive_surface()
--> installed_plugins::meshes_plugin::meshes_component::mesh_cache::ImportedSurfaceMaterial {
+fn emissive_surface(
+) -> installed_plugins::meshes_plugin::meshes_component::mesh_cache::ImportedSurfaceMaterial {
     installed_plugins::meshes_plugin::meshes_component::mesh_cache::ImportedSurfaceMaterial {
         base_color: [1.0, 0.5, 0.1, 1.0],
         roughness: 0.7,
@@ -3432,12 +3432,10 @@ fn sprites_draw_in_2d_over_the_3d_scene() {
     .affected_ids[0]
         .clone();
     // The world loads the image off the write path (SceneDB#84).
-    assert!(
-        state
-            .scene
-            .world_mut()
-            .resolve_assets_blocking(std::time::Duration::from_secs(30))
-    );
+    assert!(state
+        .scene
+        .world_mut()
+        .resolve_assets_blocking(std::time::Duration::from_secs(30)));
     let frame = harness.frames(&mut renderer, || {});
     frame.dump("sprites_textured");
     assert_color(
@@ -3887,7 +3885,7 @@ fn the_view_menu_lists_the_views_of_a_pipeline_built_in_the_background() {
 #[test]
 fn a_graph_setting_applies_to_a_viewport_at_rest() {
     use engine_backend::services::render_runtimes::FrameKind;
-    use engine_state::settings::{NS_PROJECT, global_config};
+    use engine_state::settings::{global_config, NS_PROJECT};
     let Some((device, queue)) = device() else {
         eprintln!("skipping: no GPU adapter available");
         return;
@@ -3965,7 +3963,7 @@ fn a_graph_setting_applies_to_an_unfocused_runtime_at_rest() {
     use engine_backend::services::render_runtimes::{
         self, FrameKind, OffscreenTarget, Presence, RuntimeDescription, UpdateMode,
     };
-    use engine_state::settings::{NS_PROJECT, global_config};
+    use engine_state::settings::{global_config, NS_PROJECT};
     let Some((device, queue)) = device() else {
         eprintln!("skipping: no GPU adapter available");
         return;
@@ -4947,7 +4945,7 @@ fn portal_content_moves_without_a_tsr_smear() {
     engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
     // TSR on, as the editor's Project Settings write it.
     let rendering = {
-        use engine_state::settings::{NS_PROJECT, global_config};
+        use engine_state::settings::{global_config, NS_PROJECT};
         global_config()
             .owner_handle(NS_PROJECT, "rendering")
             .or_else(|| {
@@ -5816,16 +5814,16 @@ fn portal_aperture_clips_direct_billboards_and_shows_destination_billboards() {
 mod plugin_kinds {
     use installed_plugins::foliage_plugin::foliage_component::WindComponent;
     use installed_plugins::sprites_plugin::sprites_component::SpriteComponent;
-    use ui_level_editor::LevelEditorState;
     use ui_level_editor::commands::{CommandResult, TypedComponent};
     use ui_level_editor::extend::add_object;
     use ui_level_editor::scene_edit::{ObjectType, Transform};
+    use ui_level_editor::LevelEditorState;
 
     pub mod sky {
-        use installed_plugins::sky_plugin::sky_component::{AtmosphereComponent, level_atmosphere};
-        use ui_level_editor::LevelEditorState;
+        use installed_plugins::sky_plugin::sky_component::{level_atmosphere, AtmosphereComponent};
         use ui_level_editor::commands::{CommandResult, TypedComponent};
-        use ui_level_editor::extend::{LevelComponent, level_component};
+        use ui_level_editor::extend::{level_component, LevelComponent};
+        use ui_level_editor::LevelEditorState;
 
         pub const SKY_OBJECT_NAME: &str = "Sky";
 
@@ -5857,7 +5855,7 @@ mod plugin_kinds {
         name: &str,
         components: Vec<TypedComponent>,
     ) -> CommandResult {
-        use ui_level_editor::commands::{SceneCommand, execute_command};
+        use ui_level_editor::commands::{execute_command, SceneCommand};
         execute_command(
             state,
             SceneCommand::AddObjectWithComponents {
@@ -6208,8 +6206,8 @@ const BLUE: u32 = 0x3E63DD;
 const RED: u32 = 0xE5484D;
 
 #[test]
-fn another_participants_avatar_is_drawn_in_the_scene_with_a_view_plane_a_laser_and_a_name_tag_dimmed_behind_geometry_and_gone_when_withdrawn()
- {
+fn another_participants_avatar_is_drawn_in_the_scene_with_a_view_plane_a_laser_and_a_name_tag_dimmed_behind_geometry_and_gone_when_withdrawn(
+) {
     use glam::DVec3;
     let _ = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::WARN)
