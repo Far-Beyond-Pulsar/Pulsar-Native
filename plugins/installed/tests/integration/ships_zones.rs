@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use engine_backend::scene::hierarchy_transform::{to_matrix, world_transform_of};
+use engine_backend::scene::hierarchy_transform::{to_matrix, world_transform_of, write_transforms};
 use engine_backend::scene::lock::SceneLockExt as _;
-use engine_backend::scene::SceneWorldExt as _;
+use engine_backend::scene::{SceneWorldExt as _, Transform};
 use glam::DVec3;
 use installed_plugins as _;
 use pulsar_class::replication::Copied;
@@ -119,6 +119,15 @@ fn owned(game: &TickLoop, ids: &[String]) -> BTreeMap<String, DVec3> {
     own(&game.scene_store.read_traced().world, ids)
 }
 
+/// Move `id`, which `game` decides about.
+fn place(game: &TickLoop, id: &str, at: [f64; 3]) {
+    let world = &game.scene_store.read_traced().world;
+    let object = world.entity_for(id).expect("it is here");
+    let mut transform = world.get::<Transform>(object).expect("a place").load();
+    transform.position = at;
+    write_transforms(world, &[(object, transform)]);
+}
+
 /// Tick `games` in real time, which the network is, until `done`.
 fn until(games: &mut [TickLoop], what: &str, mut done: impl FnMut(&[TickLoop]) -> bool) {
     let end = Instant::now() + Duration::from_secs(60);
@@ -226,8 +235,9 @@ fn who_boards_a_ship_of_the_other_zone_goes_to_that_zone() {
     let ids = ["ship", "boards", "outside"].map(str::to_owned);
     let world = Shared::new(|root| {
         let mut level = Level::with_ship(2.0, 0.0);
-        level.put_crate("boards", [-8.0, DECK + CRATE, 0.0]);
-        // Under the ship.
+        // Both under the ship: until the servers hear of each other, the west has
+        // no deck that something could stand on.
+        level.put_crate("boards", [-8.0, -10.0 + CRATE, 3.0]);
         let ground = json!({ "half_extents": [60.0, 0.5, 60.0] });
         let ground = vec![component("ColliderComponent", ground)];
         level.scenery("ground", [0.0, -10.5, 0.0], ground);
@@ -236,6 +246,12 @@ fn who_boards_a_ship_of_the_other_zone_goes_to_that_zone() {
     });
     let mut games = ["west", "east"].map(|zone| world.server(zone));
     let has = |game: &TickLoop| owned(game, &ids).into_keys().collect::<Vec<_>>();
+    until(&mut games, "the west knows the ship", |games| {
+        let world = &games[WEST].scene_store.read_traced().world;
+        world.entity_for("ship").is_some()
+    });
+    assert_eq!(has(&games[WEST]), ["boards", "outside"]);
+    place(&games[WEST], "boards", [-8.0, DECK + CRATE, 0.0]);
     until(&mut games, "it is in the ship's zone", |games| {
         has(&games[EAST]) == ["boards", "ship"]
     });
