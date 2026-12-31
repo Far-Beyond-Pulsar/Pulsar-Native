@@ -236,7 +236,8 @@ fn what_stands_on_a_layer_that_is_reset_stays_up() {
 
 /// A level's gameplay, scenery, collision and lights in a layer each: every one
 /// comes and goes without the others, in every combination. What a body stands on
-/// goes by the collision alone, whatever shows there.
+/// goes by the collision alone, whatever shows there. What acts by itself, as a
+/// trigger does, stays whatever its layer is.
 #[test]
 fn gameplay_scenery_collision_and_lights_come_and_go_on_their_own() {
     let _project = session();
@@ -260,7 +261,18 @@ fn gameplay_scenery_collision_and_lights_come_and_go_on_their_own() {
     let level = json!({
         "version": "2.3", "components": {}, "metadata": {},
         "objects": [
-            layered("goal", "gameplay", [5.0, 1.0, 0.0], vec![]),
+            layered(
+                "bell",
+                "gameplay",
+                [5.0, 1.0, 0.0],
+                vec![component("ImpactSoundComponent", json!({}))],
+            ),
+            layered(
+                "goal",
+                "gameplay",
+                [50.0, 1.0, 0.0],
+                vec![component("ColliderComponent", json!({ "is_trigger": true }))],
+            ),
             scenery,
             layered(
                 "floor",
@@ -291,7 +303,7 @@ fn gameplay_scenery_collision_and_lights_come_and_go_on_their_own() {
     assert!(game.level_streaming().is_some(), "it streams");
 
     let parts = [
-        ("gameplay", "goal"),
+        ("gameplay", "bell"),
         ("scenery", "house"),
         ("collision", "floor"),
         ("lights", "lamp"),
@@ -319,6 +331,7 @@ fn gameplay_scenery_collision_and_lights_come_and_go_on_their_own() {
             let is = in_world(&game, id);
             assert_eq!(is, on >> bit & 1 != 0, "{layer} of {on:04b}");
         }
+        assert!(in_world(&game, "goal"), "a trigger stays");
         {
             let store = game.scene_store.read();
             let meshes = store.world.query::<&StaticMeshComponent>().count();
