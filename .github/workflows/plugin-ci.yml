@@ -1,0 +1,125 @@
+name: Plugin CI
+
+# Reusable. Every plugin repository's `ci.yml` calls this one:
+#
+#   jobs:
+#     ci:
+#       uses: Far-Beyond-Pulsar/Pulsar-Native/.github/workflows/plugin-ci.yml@main
+#       with:
+#         plugin_dir: plugins/vendor/<dir>
+#
+# A plugin only builds inside Pulsar-Native's workspace, so its commit is placed there.
+
+on:
+  workflow_call:
+    inputs:
+      plugin_dir:
+        description: "Where Pulsar-Native vendors the plugin, e.g. plugins/vendor/fog"
+        required: true
+        type: string
+      server:
+        description: "Also check the plugin's root crate without its default features, as a dedicated server builds it"
+        type: boolean
+        default: false
+
+concurrency:
+  group: plugin-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.task }}
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [lint, test]
+    defaults:
+      run:
+        shell: bash
+        working-directory: pulsar
+    env:
+      PLUGIN_DIR: ${{ inputs.plugin_dir }}
+      # Clone the submodules in parallel.
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: submodule.fetchJobs
+      GIT_CONFIG_VALUE_0: "8"
+    steps:
+      # A change across repositories uses one branch name in all of them.
+      - id: pulsar
+        working-directory: .
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          url=https://github.com/Far-Beyond-Pulsar/Pulsar-Native
+          git ls-remote --exit-code --heads "$url" "refs/heads/$BRANCH" || BRANCH=main
+          echo "ref=$BRANCH" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Far-Beyond-Pulsar/Pulsar-Native
+          ref: ${{ steps.pulsar.outputs.ref }}
+          submodules: recursive
+          persist-credentials: false
+          path: pulsar
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          path: pulsar/${{ inputs.plugin_dir }}
+
+      - uses: ./pulsar/.github/actions/setup
+        with:
+          directory: pulsar
+
+      # The root crate registers its editor contributions behind its `editor` feature.
+      - name: Find the plugin's packages
+        run: |
+          cargo metadata --no-deps --format-version 1 | jq -r --arg dir "$PWD/$PLUGIN_DIR/" '
+            [.packages[] | select(.manifest_path | startswith($dir))]
+            | if . == [] then error("no packages in " + $dir) end
+            | "PACKAGES=" + (map("-p " + .name) | join(" ")),
+              "FEATURES=" + (map(select(.manifest_path == $dir + "Cargo.toml" and .features.editor)
+                | "--features " + .name + "/editor") | join(" "))' | tee -a "$GITHUB_ENV"
+
+      - if: matrix.task == 'lint'
+        name: rustfmt
+        run: |
+          # shellcheck disable=SC2086 # one -p per word
+          cargo fmt $PACKAGES -- --check
+
+      # Only tests, benches and examples may use the disk directly.
+      - if: ${{ matrix.task == 'lint' && !cancelled() }}
+        name: clippy
+        run: |
+          # shellcheck disable=SC2086 # one -p per word
+          cargo clippy $PACKAGES $FEATURES --no-deps --lib --bins -- -A warnings -D clippy::disallowed-methods
+          # shellcheck disable=SC2086
+          cargo clippy $PACKAGES $FEATURES --no-deps --all-targets -- -A warnings -A clippy::disallowed-methods
+
+      - if: ${{ matrix.task == 'lint' && inputs.server && !cancelled() }}
+        name: The build of a server
+        run: cargo check --manifest-path "$PLUGIN_DIR/Cargo.toml" --no-default-features
+
+      - if: matrix.task == 'test'
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
+        with:
+          tool: nextest
+
+      # RUNTIME: libraries the engine loads at run time, which a test run alone does not build.
+      # The `ci` profile leaves out tests that need a graphics card.
+      - if: matrix.task == 'test'
+        name: Tests
+        env:
+          RUNTIME: -p profiling_impl -p scenedb_impl -p pulsar_workspace_hack --features scenedb_impl/gpu,scenedb_impl/telemetry
+        run: |
+          # shellcheck disable=SC2086 # one -p per word
+          cargo build $RUNTIME $PACKAGES $FEATURES --lib --tests
+          # shellcheck disable=SC2086
+          cargo nextest run --profile ci $RUNTIME $PACKAGES $FEATURES --no-fail-fast --no-tests=pass \
+            -E 'not package(profiling_impl) and not package(scenedb_impl) and not package(pulsar_workspace_hack)'

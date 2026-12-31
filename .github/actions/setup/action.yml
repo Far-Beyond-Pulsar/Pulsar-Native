@@ -1,7 +1,10 @@
-name: Set up Rust
-description: The toolchain rust-toolchain.toml pins, cargo's settings, and optionally the build cache
+name: Set up a build
+description: System packages, the toolchain rust-toolchain.toml pins, cargo's settings, and optionally the build cache
 
 inputs:
+  packages:
+    description: Install the system packages the engine builds with
+    default: "true"
   target:
     description: A target triple to install
     default: ""
@@ -15,6 +18,40 @@ inputs:
 runs:
   using: composite
   steps:
+    - if: runner.os == 'Linux' && inputs.packages == 'true'
+      shell: bash
+      run: |
+        packages=(
+          clang
+          cmake
+          libasound2-dev
+          libclang-dev
+          libfontconfig-dev
+          libssl-dev
+          libudev-dev
+          libwayland-dev
+          libx11-dev
+          libxkbcommon-x11-dev
+          lld
+          llvm
+          mesa-vulkan-drivers
+          pkg-config
+        )
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends "${packages[@]}"
+
+    - if: runner.os == 'macOS' && inputs.packages == 'true'
+      shell: bash
+      run: |
+        packages=(
+          cmake
+          openssl@3
+          pkg-config
+          protobuf
+        )
+        brew install "${packages[@]}"
+        echo "OPENSSL_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
+
     # No debug info: it outgrows the runners. Also none for build scripts, or the shared libraries they link are
     # built twice under one name (docs/public/docs/engine-dev/building/build-lessons.md, section 2).
     # RUSTFLAGS must stay unset: even empty, it replaces the flags of .cargo/config.toml.
