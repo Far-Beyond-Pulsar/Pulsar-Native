@@ -520,6 +520,30 @@ impl ObjectTypeFieldsSection {
             )
         });
 
+        let differs = self.mixed.differs(
+            &self.state_arc.read(),
+            &object_id,
+            (&class_name, idx),
+            (prop_ix, prop),
+            value.as_ref(),
+        );
+        let row = if differs {
+            h_flex()
+                .w_full()
+                .items_start()
+                .gap_1()
+                .child(div().flex_1().min_w_0().child(row))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(t!("LevelEditor.Properties.Mixed").to_string()),
+                )
+                .into_any_element()
+        } else {
+            row
+        };
         let Some(default) = defaults.values.get(prop_ix).and_then(Option::as_ref) else {
             return row;
         };
