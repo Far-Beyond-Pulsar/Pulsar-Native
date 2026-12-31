@@ -28,6 +28,7 @@ pulsar-config.workspace = true
 pulsar_settings.workspace = true
 serde = { workspace = true, features = ["derive"] }
 toml = { workspace = true }
+serde_json = { workspace = true }
 uuid = { workspace = true }
 
 # Shared window types
@@ -42,7 +43,14 @@ wgpu = { workspace = true, optional = true }
 smol = { workspace = true }
 # Discord Rich Presence (a local IPC socket: a browser has none, src/discord_web.rs).
 # Use the local cross-platform version until it's pushed to the repo
-rust-discord-activity = { git = "https://github.com/Far-Beyond-Pulsar/Discord-RPC-RS", rev = "2f07922277bc3632fd124e46d28008fc542367fc"}
+rust-discord-activity = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+# The graphics cards' names, before any graphics API is started (src/known_issues.rs).
+windows = { workspace = true, features = ["Win32_Graphics_Dxgi"] }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile = { workspace = true }

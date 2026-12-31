@@ -5,6 +5,7 @@
 
 mod background;
 mod content;
+mod disk_usage;
 mod fields;
 mod game;
 mod multiuser;
@@ -41,6 +42,7 @@ const SIDEBAR_WIDTH: f32 = 280.0;
 
 pub struct SettingsScreen {
     temp_files: temp_files::TempFiles,
+    disk_usage: disk_usage::DiskUsage,
     /// The window's one question at a time.
     pub(crate) confirm: ConfirmHost,
     pub(crate) ai_connections: Option<gpui::AnyView>,
@@ -84,6 +86,8 @@ pub struct SettingsScreen {
 
     /// The editor state of text, number and color fields, by setting.
     pub(crate) fields: HashMap<SettingId, FieldState>,
+    /// The numbers typed and not written yet.
+    pub(crate) typed_numbers: HashMap<SettingId, fields::TypedNumber>,
     /// The sliders moved since their value was last written.
     pub(crate) moved_sliders: HashSet<SettingId>,
     /// The Game page's keys of the project file (the project window with a
@@ -183,6 +187,7 @@ impl SettingsScreen {
         let mut this = Self {
             ai_connections: None,
             temp_files: Default::default(),
+            disk_usage: Default::default(),
             confirm: ConfirmHost::new(cx),
             kind,
             project_path,
@@ -215,6 +220,7 @@ impl SettingsScreen {
             content_scrollbar: ScrollbarState::default(),
             pending_jump: None,
             fields: HashMap::new(),
+            typed_numbers: HashMap::new(),
             moved_sliders: HashSet::new(),
             has_pending_changes: false,
             edits: 0,
@@ -330,6 +336,7 @@ impl SettingsScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.finish_typing(window, cx);
         if !self.has_pending_changes {
             return true;
         }
@@ -363,6 +370,7 @@ impl SettingsScreen {
         self.has_pending_changes = false;
         self.restart_required = false;
         self.fields.clear();
+        self.typed_numbers.clear();
     }
 
     /// Show the page titled `title` (a plugin's name), opening its folder.
@@ -495,6 +503,7 @@ impl SettingsScreen {
 mod close_tests {
     use gpui::TestAppContext;
     use ui::confirm::ConfirmHost;
+    use ui::ContextModal as _;
 
     use super::*;
     use crate::utils::model::SettingId;
@@ -624,6 +633,70 @@ mod close_tests {
         });
     }
 
+    /// Only a change to a setting that takes effect at the next start asks for
+    /// a restart, and the request lasts until the change is saved.
+    #[gpui::test]
+    fn a_setting_read_at_start_asks_for_a_restart_once_saved(cx: &mut TestAppContext) {
+        let _settings = settings_lock();
+        cx.update(|cx| {
+            ui::init(cx);
+            ui::themes::init(cx);
+        });
+        engine_state::register_default_settings();
+        let mut screen = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| SettingsScreen::new(WindowKind::Editor, None, None, window, cx));
+            screen = Some(view.clone());
+            ui::Root::new(view.into(), window, cx)
+        });
+        let screen = screen.expect("the window was built");
+        let switch = |screen: &SettingsScreen, at_start: bool| {
+            screen
+                .all_pages
+                .iter()
+                .flat_map(|page| &page.sections)
+                .flat_map(|section| &section.settings)
+                .filter(|info| info.requires_restart() == at_start)
+                .find_map(|info| {
+                    let engine_state::ConfigValue::Bool(on) = info.default_value else {
+                        return None;
+                    };
+                    Some((SettingId::of(info), on, info.requires_restart()))
+                })
+                .expect("a switch of each kind")
+        };
+        screen.update_in(cx, |screen, window, cx| {
+            let flip = |screen: &mut SettingsScreen, at_start, cx: &mut Context<_>| {
+                let (id, on, restart) = switch(screen, at_start);
+                let value = engine_state::ConfigValue::Bool(!on);
+                fields::commit(screen, &id, value, restart, cx);
+                id
+            };
+            let now = flip(screen, false, cx);
+            assert!(!screen.restart_required, "{now:?} applies at once");
+            let later = flip(screen, true, cx);
+            assert!(screen.restart_required, "{later:?} is read at start");
+
+            let edits = screen.edits;
+            crate::handlers::settings_saved(screen, edits, vec!["disk full".into()], window, cx);
+            assert!(screen.restart_required && screen.has_pending_changes);
+            crate::handlers::settings_saved(screen, edits, Vec::new(), window, cx);
+            assert!(!screen.restart_required && !screen.has_pending_changes);
+
+            crate::handlers::reset_setting(screen, &later, true, cx);
+            assert!(screen.restart_required, "putting it back asks too");
+            crate::handlers::reset_setting(screen, &now, false, cx);
+            // The notices of the saves.
+            window.clear_notifications(cx);
+        });
+        // They close and are let go of.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(30));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear());
+        cx.run_until_parked();
+    }
+
     /// "Reset all" changes nothing until its question is answered with yes, and
     /// then resets every setting in the list.
     #[gpui::test]
@@ -687,6 +760,111 @@ mod close_tests {
                 assert_eq!(handlers::can_reset_all(screen), left > 0);
             });
         }
+    }
+
+    /// A number is written once the typing pauses, and one out of range only
+    /// when it is finished: `3` may be the start of `32`.
+    #[gpui::test]
+    fn a_number_is_not_changed_while_it_is_typed(cx: &mut TestAppContext) {
+        use engine_state::{ConfigValue, FieldType};
+        use std::time::Duration;
+        let _settings = settings_lock();
+        cx.update(|cx| {
+            ui::init(cx);
+            ui::themes::init(cx);
+        });
+        engine_state::register_default_settings();
+        let mut screen = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| SettingsScreen::new(WindowKind::Editor, None, None, window, cx));
+            screen = Some(view.clone());
+            ui::Root::new(view.into(), window, cx)
+        });
+        let screen = screen.expect("the window was built");
+        let (id, like) = screen.update(cx, |screen, _| {
+            let mut settings = screen
+                .all_pages
+                .iter()
+                .flat_map(|page| &page.sections)
+                .flat_map(|section| &section.settings);
+            settings
+                .find_map(|info| {
+                    let (min, max) = match info.field_type {
+                        Some(FieldType::NumberInput { min, max, .. }) => (min?, max?),
+                        Some(FieldType::Slider { min, max, .. }) => (min, max),
+                        _ => return None,
+                    };
+                    let whole = matches!(info.default_value, ConfigValue::Int(_));
+                    (whole && min <= 16.0 && max >= 64.0)
+                        .then(|| (SettingId::of(info), info.default_value.clone()))
+                })
+                .expect("a whole number that takes 16 to 64")
+        });
+        store::write(&id, ConfigValue::Int(40)).unwrap();
+        let input = screen.update_in(cx, |screen, window, cx| {
+            screen.number_state(&id, &like, 16.0, 64.0, 1.0, false, window, cx)
+        });
+        let types = |text: &str, cx: &mut gpui::VisualTestContext| {
+            input.update_in(cx, |input, window, cx| {
+                input.set_value(text.to_owned(), window, cx);
+            });
+            cx.run_until_parked();
+        };
+        let pauses = |cx: &mut gpui::VisualTestContext| {
+            cx.executor().advance_clock(Duration::from_millis(600));
+            cx.run_until_parked();
+        };
+        let state = |cx: &mut gpui::VisualTestContext| {
+            let edits = screen.read_with(cx, |screen, _| screen.edits);
+            let shown = input.read_with(cx, |input, _| input.value().to_string());
+            let Some(ConfigValue::Int(held)) = store::read(&id) else {
+                panic!("a whole number");
+            };
+            (shown, held, edits)
+        };
+        let enter = |cx: &mut gpui::VisualTestContext| {
+            input.update(cx, |_, cx| {
+                cx.emit(InputEvent::PressEnter { secondary: false });
+            });
+            cx.run_until_parked();
+        };
+
+        types("3", cx);
+        assert_eq!(state(cx), ("3".into(), 40, 0));
+        types("32", cx);
+        assert_eq!(state(cx), ("32".into(), 40, 0));
+        pauses(cx);
+        assert_eq!(state(cx), ("32".into(), 32, 1), "written once");
+        enter(cx);
+        assert_eq!(state(cx), ("32".into(), 32, 1));
+
+        // Out of range: a pause leaves it, and the end of the typing does not.
+        types("3", cx);
+        pauses(cx);
+        assert_eq!(state(cx), ("3".into(), 32, 1));
+        enter(cx);
+        assert_eq!(state(cx), ("16".into(), 16, 2));
+        types("900", cx);
+        input.update(cx, |_, cx| cx.emit(InputEvent::Blur));
+        cx.run_until_parked();
+        assert_eq!(state(cx), ("64".into(), 64, 3));
+
+        // No number: the setting stays, and shows again.
+        types("", cx);
+        pauses(cx);
+        enter(cx);
+        assert_eq!(state(cx), ("64".into(), 64, 3));
+
+        // Closing right after the last key asks about it.
+        types("20", cx);
+        screen.update_in(cx, |screen, window, cx| {
+            assert_eq!(screen.edits, 3);
+            assert!(!screen.may_close("Editor Settings".into(), window, cx));
+            assert_eq!(screen.edits, 4);
+            screen.discard_changes(cx);
+        });
+        assert_eq!(store::read(&id), Some(ConfigValue::Int(40)));
+        store::reset(&id).unwrap();
     }
 
     #[gpui::test]

@@ -66,13 +66,63 @@ const fn record(path: &'static str) -> Location {
     )
 }
 
+/// The project locations the engine makes again when they are gone, with what
+/// each holds. Only these can be cleared by hand ([`super::clear`]), and the
+/// capped ones among them take a limit of the user's choosing
+/// ([`super::set_limit`]). Never add a folder that holds something the user
+/// made, a save, a backup or a record of what happened.
+pub const PROJECT_REBUILDABLE: &[(&str, &str)] = &[
+    (
+        "cache",
+        "Derived data, pipeline and sync caches and previews, made again from the project. The \
+         file index is kept. The derived data limit is set under Streaming.",
+    ),
+    (
+        "cache/level_heads",
+        "Headers of split levels, read from the levels again.",
+    ),
+    (
+        "cache/derived/squares",
+        "What stands for far places of streaming levels, made again when a game is packaged.",
+    ),
+    ("thumbnails", "Pictures of assets, drawn again when shown."),
+    (
+        "tab_previews",
+        "Pictures of editor tabs, taken again when needed.",
+    ),
+    (
+        "publish",
+        "Upload scripts, logs and chunk caches, made again by the next publish.",
+    ),
+];
+
+/// Like [`PROJECT_REBUILDABLE`], below the per-user app data folder.
+pub const USER_REBUILDABLE: &[(&str, &str)] = &[
+    (
+        "plugin_compat",
+        "Rewritten copies of plugin libraries, made again when a plugin loads.",
+    ),
+    (
+        "packages",
+        "Repositories packages were fetched from. Fetched again when needed.",
+    ),
+    (
+        "package_review",
+        "Temporary copies made to check what a package compiles.",
+    ),
+    (
+        "project_plugins",
+        "Built libraries of projects' own plugins, rebuilt when a project opens.",
+    ),
+];
+
 /// Below `<project>/.pulsar/`.
 pub const PROJECT_LOCATIONS: &[Location] = &[
     at(
         "cache",
         Policy::LimitedByOwner(
             "files.db: its write-ahead log is capped (`journal_size_limit`); derived/: \
-             streaming.derived_cache_mb, pruned when the project opens; impostor/: trimmed by the meshes' \
+             streaming.derived_cache_mb, pruned when the project opens, but for squares/ (below); impostor/: trimmed by the meshes' \
              impostor store after a bake; clade/: trimmed by the meshes' clade store after a cook; clade_preview/: trimmed by the \
              Clade editor when it opens a view; sync/: the sync hash cache (rewritten in place) and partial \
              transfers (removed when unused for a week); pipeline_cache.<api>.bin: Helio's driver \
@@ -84,6 +134,12 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
     // What the files of split levels start with, one file a level: made again
     // when it is not there.
     at("cache/level_heads", capped(256 * MIB, 64, 1, HOUR)),
+    // The far squares of streaming levels (`level_streaming::squares::bake`), a
+    // folder each. Used ones are written to, so the unused ones go first.
+    at(
+        "cache/derived/squares",
+        capped(8 * GIB, 100_000, 0, DAY),
+    ),
     at(
         "sync",
         Policy::LimitedByOwner(
@@ -168,6 +224,14 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
             warn_bytes: 512 * MIB,
         },
     ),
+    // What games played from the project write with the File I/O nodes
+    // (`pulsar_std`'s `file_io`).
+    at(
+        "files",
+        Policy::UserData {
+            warn_bytes: 512 * MIB,
+        },
+    ),
     // Project prompt templates are authored data, like the saved chats.
     at(
         "commands",
@@ -205,11 +269,17 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
              hashes of the assets the last cook copied, rewritten by each cook",
         ),
     ),
+    // Copies of the project made before another engine opened it. The newest
+    // stays whatever its size.
+    at("backups", capped(20 * GIB, 3, 1, DAY)),
+    settings("engine.toml"),
     settings("project"),
     settings("plugin"),
     settings("build_configurations.toml"),
     settings("multiplayer_settings.toml"),
     settings("keybindings.json"),
+    // Nine camera views per level, at most 64 levels (`ui_level_editor::state::camera_bookmarks`).
+    settings("camera_bookmarks.json"),
     // Per-tool agent chat approval rules (`agent_chat_tools::policy`): allow/deny lists rewritten in place on each "always allow".
     settings("agent_permissions.json"),
     // Per-texture quality overrides (`helio_component::texture_groups`): rules and entries a person or the Memory Explorer writes, one entry per texture; larger than `streaming.texture_overrides_max_kb` (default 1 MiB) is ignored.
@@ -251,6 +321,8 @@ pub const USER_LOCATIONS: &[Location] = &[
     // Libraries of projects' own plugins, one folder per project, rebuilt when it opens.
     at("project_plugins", capped(2 * GIB, 16, 2, DAY)),
     settings("configs"),
+    // The size limits the user chose on the Disk Usage page (`super::limits`).
+    settings("disk_limits.json"),
     settings(".themes_cache.json"),
     settings("themes.lock.json"),
     // Which projects' own plugins the user allowed (`pulsar_project::local_plugins`).

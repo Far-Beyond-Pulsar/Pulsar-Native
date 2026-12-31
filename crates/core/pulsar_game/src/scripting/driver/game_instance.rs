@@ -27,6 +27,7 @@ use pulsar_traits::builtin::{GAME_INSTANCE_TRAIT_ID, GAME_MODE_ROLE, GAME_MODE_T
 
 use super::world_commands::discard_commands;
 use super::{DriverReport, ScriptDriver, MAX_COMMAND_ROUNDS};
+use crate::scripting::commands::CommandScope;
 use crate::scripting::traits::TraitCheck;
 
 /// Marks the game instance's object (what `game::instance` finds).
@@ -83,7 +84,7 @@ impl ScriptDriver {
             report.failures.push(message);
             return report;
         };
-        let mut scope = self.command_scope();
+        let scope = self.command_scope();
         let entity = world.spawn();
         self.spawn_instance(
             world,
@@ -136,15 +137,54 @@ impl ScriptDriver {
                 &mut report,
             );
         }
+        self.finish_commands(world, scope, &mut report);
+        tracing::info!(class = %entry.name, "Game instance started");
+        report
+    }
+
+    /// Do what the scripts that ran in `scope` asked for.
+    fn finish_commands(
+        &mut self,
+        world: &mut World,
+        mut scope: CommandScope,
+        report: &mut DriverReport,
+    ) {
         for _ in 0..MAX_COMMAND_ROUNDS {
             let commands = scope.take();
             if commands.is_empty() {
                 break;
             }
-            self.apply_commands(world, commands, &mut report);
+            self.apply_commands(world, commands, report);
         }
         discard_commands(world, scope.finish());
-        tracing::info!(class = %entry.name, "Game instance started");
+    }
+
+    /// Tell the game instance how much of `level`, which is on its way, is
+    /// loaded. No other script runs meanwhile: the level may be partly in the
+    /// world.
+    pub fn tell_loading_progress(
+        &mut self,
+        world: &mut World,
+        level: &str,
+        progress: f32,
+    ) -> DriverReport {
+        let mut report = DriverReport::default();
+        let Some(entity) = self.game_instance.filter(|e| world.is_alive(*e)) else {
+            return report;
+        };
+        let scope = self.command_scope();
+        self.call_trait(
+            world,
+            entity,
+            GAME_INSTANCE_TRAIT_ID,
+            "on_loading_progress",
+            &[
+                pulsar_script_vm::Value::Str(level.into()),
+                pulsar_script_vm::Value::Float(f64::from(progress)),
+            ],
+            &mut report,
+        );
+        self.finish_commands(world, scope, &mut report);
         report
     }
 
@@ -229,6 +269,7 @@ impl ScriptDriver {
             self.stop(world, entity, &mut report);
         }
         self.tracked.retain(|entity, _| keep.contains(entity));
+        self.forget_away();
         discard_commands(world, scope.finish());
         self.despawn_role_entities(world);
         self.roles_started = false;

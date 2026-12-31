@@ -4,6 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use engine_backend::scene::{Transform, TransformValue};
+use pulsar_scenedb::Entity;
+
 use super::regions::RegionsBusy;
 use super::scene::SceneDomain;
 
@@ -46,11 +49,50 @@ impl SceneDomain {
     }
 
     /// Whether an edit has to be refused: the level is held, or one is on its way
-    /// into the world, which would replace what was edited. The person is told.
+    /// into the world, which would replace what was edited, or the copy is not
+    /// synced ([`Self::is_out_of_sync`]). The person is told.
     pub(crate) fn refuses_edits(&mut self) -> bool {
         let loading = self.is_loading().then_some(RegionsBusy::Held);
-        let why = loading.or(self.why_held());
+        let out_of_sync = self.is_out_of_sync().then(|| self.why_read_only());
+        let why = loading.or(self.why_held()).or(out_of_sync);
         self.is_refused(why)
+    }
+
+    /// Whether this is a participant's copy of a multi-user project that may not
+    /// be edited: it is not synced (its connection dropped, or it joins), or the
+    /// host lets this person only look. An edit made now would reach nobody and
+    /// be replaced at the next sync. A game that plays may change its world.
+    pub(crate) fn is_out_of_sync(&self) -> bool {
+        !self.sync.may_edit() && self.is_edit_mode()
+    }
+
+    /// Which of the two keeps [`Self::is_out_of_sync`] true.
+    fn why_read_only(&self) -> RegionsBusy {
+        if self.sync.is_synced() && self.sync.is_view_only() {
+            RegionsBusy::ViewOnly
+        } else {
+            RegionsBusy::NotSynced
+        }
+    }
+
+    /// Put back what a gizmo drag `moved` when the copy may not be edited; whether it
+    /// did. The renderer moves the objects itself, so this comes after the drag.
+    /// The person is told.
+    pub(crate) fn takes_back_drag(&mut self, moved: &[(Entity, TransformValue)]) -> bool {
+        if !self.is_out_of_sync() {
+            return false;
+        }
+        {
+            let mut world = self.world_mut();
+            for &(entity, before) in moved {
+                if let Some(mut transform) = world.get_mut::<Transform>(entity) {
+                    transform.set(before);
+                }
+            }
+        }
+        self.bump_revision(false);
+        let why = self.why_read_only();
+        self.is_refused(Some(why))
     }
 
     /// Whether Play has to be refused because the level is held. It may begin while

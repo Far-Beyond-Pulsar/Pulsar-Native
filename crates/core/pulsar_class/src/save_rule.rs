@@ -70,19 +70,19 @@ pub fn is_saved(world: &World, object: Entity) -> bool {
 /// What instances of the class `def` say of themselves, if its prefab has a
 /// [`SaveGameComponent`].
 pub fn class_rule(def: &ClassDefinition) -> Option<bool> {
-    let component = def
-        .prefab
-        .components
-        .iter()
-        .find(|component| component.enabled && component.class_name == SAVE_GAME_COMPONENT)?;
-    let default = SaveGameComponent::default().saved;
-    Some(
-        component
-            .data
-            .get("saved")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(default),
-    )
+    def.prefab.components.iter().find_map(|component| {
+        record_rule(&component.class_name, component.enabled, &component.data)
+    })
+}
+
+/// What a component record of a level or a prefab says, if it is an enabled
+/// [`SaveGameComponent`].
+pub fn record_rule(class_name: &str, enabled: bool, data: &serde_json::Value) -> Option<bool> {
+    if !enabled || class_name != SAVE_GAME_COMPONENT {
+        return None;
+    }
+    let saved = data.get("saved").and_then(serde_json::Value::as_bool);
+    Some(saved.unwrap_or_else(|| SaveGameComponent::default().saved))
 }
 
 #[cfg(test)]

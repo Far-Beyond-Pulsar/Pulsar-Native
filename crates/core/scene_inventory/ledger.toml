@@ -104,6 +104,18 @@ status = "verified"
 
 
 [[class]]
+name = "LevelStreamingComponent"
+category = "Gameplay"
+world_registered = true
+own_gpu_columns = false
+owner = "pulsar_class::streaming_rule"
+disposition = "non-render: whether an object of a class may leave a level that streams (docs/public/docs/engine-dev/scene-data/level-streaming.md)"
+target_contract = "Phase 3; 02-typed-reflection-and-writes.md"
+test = "crates/core/pulsar_class/src/streaming_rule.rs (an_object_stays_unless_its_enabled_component_says_otherwise)"
+status = "verified"
+
+
+[[class]]
 name = "SubLevelDisplayComponent"
 category = "Level"
 world_registered = true
@@ -248,6 +260,16 @@ disposition = "keep: the JSON record boundary for component instances (attach_re
 target_contract = "Phase 3; 05-persistence-and-undo.md"
 test = "crates/core/engine_class_derive/tests/component_instances.rs"
 status = "verified"
+
+[[site]]
+pattern = "property-edit"
+file = "crates/editor/ui_level_editor/src/extend/handles.rs"
+count = 1
+owner = "editor::ui_level_editor::extend::handles"
+disposition = "viewport drag handles: a drag writes reflected values live through update_live_component_property, then puts the old values back and records one HandleEdit command that writes the new ones; no JSON"
+target_contract = "Phase 3; 02-typed-reflection-and-writes.md"
+test = "none: the unit tests in handles.rs cover the handle geometry, not the write or its undo step"
+status = "unverified"
 
 [[site]]
 pattern = "add-component"
@@ -889,7 +911,7 @@ status = "unverified"
 [[buffer]]
 key = "directional_lights"
 producers = []
-consumers = ["helio-pass-impostor", "helio-pass-light-cull", "helio-pass-light-direct", "helio-pass-shadow-matrix", "helio-pass-sky", "helio-pass-water-sim"]
+consumers = ["helio-pass-impostor", "helio-pass-light-cull", "helio-pass-light-direct", "helio-pass-shadow", "helio-pass-shadow-matrix", "helio-pass-sky", "helio-pass-water-sim"]
 owner = "lights plugin (the light join publishes it; contract helio_light_api::DIRECTIONAL_LIGHTS_ROW)"
 disposition = "keep: the directional lights, published by the lights' join and read through its contract const since p22 (was a string key the scan did not see)"
 target_contract = "Phase 3; docs/public/docs/engine-dev/foundations/plugin-system.md"

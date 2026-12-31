@@ -4,19 +4,24 @@ use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
+use std::time::Instant;
 
 use glam::{DMat4, DVec3};
+use pulsar_class::save_rule::SAVE_GAME_COMPONENT;
+use pulsar_class::streaming_rule::LEVEL_STREAMING_COMPONENT;
+use pulsar_class::ClassTemplate;
 use pulsar_scene::format::{SceneFile, SceneObject};
 use serde_json::Value;
 
 use super::layers::named_in;
 use super::measured::{read_from_files, REACH_KEY};
 use super::missed::{hash_of, Named};
+use super::squares::FarSquares;
 use super::store::{CellStore, Extent};
 use super::ALWAYS_LOADED_PROP;
 use super::{
-    Box3, Reach, SolidClassRegistration, StreamingClassRegistration, StreamingRole,
-    StreamingRoleRegistration,
+    Box3, HowFar, Reach, SolidClassRegistration, SolidReach, StreamingClassRegistration,
+    StreamingRole, StreamingRoleRegistration,
 };
 use crate::scene::hierarchy_transform::{file_has_world_space_transforms, to_matrix};
 use crate::scene::runtime_level::{
@@ -28,6 +33,7 @@ use pulsar_scene_model::frames::FRAME_PROP;
 use pulsar_scene_model::partitions::CONTENT_SPACE_PROP;
 use pulsar_scenedb::stream::ChunkId;
 
+mod classes;
 mod groups;
 mod heads;
 mod placeless;
@@ -35,11 +41,14 @@ mod range;
 mod report;
 mod sizes;
 
+pub(super) use classes::template_of;
+use classes::Built;
+pub(in crate::scene) use classes::BUILT_KEY;
 pub use heads::heads;
 pub use placeless::placeless;
 pub use range::load_range_of;
 use range::Wanted;
-pub use report::{KeptGroup, KeptReason, StreamingReport};
+pub use report::{ClassStays, KeptGroup, KeptReason, StreamingReport};
 use sizes::Sizes;
 pub use sizes::StreamingSettings;
 
@@ -50,16 +59,20 @@ pub struct StreamedCells {
     pub(super) frames: Vec<Frame>,
     /// The names of the level's layers ([`super::layers`]), in order.
     pub(super) layers: Vec<String>,
-    /// The units with objects a save speaks of whose layer may be off, in
-    /// order: they come in for the save to be put back
-    /// ([`super::LevelStreaming::bring_what_is_kept`]).
-    pub(super) kept: Vec<usize>,
+    /// The units with objects a save speaks of, in order: they come in for the
+    /// save to be put back ([`super::LevelStreaming::bring_what_is_kept`]).
+    /// With each, whether only its layer may take it out again.
+    pub(super) kept: Vec<(usize, bool)>,
     /// Objects that play destroyed before: see [`StreamedCells::without`].
     pub(super) gone: HashSet<String>,
     pub(super) cells: Vec<Cell>,
+    /// What stands for its far places ([`super::squares`]).
+    pub(super) far: Option<FarSquares>,
     pub(super) units: Vec<Unit>,
     /// Each streaming object's unit.
     pub(super) unit_of: HashMap<String, usize>,
+    /// The class of each placed class that streams, by the id of its object.
+    pub(super) classes: HashMap<String, Arc<ClassTemplate>>,
     /// Every streaming object by its name, sorted ([`super::missed`]).
     pub(super) names: Vec<Named>,
     /// Where the cells are that are not in memory
@@ -84,6 +97,13 @@ pub(super) struct Frame {
 pub(super) fn rigid(world: DMat4) -> DMat4 {
     let (_, rotation, translation) = world.to_scale_rotation_translation();
     DMat4::from_rotation_translation(rotation, translation)
+}
+
+/// What [`rigid`] leaves away of `world`: the scale of what is in a frame.
+pub(super) fn scale_of(world: DMat4) -> DMat4 {
+    let axes = [world.x_axis, world.y_axis, world.z_axis];
+    let scale = axes.map(|axis| axis.truncate().length());
+    DMat4::from_scale(DVec3::from_array(scale))
 }
 
 /// Objects that come and go together.
@@ -118,6 +138,15 @@ pub(super) struct Unit {
 }
 
 impl Unit {
+    /// [`Self::trees`] in a file with nothing but this unit.
+    pub(super) fn trees_from_zero(&self) -> Vec<Range<usize>> {
+        let start = self.objects().start;
+        let trees = self.trees.iter();
+        trees
+            .map(|tree| tree.start - start..tree.end - start)
+            .collect()
+    }
+
     /// All its objects in its cell's file.
     pub(super) fn objects(&self) -> Range<usize> {
         let start = self.trees.first().map_or(0, |tree| tree.start);
@@ -147,6 +176,17 @@ impl StreamedCells {
         let gone = gone.iter().filter(|id| self.unit_of.contains_key(*id));
         self.gone = gone.cloned().collect();
         self
+    }
+
+    /// Whether objects of classes are among what streams, which leave with their
+    /// scripts ([`super::LevelScripts`]).
+    pub fn has_classes(&self) -> bool {
+        !self.classes.is_empty()
+    }
+
+    /// Show the far places of the level with `squares`, which were made of it.
+    pub fn show_far(&mut self, squares: Option<FarSquares>) {
+        self.far = squares;
     }
 
     /// The sizes of its cells, those the engine picked too.
@@ -192,6 +232,18 @@ impl PreparedLevelFile {
     /// `kept`, but for the folders there, which stay without what is in them.
     /// Decodes every component: for the worker that prepared it.
     pub fn split_for_streaming(&mut self, kept: &HashSet<String>) -> Option<StreamedCells> {
+        self.split_for_save(kept, &HashSet::new())
+    }
+
+    /// [`split_for_streaming`](Self::split_for_streaming) for a level that goes on
+    /// from a save, which speaks of the objects `saved`. They are in the world
+    /// when it is put back ([`super::LevelStreaming::bring_what_is_kept`]) and
+    /// leave later like anything else that play changed.
+    pub fn split_for_save(
+        &mut self,
+        kept: &HashSet<String>,
+        saved: &HashSet<String>,
+    ) -> Option<StreamedCells> {
         profiling::profile_scope!("level_streaming::split");
         let sizes = Sizes::of(&self.file.world_settings);
         let has_layers = || self.file.objects.iter().any(|it| layer_of(it).is_some());
@@ -209,24 +261,30 @@ impl PreparedLevelFile {
             );
             return None;
         }
+        let started = Instant::now();
+        let built = self.build_classes();
+        let classes_ms = started.elapsed().as_millis() as u64;
         // A tick that asks later how far something goes must not read files.
         let from_files = read_from_files();
         let mut read = Vec::new();
-        let mut tree =
-            Tree::measured_by(&self.file, &own_reaches(), &mut |of, record, declared| {
-                let reach = measure(record, declared);
-                if let Some(reach) =
-                    reach.filter(|_| from_files.contains(record.class_name.as_str()))
-                {
-                    read.push((of, reach));
-                }
-                reach
-            });
+        let mut note = |of, record: &ComponentRecord, declared| {
+            let reach = measure(record, declared);
+            if let Some(reach) = reach.filter(|_| from_files.contains(record.class_name.as_str())) {
+                read.push((of, reach));
+            }
+            reach
+        };
+        // Thousands of objects show the same few files: what the disk says of
+        // one is asked once for all of them.
+        let ahead = self.ahead.clone();
+        let mut tree = ahead.during(|| Tree::measured_by(&self.file, &own_reaches(), &mut note));
+        let measured_ms = started.elapsed().as_millis() as u64 - classes_ms;
         tree.by_distance = sizes.is_some();
         // Before anything is kept: a saved game gets the sizes of a new one.
         let settings = sizes.map_or(StreamingSettings::DEFAULT, |sizes| sizes.settle(&tree));
-        tree.keep_for_save(&self.file, kept);
+        tree.keep_for_save(&self.file, kept, saved);
         let units = tree.group(&self.file, settings).units;
+        let ms = started.elapsed().as_millis() as u64;
         // What an author asks first: why is this level still whole?
         tracing::info!(
             objects = self.file.objects.len(),
@@ -234,21 +292,38 @@ impl PreparedLevelFile {
             cell_size = settings.cell_size,
             load_range = settings.load_range,
             kept_by_class = ?tree.kept_by,
+            classes_ms,
+            measured_ms,
+            ms,
             "Level split for streaming"
         );
         if units.is_empty() {
+            if !built.is_empty() {
+                built.take_back(Arc::make_mut(&mut self.file), |_| false);
+            }
             return None;
         }
         let file = Arc::make_mut(&mut self.file);
         note_reaches(file, read);
         let mut cells = take_units(file, tree, units, settings);
-        if !cells.layers.is_empty() {
-            let kept = kept.iter().filter_map(|id| cells.unit_of.get(id).copied());
-            cells.kept = kept.collect();
-            cells.kept.sort_unstable();
-            cells.kept.dedup();
-        }
+        cells.classes = built.take_back(file, |id| cells.unit_of.contains_key(id));
+        let units = |ids: &HashSet<String>| -> BTreeSet<usize> {
+            let units = ids.iter().filter_map(|id| cells.unit_of.get(id));
+            units.copied().collect()
+        };
+        let (stay, begin) = (units(kept), units(saved));
+        let all = stay.union(&begin);
+        cells.kept = all.map(|unit| (*unit, stay.contains(unit))).collect();
         Some(cells)
+    }
+
+    /// Make the objects of the placed classes that may leave the world.
+    fn build_classes(&mut self) -> Built {
+        if self.classes_stay {
+            return Built::default();
+        }
+        let registry = self.registry().clone();
+        Built::of(&mut self.file, &registry)
     }
 }
 
@@ -272,13 +347,17 @@ pub(super) enum Declared {
     Scenery(Reach),
     /// In metres.
     Metres(Reach),
-    /// In metres, and solid to bodies.
-    Solid(Reach),
+    /// Solid to bodies.
+    Solid(SolidReach),
     /// Not at all, but this.
     Role(StreamingRole),
 }
 
 pub(super) type Reaches<'a> = HashMap<&'a str, Declared>;
+
+/// The engine's own components that are rules about their object: plain data,
+/// which goes with it.
+pub(super) const RULES: [&str; 2] = [LEVEL_STREAMING_COMPONENT, SAVE_GAME_COMPONENT];
 
 /// The reach of every class the enabled plugins declare.
 pub(super) fn own_reaches() -> Reaches<'static> {
@@ -296,6 +375,8 @@ pub(super) fn own_reaches() -> Reaches<'static> {
         .map(|class| (class.class_name, Declared::Solid(class.reach)));
     let roles = pulsar_plugins::registered::<StreamingRoleRegistration>()
         .map(|class| (class.class_name, Declared::Role(class.role)));
+    let passive = Declared::Role(StreamingRole::Passive);
+    let roles = roles.chain(RULES.map(|class| (class, passive)));
     // What a class says of its reach counts for more than its role.
     roles.chain(reach).chain(solid).collect()
 }
@@ -358,8 +439,11 @@ struct Own {
     reach: f32,
     /// How far it matters without being seen, in metres.
     metres: f32,
-    /// How far what is solid of it goes, in metres.
+    /// How far what is solid of it goes, in metres and in its own units.
     solid: Option<f32>,
+    solid_scaled: Option<f32>,
+    /// All that it and those under it show is solid.
+    is_shown_solid: bool,
     /// Why it does not stream.
     reason: Option<KeptReason>,
 }
@@ -372,9 +456,12 @@ impl Own {
             .map(|axis| axis.truncate().length())
             .into_iter()
             .fold(0.0, f64::max);
-        let solid = self.solid.map_or(Box3::EMPTY, |reach| {
-            Box3::sphere(at, f64::from(reach.max(0.0)))
-        });
+        let around = |reach: Option<f32>, scale: f64| {
+            reach.map_or(Box3::EMPTY, |reach| {
+                Box3::sphere(at, f64::from(reach.max(0.0)) * scale)
+            })
+        };
+        let solid = around(self.solid, 1.0).with(around(self.solid_scaled, scale));
         let reach = f64::from(self.reach) * scale;
         let bounds = Box3::sphere(at, reach).with(solid);
         (bounds, solid)
@@ -393,26 +480,25 @@ pub(super) fn decoded(record: &ComponentRecord) -> Option<Box<dyn Any + Send + S
 }
 
 /// How far `value`, of a class that `declared` this, matters.
-fn reach_of(value: &dyn Any, declared: Declared) -> Option<f32> {
-    let (Declared::Scaled(reach)
-    | Declared::Scenery(reach)
-    | Declared::Metres(reach)
-    | Declared::Solid(reach)) = declared
-    else {
-        return None;
-    };
-    reach(value).filter(|reach| reach.is_finite())
+pub(super) fn reach_of(value: &dyn Any, declared: Declared) -> Option<HowFar> {
+    match declared {
+        Declared::Scaled(reach) | Declared::Scenery(reach) => reach(value).map(HowFar::Scaled),
+        Declared::Metres(reach) => reach(value).map(HowFar::Metres),
+        Declared::Solid(reach) => reach(value),
+        Declared::Role(_) => None,
+    }
+    .filter(HowFar::is_known)
 }
 
 /// How far the component of `record` goes. It decodes it, and may read files.
-pub(super) fn measure(record: &ComponentRecord, declared: Declared) -> Option<f32> {
+pub(super) fn measure(record: &ComponentRecord, declared: Declared) -> Option<HowFar> {
     reach_of(decoded(record)?.as_ref(), declared)
 }
 
 /// Says how far a component goes: the object, the place of the component among
 /// those of the object, its record and what its class declared.
 pub(super) type Measure<'a> =
-    &'a mut dyn FnMut((usize, usize), &ComponentRecord, Declared) -> Option<f32>;
+    &'a mut dyn FnMut((usize, usize), &ComponentRecord, Declared) -> Option<HowFar>;
 
 fn own(
     index: usize,
@@ -437,11 +523,19 @@ fn own(
         reach: 0.0,
         metres: 0.0,
         solid: None,
+        solid_scaled: None,
+        is_shown_solid: false,
         reason,
     };
     for (place, record) in records.iter().enumerate() {
         if !own.streams {
             break;
+        }
+        if record.is_built {
+            // What it is made of says how far it matters. It acts, so no setting
+            // takes it out as scenery.
+            own.scenery = false;
+            continue;
         }
         let declared = reaches.get(record.class_name.as_str()).copied();
         if let Some(Declared::Role(role)) = declared {
@@ -457,20 +551,20 @@ fn own(
         }
         own.scenery &= matches!(declared, Some(Declared::Scenery(_)));
         let reach = declared.and_then(|declared| measure((index, place), record, declared));
-        match (reach, declared) {
-            (Some(reach), Some(Declared::Scaled(_) | Declared::Scenery(_))) => {
-                own.has_extent = true;
-                own.reach = own.reach.max(reach);
+        // What it shows says how far that is.
+        own.has_extent |= reach.is_some_and(|reach| reach != HowFar::Shown);
+        let is_solid = matches!(declared, Some(Declared::Solid(_)));
+        match reach {
+            Some(HowFar::Scaled(reach)) if is_solid => {
+                own.solid_scaled = Some(own.solid_scaled.unwrap_or(0.0).max(reach));
             }
-            (Some(reach), Some(Declared::Metres(_))) => {
-                own.has_extent = true;
-                own.metres = own.metres.max(reach);
-            }
-            (Some(reach), Some(Declared::Solid(_))) => {
-                own.has_extent = true;
+            Some(HowFar::Metres(reach)) if is_solid => {
                 own.solid = Some(own.solid.unwrap_or(0.0).max(reach));
             }
-            _ => {
+            Some(HowFar::Shown) => own.is_shown_solid = true,
+            Some(HowFar::Scaled(reach)) => own.reach = own.reach.max(reach),
+            Some(HowFar::Metres(reach)) => own.metres = own.metres.max(reach),
+            None => {
                 own.streams = false;
                 let class = record.class_name.clone();
                 own.reason = Some(if declared.is_some() {
@@ -526,6 +620,7 @@ impl Tree {
         // The number of the space an object is.
         let mut frame_at: Vec<Option<usize>> = Vec::with_capacity(objects.len());
         let mut subtree = Vec::with_capacity(objects.len());
+        let mut is_shown_solid = Vec::with_capacity(objects.len());
         let mut kept_by = BTreeMap::new();
         let mut reasons = Vec::with_capacity(objects.len());
         let mut always: Vec<bool> = Vec::with_capacity(objects.len());
@@ -546,11 +641,7 @@ impl Tree {
             let (frame, above) = match parent[index] {
                 None => (0, DMat4::IDENTITY),
                 Some(parent) => match frame_at[parent] {
-                    Some(frame) => {
-                        let axes = [above.x_axis, above.y_axis, above.z_axis];
-                        let scale = axes.map(|axis| axis.truncate().length());
-                        (frame, DMat4::from_scale(DVec3::from_array(scale)))
-                    }
+                    Some(frame) => (frame, scale_of(above)),
                     None => (frame_of[parent], placed[parent]),
                 },
             };
@@ -613,6 +704,7 @@ impl Tree {
             };
             let (bounds, solid) = own.boxes(&matrix);
             reasons.push(own.reason);
+            is_shown_solid.push(own.is_shown_solid);
             subtree.push(Subtree {
                 streams: own.streams,
                 has_components: own.has_components,
@@ -639,6 +731,10 @@ impl Tree {
         let mut named: Vec<_> = named.found.into_iter().filter(is_there).collect();
         named.sort_unstable();
         for index in (0..objects.len()).rev() {
+            // All that is under it is in its bounds by now.
+            if is_shown_solid[index] {
+                subtree[index].solid = subtree[index].solid.with(subtree[index].bounds);
+            }
             if let Some(parent) = parent[index] {
                 let below = subtree[index];
                 let other = in_layer[index] != in_layer[parent];
@@ -767,7 +863,7 @@ pub(super) type Place = (i32, [i64; 3]);
 
 /// Put each of `read` with the record of its component: the object in `file`, the
 /// place among its components, and how far that was measured to go.
-fn note_reaches(file: &mut SceneFile, read: Vec<((usize, usize), f32)>) {
+fn note_reaches(file: &mut SceneFile, read: Vec<((usize, usize), HowFar)>) {
     let Some(components) = file.components.as_object_mut() else {
         return;
     };
@@ -782,7 +878,7 @@ fn note_reaches(file: &mut SceneFile, read: Vec<((usize, usize), f32)>) {
         let records = entries.as_array_mut().into_iter().flatten();
         let mut records = records.filter(|entry| entry["class_name"].is_string());
         if let Some(record) = records.nth(place) {
-            record[REACH_KEY] = reach.into();
+            record[REACH_KEY] = serde_json::json!(reach);
         }
     }
 }
@@ -884,8 +980,10 @@ fn take_units(
         kept: Vec::new(),
         gone: HashSet::new(),
         cells,
+        far: None,
         units,
         unit_of,
+        classes: HashMap::new(),
         names,
         store: None,
     }

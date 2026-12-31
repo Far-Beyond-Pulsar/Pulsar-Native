@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use engine_fs::disk_budget::{self, Policy, USER_LOCATIONS};
+use engine_fs::disk_budget::{self, Root};
 use engine_fs::sync::rules::check_path;
 use engine_fs::virtual_fs;
 use git2::Repository;
@@ -239,7 +239,7 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
     // outside the project.
     for package in plan.lock.packages.iter().filter(|p| p.path.is_none()) {
         let folder = root.join(package.folder_name());
-        if let Err(error) = trust::record(ctx.remotes.cache(), &folder, &package.sha256) {
+        if let Err(error) = trust::record(ctx.remotes.cache(), &folder, package) {
             tracing::warn!("{} will not be shown until restored: {error}", package.id);
         }
     }
@@ -304,13 +304,7 @@ fn write_package(
 
 /// Keep the download cache within its declared limit.
 fn trim_cache(ctx: &Context<'_>) {
-    let budget = USER_LOCATIONS
-        .iter()
-        .find_map(|location| match location.policy {
-            Policy::Capped(budget) if location.path == "packages" => Some(budget),
-            _ => None,
-        });
-    if let Some(budget) = budget {
+    if let Some(budget) = disk_budget::budget(Root::User, "packages") {
         disk_budget::enforce(ctx.remotes.cache(), &budget);
     }
 }

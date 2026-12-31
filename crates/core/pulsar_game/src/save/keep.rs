@@ -411,7 +411,7 @@ impl Keeper {
         if let Some((_, file)) = self.file.as_ref().filter(|(name, _)| name == level) {
             return Ok(file.clone());
         }
-        let (_, file) = read_level(content, level, source)
+        let file = read_level(content, level, source)
             .map_err(|error| KeepError::Level(format!("its level could not be read: {error}")))?;
         self.file = Some((level.to_owned(), file.clone()));
         Ok(file)
@@ -471,7 +471,8 @@ impl Keeper {
             layers: save.layers.clone(),
             layers_shared: save.layers_shared.clone(),
             spawn_serial: save.spawn_serial,
-            rules: save.rules,
+            frames: save.frames.clone(),
+            rules: save.rules.clone(),
             ..SaveData::default()
         };
         write(self, format!("{prefix}about"), &about)?;
@@ -569,6 +570,7 @@ fn read_value(save: &mut SaveData, key: &str, value: &[u8]) -> Result<u128, Keep
             save.layers = about.layers;
             save.layers_shared = about.layers_shared;
             save.spawn_serial = about.spawn_serial;
+            save.frames = about.frames;
             save.rules = about.rules;
         }
         "object" => {

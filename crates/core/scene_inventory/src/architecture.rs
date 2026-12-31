@@ -253,6 +253,11 @@ pub const WORLD_RUNTIME_ROOTS: &[&str] = &[
 /// `runtime` module, or a plugin's registrations never reach the editor.
 pub const WORLD_STATE_SITES: &[(&str, usize, &str)] = &[
     (
+        "crates/core/pulsar_scene_model/src/aboard.rs",
+        1,
+        "the plugins' list of rooms, read through pulsar_plugins::registered (the plugin gate; a plugin library's copy reads the host's store)",
+    ),
+    (
         "crates/core/pulsar_scene_model/src/frames.rs",
         1,
         "the SpaceDefiner inventory list: kinds that define coordinate spaces, statically linked plugins only (a DLL plugin defines none)",
@@ -288,6 +293,11 @@ pub const WORLD_STATE_SITES: &[(&str, usize, &str)] = &[
         "the plugins' component warning list, read through pulsar_plugins::registered (the plugin gate; a plugin library's copy reads the host's store)",
     ),
     (
+        "crates/core/pulsar_world_registry/src/object_references.rs",
+        1,
+        "the plugins' list of the fields that name objects, read through pulsar_plugins::registered (the plugin gate; a plugin library's copy reads the host's store)",
+    ),
+    (
         "crates/core/pulsar_world_registry/src/component_events.rs",
         3,
         "the event and event-source inventory lists, read through the runtime; \
@@ -298,6 +308,12 @@ pub const WORLD_STATE_SITES: &[(&str, usize, &str)] = &[
         "crates/core/pulsar_world_registry/src/gpu_mirror.rs",
         1,
         "an immutable RuntimeTypeInfo",
+    ),
+    (
+        "crates/core/pulsar_world_registry/src/property_limits.rs",
+        2,
+        "a per-copy cache of the properties of each class, built from the shared registries; \
+         a per-copy set of the limits already reported to the log",
     ),
     (
         "crates/core/pulsar_world_registry/src/registration.rs",

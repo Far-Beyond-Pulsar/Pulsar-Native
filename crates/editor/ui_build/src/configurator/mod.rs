@@ -10,9 +10,9 @@
 //! preview.
 
 mod form;
-mod installs;
+pub(crate) mod installs;
 mod platforms;
-mod requirements;
+pub(crate) mod requirements;
 mod steps;
 
 use std::collections::{HashMap, HashSet};
@@ -60,7 +60,7 @@ pub(crate) struct Palette {
 }
 
 impl Palette {
-    fn of(cx: &App) -> Self {
+    pub(crate) fn of(cx: &App) -> Self {
         let t = cx.theme();
         Self {
             bg: t.background,
@@ -128,14 +128,23 @@ pub(crate) fn persist_in_background() {
     ));
 }
 
+/// How long closing the window waits for files still being written.
+const CLOSE_WRITE_WAIT: Duration = Duration::from_secs(2);
+
 impl Drop for BuildConfiguratorWindow {
     fn drop(&mut self) {
         // Closing within the save delay must not lose the last edit, and the
         // editor may be quitting: written here.
         if self.persist_task.is_some() {
-            // After a save on its way, so the two do not write at once.
-            editor_task_queue::writes::wait_for_saves();
-            editor_task_queue::allow_blocking("last build configuration edit", persist);
+            // After a save on its way, so the two do not write at once. A write
+            // that takes long (a large copy, a drive that went away) is not
+            // waited out here: the edit is queued behind it, and the editor
+            // waits for the queue before it ends.
+            if editor_task_queue::writes::wait_timeout(CLOSE_WRITE_WAIT) {
+                editor_task_queue::allow_blocking("last build configuration edit", persist);
+            } else {
+                persist_in_background();
+            }
         }
     }
 }

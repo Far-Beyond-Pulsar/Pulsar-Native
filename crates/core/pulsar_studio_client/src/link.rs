@@ -263,6 +263,14 @@ async fn relay_reader(
     }
 }
 
+/// The `type` a message of the relay names, for the log.
+fn message_type(text: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .and_then(|value| Some(value.get("type")?.as_str()?.to_owned()))
+        .unwrap_or_else(|| "without a type".to_owned())
+}
+
 /// Forward one relay message to the event receiver. `false` when the loop
 /// should end.
 async fn on_relay_text(
@@ -272,7 +280,8 @@ async fn on_relay_text(
 ) -> bool {
     match serde_json::from_str::<ServerMessage>(text) {
         Ok(msg) => {
-            debug!("Received message: {:?}", msg);
+            // The type alone: a reply to a join carries the session's token.
+            debug!("Received message: {}", message_type(text));
 
             if matches!(&msg, ServerMessage::Pong) {
                 record_pong(shared).await;
@@ -570,5 +579,17 @@ impl StudioReader {
             }
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_logged_of_a_message_holds_no_token() {
+        let joined = r#"{"type":"joined","session_id":"s","join_token":"keep-me-out"}"#;
+        assert_eq!(message_type(joined), "joined");
+        assert_eq!(message_type("keep-me-out"), "without a type");
     }
 }

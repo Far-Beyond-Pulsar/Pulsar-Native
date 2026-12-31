@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use engine_backend::scene::level_streaming::{KeptGroup, KeptReason, StreamingReport};
+use engine_backend::scene::level_streaming::{ClassStays, KeptGroup, KeptReason, StreamingReport};
 use engine_backend::scene::{PreparedLevelFile, RuntimeLevel};
 use pulsar_findings::{Action, Callback, Category, Finding, Severity};
 
-use super::level_file_findings;
+use super::{class_conflict_findings, level_file_findings, limit_findings};
 use crate::LevelEditorState;
 
 type StateArc = Arc<parking_lot::RwLock<LevelEditorState>>;
@@ -79,6 +79,20 @@ impl Drop for StreamingFindings {
     }
 }
 
+/// A button that selects the objects `ids` of `level`, for what `key` is about.
+pub(super) fn select_objects(level: &Path, key: &str, ids: Vec<String>) -> Action {
+    // Its id says what it selects, so other objects replace it.
+    let mut hasher = DefaultHasher::new();
+    ids.hash(&mut hasher);
+    let id = format!("select|{}|{key}|{}", level.display(), hasher.finish());
+    let level = level.to_path_buf();
+    Action::Run(Callback::new(id, move || {
+        *ASKED
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((level.clone(), ids.clone()));
+    }))
+}
+
 fn source(level: &Path) -> String {
     format!("Level streaming#{}", level.display())
 }
@@ -87,6 +101,8 @@ fn source(level: &Path) -> String {
 fn take_down(level: &Path) {
     pulsar_findings::publish(&source(level), Vec::new());
     pulsar_findings::publish(&level_file_findings::source(level), Vec::new());
+    pulsar_findings::publish(&limit_findings::source(level), Vec::new());
+    pulsar_findings::publish(&class_conflict_findings::source(level), Vec::new());
 }
 
 fn report(state: StateArc, path: PathBuf, asked: u64, latest: Arc<AtomicU64>) {
@@ -98,8 +114,12 @@ fn report(state: StateArc, path: PathBuf, asked: u64, latest: Arc<AtomicU64>) {
         ),
         move |task| {
             task.set_phase("Reading the level");
+            let mut of_limits = Vec::new();
+            let mut of_classes = Vec::new();
             let findings = match RuntimeLevel::prepare_for_project(&path) {
                 Ok(level) => {
+                    of_limits = limit_findings::findings(&path, &level);
+                    of_classes = class_conflict_findings::findings(&path, &level);
                     let report = level.streaming_report();
                     if let Some(report) = &report {
                         let scene = &mut state.write().scene;
@@ -118,6 +138,12 @@ fn report(state: StateArc, path: PathBuf, asked: u64, latest: Arc<AtomicU64>) {
             };
             if latest.load(Ordering::Relaxed) == asked {
                 pulsar_findings::publish(&source(&path), findings);
+            }
+            if latest.load(Ordering::Relaxed) == asked {
+                pulsar_findings::publish(&limit_findings::source(&path), of_limits);
+            }
+            if latest.load(Ordering::Relaxed) == asked {
+                pulsar_findings::publish(&class_conflict_findings::source(&path), of_classes);
             }
             let of_files = level_file_findings::findings(&path);
             if latest.load(Ordering::Relaxed) == asked {
@@ -151,22 +177,7 @@ fn findings(path: &Path, level: &PreparedLevelFile, report: &StreamingReport) ->
         .into_iter()
         .map(|group| {
             let (key, cause, advice) = describe(&group.reason, name);
-            let causes = group.causes.clone();
-            // The button's id says what it selects, so new causes replace it.
-            let mut hasher = DefaultHasher::new();
-            causes.hash(&mut hasher);
-            let id = format!(
-                "streaming-select|{}|{key}|{}",
-                path.display(),
-                hasher.finish()
-            );
-            let level_path = path.to_path_buf();
-            let select = Callback::new(id, move || {
-                *ASKED
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner()) =
-                    Some((level_path.clone(), causes.clone()));
-            });
+            let select = select_objects(path, &key, group.causes.clone());
             Finding::new(
                 key,
                 Category::Performance,
@@ -176,7 +187,7 @@ fn findings(path: &Path, level: &PreparedLevelFile, report: &StreamingReport) ->
             .detail(format!("{advice} Counted in the level as last saved."))
             .subject(subject.clone())
             .metric(counted(group.objects))
-            .action("Select these objects", Action::Run(select))
+            .action("Select these objects", select)
         })
         .collect();
     if !rest.is_empty() {
@@ -223,6 +234,7 @@ fn describe(reason: &KeptReason, name: impl Fn(&str) -> String) -> (String, Stri
             "Its plugin has not said that it may leave. An object with any such component stays, \
              with everything under it. Move the component elsewhere if the object should stream.",
         ),
+        KeptReason::ScriptClass { class, why } => describe_script_class(class, *why),
         KeptReason::UnknownReach(class) => (
             format!("reach|{class}"),
             format!("`{class}` has no known size"),
@@ -274,6 +286,32 @@ fn describe(reason: &KeptReason, name: impl Fn(&str) -> String) -> (String, Stri
     }
 }
 
+/// [`describe`] for the objects of a script class.
+fn describe_script_class(class: &str, why: ClassStays) -> (String, String, &'static str) {
+    let (key, cause, advice) = match why {
+        ClassStays::NotAllowed => (
+            "script",
+            format!("class `{class}` does not say its objects may leave"),
+            "Add a Level Streaming component with Leaves When Far on to the root of the class, or \
+             to one placed object. Its script then leaves with its variables, and misses events \
+             while it is away. Its other components must be able to stream too.",
+        ),
+        ClassStays::ConstructionScript => (
+            "constructed",
+            format!("class `{class}` has a construction script"),
+            "An object of such a class always stays. Remove the construction script if its objects \
+             should leave.",
+        ),
+        ClassStays::CannotBeMade => (
+            "unmade",
+            format!("class `{class}` cannot be put into cells"),
+            "The class or one of its components cannot be read, the class is turned off on the \
+             object, or the level already has an object that the class makes.",
+        ),
+    };
+    (format!("{key}|{class}"), cause, advice)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,6 +332,28 @@ mod tests {
     fn listed(report: &StreamingReport) -> Vec<Finding> {
         let level = PreparedLevelFile::empty(&Default::default());
         findings(Path::new("levels/town.level"), &level, report)
+    }
+
+    #[test]
+    fn a_script_class_is_told_how_to_let_its_objects_leave() {
+        let stays = |why| KeptReason::ScriptClass {
+            class: "Door".into(),
+            why,
+        };
+        let one = |why| listed(&report(0, 2, stays(why))).remove(0);
+        let asked = one(ClassStays::NotAllowed);
+        assert_eq!(
+            asked.title,
+            "2 objects stay loaded: class `Door` does not say its objects may leave"
+        );
+        assert!(asked
+            .detail
+            .contains("Add a Level Streaming component with Leaves When Far on"));
+        let others = [ClassStays::ConstructionScript, ClassStays::CannotBeMade].map(one);
+        assert!(others[0].title.ends_with("has a construction script"));
+        assert!(others[1].title.ends_with("cannot be put into cells"));
+        assert_ne!(asked.key, others[0].key);
+        assert_ne!(others[0].key, others[1].key);
     }
 
     #[test]

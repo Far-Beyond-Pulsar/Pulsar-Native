@@ -172,6 +172,7 @@ impl ScriptDriver {
                 .script_errors
                 .extend(self.runtime.dispatch_pending_begin_play(world));
         }
+        self.run_returns(world, report);
         self.overrule_mirrored();
         self.run_arrived(world, report);
         for id in &report.started {
@@ -194,6 +195,8 @@ impl ScriptDriver {
         self.notify_level_loaded(world, report);
         self.finish_restore(world, &mut scope);
         self.finish_returning(world, &mut scope);
+        // After the level's objects subscribed, and before their handlers run.
+        self.run_match_state(world);
         if let Some(events) = self.events.as_mut() {
             for failure in events.reconcile_component_subscriptions(&self.runtime, world) {
                 tracing::warn!("{failure}");

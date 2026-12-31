@@ -27,14 +27,17 @@ use std::sync::Arc;
 use pulsar_scene::format::{SceneFile, SceneObject, SceneTransform};
 use pulsar_scene_model::ComponentInstance;
 use pulsar_scenedb::{Entity, World};
+use pulsar_world_registry::component_id_for_class;
 use pulsar_world_registry::instances::component_records;
 use serde_json::{json, Value};
 
-use super::measured::{read_from_files, Measuring, REACH_KEY};
-use super::plan::{decoded, measure, own_reaches, part_of, StreamingSettings, Tree};
+use super::measured::{reach_assets, Measuring, REACH_KEY};
+use super::plan::{
+    decoded, measure, own_reaches, part_of, reach_of, StreamingSettings, Tree, BUILT_KEY,
+};
 use super::run::has_value_of;
 use super::written::Written;
-use super::{Box3, LevelStreaming};
+use super::{Box3, HowFar, LevelStreaming, ReachAssets};
 use crate::scene::runtime_level::{
     component_records_of, persisted_components, records_in, ComponentRecord,
 };
@@ -143,7 +146,7 @@ pub(super) fn record(
     from_anywhere: bool,
 ) -> Leaving {
     profiling::profile_scope!("level_streaming::record_changed");
-    let from_files = read_from_files();
+    let from_files = reach_assets();
     let mut objects = Vec::new();
     let mut components = serde_json::Map::new();
     let mut trees = Vec::with_capacity(here.len());
@@ -177,15 +180,20 @@ pub(super) fn record(
                     "enabled": record.enabled,
                     "data": record.data,
                 });
+                if record.class_name == pulsar_class::CLASS_INSTANCE {
+                    // What it is made of is written down with it.
+                    entry[BUILT_KEY] = json!(true);
+                }
                 let came = came_with.next();
-                if from_files.contains(record.class_name.as_str()) {
+                let assets = from_files.get(record.class_name.as_str());
+                if assets.is_some_and(|assets| names_any(world, instance, &record, *assets)) {
                     let same = came.filter(|came| {
                         came.reach.is_some()
                             && came.class_name == record.class_name
                             && has_value_of(world, instance, came, before.written)
                     });
                     match same.and_then(|came| came.reach) {
-                        Some(reach) => entry[REACH_KEY] = reach.into(),
+                        Some(reach) => entry[REACH_KEY] = json!(reach),
                         None => missing.push((object.id.clone(), index)),
                     }
                 }
@@ -207,15 +215,13 @@ pub(super) fn record(
         let Some(reach) = reach else {
             return Leaving::Stays;
         };
-        components[id][*index][REACH_KEY] = (*reach).into();
+        components[id][*index][REACH_KEY] = json!(reach);
     }
     let is_known = missing.is_empty() || found.is_some();
 
     let file = part_of(before.level, objects, Value::Object(components));
-    let (now, streams) = extent(&file, &from_files);
-    let (then, _) = extent(&before.unit, &from_files);
-    let near = then.grown(settings.cell_size * MOVED_AT_MOST);
-    if !streams || !(from_anywhere || near.has(now)) {
+    let (is_near, streams) = is_near(&file, &before.unit, &from_files, settings);
+    if !streams || !(from_anywhere || is_near) {
         return Leaving::Stays;
     }
     if !is_known && !from_anywhere {
@@ -228,16 +234,67 @@ pub(super) fn record(
     })
 }
 
+/// [`record`] from anywhere, and whether the unit is too far from where the
+/// level has it to leave with its cell.
+pub(super) fn as_left(
+    world: &World,
+    here: &[Vec<(&SceneObject, Entity)>],
+    before: Before,
+    settings: StreamingSettings,
+) -> (Leaving, bool) {
+    let unit = before.unit.clone();
+    let left = record(world, here, before, settings, true);
+    let is_far = match &left {
+        Leaving::As(now) if !now.file.objects.is_empty() => {
+            !is_near(&now.file, &unit, &reach_assets(), settings).0
+        }
+        _ => false,
+    };
+    (left, is_far)
+}
+
+/// Whether `now` is about where the unit is that the level has as `then`, and
+/// whether all of it streams.
+fn is_near(
+    now: &SceneFile,
+    then: &SceneFile,
+    from_files: &HashMap<&str, ReachAssets>,
+    settings: StreamingSettings,
+) -> (bool, bool) {
+    let (now, streams) = extent(now, from_files);
+    let (then, _) = extent(then, from_files);
+    let near = then.grown(settings.cell_size * MOVED_AT_MOST);
+    (near.has(now), streams)
+}
+
+/// Whether how far the component `instance` goes is read from files.
+fn names_any(
+    world: &World,
+    instance: Entity,
+    record: &ComponentInstance,
+    assets: ReachAssets,
+) -> bool {
+    let component = component_id_for_class(&record.class_name);
+    let value = component.and_then(|component| world.get_dyn(instance, component));
+    value.is_none_or(|value| !assets(value).is_empty())
+}
+
 /// Around all of `part`, and whether all of it streams. No file is read for a
 /// component of the classes `from_files`: one of which it is not known how far
 /// it goes counts as a point.
-fn extent(part: &SceneFile, from_files: &HashSet<&str>) -> (Box3, bool) {
+fn extent(part: &SceneFile, from_files: &HashMap<&str, ReachAssets>) -> (Box3, bool) {
     let tree = Tree::measured_by(part, &own_reaches(), &mut |_, record, declared| {
-        if !from_files.contains(record.class_name.as_str()) {
+        let Some(assets) = from_files.get(record.class_name.as_str()) else {
             return measure(record, declared);
-        }
-        // Its cell could not come back with what cannot be decoded.
-        record.reach.or_else(|| decoded(record).map(|_| 0.0))
+        };
+        record.reach.or_else(|| {
+            // Its cell could not come back with what cannot be decoded.
+            let value = decoded(record)?;
+            if assets(value.as_ref()).is_empty() {
+                return reach_of(value.as_ref(), declared);
+            }
+            Some(HowFar::Metres(0.0))
+        })
     });
     let mut around = Box3::EMPTY;
     let mut streams = true;

@@ -1,0 +1,7 @@
+# Pulsar project: Outpost, a sample that puts voxel ground, an NPC, physics, audio and scripts in one level.
+# Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/outpost
+[project]
+name = "Outpost"
+version = "0.1.0"
+
+[plugins]

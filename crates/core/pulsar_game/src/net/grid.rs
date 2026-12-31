@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use pulsar_scenedb::cells::{Frame, Layout, Place, Publisher, State};
+use pulsar_scenedb::stream::FrameKey;
 use pulsar_state_sync::Schema;
 
 use super::orders::{Placed, Steps};
@@ -163,10 +164,11 @@ impl Cells {
         }
     }
 
-    /// Object `net` is at `lanes`.
+    /// Object `net` is at `lanes`, which are relative to `frame`.
     pub fn set(
         &mut self,
         net: u32,
+        frame: FrameKey,
         place: &mut Option<Place>,
         lanes: &Lanes,
     ) -> Result<(), Unplaced> {
@@ -179,7 +181,7 @@ impl Cells {
             numbers: lanes,
             bytes: &[],
         };
-        let has_room = self.publisher.set(id_of(net), place, state);
+        let has_room = self.publisher.set_in(frame, id_of(net), place, state);
         has_room.then_some(()).ok_or(Unplaced::Full)
     }
 
@@ -209,15 +211,17 @@ impl Grid {
         }
     }
 
-    /// Object `net` is at `lanes`.
+    /// Object `net` is at `lanes`, which are relative to `frame`. Gateways
+    /// are not told of frames: they take the lanes as they are.
     pub fn set(
         &mut self,
         net: u32,
+        frame: FrameKey,
         place: &mut Option<Place>,
         lanes: &Lanes,
     ) -> Result<(), Unplaced> {
         match self {
-            Grid::Arena(cells) => cells.set(net, place, lanes),
+            Grid::Arena(cells) => cells.set(net, frame, place, lanes),
             Grid::Told {
                 schema,
                 known,
@@ -313,7 +317,7 @@ pub(super) mod tests {
         let schema = schema(0.001);
         let mut grid = Grid::told(schema.clone());
         let mut say = |lanes: &Lanes| {
-            let set = grid.set(1, &mut None, lanes);
+            let set = grid.set(1, FrameKey::default(), &mut None, lanes);
             let said: Vec<_> = grid.publish().1.iter().map(|it| it.lanes).collect();
             (set, said)
         };
@@ -351,15 +355,29 @@ pub(super) mod tests {
         for (cell_size, reach) in [(50.0, 50.0 * f64::from(i32::MAX)), (100_000.0, REACH)] {
             let mut grid = Grid::arena(&layout(0.002, cell_size));
             let mut place = None;
-            assert_eq!(grid.set(1, &mut place, &at(reach)), Ok(()));
+            assert_eq!(
+                grid.set(1, FrameKey::default(), &mut place, &at(reach)),
+                Ok(())
+            );
             let before = place;
             assert!(before.is_some());
             let not_finite = Err(Unplaced::NotFinite(0));
-            assert_eq!(grid.set(1, &mut place, &at(f64::NAN)), not_finite);
+            assert_eq!(
+                grid.set(1, FrameKey::default(), &mut place, &at(f64::NAN)),
+                not_finite
+            );
             assert_eq!(place, before, "it stays where it was");
-            assert!(is_beyond(grid.set(1, &mut place, &at(reach * 1.01))));
+            assert!(is_beyond(grid.set(
+                1,
+                FrameKey::default(),
+                &mut place,
+                &at(reach * 1.01)
+            )));
             assert_eq!(place, None, "it leaves");
-            assert_eq!(grid.set(1, &mut place, &at(0.0)), Ok(()));
+            assert_eq!(
+                grid.set(1, FrameKey::default(), &mut place, &at(0.0)),
+                Ok(())
+            );
             assert!(place.is_some(), "it is back");
         }
     }

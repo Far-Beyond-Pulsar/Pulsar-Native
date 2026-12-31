@@ -144,6 +144,8 @@ fn expand(args: Args, mut item: ItemStruct) -> syn::Result<proc_macro2::TokenStr
                     identity: #identity,
                     // By type, so a wrong name does not compile; stored by name.
                     requires: &[#(<#requires as EngineClass>::class_name),*],
+                    module: module_path!(),
+                    place: concat!(file!(), ":", line!()),
                 }
             }
         };

@@ -133,7 +133,7 @@ fn property_natives(
         .params(["self"])
         .attr("property", name);
     let mut set = NativeFn::builder(format!("{class}::set_{name}"))
-        .doc(format!("Set the {class}'s {}.", property.display_name))
+        .doc(set_doc(class, &property))
         .method_of(ty.clone())
         .params(["self", "value"])
         .attr("property", name);
@@ -156,7 +156,8 @@ fn property_natives(
         Signature::new([Param::new(ty.clone()), Param::new(value_ty)], Type::Unit),
         Box::new(move |host, args| {
             let entity = instance_of(host.world(), &args[0], class)?;
-            let value = binding.from_value(&args[1]).map_err(ScriptError::native)?;
+            let mut value = binding.from_value(&args[1]).map_err(ScriptError::native)?;
+            crate::property_limits::keep(class, &property, &mut *value);
             let world = host.world_mut()?;
             {
                 let mut instance = (registration.get_as_engine_class_mut)(world, entity)
@@ -170,6 +171,15 @@ fn property_natives(
         }),
     );
     vec![get, set]
+}
+
+fn set_doc(class: &str, property: &PropertyMetadata) -> String {
+    let name = &property.display_name;
+    if property.limits.is_limiting() {
+        format!("Set the {class}'s {name}, a number {}.", property.limits)
+    } else {
+        format!("Set the {class}'s {name}.")
+    }
 }
 
 fn method_native(

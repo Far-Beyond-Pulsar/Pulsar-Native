@@ -1,14 +1,15 @@
 //! A level that streams: what stays, what comes and goes, and that nothing is
 //! lost on the way.
 
+use engine_backend::scene::content::{is_arriving, Content, ContentRegistration};
 use engine_backend::scene::level_streaming::{
     cook, cooked_path, heads, layers, layers::LayerState, missed, open_cooked, placeless, sources,
-    AreaState, KeptGroup, KeptReason, LevelStreaming, SolidClassRegistration, StreamedCells,
-    StreamingBodiesRegistration, StreamingBody, StreamingClassRegistration, StreamingRole,
-    StreamingRoleRegistration, StreamingSource,
+    AreaState, HowFar, KeptGroup, KeptReason, LevelStreaming, SolidClassRegistration,
+    StreamedCells, StreamingBodiesRegistration, StreamingBody, StreamingClassRegistration,
+    StreamingRole, StreamingRoleRegistration, StreamingSource,
 };
 use engine_backend::scene::{
-    PreparedLevelFile, RuntimeLevel, SceneWorldExt, Transform, Visibility,
+    PreparedLevelFile, RuntimeLevel, SceneWorldExt, Transform, TransformValue, Visibility,
 };
 use engine_class_derive::{engine_class, register_world_component};
 use pulsar_scene_model::attachments;
@@ -18,9 +19,13 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod classes;
 mod files;
 mod on_the_way;
 mod scenery;
+mod shared;
+mod squares;
+mod travel;
 
 mod unload;
 
@@ -182,7 +187,63 @@ pulsar_plugins::inventory::submit! {
     SolidClassRegistration {
         origin: "engine:level_streaming_test",
         class_name: "StreamingFloor",
-        reach: |value| Some(value.downcast_ref::<StreamingFloor>()?.metres),
+        reach: |value| Some(HowFar::Metres(value.downcast_ref::<StreamingFloor>()?.metres)),
+        reach_assets: None,
+    }
+}
+
+/// Solid as far as what its object shows, or with a `reach` in its units.
+#[engine_class(
+    category = "Test",
+    default,
+    clone,
+    debug,
+    serialize,
+    deserialize,
+    no_register
+)]
+pub struct StreamingHull {
+    #[property]
+    pub reach: f32,
+}
+
+#[register_world_component]
+impl StreamingHull {}
+
+pulsar_plugins::inventory::submit! {
+    SolidClassRegistration {
+        origin: "engine:level_streaming_test",
+        class_name: "StreamingHull",
+        reach: |value| {
+            let reach = value.downcast_ref::<StreamingHull>()?.reach;
+            Some(if reach > 0.0 { HowFar::Scaled(reach) } else { HowFar::Shown })
+        },
+        reach_assets: None,
+    }
+}
+
+/// A block is loading while it says -1.
+const LOADING: f32 = -1.0;
+
+fn blocks_of(world: &World, object: pulsar_scenedb::Entity) -> Vec<pulsar_scenedb::Entity> {
+    let mut all = pulsar_scene_model::attachments::instances(world, object);
+    all.retain(|it| world.get::<StreamingBlock>(*it).is_some());
+    all
+}
+
+pulsar_plugins::inventory::submit! {
+    ContentRegistration {
+        origin: "engine:level_streaming_test",
+        name: "test.blocks",
+        of: |world, object| {
+            let mut blocks = blocks_of(world, object).into_iter();
+            let is_loading = |it| world.get::<StreamingBlock>(it).unwrap().from_file == LOADING;
+            if blocks.any(is_loading) {
+                Content::Arriving
+            } else {
+                Content::There(Vec::new())
+            }
+        },
     }
 }
 
@@ -1800,6 +1861,105 @@ fn a_scaled_object_is_as_solid_as_it_was() {
     assert!(has(&world, "small"));
 }
 
+fn hull(reach: f32) -> Value {
+    json!([{"class_name": "StreamingHull", "data": {"reach": reach}}])
+}
+
+#[test]
+fn what_is_solid_in_its_own_units_grows_with_its_object() {
+    let mut large = object("large", 5000.0, None, hull(4.0));
+    large["transform"]["scale"] = json!([1.0, 10.0, 1.0]);
+    for load in WAYS {
+        let (mut world, cells) = load(vec![large.clone()]);
+        let mut streaming = LevelStreaming::new(cells.unwrap());
+        let edge = world.spawn();
+        world.insert(edge, body(4962.0, 0.0));
+        while !has(&world, "large") {
+            tick(&mut streaming, &mut world, Duration::MAX);
+        }
+        world.insert(edge, body(1000.0, 0.0));
+        tick(&mut streaming, &mut world, Duration::MAX);
+        assert!(!has(&world, "large"));
+    }
+}
+
+/// What is made of what its object shows is as large as that, and bodies wait
+/// for it until it is loaded, as nobody else does.
+#[test]
+fn bodies_wait_for_what_a_solid_is_made_of() {
+    let shows = |from_file: f32| {
+        let data = json!({"radius": 20.0, "from_file": from_file});
+        json!([{"class_name": "StreamingBlock", "data": data}])
+    };
+    let house = |id: &str, x: f64, from_file: f32| {
+        let wall = object(&format!("{id} wall"), 30.0, Some(id), shows(from_file));
+        [object(id, x, None, hull(0.0)), wall]
+    };
+    let objects = [
+        house("house", 1000.0, LOADING),
+        house("ready", 2000.0, 0.0),
+        // It only shows: nobody waits for it.
+        [
+            object("picture", 1000.0, None, shows(LOADING)),
+            object("empty", 0.0, None, hull(0.0)),
+        ],
+    ]
+    .concat();
+    for load in WAYS {
+        let (mut world, cells) = load(objects.clone());
+        assert!(has(&world, "empty"), "nothing says how far it goes");
+        let mut streaming = LevelStreaming::new(cells.unwrap());
+        let visitor = world.spawn();
+        // In what the wall shows, further than the hull's own object.
+        world.insert(visitor, body(1045.0, 0.0));
+        while !has(&world, "house wall") {
+            tick(&mut streaming, &mut world, Duration::ZERO);
+            streaming.hold_bodies(&world);
+            assert!(waits_at(&world, 1045.0), "until all of it is there");
+        }
+        for _ in 0..3 {
+            tick(&mut streaming, &mut world, Duration::MAX);
+            streaming.hold_bodies(&world);
+            assert!(waits_at(&world, 1045.0) && !waits_at(&world, 1100.0));
+        }
+        let wall = world.entity_for("house wall").unwrap();
+        let block = blocks_of(&world, wall)[0];
+        world.get_mut::<StreamingBlock>(block).unwrap().from_file = 1.0;
+        streaming.hold_bodies(&world);
+        assert!(!waits_at(&world, 1045.0), "it is there");
+
+        world.insert(visitor, body(2000.0, 0.0));
+        while !has(&world, "ready") {
+            tick(&mut streaming, &mut world, Duration::MAX);
+        }
+        streaming.hold_bodies(&world);
+        assert!(!waits_at(&world, 2000.0), "it came with all it needs");
+    }
+}
+
+/// While a cell comes in a little at a time, what is in the world of a hull is
+/// not all that it is made of.
+#[test]
+fn half_an_object_is_still_arriving() {
+    let parts = (0..30).map(|n| object(&format!("part{n}"), 0.0, Some("house"), block(1.0)));
+    let house = [object("house", 0.0, None, hull(0.0))];
+    let (mut world, cells) = load(house.into_iter().chain(parts).collect());
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let mut was_partly_there = false;
+    while !streaming.step(&mut world, &[[0.0; 3]], Duration::ZERO) {
+        let Some(house) = world.entity_for("house") else {
+            continue;
+        };
+        let all = world.descendants_of(Some(house));
+        let is_whole =
+            all.len() == 30 && all.iter().all(|part| !blocks_of(&world, *part).is_empty());
+        was_partly_there |= !is_whole;
+        assert!(is_whole || is_arriving(&world, house));
+    }
+    assert!(was_partly_there, "it came in one step");
+    assert!(!is_arriving(&world, world.entity_for("house").unwrap()));
+}
+
 #[test]
 fn a_reach_in_metres_is_the_same_at_any_scale() {
     let bell = |id: &str, scale: f64| {
@@ -2129,6 +2289,80 @@ fn a_body_on_a_moving_planet_has_only_its_ground() {
             }
         }
     }
+}
+
+/// The level, a ship, a lift in it and another ship have something at the same
+/// place, each in its own axes, and a room of another content does too. A region
+/// is of one of them only, by the frame it is in, and is the same one in the
+/// editor and in a package.
+#[test]
+fn regions_of_several_spaces_are_told_apart_in_a_package_too() {
+    use engine_backend::scene::{frames, partitions};
+    let frame = |id: &str, x: f64, parent: Option<&str>| {
+        let mut frame = object(id, x, parent, undeclared(""));
+        frame["props"] = json!({ "rigid_frame": true });
+        frame["transform"]["rotation"] = json!([0.0, 0.0, 0.0]);
+        frame
+    };
+    let level = || {
+        let mut room = object("room", 0.0, None, block(1.0));
+        room["props"] = json!({ "content_space": 4 });
+        let mut objects = vec![
+            frame("ship", 1000.0, None),
+            frame("lift", 5000.0, Some("ship")),
+            frame("other ship", -3000.0, None),
+            room,
+        ];
+        for space in [None, Some("ship"), Some("lift"), Some("other ship")] {
+            let id = format!("in {}", space.unwrap_or("the level"));
+            objects.push(object(&id, 0.0, space, block(1.0)));
+        }
+        objects
+    };
+    let stays = ["lift", "other ship", "room", "ship"];
+    let mut seen = Vec::new();
+    for load in WAYS {
+        let (mut world, cells) = load(level());
+        let mut streaming = LevelStreaming::new(cells.unwrap());
+        assert_eq!(streaming.cells().1, 4, "one region for each space");
+        let room = world.entity_for("room").unwrap();
+        assert_eq!(partitions::space_of(&world, room), 4, "it has its tag");
+
+        let mut regions = Vec::new();
+        for (x, space) in [
+            (0.0, None),
+            (1000.0, Some("ship")),
+            (6000.0, Some("lift")),
+            (-3000.0, Some("other ship")),
+        ] {
+            go(&mut streaming, &mut world, x);
+            let inside = format!("in {}", space.unwrap_or("the level"));
+            let mut here: Vec<&str> = stays.to_vec();
+            here.push(&inside);
+            here.sort_unstable();
+            assert_eq!(ids(&world), here, "at {x}");
+
+            let object = world.entity_for(&inside).unwrap();
+            let above = world.parent_of(object);
+            assert_eq!(above, space.and_then(|space| world.entity_for(space)));
+            let key = above.and_then(|above| frames::frame_key_of(&world, above));
+            assert_eq!(key, space.map(frames::frame_key), "the same key everywhere");
+
+            let reports = streaming.cell_reports();
+            let [region] = &reports[..] else {
+                panic!("at {x}: {reports:?}");
+            };
+            assert_eq!(region.cell.frame.as_deref(), space);
+            regions.push(region.cell.clone());
+        }
+        let mut distinct: Vec<_> = regions.iter().map(|region| region.id).collect();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(distinct.len(), 4, "at one place, and still four regions");
+        seen.push(regions);
+    }
+    assert_eq!(seen[0], seen[1], "with its regions on disk");
+    assert_eq!(seen[0], seen[2], "in a package");
 }
 
 /// Two rooms 1 km apart, 10 m cells.

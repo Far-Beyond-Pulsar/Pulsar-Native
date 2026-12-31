@@ -16,13 +16,14 @@
 //! ## Who draws
 //!
 //! An in-editor game draws on the engine's render thread into the editor's
-//! viewport surface, so a frame's rendering never holds up the editor's UI.
-//! A game library draws inline, in its tick, into a texture the editor copies.
+//! viewport surface. A game library draws inline, in its tick, into a texture
+//! the editor copies. Either way the game ticks on a thread of its own, so
+//! neither its simulation nor its drawing holds up the editor's UI.
 //!
 //! ## Threading contract
 //!
 //! Every `pie_*` entry point **must** be called from the *same* thread — the
-//! editor's render thread. The live game is stored in a `thread_local!`, so
+//! thread the editor gives the game. The live game is stored in a `thread_local!`, so
 //! calling from another thread simply finds no game. This mirrors how a winit
 //! app owns all GPU state on the main thread and sidesteps `Send`/`Sync` bounds
 //! on Helio's renderer.
@@ -102,12 +103,17 @@ impl PieSession {
         // keep script problems for the problems panel.
         tick_loop.events.set_tap(true, PIE_EVENT_TAP_CAPACITY);
         tick_loop.collect_script_problems(true);
+        let content = pulsar_content::current();
+        if let Some(content) = &content {
+            let shown = tick_loop.play_content.shows_loading_screen(content);
+            tick_loop.set_loading_screen(shown);
+        }
         let level = level.unwrap_or_default();
         let streams = !level.is_empty() && tick_loop.take_out_streaming_level();
         if !streams {
             tick_loop.adopt_open_level(&level);
         }
-        if let Some(content) = pulsar_content::current() {
+        if let Some(content) = content {
             // Read ahead by the host: this runs on the editor's UI thread.
             if let Some(class) = tick_loop.play_content.take_game_instance(&content) {
                 tick_loop.start_game_instance(&class);
@@ -547,6 +553,9 @@ impl EmbeddedGame {
         // EngineContext. This is the dylib's *own* engine_state global, isolated
         // from the editor's copy.
         pulsar_settings::register_all_settings(engine_state::settings::global_config());
+        // The dylib's settings are its own: without this a game played in the
+        // editor runs on the defaults, not on what the project saved.
+        crate::standalone::load_project_settings(&project_root);
         let engine_ctx = engine_state::EngineContext::new();
         engine_ctx.clone().set_global();
 
@@ -659,6 +668,9 @@ impl EmbeddedGame {
     /// to the free camera, and an ejected player flies it.
     fn sync_freecam(&mut self) {
         let control = self.session.tick_loop.control();
+        if let Some(start) = control.take_spectator_start() {
+            self.freecam.lock().start_spectating(start);
+        }
         let suspended = control.input_mode() == crate::game_control::InputMode::Ui
             || (!control.is_ejected() && (control.input_locked() || self.pawn_shows_the_game()));
         self.freecam.lock().set_suspended(suspended);
@@ -679,6 +691,10 @@ impl EmbeddedGame {
     /// character to leave.
     fn toggle_eject(&mut self) -> bool {
         let control = self.session.tick_loop.control().clone();
+        // The game decides how long its spectator flies.
+        if control.is_spectating() {
+            return false;
+        }
         if control.is_ejected() {
             control.land(self.freecam.lock().position());
             return true;
@@ -754,7 +770,7 @@ impl EmbeddedGame {
         // 1. Game logic — the ECS/blueprint ticks that are due.
         //
         // Locking note (ABI v2): under PIE this whole call IS the
-        // guest's tick slice -- it runs on the editor's UI thread inside
+        // guest's tick slice -- it runs on the game's thread inside
         // SYM_TICK, and `TickLoop::tick_once` acquires the shared world's
         // write lock once per phase, dropping it between phases. The
         // reference guest locks through the same parking_lot instance via
@@ -1140,7 +1156,7 @@ impl InEditorGame {
     }
 
     pub fn events_snapshot(&self) -> pulsar_events::EventsSnapshot {
-        self.game().session.tick_loop.events.snapshot()
+        self.game().session.tick_loop.debug_snapshot()
     }
 
     /// The session's event hub, for editor plugins (the caller owns the
@@ -1340,7 +1356,7 @@ pub unsafe fn pie_events_snapshot(out: *mut u8, capacity: usize) -> usize {
     let json = GAME.with(|g| {
         g.borrow()
             .as_ref()
-            .and_then(|game| serde_json::to_vec(&game.session.tick_loop.events.snapshot()).ok())
+            .and_then(|game| serde_json::to_vec(&game.session.tick_loop.debug_snapshot()).ok())
     });
     let Some(json) = json else { return 0 };
     if !out.is_null() && json.len() <= capacity {

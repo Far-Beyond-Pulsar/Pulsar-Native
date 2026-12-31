@@ -148,6 +148,7 @@ impl HelioRenderer {
                     coordinate_space: None,
                     identity: None,
                     blend: Default::default(),
+                    cuts: 0,
                     forward: view.forward,
                     up: view.up,
                     aspect: width as f32 / height.max(1) as f32,
@@ -166,7 +167,8 @@ impl HelioRenderer {
             None => (self.cam.forward(), self.cam.frame_up()),
         };
         frame_span!("pulsar: HelioRenderer::frame_prepare");
-        let lens = inner.scene.plain_lens();
+        let mut lens = inner.scene.plain_lens();
+        (lens.near, lens.far) = self.clip_planes();
         let prepared = inner.scene.prepare_frame(
             &FrameView {
                 eye: self.cam.position,
@@ -175,6 +177,7 @@ impl HelioRenderer {
                     .then_some(self.camera_space),
                 identity: None,
                 blend: Default::default(),
+                cuts: 0,
                 forward,
                 up: frame_up,
                 aspect: crop.map_or(width as f32 / height.max(1) as f32, |crop| {
@@ -199,6 +202,7 @@ impl HelioRenderer {
         // drew with; picking and the gizmo project with that one.
         self.drawn_fov_y = prepared.fov_y.unwrap_or(lens.fov_y);
         self.drawn_field_of_view = prepared.field_of_view;
+        self.drawn_lens = prepared.lens.clone();
         prepared
     }
 
@@ -217,13 +221,27 @@ impl HelioRenderer {
         };
         // Before the gizmo, which draws over it.
         self.draw_tool_overlay(inner);
-        if self.capture_view.hide_gizmos {
-            return;
+        if !self.capture_view.hide_gizmos {
+            profiling::profile_scope!("helio_draw_gizmo");
+            inner
+                .interaction
+                .draw_gizmo(&mut inner.scene.renderer, &store.world);
         }
-        profiling::profile_scope!("helio_draw_gizmo");
+        self.follow_lens(inner);
+    }
+
+    /// Put what was just drawn over the finished picture where the frame's
+    /// lens shows the scene under it.
+    fn follow_lens(&self, inner: &mut HelioInner) {
+        let Some(lens) = &self.drawn_lens else {
+            return;
+        };
+        profiling::profile_scope!("helio_overlay_follows_lens");
+        let view = self.lens_view();
         inner
-            .interaction
-            .draw_gizmo(&mut inner.scene.renderer, &store.world);
+            .scene
+            .renderer
+            .debug_move_vertices(|position| lens.over_picture(position, &view));
     }
 
     /// Draw the tool's overlay with this frame's camera: what the scene hides
@@ -334,6 +352,8 @@ impl HelioRenderer {
             // Animation time is frozen independently through the frame
             // clock override below; Helio requires a positive delta for
             // temporal filters even while that clock is paused.
+            // A crop is a tile of a capture: the frames repeat one moment.
+            renderer.set_still_capture(crop.is_some());
             renderer.set_frame_delta_override(if crop.is_some() {
                 Some(1.0 / 60.0)
             } else {

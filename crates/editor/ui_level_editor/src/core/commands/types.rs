@@ -110,6 +110,11 @@ pub enum SceneCommand {
         count: usize,
         position_offset: Option<[f32; 3]>,
     },
+    /// Copy several objects as one group, in one undo step: what names an
+    /// object of the group names its copy. The result names the copies.
+    DuplicateObjects {
+        ids: Vec<String>,
+    },
     /// Put copies of the clipboard's objects into the level, in one undo
     /// step. The result names the copies.
     PasteObjects {
@@ -239,6 +244,14 @@ pub enum SceneCommand {
         slot_id: String,
         path: Option<String>,
     },
+    /// Give an override of a placed class instance that does not fit its class
+    /// any more to `target`, a variable or slot of the class
+    /// ([`crate::scene_edit::classes::move_override`]).
+    MoveClassOverride {
+        id: String,
+        place: pulsar_class::OverridePlace,
+        target: String,
+    },
     /// Put a placed class instance entirely back to its class: every
     /// variable override and every slot override (including removed slots,
     /// and slots on generated children). One undo step.
@@ -344,6 +357,10 @@ impl std::fmt::Debug for SceneCommand {
                 .field("source_id", source_id)
                 .field("count", count)
                 .field("position_offset", position_offset)
+                .finish(),
+            Self::DuplicateObjects { ids } => f
+                .debug_struct("DuplicateObjects")
+                .field("ids", ids)
                 .finish(),
             Self::PasteObjects { .. } => f.debug_struct("PasteObjects").finish(),
             Self::ReplaceWithClass { ids, .. } => f
@@ -476,6 +493,12 @@ impl std::fmt::Debug for SceneCommand {
                 .debug_struct("SetMovability")
                 .field("ids", ids)
                 .field("movability", movability)
+                .finish(),
+            Self::MoveClassOverride { id, place, target } => f
+                .debug_struct("MoveClassOverride")
+                .field("id", id)
+                .field("place", place)
+                .field("target", target)
                 .finish(),
             Self::RevertClassSlot { id, slot_id, path } => f
                 .debug_struct("RevertClassSlot")

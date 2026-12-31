@@ -9,6 +9,7 @@
 //! |--------|------|
 //! | [`id`] | [`ClassId`], the class GUID, kept in the class dir's `class.json` |
 //! | [`language`] | which language a class is, the one-language rule ([`ClassProblem`]) |
+//! | [`apply`] | making an instance's overrides the class's defaults |
 //! | [`prefab`] | the `prefab.json` read model, with a stable slot id per component |
 //! | [`registry`] | [`ClassRegistry`]: GUID → class dir, by scanning `src/classes/*` |
 //! | [`component`] | the [`ClassInstance`] world component a placed class carries |
@@ -20,6 +21,7 @@
 //! | [`migrate`] | level-file migration from `ScriptComponent`/`blueprint_bindings` |
 //! | [`records`] | component-record migrations at load (legacy shapes, projected props) |
 //! | [`save_rule`] | which objects a saved game keeps ([`SaveGameComponent`]) |
+//! | [`streaming_rule`] | which placed classes may leave a streaming level ([`LevelStreamingComponent`]) |
 //! | [`replication`] | which objects players of a multiplayer game have ([`ReplicationComponent`]) |
 //! | [`native_script`] | [`NativeScriptComponent`]: binds an object to a Rust script actor |
 //!
@@ -32,9 +34,11 @@
 
 #![cfg_attr(test, expect(clippy::disallowed_methods))]
 
+pub mod apply;
 pub mod capture;
 pub mod code;
 pub mod component;
+pub mod conflicts;
 pub mod construction;
 pub mod id;
 pub mod language;
@@ -49,11 +53,14 @@ pub mod records;
 pub mod registry;
 pub mod replication;
 pub mod save_rule;
+pub mod streaming_rule;
 pub mod template;
 pub mod world;
 
+pub use apply::{ApplyPlan, ApplySelection, DefaultsChange, VariableChange};
 pub use capture::{capture_prefab, CaptureError, Captured};
 pub use component::ClassInstance;
+pub use conflicts::{conflicts, move_override, Conflict, Misfit, OverridePlace};
 pub use id::{ClassId, ClassMeta, CLASS_META_FILE};
 pub use language::{check_owned, class_problems, is_owned_by, language_of, ClassProblem};
 pub use lifecycle::{ClassEvent, ClassInbox};
@@ -69,11 +76,12 @@ pub use prefab::{
 pub use registry::{
     class_name_of_dir, copy_class_dir, find_class_dirs, note_class_changed,
     project_root_of_class_dir, strip_class_ext, ClassDefinition, ClassEntry, ClassIndex,
-    ClassIndexEntry, ClassRegistry, ClassVariable, VariableKind, CLASS_DIR_EXTENSION,
-    CLASS_INDEX_FILE,
+    ClassIndexEntry, ClassRegistry, ClassVariable, ClassVariables, VariableKind,
+    CLASS_DIR_EXTENSION, CLASS_INDEX_FILE,
 };
 pub use replication::{ReplicationComponent, SeenBy};
 pub use save_rule::SaveGameComponent;
+pub use streaming_rule::LevelStreamingComponent;
 pub use template::{template, ClassTemplate};
 pub use world::{ClassPlacement, SlotHandle};
 

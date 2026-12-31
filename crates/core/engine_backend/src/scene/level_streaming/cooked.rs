@@ -11,18 +11,22 @@
 //! The level itself is in the package too: a saved game and a zone of a server
 //! change what is in the cells, and split it as it loads.
 
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use engine_fs::virtual_fs;
 use glam::DMat4;
-use pulsar_class::ClassRegistry;
+use pulsar_class::{ClassInstance, ClassRegistry, ClassTemplate};
 use pulsar_scene::format::SceneFile;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::missed::{hash_of, Named};
-use super::plan::{part_of, Cell, Frame, Place, StreamedCells, StreamingSettings, Unit};
+use super::plan::{
+    part_of, template_of, Cell, Frame, Place, StreamedCells, StreamingSettings, Unit,
+};
 use super::store::{decode, encode, serve, Extent, Source};
 use super::Box3;
 use crate::scene::runtime_level::PreparedLevelFile;
@@ -56,6 +60,10 @@ struct Plan {
     /// from before they were written has none.
     #[serde(default)]
     names: Vec<u64>,
+    /// The placed classes in the cells, which have the components of their class
+    /// as it was then: its id, and the ids of its objects.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    classes: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -164,6 +172,7 @@ fn write(resident: &SceneFile, plan: &StreamedCells, level_size: u64) -> Result<
         units,
         ids,
         names,
+        classes: placed(plan),
     };
     let header = serde_json::to_vec(&header).map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity(16 + header.len() + data.len());
@@ -172,6 +181,34 @@ fn write(resident: &SceneFile, plan: &StreamedCells, level_size: u64) -> Result<
     out.extend_from_slice(&header);
     out.extend_from_slice(&data);
     Ok(out)
+}
+
+fn placed(plan: &StreamedCells) -> BTreeMap<String, Vec<String>> {
+    let mut placed: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (object, class) in &plan.classes {
+        let objects = placed.entry(class.def.id.0.clone()).or_default();
+        objects.push(object.clone());
+    }
+    for objects in placed.values_mut() {
+        objects.sort_unstable();
+    }
+    placed
+}
+
+/// The class of each of the `placed` objects; `None` when one is not in the game
+/// or is made by its construction script, which a package does not always see.
+fn classes_of(
+    placed: &BTreeMap<String, Vec<String>>,
+    registry: &ClassRegistry,
+) -> Option<HashMap<String, Arc<ClassTemplate>>> {
+    let mut classes = HashMap::new();
+    for (class, objects) in placed {
+        let instance = ClassInstance::new(class.as_str().into(), "");
+        let template = template_of(registry, &instance)?;
+        let objects = objects.iter().cloned();
+        classes.extend(objects.map(|object| (object, Arc::clone(&template))));
+    }
+    Some(classes)
 }
 
 /// The level in `level` from the split its package has: what stays, and the
@@ -206,6 +243,9 @@ pub fn open_cooked(
     if size != plan.level_size {
         return Ok(None);
     }
+    let Some(classes) = classes_of(&plan.classes, registry) else {
+        return Ok(None);
+    };
     let data = file.stream_position().map_err(|e| e.to_string())?;
     let ends = plan.cells.iter();
     let ends = ends.map(|cell| cell.at.saturating_add(cell.len as u64));
@@ -214,7 +254,9 @@ pub fn open_cooked(
     if whole.size < end {
         return Err("it is cut short".into());
     }
-    of_plan(plan, data, Source::shared(file), registry).map(Some)
+    let (level, mut cells) = of_plan(plan, data, Source::shared(file), registry)?;
+    cells.classes = classes;
+    Ok(Some((level, cells)))
 }
 
 fn of_plan(
@@ -236,7 +278,7 @@ fn of_plan(
     level.editor = plan.editor;
 
     let mut units = Vec::with_capacity(plan.units.len());
-    let mut unit_of = std::collections::HashMap::new();
+    let mut unit_of = HashMap::new();
     let mut names = Vec::with_capacity(plan.names.len());
     let mut hashes = plan.names.into_iter();
     let mut left = plan.units.into_iter().zip(plan.ids);
@@ -299,8 +341,10 @@ fn of_plan(
         kept: Vec::new(),
         gone: Default::default(),
         cells,
+        far: None,
         units,
         unit_of,
+        classes: HashMap::new(),
         names,
         store: Some(store),
     };

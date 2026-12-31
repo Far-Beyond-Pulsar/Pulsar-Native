@@ -160,6 +160,16 @@ impl ToolbarVr {
                 "Vulkan is now the graphics backend. With the headset connected and its \
                  runtime running, save your work, close the editor and open it again.",
             ),
+            Status::NeedsVulkan { chosen: false }
+                if let Some(advice) = engine_state::known_issues::advice() =>
+            {
+                explain(
+                    "VR: not safe here",
+                    advice.issue.title.clone().into(),
+                    "VR needs Vulkan, which is dangerous here",
+                    advice.issue.description.clone(),
+                )
+            }
             Status::NeedsVulkan { chosen: false } => Button::new("toolbar_vr_vulkan")
                 .label("VR: switch to Vulkan")
                 .small()

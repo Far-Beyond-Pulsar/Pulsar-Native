@@ -36,6 +36,26 @@ impl Stack {
         self.length == 0
     }
 
+    /// The modules its calls are in, each once.
+    #[must_use]
+    pub fn modules(&self) -> Vec<crate::Module> {
+        let mut modules = Vec::new();
+        for address in self.addresses() {
+            let Some((name, offset)) = crate::system::module_of(*address) else {
+                continue;
+            };
+            if modules
+                .iter()
+                .any(|known: &crate::Module| known.name == name)
+            {
+                continue;
+            }
+            let build = crate::system::build_at(address - offset);
+            modules.push(crate::Module { name, build });
+        }
+        modules
+    }
+
     /// Add the next call out; `false` once it is full, or at the thread's end.
     #[cfg_attr(
         not(any(windows, target_os = "linux", target_os = "macos")),
@@ -85,6 +105,27 @@ mod tests {
         let program = program.file_name().unwrap().to_string_lossy().into_owned();
         assert!(text.contains(&format!("{program}+0x")), "{text}");
         assert!(!text.contains(['/', '\\']), "{text}");
+    }
+
+    /// The id is read from memory, and is the one the file has.
+    #[test]
+    #[expect(clippy::disallowed_methods, reason = "a file outside any project")]
+    fn a_stack_says_which_build_its_modules_are() {
+        let program = crate::program().unwrap();
+        let build = program.build.clone().expect("this test has a build id");
+        assert!(Stack::here().modules().contains(&program));
+        // A Windows id is not written like this in the file.
+        if cfg!(windows) {
+            return;
+        }
+        let digits: Vec<u8> = build.bytes().filter(|digit| *digit != b'-').collect();
+        let id: Vec<u8> = digits
+            .chunks(2)
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+            .collect();
+        assert!(id.len() >= 8, "{build}");
+        let file = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+        assert!(file.windows(id.len()).any(|part| part == id), "{build}");
     }
 
     #[test]

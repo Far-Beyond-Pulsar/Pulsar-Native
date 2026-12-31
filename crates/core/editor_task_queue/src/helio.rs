@@ -111,7 +111,7 @@ impl helio_tasks::TaskHost for EditorTaskHost {
     fn compute(&self, job: Box<dyn FnOnce() + Send>) {
         // The compute pool, as `parallel`: a long worker each would hold the
         // queue's few, and a task each would list hundreds.
-        rayon::spawn(job);
+        crate::pools::spawn_compute(job);
     }
 
     fn submit(&self, spec: helio_tasks::JobSpec, work: helio_tasks::JobWork) {

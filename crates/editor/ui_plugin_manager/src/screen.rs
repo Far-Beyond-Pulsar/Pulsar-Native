@@ -161,7 +161,8 @@ fn load() -> (Extensions, Option<ProjectExtensions>) {
     }
     let local = local_plugins::discover(&root);
     let allowed = TrustStore::user().allows(&root);
-    let listed = engine_state::project_plugins(&root).unwrap_or_default();
+    let listed = engine_state::project_plugins(&root)
+        .unwrap_or_else(pulsar_plugins::ProjectPlugins::of_unreadable);
     let statuses = editor::statuses(&root);
     // One the editor has loaded is in the catalog already.
     let mut unloaded = local.clone();
@@ -1079,7 +1080,11 @@ impl window_manager::PulsarWindow for PluginManagerWindow {
     }
 
     fn window_options(_: &()) -> gpui::WindowOptions {
-        window_manager::default_window_options(1140.0, 800.0)
+        gpui::WindowOptions {
+            // Narrower, the title row pushes the window's own buttons out.
+            window_min_size: Some(gpui::size(px(800.), px(400.))),
+            ..window_manager::default_window_options(1140.0, 800.0)
+        }
     }
 
     fn build(_: (), window: &mut gpui::Window, cx: &mut gpui::App) -> gpui::Entity<Self> {

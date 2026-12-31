@@ -78,6 +78,10 @@ pub struct LaunchOptions {
 /// What [`LaunchOptions::play_level`] is called when it has no name of its own.
 const UNNAMED_PLAY_LEVEL: &str = "play.level";
 
+/// Events a game the editor started keeps for its events panel.
+#[cfg(not(target_arch = "wasm32"))]
+const EDITOR_EVENT_TAP_CAPACITY: usize = 256;
+
 /// Headless frames when `--frames` is not given.
 pub const DEFAULT_HEADLESS_FRAMES: u64 = 60;
 
@@ -112,12 +116,19 @@ impl LaunchOptions {
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
+        Self::from_args_with(args, std::env::var("PULSAR_NET_PASSWORD").ok())
+    }
+
+    /// [`from_args`](Self::from_args), with the password the environment names.
+    fn from_args_with<I, S>(args: I, environment_password: Option<String>) -> Result<Self, String>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
         let mut options = Self::default();
         let mut args = args.into_iter().map(Into::into).peekable();
         let (mut latency_ms, mut loss_pct) = (0_u16, 0_u8);
-        let mut password = std::env::var("PULSAR_NET_PASSWORD")
-            .ok()
-            .filter(|p| !p.is_empty());
+        let mut password = environment_password.filter(|p| !p.is_empty());
         while let Some(arg) = args.next() {
             let (flag, inline) = match arg.split_once('=') {
                 Some((flag, value)) if flag.starts_with("--") => {
@@ -293,7 +304,7 @@ pub(crate) fn load_settings(content: &ContentRoot) -> Result<PathBuf, String> {
 /// editor loads them when it opens the project: without them the game runs
 /// on the schema defaults. `root` is the project, or a package's unpacked
 /// assets.
-fn load_project_settings(root: &Path) {
+pub(crate) fn load_project_settings(root: &Path) {
     // A project with none saved keeps the defaults, and gets no folder.
     if !engine_fs::virtual_fs::is_dir(&root.join(pulsar_content::ENGINE_SETTINGS_DIR)) {
         return;
@@ -340,11 +351,45 @@ pub fn startup_level(content: &ContentRoot) -> Option<PathBuf> {
 /// standalone game calls it after [`prepare_engine`] and before the game
 /// starts ([`crate::player_graphics`]).
 pub fn load_player_graphics(game: &mut TickLoop, content: &ContentRoot) {
+    // The platform's preset first: the player's choices go on top of it.
+    pulsar_settings::project::platform_quality::apply(
+        engine_state::settings::global_config(),
+        running_platform(),
+    );
     let saves = crate::save::SaveStore::of_content(content);
     // Beside the folder of the saves.
     if let Some(folder) = saves.dir().parent() {
         game.control()
             .load_graphics(folder.join(crate::player_graphics::FILE));
+    }
+}
+
+/// Set by a host that draws into a standalone headset.
+static STANDALONE_HEADSET: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Say that the game runs in a standalone headset, before it starts.
+#[cfg(target_os = "android")]
+pub(crate) fn set_standalone_headset() {
+    STANDALONE_HEADSET.store(true, std::sync::atomic::Ordering::Release);
+}
+
+/// This platform's key in [`pulsar_settings::project::platform_quality`].
+fn running_platform() -> &'static str {
+    if STANDALONE_HEADSET.load(std::sync::atomic::Ordering::Acquire) {
+        "quest"
+    } else if cfg!(target_arch = "wasm32") {
+        "web"
+    } else if cfg!(target_os = "android") {
+        "android"
+    } else if cfg!(target_os = "ios") {
+        "ios"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "linux"
     }
 }
 
@@ -367,6 +412,8 @@ pub fn start_game(game: &mut TickLoop, content: &ContentRoot) -> Option<String> 
     {
         if let Some(line) = engine_backend::services::game_line::EditorLine::connect() {
             game.attach_editor_line(line);
+            // For the editor's events panel.
+            game.events.set_tap(true, EDITOR_EVENT_TAP_CAPACITY);
         }
     }
     start_game_instance(game, content);
@@ -388,10 +435,25 @@ pub fn start_game(game: &mut TickLoop, content: &ContentRoot) -> Option<String> 
     level
 }
 
-/// Say which version of the game this is, for its log and crash reports. The
+/// Say which version of the game this is, for its log, its crash reports and
+/// players who ask a server. The
 /// generated `main` calls it before [`run`].
 pub fn set_game_version(version: &'static str) {
+    let _ = GAME_VERSION.set(version);
     crate::crash_report::set_version(version);
+}
+
+static GAME_VERSION: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// What [`set_game_version`] was given; empty when it was not.
+pub(crate) fn game_version() -> &'static str {
+    GAME_VERSION.get().copied().unwrap_or_default()
+}
+
+/// Say which engine the game was built with, for the same. The generated
+/// `main` calls it before [`run`].
+pub fn set_engine_version(engine: &'static str) {
+    crate::crash_report::set_engine(engine);
 }
 
 /// The game's `setup()`: registers actors and turns on scripting (the
@@ -567,6 +629,25 @@ fn run_windowed(
     Err("this program is a server build: it has no window or renderer".to_owned())
 }
 
+/// Start what the plugins do around the whole game, which reads the project's
+/// settings. `None`: the game is started elsewhere.
+#[cfg(feature = "client")]
+fn start_process_hooks(
+    content: &ContentRoot,
+) -> Option<engine_backend::scene::game_process::GameProcessHooks> {
+    if let Err(error) = load_settings(content) {
+        tracing::error!("{error}");
+    }
+    // A plugin may write the saves folder, after which none would be brought over.
+    crate::save::earlier::bring_over(content);
+    let saves = crate::save::SaveStore::of_content(content);
+    let game = engine_backend::scene::game_process::GameProcess {
+        saves: saves.dir(),
+        packaged: content.is_packaged(),
+    };
+    engine_backend::scene::game_process::GameProcessHooks::start(&game)
+}
+
 /// Open the game's window and run it until the window closes.
 #[cfg(feature = "client")]
 fn run_windowed(
@@ -576,6 +657,10 @@ fn run_windowed(
     (net, service): (Option<NetLaunch>, Option<String>),
     play_level: Option<(String, PathBuf)>,
 ) -> Result<Option<HeadlessReport>, String> {
+    // Dropped last: what the plugins started for the whole game outlives it.
+    let Some(_hooks) = start_process_hooks(&content) else {
+        return Ok(None);
+    };
     let mut game = TickLoop::new(TickMode::default(), threads);
     setup(&mut game).map_err(|e| format!("Level setup failed: {e}"))?;
     if let Some(net) = net {
@@ -834,6 +919,73 @@ mod tests {
             Some(std::path::Path::new("/p/target/pie/play.level"))
         );
         assert_eq!(options.play_level_name.as_deref(), Some("scenes/a.level"));
+    }
+
+    #[test]
+    fn a_password_on_the_command_line_wins_over_the_environment() {
+        let password = |args: &[&str], environment: Option<&str>| {
+            let args = args.iter().copied().chain(["--listen"]);
+            let options = LaunchOptions::from_args_with(args, environment.map(str::to_owned));
+            match options.unwrap().net {
+                Some(NetLaunch::Listen { password, .. }) => password,
+                other => panic!("not a listen server: {other:?}"),
+            }
+        };
+        assert_eq!(password(&[], Some("env")).as_deref(), Some("env"));
+        assert_eq!(
+            password(&["--password=arg"], Some("env")).as_deref(),
+            Some("arg")
+        );
+        assert_eq!(password(&[], Some("")), None);
+    }
+
+    #[test]
+    fn content_named_on_the_command_line_is_the_content_used() {
+        let _content = crate::CONTENT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = pulsar_content::current();
+        let dir = tempfile::tempdir().unwrap();
+        let options = LaunchOptions {
+            content: Some(dir.path().to_path_buf()),
+            ..Default::default()
+        };
+        assert_eq!(install_content(&options).unwrap().root(), dir.path());
+        let options = LaunchOptions {
+            content: Some(dir.path().join("gone")),
+            ..Default::default()
+        };
+        assert!(install_content(&options)
+            .unwrap_err()
+            .starts_with("--content"));
+        pulsar_content::set_current(before);
+    }
+
+    #[test]
+    fn a_projects_saved_settings_are_loaded() {
+        use engine_state::settings::{NamespaceSchema, SchemaEntry};
+
+        let config = engine_state::settings::global_config();
+        let schema = NamespaceSchema::new("Test", "A setting of this test")
+            .setting("greeting", SchemaEntry::new("Text", "default"));
+        let _ = config.register("project", "test_saved_load", schema);
+        let project = tempfile::tempdir().unwrap();
+        let folder = project.path().join(".pulsar").join("project");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join("test_saved_load.toml"),
+            "greeting = \"saved\"\n",
+        )
+        .unwrap();
+
+        load_project_settings(project.path());
+
+        assert_eq!(
+            config
+                .get("project", "test_saved_load", "greeting")
+                .unwrap(),
+            "saved".into()
+        );
     }
 
     #[test]

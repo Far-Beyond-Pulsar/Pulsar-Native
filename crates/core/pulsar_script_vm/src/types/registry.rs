@@ -2,7 +2,7 @@
 //! builtins and the `inventory` registrations.
 
 use std::any::TypeId;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock};
 
 use pulsar_scenedb::{ComponentId, ComponentRef, Entity};
@@ -51,6 +51,8 @@ pub struct TypeRegistry {
     objects: HashMap<&'static str, &'static ValueTypeRegistration>,
     pub(super) objects_by_rust: HashMap<TypeId, &'static str>,
     ops: HashMap<&'static str, &'static ValueOpsRegistration>,
+    /// The value types that declared they hold no references.
+    plain: HashSet<&'static str>,
     event_codecs: HashMap<&'static str, &'static EventValueCodecRegistration>,
 }
 
@@ -109,6 +111,7 @@ impl TypeRegistry {
             objects: HashMap::new(),
             objects_by_rust: HashMap::new(),
             ops: HashMap::new(),
+            plain: HashSet::new(),
             event_codecs: HashMap::new(),
         };
         macro_rules! builtin {
@@ -179,6 +182,17 @@ impl TypeRegistry {
             }
             registry.objects_by_rust.insert(reg.ty.type_id(), reg.name);
             registry.by_rust.insert(reg.ty.type_id(), (reg.binding)());
+        }
+        for plain in inventory::iter::<PlainValueRegistration> {
+            if registry.objects_by_rust.get(&plain.ty.type_id()) == Some(&plain.name) {
+                registry.plain.insert(plain.name);
+            } else {
+                tracing::error!(
+                    "`{}` is declared plain data, but is not the script value type `{}`",
+                    (plain.ty.name)(),
+                    plain.name
+                );
+            }
         }
         for ops in inventory::iter::<ValueOpsRegistration> {
             if registry.ops.insert(ops.name, ops).is_some() {
@@ -267,6 +281,13 @@ impl TypeRegistry {
 
     pub fn components(&self) -> impl Iterator<Item = &ComponentBinding> {
         self.components.values()
+    }
+
+    /// Whether value type `name` declared that it holds no references
+    /// ([`script_plain_value!`](crate::script_plain_value)). `false` also for
+    /// a type that said nothing.
+    pub fn holds_no_references(&self, name: &str) -> bool {
+        self.plain.contains(name)
     }
 
     pub fn value_types(&self) -> impl Iterator<Item = &'static str> + '_ {

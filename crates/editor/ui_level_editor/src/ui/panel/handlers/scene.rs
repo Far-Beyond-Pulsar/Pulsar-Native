@@ -129,9 +129,7 @@ impl LevelEditorPanel {
                         let why = match busy {
                             RegionsBusy::Unsaved => t!("LevelEditor.Regions.NoFile").into_owned(),
                             RegionsBusy::InUse => t!("LevelEditor.Regions.InUse").into_owned(),
-                            RegionsBusy::Saving | RegionsBusy::Held | RegionsBusy::Converted => {
-                                busy.text()
-                            }
+                            _ => busy.text(),
                         };
                         notify(why, false, window, cx);
                         return;
@@ -307,9 +305,12 @@ impl LevelEditorPanel {
     pub(in crate::ui::panel) fn on_focus_selected(
         &mut self,
         _: &FocusSelected,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
         let camera = self.current_editor_camera_state();
         let framed = {
             let state = self.shared_state.read();
