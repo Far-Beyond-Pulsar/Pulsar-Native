@@ -150,7 +150,7 @@ impl Plan {
     /// [`Plan::turn_on`]. Only when the person asked for it: it changes what
     /// the project is built from.
     pub fn turn_on_plugins(&mut self) -> Result<()> {
-        self.descriptor = project::turn_on(&self.descriptor, &self.turn_on)?;
+        self.descriptor = project::switch_plugins(&self.descriptor, &self.turn_on, true)?;
         Ok(())
     }
 
