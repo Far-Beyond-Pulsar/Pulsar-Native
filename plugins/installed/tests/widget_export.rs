@@ -14,7 +14,7 @@ use installed_plugins::ui_editor_plugin::model::{
 };
 use installed_plugins::ui_editor_plugin::movie::{DRIVER_ID, STAGE_LEVEL};
 use pulsar_game::standalone::{self, LaunchOptions};
-use pulsar_keyframes::{Interp, Value, seconds_to_ticks};
+use pulsar_keyframes::{seconds_to_ticks, Interp, Value};
 use serde_json::json;
 
 const WIDTH: u32 = 320;
