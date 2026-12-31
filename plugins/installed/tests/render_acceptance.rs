@@ -45,6 +45,8 @@ mod lens_picking;
 mod masked_motion;
 #[path = "render_acceptance/overlay_stage.rs"]
 mod overlay_stage;
+#[path = "render_acceptance/portal_see_through.rs"]
+mod portal_see_through;
 #[path = "render_acceptance/portal_views.rs"]
 mod portal_views;
 #[path = "render_acceptance/see_through_blur.rs"]

@@ -316,7 +316,7 @@
     ]
   },
   "CameraPostProcessComponent": {
-    "version": 2,
+    "version": 3,
     "fields": [
       "enabled: bool",
       "view_id: u32",
@@ -1220,7 +1220,7 @@
     ]
   },
   "PostProcessVolumeComponent": {
-    "version": 2,
+    "version": 3,
     "fields": [
       "enabled: bool",
       "size: [f32;3]",
