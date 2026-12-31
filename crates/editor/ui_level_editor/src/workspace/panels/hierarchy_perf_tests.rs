@@ -10,8 +10,8 @@
 
 use super::super::properties::perf_tests::RENDER_LOCK;
 use gpui::{
-    div, px, render_stats, size, Context, IntoElement, ParentElement as _, Render, Styled as _,
-    TestAppContext, VisualTestContext, Window,
+    div, px, render_stats, size, AppContext as _, Context, IntoElement, ParentElement as _, Render,
+    Styled as _, TestAppContext, VisualTestContext, Window,
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -295,10 +295,14 @@ fn hierarchy_edit_report(cx: &mut TestAppContext) {
         state.hierarchy.expanded_objects.extend(open);
         let state = Arc::new(parking_lot::RwLock::new(state));
         let shared = state.clone();
-        let window = cx.open_window(size(px(320.), px(700.)), move |window, cx| {
-            super::HierarchyPanelWrapper::new(shared, None, window, cx)
+        let mut panel = None;
+        // Under a `Root`, as in the editor: the search field reads it.
+        let window = cx.open_window(size(px(320.), px(700.)), |window, cx| {
+            let view = cx.new(|cx| super::HierarchyPanelWrapper::new(shared, None, window, cx));
+            panel = Some(view.clone());
+            ui::Root::new(view.into(), window, cx)
         });
-        let panel = window.root(cx).unwrap();
+        let panel = panel.unwrap();
         let mut vcx = VisualTestContext::from_window(window.into(), cx);
         vcx.run_until_parked();
         let mut other = false;

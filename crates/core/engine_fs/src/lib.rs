@@ -19,6 +19,7 @@
 //! - [`sync_plan`]: what joining a session does to each differing file.
 //! - [`sync_status`]: where each file stands in a shared session.
 //! - [`import_options`]: per-asset import settings.
+//! - [`editor_lock`]: notices a second editor process on one project.
 //! - [`asset_lookup`] and [`read_ahead`]: what a level's components ask about
 //!   their assets, kept and asked ahead on a worker.
 //!
@@ -34,12 +35,14 @@ pub mod asset_lookup;
 pub mod crash_reports;
 pub mod disk_budget;
 pub mod edit_journal;
+pub mod editor_lock;
 pub mod events;
 #[cfg_attr(target_arch = "wasm32", path = "file_index_web.rs")]
 pub mod file_index;
 pub mod format_version;
 pub mod import_options;
 pub mod picker;
+pub mod private_paths;
 pub mod project_temp;
 pub mod providers;
 pub mod read_ahead;

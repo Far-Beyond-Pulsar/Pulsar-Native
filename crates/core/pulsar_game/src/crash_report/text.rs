@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 use std::time::Duration;
 
+use engine_fs::crash_reports::Gpu;
 use pulsar_crash::{Module, Stack};
 
 use super::panics::Panicked;
@@ -59,6 +60,8 @@ pub(super) struct About<'a> {
     pub when: &'a str,
     pub ran_for: Duration,
     pub send_to: &'a str,
+    /// What the game drew with, when it got that far.
+    pub gpu: Option<&'a Gpu>,
 }
 
 /// The report's file. `log` is the start of the run's log, when the end does
@@ -106,6 +109,11 @@ fn head(text: &mut String, about: &About<'_>, ending: &Ending) -> std::fmt::Resu
         pulsar_crash::system_name(),
         std::env::consts::ARCH
     )?;
+    if let Some(gpu) = about.gpu {
+        writeln!(text, "Graphics card: {}", gpu.name)?;
+        writeln!(text, "Graphics backend: {}", gpu.backend)?;
+        writeln!(text, "Graphics driver: {}", gpu.driver)?;
+    }
     if !ending.stack.is_empty() {
         write!(text, "\nWhere in the code\n\n{}", ending.stack)?;
         writeln!(text, "\nThe builds these are from\n")?;
@@ -119,4 +127,35 @@ fn head(text: &mut String, about: &About<'_>, ending: &Ending) -> std::fmt::Resu
 /// The id that the module's debug symbols have too.
 pub(super) fn build_of(module: &Module) -> &str {
     module.build.as_deref().unwrap_or("unknown")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_report_names_the_graphics_card_and_its_driver() {
+        let gpu = Gpu::new("GeForce", "Vulkan", "NVIDIA", "560.94");
+        let mut about = About {
+            name: "Game",
+            version: None,
+            engine: None,
+            program: None,
+            when: "now",
+            ran_for: Duration::from_secs(3),
+            send_to: "",
+            gpu: Some(&gpu),
+        };
+        let ending = Ending::of_error("it stopped");
+        let text = report(&about, &ending, &Default::default());
+        assert!(
+            text.contains(
+                "Graphics card: GeForce\nGraphics backend: Vulkan\nGraphics driver: NVIDIA 560.94\n"
+            ),
+            "{text}"
+        );
+        about.gpu = None;
+        let text = report(&about, &ending, &Default::default());
+        assert!(!text.contains("Graphics"), "{text}");
+    }
 }

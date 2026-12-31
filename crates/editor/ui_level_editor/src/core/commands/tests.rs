@@ -1509,7 +1509,7 @@ mod undo_redo_tests {
     #[test]
     fn a_click_on_the_row_means_the_object_and_delete_then_removes_it() {
         let (mut state, id) = layer_with_a_selected_mover();
-        crate::ui::hierarchy::apply_row_selection(&mut state, &id, &Default::default());
+        crate::ui::hierarchy::apply_row_selection(&mut state, &id, &Default::default(), None);
         assert!(state.scene.sub_object_selection().is_none());
         assert_eq!(crate::ui::hierarchy::delete_selection(&mut state), 1);
         assert!(!exists(&state, &id));
