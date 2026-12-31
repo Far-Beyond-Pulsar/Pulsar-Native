@@ -14008,10 +14008,12 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
  "ui",
  "ui_dylib",
  "ui_types_common",
+ "uuid",
  "wgpui_dylib",
  "window_manager",
 ]

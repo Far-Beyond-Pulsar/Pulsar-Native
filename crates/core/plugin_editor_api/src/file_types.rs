@@ -113,6 +113,11 @@ pub fn copy_folder_for_cook(context: &CookContext<'_>) -> Result<CookOutput, Str
 /// is instantiated by the file manager.
 pub const CREATION_TIMESTAMP_PLACEHOLDER: &str = "${creation_timestamp}";
 
+/// Replaced with a UUID made for the new file when a file type's default content
+/// is instantiated by the file manager. A UUID in the default content itself
+/// would be that of every file made from it.
+pub const NEW_ID_PLACEHOLDER: &str = "${new_id}";
+
 // ============================================================================
 // File Type Definitions
 // ============================================================================
@@ -216,24 +221,48 @@ impl FileTypeDefinition {
     }
 }
 
-/// Replace [`CREATION_TIMESTAMP_PLACEHOLDER`] in `value`, so a timestamp
-/// describes the created asset rather than the moment its editor registered.
-fn instantiate_creation_timestamp(value: &mut serde_json::Value, created_at: &str) {
-    match value {
-        serde_json::Value::String(text) if text == CREATION_TIMESTAMP_PLACEHOLDER => {
-            *text = created_at.to_owned();
+/// What the placeholders in the content of one new asset stand for: it, and
+/// not the moment its editor registered.
+struct NewAsset {
+    created_at: String,
+    id: String,
+}
+
+impl NewAsset {
+    fn new() -> Self {
+        Self {
+            created_at: chrono::Utc::now().to_rfc3339(),
+            id: uuid::Uuid::new_v4().to_string(),
         }
-        serde_json::Value::Array(items) => {
-            for item in items {
-                instantiate_creation_timestamp(item, created_at);
+    }
+
+    /// Replace the texts in `value` that are a placeholder.
+    fn fill(&self, value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::String(text) if text == CREATION_TIMESTAMP_PLACEHOLDER => {
+                text.clone_from(&self.created_at);
             }
-        }
-        serde_json::Value::Object(fields) => {
-            for field in fields.values_mut() {
-                instantiate_creation_timestamp(field, created_at);
+            serde_json::Value::String(text) if text == NEW_ID_PLACEHOLDER => {
+                text.clone_from(&self.id);
             }
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    self.fill(item);
+                }
+            }
+            serde_json::Value::Object(fields) => {
+                for field in fields.values_mut() {
+                    self.fill(field);
+                }
+            }
+            _ => {}
         }
-        _ => {}
+    }
+
+    /// Replace the placeholders in the text of a template file.
+    fn fill_text(&self, text: &str) -> String {
+        text.replace(CREATION_TIMESTAMP_PLACEHOLDER, &self.created_at)
+            .replace(NEW_ID_PLACEHOLDER, &self.id)
     }
 }
 
@@ -305,9 +334,9 @@ impl FileTypeDefinition {
                 self.display_name
             ));
         }
-        let created_at = chrono::Utc::now().to_rfc3339();
+        let new = NewAsset::new();
         let mut default_content = self.default_content.clone();
-        instantiate_creation_timestamp(&mut default_content, &created_at);
+        new.fill(&mut default_content);
 
         let mut counter = 0;
         let mut path = self.asset_path(folder, name, counter);
@@ -355,7 +384,7 @@ impl FileTypeDefinition {
                                 engine_fs::virtual_fs::create_dir_all(parent)
                                     .map_err(|e| fs_error(&e))?;
                             }
-                            let text = content.replace(CREATION_TIMESTAMP_PLACEHOLDER, &created_at);
+                            let text = new.fill_text(content);
                             engine_fs::virtual_fs::save_file(&target, text.as_bytes())
                                 .map_err(|e| fs_error(&e))?;
                         }
@@ -411,6 +440,37 @@ mod tests {
         );
         assert!(with_content(serde_json::json!("# notes\n")).is_creatable());
         assert!(with_content(serde_json::json!({ "nodes": [] })).is_creatable());
+    }
+
+    #[test]
+    fn each_new_asset_has_one_id_of_its_own_in_all_its_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut definition = with_content(serde_json::json!({
+            "id": NEW_ID_PLACEHOLDER,
+            "made": [CREATION_TIMESTAMP_PLACEHOLDER],
+        }));
+        definition.structure = FileStructure::FolderBased {
+            marker_file: "x.json".into(),
+            template_structure: vec![PathTemplate::File {
+                path: "of.txt".into(),
+                content: format!("of {NEW_ID_PLACEHOLDER}"),
+            }],
+        };
+        let make = || {
+            let path = definition
+                .create_asset(folder.path(), None, |_| false)
+                .unwrap();
+            let text = std::fs::read_to_string(path.join("x.json")).unwrap();
+            let marker: serde_json::Value = serde_json::from_str(&text).unwrap();
+            let made = marker["made"][0].as_str().unwrap();
+            assert!(chrono::DateTime::parse_from_rfc3339(made).is_ok(), "{made}");
+            let id = marker["id"].as_str().unwrap().to_owned();
+            assert!(uuid::Uuid::parse_str(&id).is_ok(), "{id}");
+            let of = std::fs::read_to_string(path.join("of.txt")).unwrap();
+            assert_eq!(of, format!("of {id}"));
+            id
+        };
+        assert_ne!(make(), make());
     }
 
     #[test]

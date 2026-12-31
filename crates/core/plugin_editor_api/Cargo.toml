@@ -15,6 +15,7 @@ inventory = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 chrono = { workspace = true }
+uuid = { workspace = true }
 schemars = { workspace = true }
 tracing = { workspace = true }
 gpui-ce = { workspace = true, optional = true }
@@ -63,6 +64,7 @@ tracing = { workspace = true }
 [dev-dependencies]
 tracing = { workspace = true }
 gpui-ce = { workspace = true, features = ["test-support"] }
+tempfile = { workspace = true }
 [lib]
 # Not a cdylib: it links the shared libraries (feature `shared-dylibs`), which a cdylib cannot.
 crate-type = ["lib"]
