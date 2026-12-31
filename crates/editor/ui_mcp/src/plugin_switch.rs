@@ -199,7 +199,7 @@ pulsar_plugins::inventory::submit! {
         name: "plugins_set_enabled",
         title: "Turn a plugin on or off",
         description: "Turn an installed plugin on or off for the open project, in the [plugins] list of its Pulsar.toml; the rest of the file stays as it is. While a plugin is off, its classes, editors, asset types and tools are absent. It applies when the project is opened again: the running editor keeps the plugins it has (reopen_project says whether that is needed). Other plugins can go with it, because a plugin needs what others provide: also_turned_on and also_turned_off name them, with the reason. Call it with check_only first to see them without writing anything. Refused, and nothing is written, when no such plugin is installed, when it would stay off because something it needs is missing, or when Pulsar.toml has a mistake. It does not allow a project's own plugins to run: the user does that in the Extensions window. plugins_list gives the ids.",
-        input_schema: r#"{"type":"object","properties":{"plugin":{"type":"string","description":"The plugin's id, as plugins_list gives it, for example pulsar.fog."},"enabled":{"type":"boolean","description":"true turns it on, false turns it off."},"check_only":{"type":"boolean","description":"Say what would change and write nothing (default false)."}},"required":["plugin","enabled"]}"#,
+        input_schema: r#"{"type":"object","properties":{"plugin":{"type":"string","description":"The plugin's id, as plugins_list gives it."},"enabled":{"type":"boolean","description":"true turns it on, false turns it off."},"check_only":{"type":"boolean","description":"Say what would change and write nothing (default false)."}},"required":["plugin","enabled"]}"#,
         annotations: Annotations::WRITES_IDEMPOTENT,
         call: plugins_set_enabled,
     }
@@ -209,12 +209,12 @@ pulsar_plugins::inventory::submit! {
 mod tests {
     use super::*;
 
-    /// Lights provide what fog needs; the tool is off by default.
+    /// Lights provide what mist needs; the tool is off by default.
     fn installed() -> Vec<PluginDescriptor> {
         [
             "id = \"p.lights\"\nname = \"Lights\"\nroot = \"lights\"\nenabled_by_default = true\n\
              provides = [{ id = \"p.lights.rows\", kind = \"buffer\", members = [\"k\"] }]",
-            "id = \"p.fog\"\nname = \"Fog\"\nroot = \"fog\"\nenabled_by_default = true\n\
+            "id = \"p.mist\"\nname = \"Mist\"\nroot = \"mist\"\nenabled_by_default = true\n\
              requires = [{ id = \"p.lights.rows\" }]",
             "id = \"p.tool\"\nname = \"Tool\"\nroot = \"tool\"\nenabled_by_default = false",
         ]
@@ -237,24 +237,24 @@ mod tests {
         assert!(text.starts_with(source), "{text}");
         assert!(!off.after.is_enabled("p.lights"));
         assert!(off.also_on.is_empty());
-        let [(fog, why)] = off.also_off.as_slice() else {
+        let [(mist, why)] = off.also_off.as_slice() else {
             panic!("{:?}", off.also_off)
         };
-        assert_eq!(fog, "p.fog");
+        assert_eq!(mist, "p.mist");
         assert!(why.contains("p.lights.rows"), "{why}");
 
         let on = run(&text, "p.lights", true).unwrap();
-        assert_eq!(on.also_on, ["p.fog"]);
+        assert_eq!(on.also_on, ["p.mist"]);
         assert!(on.also_off.is_empty() && on.text.is_some());
     }
 
     #[test]
     fn what_the_file_comes_to_already_is_not_written() {
         for (source, plugin, enabled) in [
-            ("", "p.fog", true),
+            ("", "p.mist", true),
             ("", "p.tool", false),
             ("[plugins]\n\"p.tool\" = true\n", "p.tool", true),
-            ("[plugins]\n\"p.fog\" = false\n", "p.fog", false),
+            ("[plugins]\n\"p.mist\" = false\n", "p.mist", false),
         ] {
             let same = run(source, plugin, enabled).unwrap();
             assert_eq!(same.text, None, "{plugin} {enabled}");
@@ -266,9 +266,9 @@ mod tests {
     fn what_cannot_be_done_is_refused_with_the_reason() {
         let unknown = run("", "p.none", true).unwrap_err();
         assert!(unknown.contains("p.none"), "{unknown}");
-        let needs = run("[plugins]\n\"p.lights\" = false\n", "p.fog", true).unwrap_err();
+        let needs = run("[plugins]\n\"p.lights\" = false\n", "p.mist", true).unwrap_err();
         assert!(needs.contains("p.lights"), "{needs}");
-        let mistake = run("[plugins]\n\"p.fog\" = maybe\n", "p.fog", false).unwrap_err();
+        let mistake = run("[plugins]\n\"p.mist\" = maybe\n", "p.mist", false).unwrap_err();
         assert!(mistake.contains(PROJECT_FILE), "{mistake}");
     }
 
@@ -276,10 +276,10 @@ mod tests {
     fn a_wrong_call_says_what_is_missing() {
         for (arguments, missing) in [
             ("{}", "plugin"),
-            (r#"{"plugin":"p.fog"}"#, "enabled"),
-            (r#"{"plugin":"p.fog","enabled":"no"}"#, "enabled"),
+            (r#"{"plugin":"p.mist"}"#, "enabled"),
+            (r#"{"plugin":"p.mist","enabled":"no"}"#, "enabled"),
             (
-                r#"{"plugin":"p.fog","enabled":true,"check_only":1}"#,
+                r#"{"plugin":"p.mist","enabled":true,"check_only":1}"#,
                 "check_only",
             ),
         ] {
