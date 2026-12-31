@@ -88,8 +88,7 @@ pub mod args; // Command-line argument parsing
 pub mod assets; // Asset embedding and management
 mod compositor;
 pub mod consts; // Engine constants (name, version, authors, etc.)
-#[cfg(windows)]
-mod crash_dump; // Minidumps of native crashes
+mod crash_dump; // What a native crash leaves for its report
 mod dev_bootstrap;
 pub mod discord; // Discord Rich Presence integration
 #[cfg(all(windows, target_arch = "aarch64"))]
