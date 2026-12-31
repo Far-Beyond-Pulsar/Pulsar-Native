@@ -74,6 +74,8 @@ pub struct Debugger {
     command: DebugCommand,
     step_origin: Option<(String, usize, usize, Option<SourceLoc>)>,
     skip_breakpoint_once: bool,
+    /// Graph nodes that ran since they were last taken, while they are watched.
+    ran: Option<HashSet<String>>,
 }
 
 impl Default for Debugger {
@@ -83,6 +85,7 @@ impl Default for Debugger {
             command: DebugCommand::Continue,
             step_origin: None,
             skip_breakpoint_once: false,
+            ran: None,
         }
     }
 }
@@ -166,11 +169,28 @@ impl Debugger {
         self.breakpoints.iter()
     }
 
-    /// No instruction can stop, and there is no pending one-shot skip.
+    /// Record which graph nodes run, for [`take_ran`](Self::take_ran). A
+    /// watched call is interpreted, as one with a breakpoint is.
+    pub fn watch_nodes(&mut self, watch: bool) {
+        if watch {
+            self.ran.get_or_insert_default();
+        } else {
+            self.ran = None;
+        }
+    }
+
+    /// The graph nodes that ran since the last call of this.
+    pub fn take_ran(&mut self) -> HashSet<String> {
+        self.ran.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    /// Nothing watches and no instruction can stop, and there is no pending
+    /// one-shot skip.
     pub fn is_idle(&self) -> bool {
         self.breakpoints.is_empty()
             && self.command == DebugCommand::Continue
             && !self.skip_breakpoint_once
+            && self.ran.is_none()
     }
 
     /// Resume a stopped VM. Stepping stops at the next source location when
@@ -198,6 +218,12 @@ impl Debugger {
     ) -> Option<StopReason> {
         if self.is_idle() {
             return None;
+        }
+        if let (Some(ran), Some(location)) = (&mut self.ran, location)
+            && !location.node.is_empty()
+            && !ran.contains(&location.node)
+        {
+            ran.insert(location.node.clone());
         }
         let key = Breakpoint {
             function: function.into(),
