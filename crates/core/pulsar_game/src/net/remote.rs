@@ -126,6 +126,11 @@ impl Remote {
         self.gone.as_ref().map(|(kind, _)| *kind)
     }
 
+    /// This side ends the session, and why.
+    pub fn turn_back(&mut self, kind: FailureKind, why: String) {
+        self.gone.get_or_insert((kind, why));
+    }
+
     /// It cannot be reached, and why, unless it answered already.
     pub fn give_up(&mut self, why: &str) {
         if self.joined.is_none() {
@@ -552,6 +557,7 @@ mod tests {
         let mut remote = Remote::new(connection.expect("a client"), Arc::new(key));
         let welcome = ServerMessage::Welcome {
             protocol,
+            hash: None,
             player: 1,
             level: None,
             since: 0,

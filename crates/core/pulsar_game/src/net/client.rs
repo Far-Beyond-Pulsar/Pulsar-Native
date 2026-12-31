@@ -123,6 +123,8 @@ pub(super) struct Client {
     held: Vec<Call>,
     /// When the level the server is in began there.
     since: u32,
+    /// The server's level and what it holds there, until this one is compared.
+    server_level: Option<(String, u64)>,
     logs: Waiting,
     states: states::Waiting,
 }
@@ -153,6 +155,7 @@ impl Client {
             corrections: 0,
             held: Vec::new(),
             since: 0,
+            server_level: None,
             logs: Waiting::default(),
             states: states::Waiting::default(),
         }
@@ -261,6 +264,22 @@ impl Client {
         Some(Object::new(entity, true))
     }
 
+    /// Leave a server whose level holds something else than the one here.
+    fn compare_level(&mut self, game: &TickLoop) {
+        let Some((level, hash)) = &self.server_level else {
+            return;
+        };
+        // Not loaded yet.
+        if game.current_level() != Some(level.as_str()) {
+            return;
+        }
+        if game.level_hash().is_some_and(|here| here != *hash) {
+            let why = format!("The server has another version of the level {level}");
+            self.remote.turn_back(FailureKind::Version, why);
+        }
+        self.server_level = None;
+    }
+
     /// Apply queued messages, in order, until one needs a level loaded.
     fn apply(&mut self, game: &mut TickLoop) {
         let store = game.scene_store.clone();
@@ -272,9 +291,11 @@ impl Client {
                 ServerMessage::Welcome {
                     player,
                     level,
+                    hash,
                     since,
                     ..
                 } => {
+                    self.server_level = level.clone().zip(hash);
                     self.become_player(game, PlayerId::from(player));
                     self.ready = Some(since);
                     self.since = since;
@@ -282,7 +303,8 @@ impl Client {
                         self.change_level(game, level, since);
                     }
                 }
-                ServerMessage::Level { tick, level } => {
+                ServerMessage::Level { tick, level, hash } => {
+                    self.server_level = level.clone().zip(hash);
                     self.ready = Some(tick);
                     self.since = tick;
                     self.change_level(game, level, tick);
@@ -1023,6 +1045,7 @@ impl Client {
         if !loading {
             self.apply(game);
             if !game.level_load_pending() {
+                self.compare_level(game);
                 if let Some(since) = self.ready.take() {
                     self.remote.say(&ClientMessage::Ready { since });
                 }

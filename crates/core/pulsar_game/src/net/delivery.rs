@@ -151,6 +151,8 @@ pub(super) struct Delivery {
     /// The layers of the level that play set.
     layers: BTreeMap<String, LayerState>,
     level: Option<String>,
+    /// Told with `level`, for a player to compare theirs.
+    hash: Option<u64>,
     /// The tick at which it began.
     since: u32,
     /// Published and not sent yet, and what changed since the last send.
@@ -226,6 +228,7 @@ impl Delivery {
             destroyed: Ended::default(),
             layers: BTreeMap::new(),
             level: None,
+            hash: None,
             since: 0,
             due: None,
             frames: Vec::new(),
@@ -321,10 +324,13 @@ impl Delivery {
     fn obey(&mut self, order: Order) {
         match order {
             Order::Publish(publication) => self.publish(*publication),
-            Order::Level { tick, level, .. } => {
+            Order::Level {
+                tick, level, hash, ..
+            } => {
                 // What is due is about the level that ended.
                 self.due = None;
                 self.level = level.clone();
+                self.hash = hash;
                 self.since = tick;
                 self.mail.clear();
                 self.calls.clear();
@@ -347,7 +353,7 @@ impl Delivery {
                     (player.logs, player.states) = (0, Listener::default());
                     player.placed = false;
                 }
-                self.tell_all(&ServerMessage::Level { tick, level });
+                self.tell_all(&ServerMessage::Level { tick, level, hash });
             }
             // For a server of a world in zones.
             Order::Near(..) | Order::Servers(_) => {}
@@ -727,6 +733,7 @@ impl Delivery {
             protocol: PROTOCOL,
             player: self.numbers.unwrap_or(0) + id,
             level: self.level.clone(),
+            hash: self.hash,
             since: self.since,
             position_step: self.settings.position_step,
             cell_size: self.settings.cell_size,
