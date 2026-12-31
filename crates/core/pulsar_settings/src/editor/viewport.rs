@@ -82,6 +82,23 @@ pub fn register(cfg: &'static ConfigManager) {
             }),
         )
         .setting(
+            "gizmo_pivot",
+            SchemaEntry::new(
+                "Where the handles stand when several objects are selected",
+                "average",
+            )
+            .label("Gizmo Pivot")
+            .page("Viewport")
+            .field_type(FieldType::Dropdown {
+                options: vec![
+                    DropdownOption::new("Average", "average"),
+                    DropdownOption::new("Bounds centre", "bounds"),
+                    DropdownOption::new("Active object", "active"),
+                    DropdownOption::new("Individual pivots", "individual"),
+                ],
+            }),
+        )
+        .setting(
             "location_snap",
             SchemaEntry::new("Translation snap increment. 0 turns snapping off", 1.0_f64)
                 .label("Location Snap")
