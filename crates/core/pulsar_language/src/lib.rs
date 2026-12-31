@@ -27,6 +27,7 @@ pub mod registry;
 pub mod script;
 pub mod settings;
 pub mod spec;
+pub mod starter;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -34,6 +35,7 @@ use std::sync::Arc;
 pub use alternative::ServerAlternative;
 pub use native::{NativeLanguage, NativeRoot, NativeSources};
 pub use registry::LanguageRegistry;
+pub use starter::StarterSource;
 pub use script::{
     CheckContext, CompileDiagnostic, ComponentEventMetadata, CookOptimization, DiagnosticSeverity,
     NativeRegistry, ScriptLanguage,
