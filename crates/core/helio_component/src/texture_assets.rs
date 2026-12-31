@@ -3934,6 +3934,8 @@ mod residency_tests {
 
 #[cfg(test)]
 mod shared_upload_tests {
+    mod updates;
+
     use super::*;
     use pulsar_scenedb::gpu::{
         EngineGpuContext, GpuMirrorHandle, SceneGpuConfig, SceneGpuStore, TextureStore,
