@@ -20,7 +20,8 @@ the mouse, jump with Space and sprint with Shift. The menu also works with the
 arrow keys and Enter, or with a gamepad.
 
 Press Escape, P or a gamepad's Start button to pause. The pause menu saves to
-and loads from three slots, and the title menu loads them too. In the editor's
+and loads from three slots, and the title menu loads them too. Each slot shows when it
+was saved, and saving over a save asks first. In the editor's
 **Play** the saves are in `.pulsar/saves/` of the project.
 
 **Options** changes the window, vsync, the frame rate cap, upscaling and bloom.
