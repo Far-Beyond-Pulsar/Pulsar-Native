@@ -116,5 +116,5 @@ impl TickLoop {
 
 /// The same on every machine and in every version.
 fn key_of(unit: &str) -> u64 {
-    twox_hash::XxHash3_64::oneshot(unit.as_bytes())
+    twox_hash::XxHash3_128::oneshot(unit.as_bytes()) as u64
 }
