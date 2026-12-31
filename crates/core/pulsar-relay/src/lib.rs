@@ -12,7 +12,6 @@
 //! - **Health Checks** - Kubernetes-ready liveness and readiness probes
 //! - **Metrics** - Prometheus metrics for observability
 //! - **Telemetry** - OpenTelemetry tracing support
-//! - **Persistence** - PostgreSQL for session snapshots
 //!
 //! ## Architecture
 //!
@@ -42,7 +41,6 @@
 //! - [`metrics`] - Prometheus metrics
 //! - [`health`] - Health check endpoints
 //! - [`telemetry`] - OpenTelemetry integration
-//! - [`persistence`] - Database and local storage
 
 pub mod auth;
 pub mod config;
@@ -52,7 +50,6 @@ pub mod limits;
 pub mod logging;
 pub mod metrics;
 pub mod notifications;
-pub mod persistence;
 pub mod rendezvous;
 pub mod session;
 pub mod simple_test_server;
@@ -64,7 +61,6 @@ pub use auth::AuthService;
 pub use config::Config;
 pub use health::HealthChecker;
 pub use metrics::METRICS;
-pub use persistence::PersistenceLayer;
 pub use pulsar_multiplayer_core::session::Role;
 pub use session::SessionStore;
 pub use transport::QuicServer;

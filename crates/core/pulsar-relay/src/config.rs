@@ -36,12 +36,6 @@ pub struct Config {
     /// TLS private key path
     pub tls_key_path: Option<PathBuf>,
 
-    /// Database connection URL
-    pub database_url: Option<String>,
-
-    /// Local storage directory for snapshots (S3 removed)
-    pub storage_dir: Option<String>,
-
     /// Maximum concurrent sessions
     pub max_sessions: usize,
 
@@ -89,8 +83,6 @@ impl Default for Config {
                 .expect("the literal bind address is valid"),
             tls_cert_path: None,
             tls_key_path: None,
-            database_url: None,
-            storage_dir: None,
             max_sessions: 10000,
             relay_bandwidth_limit: 10 * 1024 * 1024, // 10 MB/s
             session_ttl: Duration::from_secs(3600),
@@ -116,7 +108,6 @@ impl std::fmt::Debug for Config {
             .field("quic_bind", &self.quic_bind)
             .field("tls_cert_path", &self.tls_cert_path)
             .field("tls_key_path", &self.tls_key_path)
-            .field("database_url", &set(self.database_url.is_some()))
             .field("jwt_secret", &set(!self.jwt_secret.is_empty()))
             .field(
                 "server_ed25519_key",
@@ -144,14 +135,6 @@ pub struct Cli {
     /// QUIC bind address
     #[arg(long, env = "PULSAR_QUIC_BIND")]
     pub quic_bind: Option<SocketAddr>,
-
-    /// Database URL
-    #[arg(long, env = "PULSAR_DATABASE_URL")]
-    pub database_url: Option<String>,
-
-    /// Local storage directory for snapshots
-    #[arg(long, env = "PULSAR_STORAGE_DIR")]
-    pub storage_dir: Option<String>,
 
     /// Log level
     #[arg(long, env = "PULSAR_LOG_LEVEL", default_value = "info")]
@@ -203,12 +186,6 @@ impl Config {
         }
         if let Some(quic_bind) = cli.quic_bind {
             config.quic_bind = quic_bind;
-        }
-        if let Some(database_url) = cli.database_url {
-            config.database_url = Some(database_url);
-        }
-        if let Some(storage_dir) = cli.storage_dir {
-            config.storage_dir = Some(storage_dir);
         }
         if let Some(jwt_secret) = cli.jwt_secret {
             config.jwt_secret = jwt_secret;
@@ -301,13 +278,12 @@ mod debug_tests {
     #[test]
     fn printing_the_configuration_shows_no_secret() {
         let config = Config {
-            database_url: Some("postgres://relay:hunter2@db/relay".into()),
             jwt_secret: "sign-with-this".into(),
             server_ed25519_key: Some("private-key-bytes".into()),
             ..Default::default()
         };
         let printed = format!("{config:?}");
-        for secret in ["hunter2", "sign-with-this", "private-key-bytes"] {
+        for secret in ["sign-with-this", "private-key-bytes"] {
             assert!(!printed.contains(secret), "{printed}");
         }
         assert!(printed.contains("jwt_secret: \"set\""), "{printed}");
