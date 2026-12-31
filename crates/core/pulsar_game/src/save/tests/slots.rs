@@ -473,6 +473,8 @@ fn autosaves_and_saves_by_hand_are_done_in_the_order_asked() {
     set_coins(&game, coins);
     game.save_game("s");
     game.tick_once();
+    // The end of the session waits for the saves that are left.
+    game.end_session();
     drop(game);
 
     let heard: Vec<i64> = heard
