@@ -153,14 +153,28 @@ fn value_warning(
     class_name: &str,
     index: usize,
 ) -> Option<String> {
-    crate::scene_edit::components::with_world_component(
+    let of_value = crate::scene_edit::components::with_world_component(
         world,
         object_id,
         class_name,
         index,
         |instance| warning_about(class_name, instance),
     )
-    .flatten()
+    .flatten();
+    with_link_problems(of_value, world, object_id, class_name, index)
+}
+
+/// `warning` with what the component refers to and does not have.
+pub(super) fn with_link_problems(
+    warning: Option<String>,
+    world: &World,
+    object_id: &str,
+    class_name: &str,
+    index: usize,
+) -> Option<String> {
+    let links = crate::scene_edit::components::link_problems(world, object_id, class_name, index);
+    let all: Vec<String> = warning.into_iter().chain(links).collect();
+    (!all.is_empty()).then(|| all.join(" "))
 }
 
 /// What the revert button of a value that a class gives says.
