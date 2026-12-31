@@ -169,3 +169,92 @@ fn a_class_blends_the_players_view_and_the_game_moves_it_along() {
     let moving = eyes.iter().position(|x| *x > 0.0).expect("it moves");
     assert_eq!(eyes[moving..moving + 5], [2.0, 4.0, 6.0, 8.0, 10.0]);
 }
+
+static FAULTY_TICKS: AtomicUsize = AtomicUsize::new(0);
+static FAULTY_BEGINS: AtomicUsize = AtomicUsize::new(0);
+
+#[pulsar_game::class]
+pub struct Faulty {
+    #[property]
+    pub hits: i64,
+}
+
+impl Class for Faulty {
+    fn begin_play(&mut self, _: &mut Cx) {
+        FAULTY_BEGINS.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn tick(&mut self, _: &mut Cx, _: f32) {
+        self.hits += 1;
+        FAULTY_TICKS.fetch_add(1, Ordering::SeqCst);
+        panic!("the door has no hinge");
+    }
+}
+
+static ENDS: AtomicUsize = AtomicUsize::new(0);
+
+#[pulsar_game::class]
+pub struct Farewell {}
+
+impl Class for Farewell {
+    fn end_play(&mut self, _: &mut Cx) {
+        ENDS.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// A store with one object that has the Rust class `class` on it.
+fn with_one<T: Class>(class: &str) -> (Arc<parking_lot::RwLock<pulsar_scenedb::SceneDb>>, Entity) {
+    use pulsar_scene_model::attachments::{self, NewInstance};
+    use pulsar_scene_model::{SceneWorldExt, SpawnObject};
+
+    let store = Arc::new(parking_lot::RwLock::new(engine_backend::scene::new_scene()));
+    let instance = {
+        let world = &mut store.write().world;
+        let object = world.spawn_object(SpawnObject::new(class)).unwrap();
+        let instance = attachments::spawn_instance(world, object, NewInstance::new(class)).unwrap();
+        world.insert(instance, T::default());
+        instance
+    };
+    (store, instance)
+}
+
+fn fixed_step() -> TickMode {
+    TickMode::Fixed {
+        dt: std::time::Duration::from_millis(20),
+    }
+}
+
+#[test]
+fn a_panicking_class_is_stopped_and_reported_once() {
+    let (store, instance) = with_one::<Faulty>("Faulty");
+    let mut game = TickLoop::with_scene_store(Arc::clone(&store), fixed_step(), 0);
+    let mut problems = Vec::new();
+    for _ in 0..4 {
+        game.tick_once();
+        problems.extend(game.take_script_problems());
+    }
+
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].class.as_deref(), Some("Faulty"));
+    assert_eq!(problems[0].function.as_deref(), Some("tick"));
+    assert!(problems[0].message.contains("the door has no hinge"));
+    assert_eq!(FAULTY_TICKS.load(Ordering::SeqCst), 1);
+    assert_eq!(FAULTY_BEGINS.load(Ordering::SeqCst), 1, "not begun again");
+    let hits = store.read().world.get::<Faulty>(instance).unwrap().hits;
+    assert_eq!(hits, 1, "what it held is not replaced by the default");
+}
+
+#[test]
+fn end_play_runs_when_the_class_is_disabled_and_when_the_game_ends() {
+    let (store, instance) = with_one::<Farewell>("Farewell");
+    let mut game = TickLoop::with_scene_store(Arc::clone(&store), fixed_step(), 0);
+    game.tick_once();
+    pulsar_scene_model::attachments::set_enabled(&mut store.write().world, instance, false);
+    game.tick_once();
+    assert_eq!(ENDS.load(Ordering::SeqCst), 1, "disabled");
+
+    pulsar_scene_model::attachments::set_enabled(&mut store.write().world, instance, true);
+    game.tick_once();
+    pulsar_game::embed::PieSession::new(game, None).shutdown();
+    assert_eq!(ENDS.load(Ordering::SeqCst), 2, "the game ended");
+}
