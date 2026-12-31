@@ -21,6 +21,39 @@ pub fn install() {
     let _ = helio_tasks::install(Arc::new(EditorTaskHost));
 }
 
+/// Helio's task host of a running game, which has no task queue to list in:
+/// named std threads, as with no host, but a job's thread lets all others go
+/// first. Its jobs are pipeline compiles and mesh loads, as many at once as
+/// are asked for, which at the frame's own priority take the cores from the
+/// tick and the render thread.
+struct GameTaskHost;
+
+/// Makes [`GameTaskHost`] Helio's task host. A process that has one already
+/// (the editor's [`install`]) keeps it.
+pub fn install_for_game() {
+    let _ = helio_tasks::install(Arc::new(GameTaskHost));
+}
+
+impl helio_tasks::TaskHost for GameTaskHost {
+    fn spawn_service(
+        &self,
+        spec: helio_tasks::ServiceSpec,
+        work: helio_tasks::ServiceWork,
+    ) -> std::io::Result<helio_tasks::Service> {
+        helio_tasks::StdThreads.spawn_service(spec, work)
+    }
+
+    fn submit(&self, spec: helio_tasks::JobSpec, work: helio_tasks::JobWork) {
+        helio_tasks::StdThreads.submit(
+            spec,
+            Box::new(move |ctx| {
+                helio_tasks::let_others_go_first();
+                work(ctx);
+            }),
+        );
+    }
+}
+
 struct Hooks(TaskContext);
 
 impl helio_tasks::ContextHooks for Hooks {
@@ -241,6 +274,17 @@ mod tests {
         for service in services {
             service.join().unwrap();
         }
+    }
+
+    #[test]
+    fn a_games_jobs_run() {
+        let (done, finished) = mpsc::channel();
+        helio_tasks::TaskHost::submit(
+            &GameTaskHost,
+            helio_tasks::JobSpec::new("Game test job"),
+            Box::new(move |_| done.send(()).unwrap()),
+        );
+        finished.recv().unwrap();
     }
 
     #[test]
