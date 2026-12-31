@@ -3,7 +3,7 @@
 //! Follows the reference example `wgpu_surface_basic.rs`:
 //!   1. Create `WgpuSurfaceHandle` lazily on first render.
 //!   2. Each frame: `back_view_with_size()` → render → `swap_buffers()`.
-//!   3. Return `wgpu_surface(handle)` in the element tree so GPUI composits it.
+//!   3. Return `wgpu_surface(handle)` in the element tree so GPUI composites it.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
