@@ -13,6 +13,7 @@ mod projects {
     mod gameplay_defaults;
     mod languages;
     mod lifecycle;
+    mod material_errors;
     mod npcs;
     mod quality_presets;
     mod script_natives_plugins;

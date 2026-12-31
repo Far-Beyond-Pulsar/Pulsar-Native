@@ -530,3 +530,6 @@ mod tests {
         assert_eq!(Report::from_bytes(&report.to_bytes()[1..]), None);
     }
 }
+
+#[cfg(test)]
+mod golden;

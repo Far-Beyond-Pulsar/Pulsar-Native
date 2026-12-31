@@ -258,3 +258,54 @@ fn end_play_runs_when_the_class_is_disabled_and_when_the_game_ends() {
     pulsar_game::embed::PieSession::new(game, None).shutdown();
     assert_eq!(ENDS.load(Ordering::SeqCst), 2, "the game ended");
 }
+
+static WORKER_STOPPED: AtomicUsize = AtomicUsize::new(0);
+
+/// A thread a class needs: owned by the session, so it cannot outlive the game.
+struct Worker {
+    stop: Option<std::sync::mpsc::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Worker {
+    fn start() -> Self {
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let thread = std::thread::spawn(move || {
+            // Ends when the sender is dropped.
+            let _ = stopped.recv();
+            WORKER_STOPPED.fetch_add(1, Ordering::SeqCst);
+        });
+        Self {
+            stop: Some(stop),
+            thread: Some(thread),
+        }
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        drop(self.stop.take());
+        if let Some(thread) = self.thread.take() {
+            thread.join().expect("the worker ends");
+        }
+    }
+}
+
+#[pulsar_game::class]
+pub struct Employer {}
+
+impl Class for Employer {
+    fn begin_play(&mut self, cx: &mut Cx) {
+        cx.lifecycle.session.get_or_insert_with(Worker::start);
+    }
+}
+
+#[test]
+fn a_thread_the_session_owns_is_joined_when_the_game_ends() {
+    let (store, _) = with_one::<Employer>("Employer");
+    let mut game = TickLoop::with_scene_store(store, fixed_step(), 0);
+    game.tick_once();
+    assert_eq!(WORKER_STOPPED.load(Ordering::SeqCst), 0);
+    pulsar_game::embed::PieSession::new(game, None).shutdown();
+    assert_eq!(WORKER_STOPPED.load(Ordering::SeqCst), 1);
+}
