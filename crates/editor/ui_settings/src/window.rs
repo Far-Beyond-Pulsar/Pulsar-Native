@@ -2,6 +2,7 @@
 //! wraps a [`SettingsScreen`] of its kind under a title bar.
 
 use std::path::PathBuf;
+use ui_common::menu::OpenProjectSettingsPage;
 
 use gpui::{
     div, App, AppContext as _, Context, Entity, Global, IntoElement, ParentElement as _, Render,
@@ -58,8 +59,7 @@ fn guard_close(
         move |cx| {
             let screen = reported.upgrade()?;
             let screen = screen.read(cx);
-            (screen.has_pending_changes || screen.is_typing())
-                .then(|| SharedString::from(name))
+            (screen.has_pending_changes || screen.is_typing()).then(|| SharedString::from(name))
         },
         cx,
     );
@@ -146,6 +146,10 @@ impl ProjectSettingsWindow {
         use ui_shell::PulsarWindowExt;
         <Self as PulsarWindowExt>::register(cx);
         EditorSettingsWindow::init(cx);
+        cx.on_action(|action: &OpenProjectSettingsPage, cx| {
+            let project = engine_state::get_project_path().map(PathBuf::from);
+            Self::open_page(project, action.page.clone(), cx);
+        });
     }
 
     /// Open the window for `project_path` (focusing it when it is open).

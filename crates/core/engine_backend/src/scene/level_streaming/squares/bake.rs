@@ -17,13 +17,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use engine_fs::virtual_fs;
 use glam::DMat4;
 use pulsar_class::ClassRegistry;
-use pulsar_content::pak::content_hash;
 use pulsar_scene::format::SceneFile;
 use pulsar_scene_model::ComponentInstance;
 use pulsar_scenedb::stream::{ChunkId, FrameKey};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use twox_hash::XxHash3_128;
 
 use super::super::plan::{StreamedCells, StreamingSettings};
 use super::objects::{frames_of, shown_objects, Looks, Shown};
@@ -669,7 +669,7 @@ impl Hashes {
         let known = known.and_then(|(_, _, hash)| u128::from_str_radix(hash, 16).ok());
         let hash = known.or_else(|| {
             let bytes = virtual_fs::read_file(&file).ok()?;
-            Some(content_hash(&bytes))
+            Some(XxHash3_128::oneshot(&bytes))
         });
         if let (Some((size, time)), Some(hash)) = (stamp, hash) {
             self.known
