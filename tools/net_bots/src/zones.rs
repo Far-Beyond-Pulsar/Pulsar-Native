@@ -41,7 +41,7 @@ pub enum Command {
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Said {
     Ready,
-    Measured(Measured),
+    Measured(Box<Measured>),
     Settled { objects: Vec<(String, [f64; 3])> },
 }
 
@@ -102,7 +102,7 @@ impl World {
 
     pub fn measured(&mut self) -> Result<Vec<Measured>> {
         let hear = |zone: &mut Child| match zone.hear()? {
-            Said::Measured(measured) => Ok(measured),
+            Said::Measured(measured) => Ok(*measured),
             _ => Err("a zone sent no measurements".into()),
         };
         self.zones.iter_mut().map(hear).collect()
@@ -251,11 +251,11 @@ pub fn run(scenario: &str, folder: &Path, number: usize) -> Result<()> {
             if current.started.elapsed().as_secs_f64() < seconds {
                 measuring = Some(current);
             } else {
-                say(&Said::Measured(Measured {
+                say(&Said::Measured(Box::new(Measured {
                     served: current.finish(stats(&land.game), 0, memory_empty),
                     objects: land.things.objects.len(),
                     came: land.things.came,
-                }))?;
+                })))?;
             }
         }
         if !settled && settling.is_some_and(|since| since.elapsed() >= SETTLE) {
@@ -323,6 +323,7 @@ pub fn run_gateway(scenario: &str, folder: &Path, number: u8) -> Result<()> {
         sends = now.sends;
         if let Some(mut current) = measuring.take() {
             current.add(Duration::ZERO, now.times.capture, now);
+            current.add_loads(&gateway.player_loads());
             if current.started.elapsed().as_secs_f64() < scenario.seconds {
                 measuring = Some(current);
             } else {

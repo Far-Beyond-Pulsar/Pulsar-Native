@@ -17,6 +17,7 @@ not covered.
 | `plugins/vendor/meshes/examples/assets/vg_stress/kit/` | Geometry authored for the demo | `vg_stress/CREDITS.md` |
 | `plugins/vendor/sky/feature/assets/` moon texture | Solar System Scope, CC BY 4.0: **credit is required** | `MOON_TEXTURE_ATTRIBUTION.txt` there |
 | `assets/fonts/JetBrainsMono-Regular.ttf` | The JetBrains Mono Project Authors, SIL Open Font License 1.1 | The font file's own name table |
+| `assets/examples/coin_run/audio/coin.wav` | Computed for the sample (two short tones), under the repository's licence | `README.md` of the sample |
 
 ## Downloaded on demand, not stored here
 

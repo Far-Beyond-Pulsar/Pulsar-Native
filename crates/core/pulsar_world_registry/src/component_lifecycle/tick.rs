@@ -109,6 +109,7 @@ pub fn tick_live_components(
     process_component_removals_mut(world, events, state);
 
     let registrations = lifecycles();
+    end_withdrawn(world, events, &registrations, state);
     for lifecycle in registrations.iter() {
         let component_type = lifecycle.key().component_type;
         state
@@ -129,6 +130,39 @@ pub fn tick_live_components(
             crate::systems::Step::System(registration) => {
                 run(registration, world, events, delta_seconds, state);
             }
+        }
+    }
+}
+
+/// End what is live of a class that is no longer among `registrations`: its
+/// plugin was turned off mid-session. Without this its instances would never
+/// get `end_play` and would keep their event subscriptions until the session
+/// ends.
+fn end_withdrawn(
+    world: &mut World,
+    events: &EventHub,
+    registrations: &[Lifecycle],
+    state: &mut ComponentRuntimeState,
+) {
+    let registered = |key: &RegistrationKey| registrations.iter().any(|l| l.key() == *key);
+    if state.active.keys().all(registered) {
+        return;
+    }
+    for &actor in crate::runtime::all_actors() {
+        let lifecycle = Lifecycle(actor);
+        let key = lifecycle.key();
+        if registered(&key) {
+            continue;
+        }
+        let Some(live) = state.active.remove(&key) else {
+            continue;
+        };
+        for (instance, owner) in live.iter() {
+            lifecycle.end_play(Some(&mut *world), instance, owner, events, &mut state.scope);
+            state.unsubscribe_instance(ComponentInstanceKey {
+                component_type: key.component_type,
+                entity: instance,
+            });
         }
     }
 }
@@ -457,6 +491,7 @@ pub fn end_session(world: &mut World, events: &EventHub, state: &mut ComponentRu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// With the registered classes and systems unchanged, a frame reuses the
     /// order computed before instead of sorting them again.
@@ -478,5 +513,45 @@ mod tests {
         // Another key stands for classes that changed.
         state.order = Some(((key.0, key.1 + 1), Vec::new()));
         assert_eq!(steps(&mut state).len(), first.len());
+    }
+
+    struct Withdrawn;
+
+    static ENDED: AtomicUsize = AtomicUsize::new(0);
+
+    impl pulsar_component_lifecycle::Actor for Withdrawn {
+        fn end_play(_: &mut ActorCx<'_>) {
+            ENDED.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn a_class_that_is_withdrawn_is_ended_once() {
+        crate::runtime::register_actor_for_test(Box::leak(Box::new(ActorRegistration {
+            origin: "test",
+            class_name: "Withdrawn",
+            table: pulsar_component_lifecycle::ActorTable::of::<Withdrawn>(),
+        })));
+        let mut world = World::new();
+        world.attach_change_tracker(pulsar_scenedb::SharedChangeTracker::new());
+        let events = EventHub::new();
+        let mut state = ComponentRuntimeState::default();
+        let owner = world.spawn();
+        let instance = world.spawn();
+        world.insert(instance, Withdrawn);
+        world.insert(
+            instance,
+            pulsar_scene_model::ComponentOwner::new(owner, true),
+        );
+        tick_live_components(&mut world, &events, 0.0, 1, &mut state);
+
+        // Still registered: nothing ends.
+        end_withdrawn(&mut world, &events, &lifecycles(), &mut state);
+        assert_eq!(ENDED.load(Ordering::SeqCst), 0);
+        // Its plugin turned off: no registration is handed out for it.
+        end_withdrawn(&mut world, &events, &[], &mut state);
+        assert_eq!(ENDED.load(Ordering::SeqCst), 1);
+        end_withdrawn(&mut world, &events, &[], &mut state);
+        assert_eq!(ENDED.load(Ordering::SeqCst), 1);
     }
 }

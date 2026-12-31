@@ -21,6 +21,7 @@ use super::world_commands::discard_commands;
 use super::ScriptDriver;
 use crate::save::capture::{Capture, Referred, ReferredPart, Savable};
 use crate::save::format::{RulesState, SaveData, TransformState};
+use crate::save::report::note;
 use crate::save::restore::Restore;
 use crate::scripting::commands::{queue, CommandScope, WorldCommand};
 use crate::scripting::driver::match_state::MatchClock;
@@ -225,6 +226,7 @@ impl ScriptDriver {
         let part_for = |object: Entity, class: &str, slot: Option<&str>, nth: usize| -> Entity {
             find_part(world, object, class, slot, nth).unwrap_or(Entity::DANGLING)
         };
+        let mut problems = Vec::new();
         for (id, state) in &save.scripts {
             if self.runtime.class_of(id).is_none() {
                 continue;
@@ -241,9 +243,19 @@ impl ScriptDriver {
                 Ok(report) => {
                     for (variable, reason) in &report.unreadable {
                         tracing::warn!(script = %id, %variable, "Saved variable not restored: {reason}");
+                        problems.push(format!("script {id}, its variable {variable}: {reason}"));
                     }
                 }
-                Err(error) => tracing::warn!("Saved script variables not restored: {error}"),
+                Err(error) => {
+                    tracing::warn!("Saved script variables not restored: {error}");
+                    problems.push(format!("script {id}, its variables: {error}"));
+                }
+            }
+        }
+        // It is done before `begin_play` and after it.
+        for problem in problems {
+            if !self.not_restored.contains(&problem) {
+                note(&mut self.not_restored, problem);
             }
         }
     }
