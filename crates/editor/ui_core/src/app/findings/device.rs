@@ -4,6 +4,7 @@
 //! that changes the picture is ray tracing, which meshes need to block and
 //! bounce light.
 
+use engine_state::known_issues::Advice;
 use engine_state::settings::{BackendPreference, DevicePolicy};
 use pulsar_findings::{Action, Category, Finding, SettingsWindow, Severity};
 
@@ -13,12 +14,41 @@ pub(super) fn collect() -> Vec<Finding> {
     if engine_state::get_project_path().is_none() {
         return Vec::new();
     }
-    let missing = engine_state::EngineContext::global()
-        .and_then(|context| context.store.get::<engine_state::LaunchContext>())
-        .and_then(|launch| launch.get().missing_backend);
+    let launch = engine_state::EngineContext::global()
+        .and_then(|context| context.store.get::<engine_state::LaunchContext>());
+    let (missing, against_advice) = launch.map_or((None, None), |launch| {
+        let launch = launch.get();
+        (launch.missing_backend, launch.against_advice)
+    });
     let mut findings = findings(&DevicePolicy::editor(), &DevicePolicy::project());
     findings.extend(missing.map(missing_backend));
+    findings.extend(against_advice.map(dangerous_backend));
     findings
+}
+
+fn dangerous_backend(advice: Advice) -> Finding {
+    Finding::new(
+        "backend-dangerous",
+        Category::Project,
+        Severity::Error,
+        format!(
+            "The editor runs on {}: save your work and switch to {}",
+            advice.avoid.label(),
+            advice.instead.label()
+        ),
+    )
+    .detail(format!(
+        "{} Set Graphics Backend to Automatic and restart the editor.",
+        advice.issue.description
+    ))
+    .subject("Renderer device")
+    .action(
+        "Open Editor Settings",
+        Action::OpenSettings {
+            window: SettingsWindow::Editor,
+            page: None,
+        },
+    )
 }
 
 fn missing_backend(backend: BackendPreference) -> Finding {
@@ -95,6 +125,22 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn a_dangerous_backend_is_an_error_that_says_why_and_what_to_use() {
+        let issue = engine_state::known_issues::KnownIssue {
+            description: "Windows can crash.".into(),
+            ..Default::default()
+        };
+        let finding = dangerous_backend(Advice {
+            avoid: BackendPreference::Vulkan,
+            instead: BackendPreference::Dx12,
+            issue: Box::leak(Box::new(issue)),
+        });
+        assert_eq!(finding.severity, Severity::Error);
+        assert!(finding.title.contains("Vulkan") && finding.title.contains("Direct3D 12"));
+        assert!(finding.detail.contains("Windows can crash."));
     }
 
     #[test]
