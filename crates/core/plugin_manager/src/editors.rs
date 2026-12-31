@@ -276,14 +276,9 @@ impl PluginManager {
             FileStructure::Standalone => {
                 // Create a simple file with default content
                 let content =
-                    serde_json::to_string_pretty(&file_type.default_content).map_err(|e| {
-                        PluginManagerError::FileCreationError {
-                            path: path.to_path_buf(),
-                            message: e.to_string(),
-                        }
-                    })?;
+                    plugin_editor_api::file_types::new_file_content(&file_type.default_content);
 
-                engine_fs::virtual_fs::save_file(path, content.as_bytes()).map_err(|e| {
+                engine_fs::virtual_fs::save_file(path, &content).map_err(|e| {
                     PluginManagerError::FileCreationError {
                         path: path.to_path_buf(),
                         message: e.to_string(),
@@ -306,19 +301,14 @@ impl PluginManager {
                 // Create the marker file with default content
                 let marker_path = path.join(marker_file);
                 let content =
-                    serde_json::to_string_pretty(&file_type.default_content).map_err(|e| {
-                        PluginManagerError::FileCreationError {
-                            path: marker_path.clone(),
-                            message: e.to_string(),
-                        }
-                    })?;
+                    plugin_editor_api::file_types::new_file_content(&file_type.default_content);
 
-                engine_fs::virtual_fs::save_file(&marker_path, content.as_bytes()).map_err(
-                    |e| PluginManagerError::FileCreationError {
+                engine_fs::virtual_fs::save_file(&marker_path, &content).map_err(|e| {
+                    PluginManagerError::FileCreationError {
                         path: marker_path,
                         message: e.to_string(),
-                    },
-                )?;
+                    }
+                })?;
 
                 // Create template structure
                 for template in template_structure {

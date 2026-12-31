@@ -38,6 +38,16 @@ use pulsar_world_registry::pulsar_scene_model::{attachments, camera_cuts};
 
 use crate::view_target::{ViewBlend, ViewTargets, LOCAL_PLAYER};
 
+// What the file manager writes into a new `.rs` file of a project's `src/`,
+// beside the API it shows; `tests/starter_class.rs` compiles and runs it.
+pulsar_plugins::inventory::submit! {
+    pulsar_language::StarterSource {
+        origin: pulsar_plugins::engine_origin!(),
+        extension: "rs",
+        text: include_str!("templates/starter_class.rs"),
+    }
+}
+
 pub use pulsar_class::code::{check, classes, export, CodeClass};
 pub use pulsar_macros::class;
 pub use pulsar_scenedb::component_methods as methods;
