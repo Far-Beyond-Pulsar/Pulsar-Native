@@ -8,6 +8,7 @@
 mod camera;
 pub(crate) use camera::editor_camera;
 mod handlers;
+mod shortcuts;
 // The undo and redo every part of the editor shares.
 pub(crate) use handlers::step_history;
 mod autosave;
@@ -17,6 +18,7 @@ pub(crate) mod pie;
 mod playback_host;
 pub(crate) mod split_viewports;
 mod startup_level;
+pub(crate) mod window_game;
 mod workspace_sync;
 
 use gpui::*;
@@ -55,6 +57,10 @@ use engine_backend::subsystems::render::{EditorCameraState, HelioEditorMailbox};
 /// `frame_pump`'s doc for why polling beats cross-panel notify cascades here.
 pub struct LevelEditorPanel {
     focus_handle: FocusHandle,
+    /// The key press being dispatched, if a key press is what runs an action
+    /// ([`Self::shortcut_taken`]). None for a menu or button.
+    pressed_key: Option<gpui::KeyDownEvent>,
+    _key_watch: gpui::Subscription,
     /// Asks before another scene replaces unsaved changes.
     confirm: ConfirmHost,
 
@@ -283,10 +289,11 @@ impl Render for LevelEditorPanel {
         }
 
         // Why a command did nothing (Delete with sub-objects selected).
-        let notice = self
-            .shared_state
-            .try_write()
-            .and_then(|mut state| state.scene.pending_notice.take());
+        let notice = self.shared_state.try_write().and_then(|mut state| {
+            let scene = &mut state.scene;
+            let notice = scene.pending_notice.take();
+            notice.or_else(|| scene.write_failure.lock().take())
+        });
         if let Some(notice) = notice {
             window.push_notification(Notification::warning(notice), cx);
         }
@@ -366,6 +373,15 @@ impl Render for LevelEditorPanel {
             .on_action(cx.listener(Self::on_move_tool))
             .on_action(cx.listener(Self::on_rotate_tool))
             .on_action(cx.listener(Self::on_scale_tool))
+            .on_action(cx.listener(Self::on_cycle_tool))
+            .on_action(cx.listener(Self::on_toggle_gizmo_space))
+            .on_action(cx.listener(Self::on_deselect))
+            .on_action(cx.listener(Self::on_select_all))
+            .on_action(cx.listener(Self::on_select_similar))
+            .on_action(cx.listener(Self::on_move_object_up))
+            .on_action(cx.listener(Self::on_move_object_down))
+            .on_action(cx.listener(Self::on_drop_to_floor))
+            .on_action(cx.listener(Self::on_toggle_surface_snap))
             // Toolbar actions
             .on_action(cx.listener(Self::on_set_tool_mode))
             .on_action(cx.listener(Self::on_run_tool_menu_item))
@@ -409,16 +425,8 @@ impl Render for LevelEditorPanel {
             .on_action(cx.listener(Self::on_toggle_viewport_options))
             .on_action(cx.listener(Self::on_open_environment_config))
             .on_action(cx.listener(Self::on_open_high_res_screenshot))
-            .on_action(cx.listener(Self::on_toggle_fps_graph_type))
-            // Performance metrics toggles
-            .on_action(cx.listener(Self::on_toggle_fps_graph))
-            .on_action(cx.listener(Self::on_toggle_tps_graph))
-            .on_action(cx.listener(Self::on_toggle_frame_time_graph))
-            .on_action(cx.listener(Self::on_toggle_memory_graph))
-            .on_action(cx.listener(Self::on_toggle_draw_calls_graph))
-            .on_action(cx.listener(Self::on_toggle_vertices_graph))
-            .on_action(cx.listener(Self::on_toggle_input_latency_graph))
-            .on_action(cx.listener(Self::on_toggle_ui_consistency_graph))
+            .on_action(cx.listener(Self::on_toggle_realtime))
+            .on_action(cx.listener(Self::on_toggle_bloom))
             // Play/Edit mode
             .on_action(cx.listener(Self::on_play_scene))
             .on_action(cx.listener(Self::on_stop_scene))
@@ -435,6 +443,11 @@ impl Render for LevelEditorPanel {
                     return;
                 }
                 let key = &event.keystroke;
+                // Held: a move snaps corner to corner. A tool mode's own V
+                // still reaches it.
+                if key.key == "v" && !key.modifiers.modified() {
+                    engine_backend::subsystems::render::helio_renderer::set_vertex_snap(true);
+                }
                 let consumed = if key.key == "escape" && !key.modifiers.modified() {
                     this.mode_takes_command(crate::tool_modes::EditorCommand::Cancel, cx)
                 } else {
@@ -445,144 +458,11 @@ impl Render for LevelEditorPanel {
                 }
             }))
             .on_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, window, cx| {
+                if event.keystroke.key == "v" {
+                    engine_backend::subsystems::render::helio_renderer::set_vertex_snap(false);
+                }
                 if this.has_editor_keys(window, cx) {
                     this.mode_key_released(&event.keystroke, cx);
-                }
-            }))
-            // Conventional tool shortcuts; camera navigation owns keys during capture.
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                // Ignore repeats so releasing RMB while a movement key is still
-                // held cannot unexpectedly switch tools.
-                if !this.has_editor_keys(window, cx)
-                    || event.is_held
-                    || window.pressed_mouse_button().is_some()
-                    || event.keystroke.modifiers.control
-                    || event.keystroke.modifiers.alt
-                    || event.keystroke.modifiers.shift
-                    || event.keystroke.modifiers.platform
-                    || event.keystroke.modifiers.function
-                {
-                    return;
-                }
-
-                match event.keystroke.key.as_ref() {
-                    "escape" => {
-                        // Update UI state unconditionally — always clear GPUI selection.
-                        this.shared_state.write().scene.select_object(None);
-                        // Mailbox, not `gpu_engine.lock()` -- `queue_deselect`
-                        // was already just an atomic-flag write internally;
-                        // the lock here was pure incidental overhead from the
-                        // wrapper shape, not a real dependency.
-                        if let Some(mailbox) = &this.helio_mailbox {
-                            mailbox.queue_deselect();
-                        }
-                        cx.notify();
-                    }
-                    // Tool selection — call handlers directly to avoid action-dispatch drift.
-                    "q" => this.on_select_tool(&SelectTool, window, cx),
-                    "w" => this.on_move_tool(&MoveTool, window, cx),
-                    "e" => this.on_rotate_tool(&RotateTool, window, cx),
-                    "r" => this.on_scale_tool(&ScaleTool, window, cx),
-                    "space" => {
-                        let current_tool = this.shared_state.read().editor.current_tool;
-                        match current_tool {
-                            TransformTool::Select | TransformTool::Scale => {
-                                this.on_move_tool(&MoveTool, window, cx)
-                            }
-                            TransformTool::Move => this.on_rotate_tool(&RotateTool, window, cx),
-                            TransformTool::Rotate => this.on_scale_tool(&ScaleTool, window, cx),
-                        }
-                    }
-                    "f" => this.on_focus_selected(&FocusSelected, window, cx),
-                    "x" => {
-                        {
-                            let mut state = this.shared_state.write();
-                            let world = !state.editor.world_gizmo;
-                            state.editor.set_world_gizmo(world);
-                        }
-                        this.notify_tool_views(cx);
-                    }
-                    _ => {}
-                }
-            }))
-            // Ctrl/Cmd+A selects everything in the scene; with Shift, every
-            // object with the same settings as the selection, wherever it is
-            // (the handler above ignores modified keys).
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                let modifiers = &event.keystroke.modifiers;
-                if !event.keystroke.key.eq_ignore_ascii_case("a")
-                    || !(modifiers.control || modifiers.platform)
-                    || modifiers.alt
-                    || event.is_held
-                    || !this.focus_handle.contains_focused(window, cx)
-                {
-                    return;
-                }
-                if modifiers.shift {
-                    crate::ui::selection::select(
-                        &mut this.shared_state.write(),
-                        crate::ui::selection::SelectOp::Similar(
-                            crate::ui::selection::Similarity::Settings,
-                        ),
-                    );
-                } else {
-                    crate::ui::selection::select(
-                        &mut this.shared_state.write(),
-                        crate::ui::selection::SelectOp::All,
-                    );
-                }
-                this.sync_gizmo_to_helio();
-                cx.stop_propagation();
-                cx.notify();
-            }))
-            // Additional keyboard shortcuts for Alt+Up/Down (object reordering)
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                // Only respond if Alt key is pressed and this panel or any child has focus
-                if !this.focus_handle.contains_focused(window, cx) || !event.keystroke.modifiers.alt
-                {
-                    return;
-                }
-
-                match event.keystroke.key.as_ref() {
-                    "up" => {
-                        // Move selected object up in hierarchy
-                        let selected = this.shared_state.read().scene.selected_object();
-                        if let Some(id) = selected {
-                            let mut state = this.shared_state.write();
-                            let neighbor = crate::core::commands::object::sibling_neighbor(
-                                &state.scene.world(),
-                                &id,
-                                true,
-                            );
-                            if let Some(other) = neighbor {
-                                crate::core::commands::execute_command(
-                                    &mut state,
-                                    crate::core::commands::SceneCommand::SwapSiblings { id, other },
-                                );
-                            }
-                            cx.notify();
-                        }
-                    }
-                    "down" => {
-                        // Move selected object down in hierarchy
-                        let selected = this.shared_state.read().scene.selected_object();
-                        if let Some(id) = selected {
-                            let mut state = this.shared_state.write();
-                            let neighbor = crate::core::commands::object::sibling_neighbor(
-                                &state.scene.world(),
-                                &id,
-                                false,
-                            );
-                            if let Some(other) = neighbor {
-                                crate::core::commands::execute_command(
-                                    &mut state,
-                                    crate::core::commands::SceneCommand::SwapSiblings { id, other },
-                                );
-                            }
-                            cx.notify();
-                        }
-                    }
-                    _ => {}
                 }
             }))
             .child(
@@ -599,6 +479,7 @@ impl Render for LevelEditorPanel {
                     div().child("Loading workspace...").into_any_element()
                 },
             );
+        content = Self::on_camera_bookmarks(content, cx);
         for shortcut in crate::extend::mode_shortcuts(mode.0) {
             let panel = cx.entity();
             content = content.on_boxed_action(&*(shortcut.action)(), move |_, window, cx| {
