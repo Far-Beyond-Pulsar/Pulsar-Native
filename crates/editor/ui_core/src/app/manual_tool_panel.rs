@@ -219,7 +219,7 @@ impl ManualToolPanel {
 
         // ── Core tools from ToolRegistry ──────────────────────────────────
         // Exclude meta-tools that are only meaningful for agent-to-agent calls
-        const HIDDEN_CORE: &[&str] = &["execute_plugin_tool", "query_plugin_tools"];
+        const HIDDEN_CORE: &[&str] = &["query_plugin_tools"];
 
         for definition in tool_registry.definitions() {
             let name = definition.name;

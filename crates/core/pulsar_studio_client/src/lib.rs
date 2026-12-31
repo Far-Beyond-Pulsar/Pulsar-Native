@@ -231,7 +231,7 @@ pub enum ClientMessage {
         /// The frame's bytes, base64.
         data: String,
     },
-    // Legacy file-based messages (kept for backwards compatibility)
+    // Single-file transfer: ask the host for one file, send it in chunks
     RequestFile {
         session_id: String,
         peer_id: String,
@@ -357,7 +357,7 @@ pub enum ServerMessage {
         lane: u8,
         data: String,
     },
-    // Legacy file messages
+    // Single-file transfer
     RequestFile {
         session_id: String,
         from_peer_id: String,
