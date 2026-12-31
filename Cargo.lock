@@ -4085,6 +4085,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "base64 0.23.1",
+ "directories",
  "editor_task_queue",
  "futures",
  "ignore",
@@ -5862,7 +5863,7 @@ dependencies = [
  "rand 0.10.5",
  "raw-window-handle",
  "resvg",
- "rfd",
+ "rfd 0.17.2",
  "schemars",
  "seahash",
  "serde",
@@ -6515,6 +6516,7 @@ dependencies = [
  "helio-components",
  "helio-core",
  "helio-mesh-api",
+ "naga",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -6663,7 +6665,7 @@ dependencies = [
  "image",
  "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "pulsar_settings",
@@ -7166,6 +7168,7 @@ dependencies = [
  "helio-pass-gbuffer",
  "helio-pass-vg-cull",
  "helio-pass-vg-shade",
+ "helio-scene-join",
  "log",
  "naga",
  "pollster 0.4.0",
@@ -7274,8 +7277,7 @@ dependencies = [
  "helio-frame-api",
  "helio-loose-ground-api",
  "naga",
- "pollster 0.4.0",
- "profiling_api",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7291,7 +7293,7 @@ dependencies = [
  "helio-settings",
  "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "wgpu",
 ]
@@ -10526,7 +10528,7 @@ dependencies = [
  "image",
  "linkme",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "profiling_api",
  "psgc",
  "pulsar_reflection",
@@ -10561,7 +10563,6 @@ dependencies = [
  "editor_task_queue",
  "engine_fs",
  "engine_state",
- "futures",
  "gpui-ce",
  "graphy",
  "graphy-blueprint",
@@ -10570,10 +10571,8 @@ dependencies = [
  "helio-mats",
  "helio_component",
  "image",
- "log",
  "materials_component",
  "naga",
- "parking_lot",
  "plugin_editor_api",
  "profiling_api",
  "psgc",
@@ -10591,7 +10590,6 @@ dependencies = [
  "ui_common",
  "uuid",
  "wgpu",
- "wgsl_std",
 ]
 
 [[package]]
@@ -10606,7 +10604,6 @@ dependencies = [
  "engine_state",
  "helio",
  "helio-core",
- "helio-feature-api",
  "helio-graph-asset",
  "helio-mats",
  "helio-presets",
@@ -10618,7 +10615,7 @@ dependencies = [
  "meshes_plugin",
  "plugin_editor_api",
  "plugin_manager",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "psgc",
  "pulsar_plugins",
  "pulsar_settings",
@@ -12167,6 +12164,7 @@ dependencies = [
  "objc2-core-video",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
+ "objc2-uniform-type-identifiers 0.3.2",
 ]
 
 [[package]]
@@ -12545,7 +12543,7 @@ dependencies = [
  "objc2-link-presentation",
  "objc2-quartz-core 0.2.2",
  "objc2-symbols",
- "objc2-uniform-type-identifiers",
+ "objc2-uniform-type-identifiers 0.2.2",
  "objc2-user-notifications 0.2.2",
 ]
 
@@ -12579,6 +12577,16 @@ dependencies = [
  "block2 0.5.1",
  "objc2 0.5.2",
  "objc2-foundation 0.2.2",
+]
+
+[[package]]
+name = "objc2-uniform-type-identifiers"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7902ac02859fc1f7045f8b598c63f1ae0cc7efeaa06a9bc9f3d9a3c955974fa4"
+dependencies = [
+ "objc2 0.6.4",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]
@@ -14916,7 +14924,7 @@ name = "pulsar_dialog_protocol"
 version = "0.1.0"
 source = "git+https://github.com/Far-Beyond-Pulsar/Pulsar-Dialog?rev=d917d6840a809f2ce9179d9ab28fd81549f17073#d917d6840a809f2ce9179d9ab28fd81549f17073"
 dependencies = [
- "rfd",
+ "rfd 0.17.2",
  "serde",
  "serde_json",
 ]
@@ -14982,7 +14990,7 @@ dependencies = [
  "pulsar_workspace_hack",
  "reflection_dylib",
  "reqwest",
- "rfd",
+ "rfd 0.17.2",
  "rust-embed",
  "rustls",
  "scenedb_api",
@@ -15692,7 +15700,9 @@ version = "0.1.0"
 name = "pulsar_std"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
+ "crc32fast",
  "engine_fs",
  "getrandom 0.4.4",
  "pulsar_macros",
@@ -15700,8 +15710,12 @@ dependencies = [
  "pulsar_script_vm",
  "rand 0.10.5",
  "scenedb_api",
+ "serde_json",
  "tracing",
  "tracing-appender",
+ "twox-hash",
+ "url",
+ "uuid",
 ]
 
 [[package]]
@@ -16213,6 +16227,7 @@ dependencies = [
  "objc2-io-surface",
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
+ "objc2-uniform-type-identifiers 0.3.2",
  "object 0.37.3",
  "object 0.39.1",
  "once_cell",
@@ -16253,7 +16268,6 @@ dependencies = [
  "png",
  "polling",
  "pollster 0.2.5",
- "pollster 0.4.0",
  "pollster 1.0.3",
  "polycool",
  "portable-atomic",
@@ -16315,7 +16329,7 @@ dependencies = [
  "regex-syntax",
  "renderdoc-sys",
  "resvg",
- "rfd",
+ "rfd 0.18.0",
  "rgb",
  "ropey 2.0.0-beta.1",
  "roxmltree",
@@ -17425,6 +17439,34 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "percent-encoding",
  "pollster 0.4.0",
+ "raw-window-handle",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "web-sys",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rfd"
+version = "0.18.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c4b9d4857b10297ffb0f64cae711e983a7aeaee561848d56d429d3858bd8ed93"
+dependencies = [
+ "block2 0.6.2",
+ "dispatch2",
+ "js-sys",
+ "libc",
+ "log",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "objc2-uniform-type-identifiers 0.3.2",
+ "percent-encoding",
+ "pollster 1.0.3",
  "raw-window-handle",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -21727,7 +21769,7 @@ dependencies = [
  "pulsar_secrets",
  "pulsar_settings",
  "pulsar_world_registry",
- "rfd",
+ "rfd 0.17.2",
  "rust-i18n",
  "rustls",
  "scenedb_api",
@@ -21904,7 +21946,7 @@ dependencies = [
  "profiling_store",
  "pulsar_mcp",
  "pulsar_plugins",
- "rfd",
+ "rfd 0.17.2",
  "rusqlite",
  "rust-i18n",
  "serde",
@@ -22090,7 +22132,7 @@ dependencies = [
  "pulsar_traits",
  "pulsar_world_registry",
  "raw-window-handle",
- "rfd",
+ "rfd 0.17.2",
  "rust-i18n",
  "rustls",
  "scenedb_api",

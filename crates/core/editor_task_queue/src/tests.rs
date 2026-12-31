@@ -124,6 +124,29 @@ fn cancelling_queued_task_prevents_it_from_running() {
 }
 
 #[test]
+fn a_series_runs_one_task_at_a_time_and_holds_one_worker() {
+    let queue = TaskQueue::new();
+    queue.set_worker_counts(2, 2);
+    let (release, held) = mpsc::channel::<()>();
+    let first = queue.submit_in_series("batch", desc(TaskDuration::Long), move |_| {
+        let _ = held.recv_timeout(TIMEOUT);
+        Ok(())
+    });
+    wait_for(&queue, first, TaskStatus::Running);
+    let second = queue.submit_in_series("batch", desc(TaskDuration::Long), |_| Ok(()));
+    let third = queue.submit_in_series("batch", desc(TaskDuration::Long), |_| Ok(()));
+    // The other worker is free for work outside the series.
+    let other = queue.submit(desc(TaskDuration::Long), |_| Ok(()));
+    wait_for(&queue, other, TaskStatus::Succeeded);
+    assert_eq!(status(&queue, second), TaskStatus::Queued);
+    assert!(queue.cancel(second));
+    assert_eq!(status(&queue, second), TaskStatus::Cancelled);
+    assert_eq!(status(&queue, third), TaskStatus::Queued);
+    release.send(()).unwrap();
+    wait_for(&queue, third, TaskStatus::Succeeded);
+}
+
+#[test]
 fn cancel_of_unknown_or_finished_task_returns_false() {
     let queue = TaskQueue::new();
     assert!(!queue.cancel(TaskId(9_999_999)));

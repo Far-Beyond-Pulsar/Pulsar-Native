@@ -226,6 +226,35 @@ mod tests {
         assert!(!names.is_empty(), "no themes are bundled");
     }
 
+    /// A name that no code reads is skipped, and the editor then shows its own
+    /// colour instead of the one in the file.
+    #[test]
+    fn every_name_in_a_bundled_theme_is_read() {
+        let mut unknown = Vec::new();
+        for file in BundledThemes::iter() {
+            let data = BundledThemes::get(&file).expect("bundled theme exists");
+            let theme = serde_json::from_slice(&data.data).unwrap();
+            let names = ui::ThemeSet::unknown_names(&theme);
+            unknown.extend(names.iter().map(|name| format!("{file}: {name}")));
+        }
+        assert!(unknown.is_empty(), "{unknown:#?}");
+    }
+
+    /// The themes name this file as their schema, so that a text editor shows a
+    /// wrong name while it is typed. Run with `UPDATE_THEME_SCHEMA=1` to write
+    /// it again after a change to the theme types.
+    #[test]
+    fn the_schema_file_describes_the_theme_types() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../.theme-schema.json");
+        let mut schema = serde_json::to_string_pretty(ui::ThemeSet::json_schema()).unwrap();
+        schema.push('\n');
+        if std::env::var_os("UPDATE_THEME_SCHEMA").is_some() {
+            engine_fs::virtual_fs::save_file(path.as_ref(), schema.as_bytes()).unwrap();
+        }
+        let file = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+        assert!(file == schema, "run this test with UPDATE_THEME_SCHEMA=1");
+    }
+
     #[test]
     fn the_night_owl_family_is_bundled_with_syntax_colors() {
         let set = parse("night-owl.json");

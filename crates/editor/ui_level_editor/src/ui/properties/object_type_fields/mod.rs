@@ -187,6 +187,8 @@ pub struct ObjectTypeFieldsSection {
     pub(super) changed_values: HashMap<(String, usize), Vec<Option<bool>>>,
     /// Which rows differ across a selection edited as one.
     pub(super) mixed: mixed::MixedValues,
+    /// The fields that last drew a held value: `((class, card), property)`.
+    pub(super) showing_held: std::collections::HashSet<((String, usize), usize)>,
     /// The class variables card data, when this object is a class root.
     pub(crate) class_view: Option<crate::scene_edit::classes::ClassInstanceView>,
     /// Re-read `slot_defaults` / `class_view` on the next render.
@@ -300,11 +302,18 @@ impl ObjectTypeFieldsSection {
             card_defaults: HashMap::new(),
             changed_values: HashMap::new(),
             mixed: Default::default(),
+            showing_held: Default::default(),
             class_view: None,
             class_cache_dirty: true,
             class_defs_generation: 0,
             class_view_revision: 0,
         }
+    }
+
+    /// How many fields drew a held value in place of the object's.
+    #[cfg(test)]
+    pub(crate) fn held_fields(&self) -> usize {
+        self.showing_held.len()
     }
 
     /// The text the card of `class_name` shows for its string property `name`.

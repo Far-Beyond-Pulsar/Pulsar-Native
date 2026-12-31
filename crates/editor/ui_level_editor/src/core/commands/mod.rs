@@ -19,7 +19,7 @@ mod types;
 mod tests;
 
 pub use executor::execute_command;
-pub use types::{CommandResult, ComponentData, SceneCommand, TypedComponent};
+pub use types::{CommandResult, ComponentData, PropertyOnMany, SceneCommand, TypedComponent};
 
 /// The editor's Duplicate: one copy of `source_id`, where the source is,
 /// selected. The copy starts on its source; leaving the source selected made

@@ -224,7 +224,9 @@ fn a_flood_reaches_the_game_only_as_fast_as_a_player_may_ask() {
     let (mut calls, mut asks, mut steers) = (0, 0, 0);
     let mut number = 0;
     server.until(10, "two seconds of it", |now| {
-        for _ in 0..4 {
+        // By the clock: between two looks a PC may sleep 3 ms or 16.
+        let due = began.elapsed().as_millis() as u32;
+        while number < due {
             number += 1;
             client.send(Channel::Main, &encode(&call(0)));
             let some = Loose::Asks {

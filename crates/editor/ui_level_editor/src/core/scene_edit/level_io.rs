@@ -1312,10 +1312,11 @@ mod voxel_example_tests {
         >(&world)
         .map(|(_, _, c)| c.stack.clone())
         .collect();
-        assert_eq!(
-            stacks,
-            [installed_plugins::voxel_plugin::voxel_component::VoxelTerrainStack::earth()]
-        );
+        // It was saved before caves were laid out in metres, and keeps the ones it had.
+        let mut earth =
+            installed_plugins::voxel_plugin::voxel_component::VoxelTerrainStack::earth();
+        earth.volumes.caves.regions_in_metres = false;
+        assert_eq!(stacks, [earth]);
         // Graded like an outdoor scene: one unbound volume tone maps it.
         let volumes: Vec<_> = engine_backend::scene::attachments::enabled_components::<
             installed_plugins::post_plugin::post_component::PostProcessVolumeComponent,

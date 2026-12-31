@@ -59,9 +59,10 @@ async fn main() -> Result<()> {
     // 7. Initialize persistence (DB + local storage)
     if config.database_url.is_some() || config.storage_dir.is_some() {
         info!("💾 Initializing persistence layer...");
-        let _persistence = PersistenceLayer::new((*config).clone())
+        let persistence = PersistenceLayer::new((*config).clone())
             .await
             .context("Failed to initialize persistence layer")?;
+        tokio::spawn(persistence.watch_database());
         logging::log_status("💾", "Persistence", "READY", true);
     }
 

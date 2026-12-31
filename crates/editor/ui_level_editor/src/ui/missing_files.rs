@@ -181,7 +181,8 @@ fn of_file(
     asset: &FailedAsset,
     objects: &BTreeMap<String, String>,
 ) -> Finding {
-    let file = Path::new(&*asset.source);
+    let source = plain(&asset.source);
+    let file = Path::new(&source);
     let name = file.file_name().unwrap_or(file.as_os_str());
     let name = name.to_string_lossy().into_owned();
     let used = match objects.len() {
@@ -204,8 +205,8 @@ fn of_file(
     .detail(format!(
         "Used by {}{rest}. Put the file back at {}, or choose another one for these objects. {}.",
         names.join(", "),
-        asset.source,
-        asset.reason.trim_end_matches('.'),
+        source,
+        plain(asset.reason.trim_end_matches('.')),
     ))
     .subject(name)
     .location(Location::Asset(file.to_path_buf()));
@@ -213,6 +214,12 @@ fn of_file(
     let Some(level) = level else { return finding };
     let ids = objects.keys().cloned().collect();
     finding.action("Select these objects", select_objects(level, &key, ids))
+}
+
+/// `text` with the paths in it as people write them, without the `\\?\` that
+/// Windows puts before a full one.
+fn plain(text: &str) -> String {
+    text.replace(r"\\?\UNC\", r"\\").replace(r"\\?\", "")
 }
 
 #[cfg(test)]
@@ -314,6 +321,24 @@ mod tests {
         }
         settle(&state);
         look(0);
+    }
+
+    #[test]
+    fn a_full_path_of_windows_is_shown_as_people_write_it() {
+        let asset = FailedAsset {
+            id: AssetId::declare(KIND, "gone"),
+            kind: "mesh",
+            source: r"\\?\C:\game\meshes\gone.fbx".into(),
+            reason: r"could not load '\\?\C:\game\meshes\gone.fbx'".into(),
+        };
+        let objects = BTreeMap::from([("a".to_owned(), "Cliff".to_owned())]);
+        let detail = of_file(None, &asset, &objects).detail;
+        assert!(
+            detail.contains(r"back at C:\game\meshes\gone.fbx,"),
+            "{detail}"
+        );
+        assert!(detail.ends_with(r"'C:\game\meshes\gone.fbx'."), "{detail}");
+        assert_eq!(plain(r"\\?\UNC\nas\game\a.fbx"), r"\\nas\game\a.fbx");
     }
 
     #[test]
