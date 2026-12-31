@@ -75,7 +75,7 @@ fn a_generated_project_compiles_against_this_engine() {
     write(
         &project.join("scripts/gameplay/Cargo.toml"),
         "[package]\nname = \"gameplay\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
-         [dependencies]\npulsar_game = { workspace = true }\n",
+         [dependencies]\nengine_backend = { workspace = true }\npulsar_game = { workspace = true }\n",
     );
     write(
         &project.join("scripts/gameplay/src/lib.rs"),

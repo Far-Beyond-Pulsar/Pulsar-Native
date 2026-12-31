@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use pulsar_net::player::PlayerKey;
+use pulsar_scene_model::frames::LEVEL_FRAME;
 
 use super::protocol::ServerMessage;
 use super::remote::Remote;
@@ -18,8 +19,11 @@ pub struct Seen<'a> {
     pub id: &'a str,
     /// The server's send this state is from.
     pub tick: u32,
-    /// Where it was then.
+    /// Where it was then, from what it is on ([`Self::frame`]).
     pub position: [f64; 3],
+    /// What that is relative to, by the number the server gave it; 0 is the
+    /// level.
+    pub frame: u64,
     /// How many values it said of itself.
     pub values: usize,
 }
@@ -54,7 +58,7 @@ impl Bot {
 
     /// Look from here. The server hears of it several times a second.
     pub fn look_from(&mut self, position: [f64; 3]) {
-        self.remote.look_from(position);
+        self.remote.look_from(LEVEL_FRAME, position);
     }
 
     /// Where this player looks from.
@@ -65,11 +69,12 @@ impl Bot {
     /// The objects this player was told about, in no order.
     pub fn objects(&self) -> impl Iterator<Item = Seen<'_>> {
         self.objects.iter().filter_map(|(net, id)| {
-            let (tick, lanes) = self.remote.state(*net)?;
+            let (tick, frame, lanes) = self.remote.state(*net)?;
             Some(Seen {
                 id,
                 tick: *tick,
                 position: position(lanes),
+                frame: frame.0,
                 values: self.remote.values(*net).count(),
             })
         })
@@ -79,6 +84,7 @@ impl Bot {
     pub fn tick(&mut self, now_us: u64) {
         self.remote.receive(now_us);
         self.remote.take_fresh();
+        self.remote.take_news();
         while let Some(message) = self.remote.next_message() {
             self.apply(message);
         }
@@ -122,6 +128,7 @@ impl Bot {
             | ServerMessage::Call(_)
             | ServerMessage::Log { .. }
             | ServerMessage::State { .. }
+            | ServerMessage::RefusedForGood { .. }
             | ServerMessage::Bye => {}
         }
     }

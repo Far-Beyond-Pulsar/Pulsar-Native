@@ -107,7 +107,9 @@ pub fn handle_item_click(
 
 /// Select every item currently visible in the active folder (Ctrl/Cmd+A).
 pub fn handle_select_all(d: &mut FileManagerDrawer, cx: &mut Context<FileManagerDrawer>) {
-    let items = d.get_filtered_items();
+    let mut items = d.get_filtered_items();
+    // Where a picker is open, only what it may return.
+    items.retain(|item| d.picker_entry(item).is_none_or(|entry| entry.selectable));
     d.selection_anchor = items.first().map(|i| i.path.clone());
     d.selected_items = items.into_iter().map(|i| i.path).collect();
     cx.notify();

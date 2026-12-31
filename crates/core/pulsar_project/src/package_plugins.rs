@@ -67,6 +67,8 @@ const DEPENDENCY_TABLES: &[&str] = &[
 pub struct PackagePlugin {
     pub package: String,
     pub version: String,
+    /// Where its files are from.
+    pub origin: Origin,
     /// Of the package's files.
     pub sha256: String,
     /// The package's folder, project-relative.
@@ -116,12 +118,41 @@ pub(crate) fn other_engine(package: &str, declared: Option<&Version>) -> String 
     )
 }
 
+/// The commit a package's files are from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Origin {
+    /// `owner/repository` on GitHub.
+    pub github: String,
+    /// Its whole hash, so nobody can put other files behind it.
+    pub commit: String,
+}
+
+impl Origin {
+    /// The page on GitHub that shows the files.
+    pub fn page(&self) -> String {
+        format!("https://github.com/{}/tree/{}", self.github, self.commit)
+    }
+}
+
+/// What a person last allowed of a package, for its next review to say what
+/// is new since.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Before {
+    pub version: String,
+    pub origin: Origin,
+    /// As [`Review::all_crates`].
+    pub crates: BTreeSet<String>,
+}
+
 /// What allowing a package would allow.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Review {
     pub package: String,
     pub version: String,
+    pub origin: Origin,
     pub sha256: String,
+    /// What was allowed of it on this machine most recently, in any project.
+    pub before: Option<Before>,
     /// Id and name of each plugin.
     pub plugins: Vec<(String, String)>,
     /// The crates from outside the engine that building them compiles, as
@@ -144,6 +175,41 @@ impl Review {
     /// Every crate that allowing it allows.
     pub fn all_crates(&self) -> BTreeSet<String> {
         self.crates.union(&self.editor_crates).cloned().collect()
+    }
+
+    /// The crates that were not allowed before: another version, source or
+    /// checksum of one that was is new too. Empty when nothing was, since then
+    /// there is nothing to compare with.
+    pub fn new_crates(&self) -> BTreeSet<String> {
+        self.before
+            .as_ref()
+            .map(|before| {
+                self.all_crates()
+                    .difference(&before.crates)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The repository its files came from when it was last allowed, when that
+    /// is another one now: somebody else may have written these.
+    pub fn moved_from(&self) -> Option<&str> {
+        let before = &self.before.as_ref()?.origin.github;
+        // GitHub's names ignore case.
+        (!before.eq_ignore_ascii_case(&self.origin.github)).then_some(before.as_str())
+    }
+
+    /// The page on GitHub that compares the commit last allowed with this one,
+    /// when both are in one repository.
+    pub fn comparison(&self) -> Option<String> {
+        let before = &self.before.as_ref()?.origin;
+        (self.moved_from().is_none() && before.commit != self.origin.commit).then(|| {
+            format!(
+                "https://github.com/{}/compare/{}...{}",
+                self.origin.github, before.commit, self.origin.commit
+            )
+        })
     }
 
     /// The crates that come from neither GitHub nor crates.io, as `name
@@ -180,6 +246,19 @@ struct Permission {
     /// The engine minor versions the person allowed these files on.
     #[serde(default)]
     engines: BTreeSet<String>,
+    /// Whose files they are. A permission from before this was kept has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    of: Option<PermissionOf>,
+}
+
+/// The package a permission was given for. It allows nothing: only the files
+/// and crates of a [`Permission`] do.
+#[derive(Serialize, Deserialize)]
+struct PermissionOf {
+    package: String,
+    version: String,
+    #[serde(flatten)]
+    origin: Origin,
 }
 
 /// Package files allowed until this process ends, each with the crates it may
@@ -292,6 +371,18 @@ impl TrustStore {
             .map(|p| p.crates)
     }
 
+    /// What was allowed of package `id` most recently, in any project.
+    fn last_allowed(&self, id: &str) -> Option<Before> {
+        self.permissions().allowed.into_iter().rev().find_map(|p| {
+            let of = p.of.filter(|of| of.package == id)?;
+            Some(Before {
+                version: of.version,
+                origin: of.origin,
+                crates: p.crates,
+            })
+        })
+    }
+
     /// Whether this engine builds these files of a package that names
     /// `declared`: the same minor version, or one they were allowed on. A
     /// package that names none is held to the engines it was allowed on.
@@ -341,6 +432,11 @@ impl TrustStore {
             sha256: review.sha256.clone(),
             crates: review.all_crates(),
             engines,
+            of: Some(PermissionOf {
+                package: review.package.clone(),
+                version: review.version.clone(),
+                origin: review.origin.clone(),
+            }),
         });
         let excess = list.allowed.len().saturating_sub(PERMISSIONS_LIMIT);
         list.allowed.drain(..excess);
@@ -413,6 +509,10 @@ pub fn discover(
                 Ok(plugin) => found.push(PackagePlugin {
                     package: package.id.clone(),
                     version: package.version.clone(),
+                    origin: Origin {
+                        github: package.github.clone(),
+                        commit: package.commit.clone(),
+                    },
                     sha256: package.sha256.clone(),
                     folder: package.relative.clone(),
                     engine: package.engine.clone(),
@@ -429,8 +529,8 @@ pub fn discover(
 
 /// Whether the plugin is on in the project.
 pub(crate) fn is_on(listed: &ProjectPlugins, plugin: &LocalPlugin) -> bool {
-    let on = listed.listed.get(&plugin.descriptor.id);
-    on.copied().unwrap_or(plugin.descriptor.enabled_by_default)
+    let on = listed.says(&plugin.descriptor.id);
+    on.unwrap_or(plugin.descriptor.enabled_by_default)
 }
 
 /// The packages with a plugin that is on and that this machine has to allow
@@ -592,7 +692,9 @@ pub fn review(
     Ok(Review {
         package: id.to_owned(),
         version: first.version.clone(),
+        origin: first.origin.clone(),
         sha256,
+        before: trust.last_allowed(id),
         plugins: plugins
             .iter()
             .map(|p| {
@@ -1220,6 +1322,13 @@ mod tests {
         assert_eq!(plain_source("100%+a%2"), "100%+a%2");
     }
 
+    fn origin() -> Origin {
+        Origin {
+            github: "acme/talk".into(),
+            commit: "0".repeat(40),
+        }
+    }
+
     #[test]
     fn a_permission_is_for_the_files_and_no_more_crates() {
         let dir = tempfile::tempdir().unwrap();
@@ -1232,6 +1341,8 @@ mod tests {
             .remember(&Review {
                 package: "acme.talk".into(),
                 version: "1.0.0".into(),
+                origin: origin(),
+                before: None,
                 sha256: "files".into(),
                 plugins: Vec::new(),
                 crates: crates(&["a", "b"]),
@@ -1264,6 +1375,8 @@ mod tests {
             .remember(&Review {
                 package: "acme.talk".into(),
                 version: "1.0.0".into(),
+                origin: origin(),
+                before: None,
                 sha256: "files".into(),
                 plugins: Vec::new(),
                 crates: BTreeSet::new(),
@@ -1374,6 +1487,8 @@ mod tests {
         let review = Review {
             package: "acme.talk".into(),
             version: "1.0.0".into(),
+            origin: origin(),
+            before: None,
             sha256: String::new(),
             plugins: Vec::new(),
             crates: [

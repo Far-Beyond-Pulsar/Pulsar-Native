@@ -3,36 +3,39 @@
 //! handle, a level's audio sources play with it, one of them a sound graph, all
 //! out of the pak, and a paused game holds them. Music tells a Blueprint its
 //! bars, and a sound that the Blueprint plays waits for the beat. A wall of the level's colliders is heard, by what
-//! its physics material says it is made of, and a portal lets it through.
+//! its physics material says it is made of, and a portal lets it through. Ogg,
+//! MP3 and FLAC files are decoded out of a pak, and a tunnel that is dug in
+//! voxel ground is heard through.
 
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use installed_plugins as _;
+use installed_plugins::audio_plugin::audio_component::engine::{AudioEngine, Listening as Output};
 use installed_plugins::audio_plugin::audio_component::{live, system};
 use installed_plugins::npcs_plugin::npcs_component::senses::{self, Noise};
-use installed_plugins::physics_plugin::assets::material::{PhysicsMaterial, SurfaceType};
 use installed_plugins::physics_plugin::assets::Asset;
+use installed_plugins::physics_plugin::assets::material::{PhysicsMaterial, SurfaceType};
 use installed_plugins::voxel_plugin::voxel_component::data::{
     VoxelBrushEdit, VoxelBrushOp, VoxelBrushShape,
 };
 use installed_plugins::voxel_plugin::voxel_component::runtime::wait_for_voxel_worlds;
-use installed_plugins::voxel_plugin::voxel_component::world::material;
+use installed_plugins::voxel_plugin::voxel_component::world::{append_edits, material};
 use installed_plugins::voxel_plugin::voxel_component::{
     VoxelTerrainComponent, VoxelTerrainLayersComponent,
 };
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
-use pulsar_game::standalone::{self, HeadlessHooks, HeadlessReport, HEADLESS_STEP};
+use pulsar_game::standalone::{self, HEADLESS_STEP, HeadlessHooks, HeadlessReport};
 use pulsar_game::tick::TickLoop;
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
 use pulsar_world_registry::{ComponentPayload, ComponentRuntimeState, SessionKind, ViewPose};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::common::blueprint_game::{
-    component, level, object, package_loose, write, write_class, Graph,
+    Graph, component, level, object, package_loose, write, write_class,
 };
 use crate::common::session::session;
 
@@ -204,6 +207,75 @@ fn a_packaged_games_sounds_play_from_a_blueprint_and_its_level_and_hold_while_it
             is_stopping = true;
         }
         false
+    });
+}
+
+/// A second of a tone in each format that is decoded, compressed once more by
+/// the pak it is packaged in.
+#[test]
+fn a_packaged_games_compressed_sounds_are_decoded_out_of_its_pak() {
+    let _project = one_at_a_time();
+    let files: [(&str, &[u8]); 3] = [
+        ("tone.ogg", include_bytes!("../fixtures/sounds/tone.ogg")),
+        ("tone.mp3", include_bytes!("../fixtures/sounds/tone.mp3")),
+        ("tone.flac", include_bytes!("../fixtures/sounds/tone.flac")),
+    ];
+    let source = tempfile::tempdir().unwrap();
+    let root = source.path();
+    write(
+        &root.join("Pulsar.toml"),
+        "[project]\nname = \"Formats\"\nengine_version = \"nightly\"\n",
+    );
+    write(
+        &root.join("Pulsar/project.json"),
+        r#"{ "startup_level": "scene/a.level", "levels": [] }"#,
+    );
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    let mut objects = Vec::new();
+    let mut components = serde_json::Map::new();
+    for (name, bytes) in files {
+        std::fs::write(root.join("assets").join(name), bytes).unwrap();
+        let asset = format!("assets/{name}");
+        let radio = component("AudioSourceComponent", json!({ "sound_asset": asset }));
+        objects.push(object(name, 0.0));
+        components.insert(name.to_owned(), json!([radio]));
+    }
+    write(
+        &root.join("scene/a.level"),
+        &level(objects, Value::Object(components), json!({})),
+    );
+    let out = tempfile::tempdir().unwrap();
+    let options = pulsar_package::PackageOptions {
+        skip_build: true,
+        ..pulsar_package::PackageOptions::new(root, out.path())
+    };
+    pulsar_package::package(&options).expect("packaging");
+    // The game's binary carries the project's key; here the test stands in for it.
+    pulsar_content::install_content_key(pulsar_content::ContentKey::load_or_create(root).unwrap());
+    let content = out.path().join("Content");
+    assert!(content.join("game.toc").is_file(), "a pak");
+    assert!(
+        !content.join("assets/tone.ogg").exists(),
+        "and nothing loose"
+    );
+    let content = ContentRoot::open(content).unwrap();
+    content.install();
+
+    run_until(&content, "the sounds are decoded", |_| {
+        // The game's own session has no listener and only reads headers.
+        let engine = AudioEngine::start(Output::Caller);
+        for (name, _) in files {
+            let asset = format!("assets/{name}").into();
+            engine.preload(&asset);
+            engine.wait_loaded(Duration::from_secs(20)).unwrap();
+            let seconds = engine.seconds(&asset);
+            assert!(
+                seconds.is_some_and(|seconds| (0.9..1.1).contains(&seconds)),
+                "{name}: {seconds:?}"
+            );
+            assert_eq!(engine.channels(&asset), Some(1), "{name}");
+        }
+        true
     });
 }
 
@@ -568,6 +640,49 @@ fn a_falling_crate_and_a_walking_character_sound_of_the_voxels_they_meet() {
     let mut heard = game.until_heard(&["step_grass", "step_snow"]);
     heard.retain(|bank| bank.starts_with("step_"));
     assert_eq!(heard.len(), 2, "{heard:?}");
+}
+
+/// The view and a radio each in a room of their own inside a block of voxels,
+/// with 3 m of ground between them, and then a tunnel dug from one to the
+/// other while the sound plays.
+#[test]
+fn a_sound_is_shut_in_by_voxel_ground_and_heard_once_a_tunnel_is_dug() {
+    let _project = one_at_a_time();
+    let mut game = Listening::new();
+    let ground = put(&mut game.world, "land", [0.0; 3], WALL, solid([0.01; 3]));
+    let cube = |center: [f64; 3], radius, op| VoxelBrushEdit {
+        center,
+        radius,
+        shape: VoxelBrushShape::Cube,
+        op,
+        material: material::PLANKS,
+        height: 0.0,
+    };
+    let mut land = VoxelTerrainComponent::plane(512.0);
+    for edit in [
+        cube([0.0, 1.0, 3.0], 8.0, VoxelBrushOp::Add),
+        cube([0.0, 2.0, 0.0], 1.5, VoxelBrushOp::Remove),
+        cube([0.0, 2.0, 6.0], 1.5, VoxelBrushOp::Remove),
+    ] {
+        land.edits.push(0, edit);
+    }
+    let terrain = pulsar_world_registry::attach_value(&mut game.world, ground, land).unwrap();
+    let layers = VoxelTerrainLayersComponent::flat(0.5);
+    pulsar_world_registry::attach_value(&mut game.world, ground, layers).unwrap();
+    assert!(wait_for_voxel_worlds(
+        &mut game.world,
+        Duration::from_secs(120)
+    ));
+    game.radio("radio", [0.0, 1.5, 6.0], false);
+    game.behind_as("radio", |loss| loss > 15.0);
+
+    let tunnel = cube([0.0, 2.0, 3.0], 1.6, VoxelBrushOp::Remove);
+    append_edits(&mut game.world, terrain, vec![tunnel]).unwrap();
+    assert!(wait_for_voxel_worlds(
+        &mut game.world,
+        Duration::from_secs(120)
+    ));
+    game.behind("radio", 0.0..1.0);
 }
 
 /// Where a step is a sound graph, that says what is heard: it is told what the

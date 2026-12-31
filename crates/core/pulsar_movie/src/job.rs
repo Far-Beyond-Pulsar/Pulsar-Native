@@ -111,10 +111,21 @@ pub struct MovieJob {
     /// machine's `PATH` (nothing is downloaded).
     #[serde(default)]
     pub video: bool,
+    /// Also encode the frames to `<name>.webm`, which keeps what a
+    /// `background` leaves clear. The same `ffmpeg` does it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub webm: bool,
     /// Also write the sound of the frames to `<name>.wav`, mixed by the
     /// audio plugin without a device, and put it in the video.
     #[serde(default)]
     pub audio: bool,
+    /// What each frame starts from: sRGB and an alpha, not multiplied. The
+    /// files keep the alpha, so `[0, 0, 0, 0]` gives a picture that is clear
+    /// where nothing is drawn. It shows only through a pipeline that does not
+    /// cover the picture itself, such as one of a plugin's screen layer alone.
+    /// `None`: the pipeline fills the picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<[u8; 4]>,
     /// A renderer debug view whose picture is the frame (the reference path
     /// tracer's). `None`: the pipeline's own picture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -208,10 +219,27 @@ impl MovieJob {
         if !(self.shutter_angle > 0.0 && self.shutter_angle <= 360.0) {
             return Err("shutter_angle must be above 0 and at most 360".into());
         }
-        if self.video && (!self.width.is_multiple_of(2) || !self.height.is_multiple_of(2)) {
+        if self.background.is_some() && (self.samples > 1 || self.exr) {
+            return Err(
+                "a background works without `samples` and `exr`: what they add up is the \
+                 scene's light, which has no alpha"
+                    .into(),
+            );
+        }
+        if self.video && self.is_clear() {
+            return Err("an MP4 cannot be transparent: use `webm`".into());
+        }
+        if (self.video || self.webm)
+            && (!self.width.is_multiple_of(2) || !self.height.is_multiple_of(2))
+        {
             return Err("video needs an even width and height".into());
         }
         Ok(())
+    }
+
+    /// Whether the pictures have parts to see through.
+    pub fn is_clear(&self) -> bool {
+        self.background.is_some_and(|[.., alpha]| alpha < 255)
     }
 
     /// The moments frame `frame` is drawn at, in order: its own time for one
@@ -261,6 +289,7 @@ impl MovieJob {
                 // Further files of the same pictures.
                 "exr",
                 "video",
+                "webm",
                 "audio",
             ] {
                 settings.remove(name);
@@ -317,6 +346,20 @@ mod tests {
         bad.width = 0;
         assert!(bad.check().is_err());
         assert!(job().check().is_ok());
+    }
+
+    #[test]
+    fn a_clear_background_goes_where_alpha_is_kept() {
+        let mut job = job();
+        job.background = Some([0, 0, 0, 0]);
+        job.webm = true;
+        assert!(job.check().is_ok());
+        job.video = true;
+        assert!(job.check().is_err(), "an MP4 has no alpha");
+        job.background = Some([0, 0, 0, 255]);
+        assert!(job.check().is_ok());
+        job.samples = 4;
+        assert!(job.check().is_err(), "added up light has no alpha");
     }
 
     #[test]

@@ -138,7 +138,8 @@ fn run(
     sender: &smol::channel::Sender<Built>,
 ) -> Result<(), String> {
     ctx.set_phase("Checking the project's plugins");
-    let listed = engine_state::project_plugins(root).unwrap_or_default();
+    let listed = engine_state::project_plugins(root)
+        .unwrap_or_else(pulsar_plugins::ProjectPlugins::of_unreadable);
     let plan = editor::plan(
         root,
         &TrustStore::user(),

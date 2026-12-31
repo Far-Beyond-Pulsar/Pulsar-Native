@@ -16,3 +16,14 @@ pub fn collect_texture(_path: &str, _out: &mut Vec<HandleId>) {}
 
 /// The images a component reads as numbers: none that need loading.
 pub fn collect_data_texture(_path: &str, _out: &mut Vec<HandleId>) {}
+
+/// The source string of the image at `path`: none, so what only the renderer
+/// reads (a colour table) is no reference and is never loaded here.
+pub fn texture_source(_path: &str) -> Option<String> {
+    None
+}
+
+/// The source string of a changed image file: nothing here was loaded from it.
+pub fn texture_source_for_file(_abs: &std::path::Path) -> String {
+    String::new()
+}

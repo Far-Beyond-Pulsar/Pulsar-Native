@@ -14,6 +14,7 @@ use pulsar_content::{
 };
 
 mod cooked;
+mod textures;
 
 use cooked::{CookedAsset, CookedAssets, CookedFile};
 
@@ -22,8 +23,8 @@ use crate::asset_ids::{AssetExtensions, IdTable};
 use crate::graph::Role;
 use crate::shipped::{AssetCook, AssetHashes, Content, CookedAgain, FileTime, ShippedFile};
 use crate::{
-    client_only, compile, cook, default_engine_assets, project_natives, project_settings,
-    saved_settings, translations, PackageError, PackageOptions, PackageReport,
+    activate_plugins, client_only, compile, cook, default_engine_assets, project_natives,
+    project_settings, saved_settings, translations, PackageError, PackageOptions, PackageReport,
 };
 
 /// Scripts and cook (steps 1 and 2 of [`crate::package`]): every file the game's
@@ -39,7 +40,7 @@ pub(crate) fn cook_content(
     let mut settings = project_settings(project, options.profile)?;
     // The project's plugins, as its game links them: what is cooked (and
     // which plugin folders are snapshotted) follows the project's list.
-    pulsar_plugins::activate_project(project, engine_state::project_plugins(project));
+    activate_plugins(project)?;
     let file_types = plugin_manager::builtin::linked_file_type_definitions();
 
     // 1. Scripts.
@@ -126,6 +127,7 @@ pub(crate) fn cook_content(
     } else {
         // Before the walk: what a placed component needs is written beside (or
         // into) the assets the walk then gathers.
+        cook.take_placed_within();
         prepare_placed(project, &cook.placed, cancelled)?;
     }
     collect_asset_dependencies(
@@ -160,6 +162,10 @@ pub(crate) fn cook_content(
     );
     cook.add_asset_ids(&cooked_assets);
     let (mut registry_out, mut asset_files) = cook.cook_assets(cooked_assets)?;
+    if !options.server {
+        let overrides = cook.add_texture_overrides();
+        cook.add_prepared_textures(&mut asset_files, &overrides, cancelled)?;
+    }
     cook.add_selected_pipelines(&file_types, &mut registry_out, &mut asset_files)?;
     cook.add_input_assets(&compiled.classes, &mut registry_out, &mut asset_files)?;
     cook.add_id_table();
@@ -637,6 +643,26 @@ impl Cook<'_> {
         self.placed.extend(placed);
     }
 
+    /// Keep what the placed components place themselves (a foliage volume's
+    /// plants), for preparation.
+    fn take_placed_within(&mut self) {
+        let mut asked = BTreeSet::new();
+        let mut within = Vec::new();
+        for component in &self.placed {
+            if !asked.insert((&component.class_name, component.data.to_string())) {
+                continue;
+            }
+            match asset_preparation::placed_within(self.project, component) {
+                Ok(placed) => within.extend(placed),
+                Err(error) => self.report.warnings.push(format!(
+                    "what a placed {} places could not be read, so nothing is prepared for it: {error}",
+                    component.class_name
+                )),
+            }
+        }
+        self.placed.extend(within);
+    }
+
     /// The project-relative path of the level file a display names.
     fn shown_level(&self, level: &str) -> Option<String> {
         let path = Path::new(level);
@@ -1048,7 +1074,9 @@ impl Cook<'_> {
         registry_out: AssetRegistry,
         asset_files: Content,
     ) -> Result<Content, PackageError> {
-        self.report.assets = asset_files.len();
+        let prepared = helio_component::shipped_textures::SHIPPED_TEXTURES_DIR;
+        let assets = asset_files.keys().filter(|id| !id.starts_with(prepared));
+        self.report.assets = assets.count();
         self.files.insert(
             ASSET_REGISTRY_FILE.into(),
             registry_out.to_json().into_bytes(),

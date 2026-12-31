@@ -384,6 +384,9 @@ members = [
     "tools/hack_gen",
     "tools/workspace_hack",
     "tools/sdk_roots",
+    # The example plugin (plugins/examples/tint/README.md): in the workspace so that every check builds it, installed nowhere.
+    "plugins/examples/tint",
+    "plugins/examples/tint/api",
     # The plugin catalog's fixture plugin (plugins/installed/tests/projects/catalog.rs).
     "plugins/installed/tests/fixtures/catalog_plugin",
     "plugins/installed/tests/fixtures/catalog_plugin/component",

@@ -3,7 +3,7 @@
 //! Datagram, once open: `head (1) | ack (14)? | body`. The head says what the
 //! body is, and whether an [`Ack`] is before it.
 
-use crate::clock::Instant;
+use crate::clock;
 use std::net::SocketAddr;
 
 use super::congestion::Congestion;
@@ -40,10 +40,17 @@ pub(super) struct Link {
     /// What may be sent now but is kept for the reliable channels, until it is
     /// enough for a datagram.
     kept: usize,
+    /// What the reliable channels may send when nothing may be sent any more:
+    /// half the rate since `floor_us`, one datagram at most. Loose messages
+    /// wait for no allowance and can take all of it.
+    floor: f64,
+    floor_us: u64,
     /// The newest state datagram that came.
     newest_state: u64,
     pub heard_us: u64,
     spoke_us: u64,
+    /// Bytes of the datagrams sent, without IP and UDP headers.
+    pub sent_bytes: u64,
     /// The datagram being made, to use its memory again.
     datagram: Vec<u8>,
 }
@@ -60,9 +67,12 @@ impl Link {
             received: Received::default(),
             congestion: Congestion::new(now_us),
             kept: 0,
+            floor: 0.0,
+            floor_us: now_us,
             newest_state: 0,
             heard_us: now_us,
             spoke_us: now_us,
+            sent_bytes: 0,
             datagram: Vec::new(),
         }
     }
@@ -104,7 +114,7 @@ impl Link {
         peer: u32,
         events: &mut Vec<Event>,
     ) {
-        let Ok((number, plain)) = self.lane.unseal(datagram, from, Instant::now()) else {
+        let Ok((number, plain)) = self.lane.unseal(datagram, from, clock::now()) else {
             return;
         };
         self.addr = self.lane.peer.unwrap_or(from);
@@ -168,6 +178,7 @@ impl Link {
         if let Some(number) = sealed {
             // One that the system does not take is lost like any other.
             let _ = io.send_to(&datagram, self.addr);
+            self.sent_bytes += datagram.len() as u64;
             let bytes = datagram.len() + io.headers();
             self.spoke_us = now_us;
             self.congestion.spend(bytes);
@@ -195,6 +206,10 @@ impl Link {
     /// Send what is queued, repeats, answers and a sign of life. Queued
     /// messages take half of what may be sent at most: the rest is for state.
     pub fn flush(&mut self, io: &mut dyn Datagrams, now_us: u64) {
+        let passed = now_us.saturating_sub(self.floor_us) as f64 / 1e6;
+        self.floor_us = self.floor_us.max(now_us);
+        let datagram = (io.room() + io.headers()) as f64;
+        self.floor = (self.floor + passed * self.congestion.rate() / 2.0).min(datagram);
         let outboxes = &mut self.outboxes;
         let again = |piece: Piece| settle(outboxes, piece, false);
         self.path.overdue(now_us, &mut self.congestion, again);
@@ -216,7 +231,7 @@ impl Link {
         let overhead = UdpLane::overhead() + io.headers();
         let most = io.room().saturating_sub(SEALED);
         let may = self.congestion.allowance(now_us);
-        let mut may = may.min((may + self.kept) / 2);
+        let mut may = may.min((may + self.kept) / 2).max(self.floor as usize);
         let mut body = Vec::with_capacity(most);
         while self.outboxes.iter().any(Outbox::waits) {
             if may < LEAST {
@@ -242,6 +257,7 @@ impl Link {
                 break;
             }
             may = may.saturating_sub(body.len() + overhead);
+            self.floor = (self.floor - (body.len() + overhead) as f64).max(0.0);
             self.put(io, RELIABLE, &body, pieces, now_us);
         }
         0

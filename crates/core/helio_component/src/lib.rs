@@ -29,6 +29,8 @@ pub mod image_files;
 #[cfg(feature = "gpu")]
 pub mod live_textures;
 mod motion_gate;
+#[cfg(feature = "gpu")]
+pub mod shipped_textures;
 pub mod skinning;
 mod static_move_watch;
 pub mod subsystems;

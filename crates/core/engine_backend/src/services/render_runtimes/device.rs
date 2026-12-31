@@ -1,7 +1,10 @@
 //! The engine's GPU device: the headless fallback and the one factory every
 //! host uses so the device carries what Helio needs.
 pub(super) fn headless_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor());
+    let mut descriptor = helio_core::wgpu_instance_descriptor();
+    // Never a graphics API that is dangerous on this computer.
+    descriptor.backends &= engine_state::settings::any_backends();
+    let instance = wgpu::Instance::new(descriptor);
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     request_engine_device(
         &adapter,

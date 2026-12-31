@@ -63,6 +63,8 @@ pub struct Incoming {
     pub version: String,
     /// `owner/repository`, and the folder in it.
     pub source: String,
+    /// The commit its files are from, which `Pulsar.lock` will name.
+    pub commit: String,
     pub license: String,
     pub description: String,
     pub bytes: u64,
@@ -188,6 +190,7 @@ impl Plan {
             name: snapshot.manifest.name.clone(),
             version: locked.version.clone(),
             source,
+            commit: locked.commit.clone(),
             license: snapshot.manifest.license.clone(),
             description: snapshot.manifest.description.clone(),
             bytes: locked.bytes,
@@ -373,8 +376,8 @@ fn plan_of(
 
     let changes = changes(&before.lock_or_empty(), &lock);
 
-    let off =
-        ProjectPlugins::from_project_file(Some(&before.descriptor)).map_err(Error::Refused)?;
+    let off = ProjectPlugins::from_project_file(Some(&before.descriptor))
+        .map_err(|error| Error::Refused(error.to_string()))?;
     let turn_on: BTreeSet<String> = snapshots
         .values()
         .flat_map(|s| s.manifest.requires.iter())

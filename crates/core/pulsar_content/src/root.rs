@@ -23,6 +23,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use engine_fs::virtual_fs;
@@ -303,10 +304,12 @@ impl ContentRoot {
         }
         let mut unpacked = 0usize;
         // The project's saved settings are files the settings store opens too,
-        // and the id table is what the file index resolves asset ids from.
+        // the id table is what the file index resolves asset ids from, and the
+        // texture loader opens the settings of single textures.
         let wanted = |path: &str| {
             path.starts_with("assets/")
                 || path == engine_fs::ASSET_ID_MANIFEST
+                || path == crate::TEXTURE_OVERRIDES_FILE
                 || path
                     .strip_prefix(crate::ENGINE_SETTINGS_DIR)
                     .is_some_and(|rest| rest.starts_with('/'))
@@ -327,10 +330,7 @@ impl ContentRoot {
             if let Some(parent) = out.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            // Write-then-rename: a concurrent reader never sees half a file.
-            let tmp = out.with_extension("unpacking");
-            std::fs::write(&tmp, pak.read(path).map_err(io::Error::from)?)?;
-            std::fs::rename(&tmp, &out)?;
+            write_whole(&out, &pak.read(path).map_err(io::Error::from)?)?;
             unpacked += 1;
             written += entry.len;
             let tenth = written * 10 / total.max(1);
@@ -496,6 +496,30 @@ pub fn set_current(root: Option<ContentRoot>) {
     *CURRENT.write() = root;
 }
 
+/// Write then rename, so that a concurrent reader never sees half a file.
+/// Several processes may unpack the same content at once (the servers of a
+/// world's zones), so each writes under a name of its own.
+// std::fs allowed: the same real cache directory `asset_root_in` writes
+#[expect(clippy::disallowed_methods)]
+fn write_whole(out: &Path, bytes: &[u8]) -> io::Result<()> {
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let mut name = out.file_name().unwrap_or_default().to_owned();
+    let write = WRITES.fetch_add(1, Ordering::Relaxed);
+    name.push(format!(".{}.{write}.unpacking", std::process::id()));
+    let tmp = out.with_file_name(name);
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, out).or_else(|error| {
+        // Another process may have put the same file there and have it open,
+        // which not every system lets a rename replace.
+        let _ = std::fs::remove_file(&tmp);
+        if out.is_file() {
+            Ok(())
+        } else {
+            Err(error)
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -510,6 +534,33 @@ mod tests {
             .map(|(path, bytes)| ((*path).to_owned(), bytes.to_vec()))
             .collect();
         write_pak_set(dir, &files, key, PackSettings::DEV, &mut |_| {}, &|| false).unwrap();
+    }
+
+    #[test]
+    fn content_unpacked_by_several_at_once_is_whole_for_each() {
+        let tmp = tempfile::tempdir().unwrap();
+        let content = tmp.path().join("Content");
+        let names: Vec<String> = (0..200).map(|i| format!("assets/{i}.bin")).collect();
+        let files: Vec<(&str, &[u8])> = names
+            .iter()
+            .map(|name| (name.as_str(), name.as_bytes()))
+            .collect();
+        pack(&content, &files);
+        let root = ContentRoot::open(&content).unwrap();
+        // Each round unpacks anew: the writes only meet some of the time.
+        for round in 0..20 {
+            let cache = tmp.path().join(format!("cache{round}"));
+            std::thread::scope(|scope| {
+                let unpack = || root.asset_root_in(&cache);
+                let all: Vec<_> = (0..8).map(|_| scope.spawn(unpack)).collect();
+                for one in all {
+                    let dir = one.join().unwrap().expect("unpacks");
+                    for name in &names {
+                        assert_eq!(std::fs::read(dir.join(name)).unwrap(), name.as_bytes());
+                    }
+                }
+            });
+        }
     }
 
     #[test]

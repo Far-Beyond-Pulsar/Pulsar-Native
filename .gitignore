@@ -62,3 +62,6 @@ docs/blog/helio-planet-scale-voxel-terrain.md
 /target-spike
 /target-sdk-src
 /.idea
+
+# Python
+__pycache__/
