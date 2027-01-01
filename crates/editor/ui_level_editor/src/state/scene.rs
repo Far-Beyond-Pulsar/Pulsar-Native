@@ -961,7 +961,9 @@ impl SceneDomain {
 
     /// Change the level's World Settings: the one way a person or a tool does.
     /// What `edit` changes is one undo step, and the changes of one typing
-    /// `run` are one step together. `false` when it changed nothing.
+    /// `run` are one step together. `false` when it changed nothing. It refuses
+    /// nothing itself: a tool asks `refuses_edits` and whether a game
+    /// plays before it calls this.
     ///
     /// World Settings are not part of a shared session, whose participants
     /// undo their own shared edits only: there this step is never taken back,

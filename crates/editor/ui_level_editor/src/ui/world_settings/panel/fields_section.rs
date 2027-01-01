@@ -207,6 +207,13 @@ impl WorldSettingsPanelImpl {
                                             window: &mut Window,
                                             cx: &mut Context<WorldSettingsPanel>| {
                             let run = run.of(input, event, window, cx);
+                            // It only shows what is stored, which an undo may
+                            // have changed while it had the focus.
+                            if matches!(event, InputEvent::Blur) {
+                                let stored =
+                                    text(&level.read().scene.world_settings, field).to_owned();
+                                input.update(cx, |input, cx| input.set_value(stored, window, cx));
+                            }
                             if !matches!(event, InputEvent::Change) {
                                 return;
                             }
