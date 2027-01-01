@@ -7,8 +7,9 @@ use gpui::{
     div, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
     ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext, Window,
 };
-use ui::dock::{Panel, PanelEvent, SaveTab};
+use ui::dock::{Panel, PanelEvent, PanelView, SaveTab};
 use ui::{ContextModal as _, Root};
+use ui_common::close_hooks::SaveWindow;
 
 use super::{ask, Unsaved};
 
@@ -89,9 +90,13 @@ fn asked(cx: &mut VisualTestContext, ends: &[Result<(), String>]) -> (Vec<Entity
     cx.update(|window, cx| {
         let unsaved = tabs
             .iter()
-            .map(|tab| Unsaved {
-                name: "tab".into(),
-                save: Some((window.window_handle(), Arc::new(tab.clone()) as _)),
+            .map(|tab| {
+                let panel: Arc<dyn PanelView> = Arc::new(tab.clone());
+                let save: SaveWindow = Rc::new(move |window, cx| panel.save_tab(window, cx));
+                Unsaved {
+                    name: "tab".into(),
+                    save: Some((window.window_handle(), save)),
+                }
             })
             .collect();
         ask(
