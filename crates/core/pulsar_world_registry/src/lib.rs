@@ -128,6 +128,7 @@ pub mod values;
 use pulsar_script_math as _;
 pub mod script_functions;
 mod script_natives;
+pub use script_natives::{script_method_types, MethodTypes};
 
 // The unified reflection dispatcher and its property accessors --
 // THE entry points every scripting backend (VM opcodes, generated code,

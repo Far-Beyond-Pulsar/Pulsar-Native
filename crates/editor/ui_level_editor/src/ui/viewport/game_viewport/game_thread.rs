@@ -29,7 +29,7 @@ use super::inspecting::Inspections;
 use super::running::RunningGame;
 use super::screenshot::{self, UnseenFrames};
 use super::EVENTS_POLL;
-use crate::state::{LevelEditorState, PlayInspect};
+use crate::state::{LevelEditorState, PlayCall, PlayInspect};
 
 /// A game's tick and its renderer's construction recurse deeper than a
 /// thread's default stack allows for.
@@ -52,6 +52,7 @@ enum Command {
     /// Whether the events overlay is open.
     WatchEvents(bool),
     Inspect(Box<PlayInspect>),
+    Call(Box<PlayCall>),
     Stop,
 }
 
@@ -200,6 +201,12 @@ impl GameThread {
     /// call, which its caller hears.
     pub(super) fn inspect(&self, call: PlayInspect) {
         self.send(Command::Inspect(Box::new(call)));
+    }
+
+    /// Call a method of the game between two of its frames. A game that ended
+    /// drops the call unrun, which its caller hears.
+    pub(super) fn call(&self, call: PlayCall) {
+        self.send(Command::Call(Box::new(call)));
     }
 
     pub(super) fn watch_events(&mut self, watching: bool) {
@@ -366,25 +373,35 @@ impl Running {
                     .begin(*call, Instant::now(), &mut |request| game.request(request));
                 self.end_inspections_of_an_ended_game();
             }
+            Command::Call(call) => {
+                let ended = self.why_ended();
+                let game = &self.game;
+                super::inspecting::run_call(*call, ended, &mut |request| game.request(request));
+                self.end_inspections_of_an_ended_game();
+            }
         }
     }
 
     /// A game that quit or cannot be drawn is not ticked again: nothing it is
     /// waited for will come.
     fn end_inspections_of_an_ended_game(&mut self) {
-        let why = {
-            let status = self.status.lock();
-            if self.game.has_crashed() {
-                "the game crashed (see logs_query)"
-            } else if status.quit_requested {
-                "the game quit"
-            } else if status.draw_failure.is_some() {
-                "the game cannot be drawn and Play is ending"
-            } else {
-                return;
-            }
-        };
-        self.inspections.end(why);
+        if let Some(why) = self.why_ended() {
+            self.inspections.end(why);
+        }
+    }
+
+    /// Why the game is no longer ticked, if it is not.
+    fn why_ended(&self) -> Option<&'static str> {
+        let status = self.status.lock();
+        if self.game.has_crashed() {
+            Some("the game crashed (see logs_query)")
+        } else if status.quit_requested {
+            Some("the game quit")
+        } else if status.draw_failure.is_some() {
+            Some("the game cannot be drawn and Play is ending")
+        } else {
+            None
+        }
     }
 
     /// Advance the game to now, and see to what it shows and reports.

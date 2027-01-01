@@ -46,8 +46,8 @@ pub(crate) use editor::{next_gizmo_pivot, next_gizmo_space};
 pub use hierarchy::HierarchyDomain;
 pub use overlays::OverlayDomain;
 pub use play::{
-    GameScreenshotRequest, PieControl, PieStartRequest, PlayDomain, PlayInput, PlayInputOutcome,
-    PlayInspect, PlayStep, MAX_PIE_PROBLEMS,
+    GameScreenshotRequest, PieControl, PieStartRequest, PlayCall, PlayDomain, PlayInput,
+    PlayInputOutcome, PlayInspect, PlayStep, MAX_PIE_PROBLEMS,
 };
 pub use scene::{SceneDomain, SceneEdit};
 

@@ -75,7 +75,8 @@ impl EngineClass for VmProbe {
                         .and_then(|a| a.downcast_ref::<i32>())
                         .copied()?;
                     let probe = c.as_any_mut().downcast_mut::<VmProbe>()?;
-                    probe.charges += amount;
+                    // Panics in a release build too, which a plain `+=` does not.
+                    probe.charges = probe.charges.checked_add(amount).expect("charges overflow");
                     Some(Box::new(probe.charges))
                 },
             ),

@@ -19,15 +19,15 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::screenshot_tool::EditorState;
-use crate::state::PlayInspect;
+use crate::state::{PieControl, PlayInspect};
 
 /// How long a wait is when the call names no limit, and the longest.
 const DEFAULT_WAIT: f64 = 10.0;
 const MAX_WAIT: f64 = 60.0;
 /// How long past its wait a call waits to hear from the game.
-const GRACE: Duration = Duration::from_secs(10);
+pub(super) const GRACE: Duration = Duration::from_secs(10);
 /// The most calls waiting for the game at once.
-const MAX_CALLS: usize = 4;
+pub(super) const MAX_CALLS: usize = 4;
 
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
@@ -94,6 +94,27 @@ fn plan(mut arguments: Arguments) -> Result<(Inspect, Duration), String> {
     Ok((query, wait))
 }
 
+/// Refuse without a running game, or when too many wait for it; else count the
+/// call that `held` stands for until it is dropped.
+pub(super) fn admit(pie: &mut PieControl, held: &Arc<AtomicBool>) -> Result<(), String> {
+    if !pie.active || pie.stop_requested || pie.restore_after_stop {
+        return Err(if pie.building || pie.pending_start.is_some() {
+            "the game is still being built or started; try again when \
+             level_editor_query_scene says `play.running`"
+        } else {
+            "no game is running in this level's viewport; start Play first \
+             (level_editor_play_control). A game in its own window is not covered by this tool"
+        }
+        .into());
+    }
+    pie.inspect_calls.retain(|call| call.strong_count() > 0);
+    if pie.inspect_calls.len() >= MAX_CALLS {
+        return Err("too many calls wait for the game; try again when they answer".into());
+    }
+    pie.inspect_calls.push(Arc::downgrade(held));
+    Ok(())
+}
+
 /// Hand the read to the Game tab and wait for the game's answer, `grace`
 /// longer than the wait it asks for.
 fn inspect(
@@ -107,21 +128,7 @@ fn inspect(
     {
         let mut state = state.write();
         let pie = &mut state.play.pie;
-        if !pie.active || pie.stop_requested || pie.restore_after_stop {
-            return Err(if pie.building || pie.pending_start.is_some() {
-                "the game is still being built or started; try again when \
-                 level_editor_query_scene says `play.running`"
-            } else {
-                "no game is running in this level's viewport; start Play first \
-                 (level_editor_play_control). A game in its own window is not covered by this tool"
-            }
-            .into());
-        }
-        pie.inspect_calls.retain(|call| call.strong_count() > 0);
-        if pie.inspect_calls.len() >= MAX_CALLS {
-            return Err("too many reads wait for the game; try again when they answer".into());
-        }
-        pie.inspect_calls.push(Arc::downgrade(&cancel));
+        admit(pie, &cancel)?;
         pie.pending_inspects.push(PlayInspect {
             query,
             wait,

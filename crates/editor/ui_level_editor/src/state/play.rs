@@ -104,8 +104,12 @@ pub struct PieControl {
     /// Reads of the running game tools wait for, taken by the Game tab on its
     /// next frame.
     pub pending_inspects: Vec<PlayInspect>,
-    /// One for each read not yet answered, here or on the game's thread, by
-    /// its [`PlayInspect::cancel`]: their number is limited.
+    /// Method calls a tool waits for (`level_editor_play_call`), taken by
+    /// the Game tab on its next frame.
+    pub pending_calls: Vec<PlayCall>,
+    /// One for each read or method call not yet answered, here or on the
+    /// game's thread, by its [`PlayInspect::cancel`] or [`PlayCall::taken`]:
+    /// their number is limited.
     pub inspect_calls: Vec<Weak<AtomicBool>>,
     /// A camera flight a tool asked of the running game (`viewport_flight`
     /// with `camera` `"play"`), which the game's thread takes once its tab is
@@ -125,6 +129,18 @@ pub struct PlayInspect {
     pub wait: Duration,
     /// Set by the caller when it stops waiting.
     pub cancel: Arc<AtomicBool>,
+    pub reply: Sender<Result<serde_json::Value, String>>,
+}
+
+/// A method call on the running game, or the listing of what can be called
+/// (`level_editor_play_call`), answered on the game's thread between two
+/// frames.
+#[derive(Clone, Debug)]
+pub struct PlayCall {
+    pub call: pulsar_game::play_call::Call,
+    /// Set by whoever takes the call first: the game, which then runs it, or
+    /// the caller giving up, after which it never runs.
+    pub taken: Arc<AtomicBool>,
     pub reply: Sender<Result<serde_json::Value, String>>,
 }
 
