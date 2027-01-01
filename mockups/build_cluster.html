@@ -18,7 +18,7 @@ body{background:var(--background);color:var(--foreground);font:var(--sm)/1.45 va
 button,input,select{font:inherit;color:inherit}
 button{background:none;border:1px solid transparent;border-radius:var(--radius);height:26px;padding:0 8px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap}
 button:hover{background:var(--hover)}:focus-visible{outline:2px solid var(--accent-line);outline-offset:-1px}
-button.outline{border-color:var(--border)}
+button.outline{border-color:var(--border)}button:disabled{opacity:.5;cursor:default}
 button[aria-pressed=true]{background:var(--hover);font-weight:500}
 input,select{background:var(--background);border:1px solid var(--border);border-radius:var(--radius);height:26px;padding:0 8px}
 svg.i{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -107,6 +107,7 @@ const ICONS = {
   Pause:'<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',
   Play:'<path d="m6 3 14 9-14 9z"/>',
   monitor:'<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  plug:'<path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
   Close:'<path d="M18 6 6 18M6 6l12 12"/>'
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
@@ -138,6 +139,20 @@ const BASE = [
   {name:'TridentUltra',os:'win',cores:20,ram:64,disk:1022,free:319,keep:100,gpu:'RTX Spark N1X',speed:1,gpuSpeed:.6},
   {name:'Tristans-Mac-mini',os:'mac',cores:10,ram:24,disk:494,free:60.9,keep:60,gpu:'Apple M4',speed:.95,gpuSpeed:.3}
 ];
+// The plugin set the coordinators have committed. Every agent syncs it, and each file is signed.
+const PLUGINS = [
+  {id:'pulsar.lights', v:'2.0.3', builders:'Lightmaps, reflection probes, ambient occlusion'},
+  {id:'pulsar.meshes', v:'3.1.0', builders:'Visibility, impostors, virtual geometry'},
+  {id:'pulsar.plants', v:'1.4.2', builders:'Clades'}
+];
+// Builds a client might ask about before sending one.
+const CHECKS = [
+  {name:'Bake lighting, lights 2.0.3', os:'win', gpu:true, needs:[['pulsar.lights','2.0.3']]},
+  {name:'Bake lighting, branch on lights 2.1.0', os:'win', gpu:true, needs:[['pulsar.lights','2.1.0']]},
+  {name:'Bake clades for macOS', os:'mac', gpu:true, needs:[['pulsar.plants','1.4.2']]},
+  {name:'Bake a sea with the water plugin', os:'win', gpu:true, needs:[['pulsar.water','0.9.0']]},
+  {name:'Cold editor build', os:'win', gpu:false, needs:[]}
+];
 let S;
 
 function reset(size) {
@@ -148,8 +163,8 @@ function reset(size) {
     for (let i = 1; i <= 7; i++) defs.push({name:`farm-win-0${i}`,os:'win',cores:16,ram:64,disk:1000,free:200+i*60,keep:100,gpu:i%3?null:'RTX 4070',speed:.9,gpuSpeed:.55,offline:i===5});
     for (let i = 1; i <= 2; i++) defs.push({name:`farm-mac-0${i}`,os:'mac',cores:12,ram:32,disk:1000,free:400,keep:60,gpu:'Apple M4 Pro',speed:1,gpuSpeed:.45});
   }
-  S = {rnd, t:0, size, jobs:[], serial:0, log:[], alerts:[], ticks:[], hits:0, lookups:0, cacheGB:38.2, cacheMax:100,
-    nodes: defs.map(d => { const lanes = d.cores + (d.gpu ? 1 : 0); return {...d, online:!d.offline, slots:Array(lanes).fill(null), hist:Array.from({length:lanes},()=>[]), load:Array(lanes).fill(3), cgus:[], have:new Set(), cpu:0, mem:8, gpuUse:2, busyT:0, upT:0}; })};
+  S = {rnd, t:0, size, set:14, plugins:PLUGINS.map(p => ({...p})), jobs:[], serial:0, log:[], alerts:[], ticks:[], hits:0, lookups:0, cacheGB:38.2, cacheMax:100,
+    nodes: defs.map(d => { const lanes = d.cores + (d.gpu ? 1 : 0); return {...d, set:14, syncAt:0, online:!d.offline, slots:Array(lanes).fill(null), hist:Array.from({length:lanes},()=>[]), load:Array(lanes).fill(3), cgus:[], have:new Set(), cpu:0, mem:8, gpuUse:2, busyT:0, upT:0}; })};
   log('info','cluster',`Scheduler started. Shared cache at ${S.cacheGB.toFixed(1)} GB of ${S.cacheMax} GB.`);
   S.nodes.forEach(n => log(n.online?'info':'warn', n.name, n.online ? `Joined with ${n.cores} threads, ${n.ram} GB of memory${n.gpu ? ` and one GPU lane (${n.gpu})` : ''}.` : 'No heartbeat since the scheduler started.'));
   for (let i = 0; i < (size > 3 ? 8 : 5); i++) addJob();
@@ -187,7 +202,7 @@ function addJob() {
     for (let i = 0; i < what; i++) { const u = EDITABLE[Math.floor(rnd() * EDITABLE.length)]; changed.push(UNITS[u].name); stack.push(u); }
     while (stack.length) { const u = stack.pop(); if (!dirty.has(u)) { dirty.add(u); stack.push(...RDEPS[u]); } }
   }
-  const j = {id:n, num:1040 + n, title, os, branch, units, rdeps, chain, changed, color:JOB_COLORS[n % JOB_COLORS.length],
+  const j = {id:n, num:1040 + n, set:what === 'bake' ? S.set : 0, title, os, branch, units, rdeps, chain, changed, color:JOB_COLORS[n % JOB_COLORS.length],
     hit: units.map((u, i) => what !== 'bake' && u.kind !== 'link' && what !== 'cold' && !dirty.has(i)),
     left: units.map(u => u.deps.length), state: units.map(() => 0), ready: [], cguLeft: {},
     status:'queued', queued:S.t, started:null, ended:null, nodes:new Set(), running:0, done:0, cachedDone:0, work:0, eff:null};
@@ -237,6 +252,7 @@ function complete(n, j, i) {
 
 function step() {
   const {rnd} = S; S.t += DT;
+  for (const n of S.nodes) if (n.syncAt && S.t >= n.syncAt) { n.syncAt = 0; n.set = S.set; log('info', n.name, `Synced plugin set ${S.set}, signatures checked.`); }
   // finish what is due
   for (const n of S.nodes) n.slots.forEach((s, c) => {
     if (!s || s.end > S.t) return;
@@ -284,14 +300,14 @@ function step() {
   for (let round = 0; round < 33; round++) for (const n of order) {
     const gpuLane = n.gpu ? n.cores : -1;
     if (gpuLane >= 0 && !n.slots[gpuLane]) for (const j of running) {
-      const k = j.os === n.os ? j.ready.findIndex(i => j.units[i].gpu) : -1;
+      const k = j.os === n.os && n.set >= j.set ? j.ready.findIndex(i => j.units[i].gpu) : -1;
       if (k >= 0) { const i = j.ready.splice(k, 1)[0]; j.state[i] = 1; const t = j.units[i].front / n.gpuSpeed; j.work += t; place(n, gpuLane, {job:j, i, phase:'gpu', time:t}); break; }
     }
     const c = n.slots.indexOf(null); if (c < 0 || c >= n.cores || n.mem > n.ram * .85) continue;
     if (n.cgus.length) { const t = n.cgus.shift(); t.job.work += t.time; place(n, c, t); continue; }
     let best = null;
     for (const j of running) {
-      if (j.os !== n.os) continue;
+      if (j.os !== n.os || n.set < j.set) continue;
       // Among the most urgent units, take the one whose inputs are already on this machine.
       const near = j.ready.filter(i => !j.units[i].gpu).slice(0, 6); if (!near.length) continue;
       const top = j.chain[near[0]];
@@ -360,11 +376,28 @@ function heat(load) {
 const ink = load => { const [r, g, b] = heat(load).match(/\d+/g).map(v => { v /= 255; return v <= .04 ? v / 12.9 : ((v + .055) / 1.055) ** 2.4; }); return .2126*r + .7152*g + .0722*b > .18 ? '#000' : '#fff'; };
 const heatKey = `<span class="legend">Idle ${[0,25,50,75,100].map(v => `<i style="--c:${heat(v)}"></i>`).join('')} Full</span>`;
 
-let tab = 'overview', picked = null, win = 120, paused = false, logLevel = 'all', logFind = '', hits = [];
-const TABS = [['overview','Overview','grid'],['lanes','Build lanes','lanes'],['stats','Statistics','chart'],['alerts','Alerts','TriangleAlert'],['log','Log','log']];
+let tab = 'overview', check = 1, picked = null, win = 120, paused = false, logLevel = 'all', logFind = '', hits = [];
+const TABS = [['overview','Overview','grid'],['lanes','Build lanes','lanes'],['stats','Statistics','chart'],['plugins','Plugins','plug'],['alerts','Alerts','TriangleAlert'],['log','Log','log']];
 const jobChip = () => { const j = S.jobs.find(j => j.id === picked); return j ? `<button class="outline" data-pick="${j.id}" title="Stop highlighting this job" style="--c:${j.color}"><i class="sw"></i>#${j.num} ${esc(j.title)} ${ic('Close')}</button>` : ''; };
 
 /* ---------------- views ---------------- */
+// A new set takes a while to reach every agent. Builds accepted under the old one finish on it.
+function rollout() {
+  const lights = S.plugins[0]; if (lights.v === '2.1.0') return;
+  lights.v = '2.1.0'; S.set++;
+  S.nodes.filter(n => n.online).forEach((n, i) => n.syncAt = S.t + 6 + i * 8);
+  log('info', 'cluster', `Plugin set ${S.set} committed by an administrator: pulsar.lights 2.1.0.`);
+}
+const ready = n => n.online && n.set === S.set;
+function verdict(c) {
+  const rows = c.needs.map(([id, v]) => { const p = S.plugins.find(p => p.id === id); return {need:`${id} ${v}`, has:p ? `${id} ${p.v}` : 'Not in the plugin set', ok:!!p && p.v === v}; });
+  const agents = S.nodes.filter(n => ready(n) && n.os === c.os && (!c.gpu || n.gpu));
+  rows.push({need:`${c.os === 'mac' ? 'macOS' : 'Windows'} agent${c.gpu ? ' with a GPU' : ''}`, has:agents.length ? `${agents.length} ready` : 'None ready', ok:agents.length > 0});
+  const bad = rows.find(r => !r.ok);
+  if (bad) return {rows, tone:'danger', icon:'CircleX', word:'Will not run', why:bad.need === rows.at(-1).need ? 'No agent that could take it is ready.' : `The cluster cannot provide ${bad.need}. The editor can still build it locally.`};
+  if (agents.length === 1) return {rows, tone:'warning', icon:'TriangleAlert', word:'Will run, slowly', why:`Only ${agents[0].name} can take these jobs.`};
+  return {rows, tone:'success', icon:'CircleCheck', word:'Will run', why:'Every job has ready agents.'};
+}
 function progress(j) {
   const n = j.units.length, cached = j.cachedDone, built = j.done - cached, failed = j.status === 'failed' ? 1 : 0;
   const part = (c, v) => v ? `<i class="${c}" style="width:${v / n * 100}%"></i>` : '';
@@ -424,6 +457,22 @@ const VIEWS = {
     return `<div class="bar toolbar"><span class="mut">Window</span>${[[30,'30 s'],[120,'2 min'],[300,'5 min'],[600,'10 min']].map(([v, l]) => `<button data-win="${v}" aria-pressed="${v === win}">${l}</button>`).join('')}<span class="divider"></span>${heatKey}<span class="sp"></span>${jobChip()}</div>
       <div class="bar header"><span class="legend">${jobs.map(j => `<span><i style="--c:${j.color}"></i>#${j.num} ${esc(j.title)}</span>`).join('')}<span>Solid: front-end, link or GPU</span><span>Lighter: codegen units</span><span>Thin: from cache</span><span>Grey: fetching inputs</span><span class="err">Red: failed</span></span></div>
       <div class="pad">${S.nodes.map((n, i) => `<div class="panel">${header(esc(n.name), `<span class="xs mono mut">${n.online ? `${building(n)}/${n.cores} threads${n.gpu ? ' · 1 GPU lane' : ''}` : 'offline'}</span>`)}<canvas data-node="${i}" style="height:${n.slots.length * ROW + 20}px"></canvas></div>`).join('')}</div>`;
+  },
+  plugins() {
+    const on = liveNodes(), ok = S.nodes.filter(ready).length, old = S.jobs.filter(j => j.set && j.set < S.set && j.ended === null);
+    const c = CHECKS[check], v = verdict(c), os = n => n.os === 'mac' ? 'macOS' : 'Windows';
+    return `<div class="pad"><div class="tiles">
+      ${tile('Plugin set', S.set, 'decided by the coordinators')}
+      ${tile('Agents ready', `${ok}/${on.length}`, `synced to set ${S.set}`)}
+      ${tile('Plugins', S.plugins.length, 'signed for all three platforms')}
+      ${tile('Builds on an older set', old.length, old.length ? old.map(j => '#' + j.num).join(', ') + ' finishing first' : 'none')}</div>
+    <div class="panel">${header('Cluster plugins', `<button class="outline" data-rollout="1" ${S.plugins[0].v === '2.1.0' ? 'disabled' : ''}>${S.plugins[0].v === '2.1.0' ? 'lights 2.1.0 rolled out' : 'Roll out lights 2.1.0 (admin)'}</button>`)}
+      <div class="scrollx"><table><thead><tr><th>Plugin</th><th>Version</th><th>Builders</th><th>Platforms</th></tr></thead><tbody>${S.plugins.map(p => `<tr><td class="mono">${p.id}</td><td class="mono">${p.v}</td><td>${p.builders}</td><td>${['win x64','win arm64','mac arm64'].map(t => `<span class="chip">${t}</span>`).join('')}</td></tr>`).join('')}</tbody></table></div></div>
+    <div class="panel">${header('Will my build run?', '<span class="xs mut">asked before sending, and again on submit</span>')}
+      <div class="bar">${CHECKS.map((c, i) => `<button class="outline" data-check="${i}" aria-pressed="${i === check}">${esc(c.name)}</button>`).join('')}</div>
+      <div style="padding:10px 12px"><div class="finding" style="--t:var(--${v.tone})">${ic(v.icon)}<b>${v.word}</b><span>${esc(v.why)}</span></div></div>
+      <div class="scrollx"><table><thead><tr><th>The build needs</th><th>The cluster has</th><th></th></tr></thead><tbody>${v.rows.map(r => `<tr><td class="mono">${esc(r.need)}</td><td class="mono">${esc(r.has)}</td><td>${r.ok ? `<span class="st ok">${ic('CircleCheck')}Matches</span>` : `<span class="st err">${ic('CircleX')}Missing</span>`}</td></tr>`).join('')}</tbody></table></div></div>
+    <div class="panel">${header('Agent sync')}<div class="scrollx"><table><thead><tr><th>Agent</th><th>System</th><th>Loaded set</th><th>State</th></tr></thead><tbody>${S.nodes.map(n => `<tr><td>${esc(n.name)}</td><td>${os(n)}</td><td class="mono">${n.set}</td><td>${!n.online ? `<span class="st err">${ic('CircleX')}Offline</span>` : ready(n) ? `<span class="st ok">${ic('CircleCheck')}Ready</span>` : `<span class="st inf">${ic('Info')}Fetching set ${S.set}</span>`}</td></tr>`).join('')}</tbody></table></div></div></div>`;
   },
   stats() {
     const sum = S.ticks.reduce((a, t) => ({busy:a.busy+t.busy, deps:a.deps+t.deps, os:a.os+t.os, empty:a.empty+t.empty}), {busy:0,deps:0,os:0,empty:0});
@@ -546,7 +595,7 @@ function chrome_() {
 }
 function render() {
   chrome_();
-  const v = $('#view'), focus = document.activeElement, key = focus && v.contains(focus) ? ['pick','win','level','dismiss'].map(k => focus.dataset[k] !== undefined ? `[data-${k}="${CSS.escape(focus.dataset[k])}"]` : '').join('') : '';
+  const v = $('#view'), focus = document.activeElement, key = focus && v.contains(focus) ? ['pick','win','level','dismiss','check'].map(k => focus.dataset[k] !== undefined ? `[data-${k}="${CSS.escape(focus.dataset[k])}"]` : '').join('') : '';
   // The log keeps its filter box while new lines arrive.
   if (tab === 'log' && $('#lines')) { $('#lines').innerHTML = logLines(); return; }
   v.innerHTML = VIEWS[tab]();
@@ -557,13 +606,15 @@ function render() {
 }
 function go(k) { tab = TABS.some(t => t[0] === k) ? k : 'overview'; hideTip(); $('#view').innerHTML = ''; $('#view').scrollTop = 0; render(); }
 addEventListener('click', e => {
-  const b = e.target.closest('[data-tab],[data-pick],[data-win],[data-level],[data-dismiss],[data-node],#pause'); if (!b) return;
+  const b = e.target.closest('[data-tab],[data-pick],[data-win],[data-level],[data-dismiss],[data-node],[data-check],[data-rollout],#pause'); if (!b) return;
   const d = b.dataset;
   if (b.id === 'pause') { paused = !paused; pauseButton(); return; }
   if (d.tab) { history.replaceState(null, '', '#' + d.tab); go(d.tab); return; }
   if (d.pick !== undefined) picked = picked === +d.pick ? null : +d.pick;
   if (d.node !== undefined) { const h = hitAt(b, e.offsetX, e.offsetY); picked = h?.s && h.s.job.id !== picked ? h.s.job.id : null; }
   if (d.win) win = +d.win;
+  if (d.check !== undefined) check = +d.check;
+  if (d.rollout) rollout();
   if (d.level) { logLevel = d.level; $('#view').innerHTML = ''; }
   if (d.dismiss) { const [t, key] = d.dismiss.split('|'); S.alerts.forEach(a => { if (a.key === key && a.t === +t) a.dismissed = true; }); }
   render();
