@@ -5,6 +5,10 @@
 #
 #   scripts/smoke-release.sh <archive>
 #
+# It also says how large the package is and how long the editor took to open the level, on a line of its
+# own, in the job's summary and, with PULSAR_MEASURE_DIR set, in a file there. An archive over
+# PULSAR_MAX_ARCHIVE_MB (250) fails.
+#
 # With PULSAR_FAILURE_DIR set, a failure leaves the editor's log and what the editor's data folder has of
 # logs and crash reports there.
 # It needs a graphics driver, for which a software one will do, and on Linux without a display xvfb-run.
@@ -17,6 +21,16 @@ archive="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 keep=${PULSAR_FAILURE_DIR:-}
 command -v cygpath > /dev/null && [ -n "$keep" ] && keep=$(cygpath -u "$keep")
 [[ -z "$keep" || "$keep" = /* ]] || keep="$PWD/$keep"
+measure=${PULSAR_MEASURE_DIR:-}
+command -v cygpath > /dev/null && [ -n "$measure" ] && measure=$(cygpath -u "$measure")
+[[ -z "$measure" || "$measure" = /* ]] || measure="$PWD/$measure"
+archive_bytes=$(wc -c < "$archive" | tr -d ' ')
+largest_mb=${PULSAR_MAX_ARCHIVE_MB:-250}
+if [ "$archive_bytes" -gt $((largest_mb * 1000000)) ]; then
+  echo "the package is $((archive_bytes / 1000000)) MB, over the limit of $largest_mb MB: find what grew," \
+    "or raise PULSAR_MAX_ARCHIVE_MB in scripts/smoke-release.sh" >&2
+  exit 1
+fi
 dir=$(mktemp -d)
 editor=""
 finish() {
@@ -79,6 +93,9 @@ if [ "$(uname)" = Darwin ]; then
     exit 1
   fi
 fi
+
+# Before the editor writes anything into it.
+unpacked_kb=$(du -sk . | cut -f1)
 
 # A copy, because the editor writes into the project it has open.
 cp -R "$project" "$dir/project"
@@ -152,3 +169,12 @@ while :; do
 done
 grep -a "Engine device: " "$log" | head -1 | cut -c1-300 || true
 echo "the packaged editor opened a project and still runs"
+
+measured="${archive##*/}: archive $((archive_bytes / 1000000)) MB, unpacked $((unpacked_kb / 1000)) MB, level open after $opened_at s"
+echo "$measured"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "- $measured" >> "$GITHUB_STEP_SUMMARY"; fi
+if [ -n "$measure" ]; then
+  mkdir -p "$measure"
+  printf '{"archive": "%s", "archive_bytes": %s, "unpacked_bytes": %s, "level_open_seconds": %s}\n' \
+    "${archive##*/}" "$archive_bytes" "$((unpacked_kb * 1024))" "$opened_at" > "$measure/${archive##*/}.json"
+fi
