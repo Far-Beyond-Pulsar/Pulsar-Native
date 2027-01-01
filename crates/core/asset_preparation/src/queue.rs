@@ -164,6 +164,12 @@ impl Ticket {
             self.queue.withdraw(&self.answer);
         }
     }
+
+    /// Whether a request other than this one still wants the work: after [`Self::cancel`], whether it goes on.
+    pub fn still_wanted(&self) -> bool {
+        let own = usize::from(!self.given_up.load(Ordering::SeqCst));
+        self.answer.wanted.load(Ordering::SeqCst) > own
+    }
 }
 
 type Declare = Box<dyn FnOnce(&TaskContext) -> Result<Vec<Job>, String> + Send>;
@@ -1054,8 +1060,11 @@ mod tests {
         let first = request(waits("shared", started.clone(), gate));
         let second = request(waits("shared", started, mpsc::channel().1));
         starts.recv().unwrap();
+        assert!(first.still_wanted() && second.still_wanted());
         first.cancel();
         first.cancel();
+        assert!(first.still_wanted(), "the second request holds it");
+        assert!(!second.still_wanted(), "no one but the second itself");
         std::thread::sleep(Duration::from_millis(50));
         assert_eq!(second.poll(), None);
         go.send(()).unwrap();

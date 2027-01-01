@@ -86,6 +86,7 @@ fn every_tool_is_named_described_and_declares_its_effect() {
         "sequencer_list",
         "widget_inspect",
         "mesh_asset",
+        "clade_rebuild",
     ] {
         assert!(
             registered.iter().any(|tool| tool.name == name),
