@@ -66,6 +66,16 @@ fn native_chat_layout_keeps_the_stack_above_the_composer(cx: &mut TestAppContext
             visual.update(|window, cx| window.draw(cx).clear());
             visual.run_until_parked();
         }
+        panel.read_with(&visual, |chat, _| {
+            eprintln!(
+                "DIAG width={width} chat={:?} root={:?} project={:?} cards={} panel_width={:?}",
+                chat.current_chat_id,
+                chat.loaded_chat_project_root,
+                engine_state::get_project_path(),
+                chat.next_steps.cards(&chat.current_chat_id).len(),
+                chat.panel_width,
+            );
+        });
         let toolbar = visual.debug_bounds("agent-chat-toolbar").expect("toolbar");
         assert_eq!(toolbar.size.height, px(34.5));
         let composer = visual
