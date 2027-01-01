@@ -26,13 +26,13 @@ const SWATCH_WIDTH: f32 = 16.0;
 /// A column: its header, width and alignment.
 #[derive(Clone, Copy)]
 pub struct Column {
-    pub header: &'static str,
+    pub header: fn() -> SharedString,
     pub width: f32,
     pub align_right: bool,
 }
 
 impl Column {
-    pub const fn left(header: &'static str, width: f32) -> Self {
+    pub const fn left(header: fn() -> SharedString, width: f32) -> Self {
         Self {
             header,
             width,
@@ -40,7 +40,7 @@ impl Column {
         }
     }
 
-    pub const fn right(header: &'static str, width: f32) -> Self {
+    pub const fn right(header: fn() -> SharedString, width: f32) -> Self {
         Self {
             header,
             width,
@@ -173,7 +173,7 @@ impl OverlayTable {
                 cell_box(column)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(muted)
-                    .child(column.header)
+                    .child((column.header)())
             }));
         let count = self.rows.len();
         let body = if count == 0 {

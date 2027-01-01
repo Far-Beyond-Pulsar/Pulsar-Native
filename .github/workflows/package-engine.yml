@@ -170,9 +170,14 @@ jobs:
           # Where it writes the package's size and how long the editor took to open a project.
           PULSAR_MEASURE_DIR: ${{ github.workspace }}/measurements
         run: |
+          tried=0
           for archive in release-artifacts/*.zip release-artifacts/*.tar.gz; do
-            if [ -f "$archive" ]; then scripts/smoke-release.sh "$archive"; fi
+            if [ -f "$archive" ]; then
+              scripts/smoke-release.sh "$archive"
+              tried=$((tried + 1))
+            fi
           done
+          [ "$tried" -gt 0 ] || { echo "::error::there is no package to open"; exit 1; }
 
       # Kept as long as GitHub keeps artifacts, to compare one build with another.
       - name: Keep the measurements
