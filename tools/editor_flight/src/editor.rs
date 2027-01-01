@@ -103,6 +103,34 @@ impl Editor {
         self.server.call(tool, arguments)
     }
 
+    /// Start Play on `level` and wait, for `limit` at most, until the game
+    /// runs.
+    pub fn play(&mut self, level: &Path, limit: Duration) -> Result<()> {
+        let level = level.display().to_string();
+        self.call(
+            "level_editor_play_control",
+            json!({ "file_path": level, "action": "play" }),
+        )?;
+        let failed = self.until(Instant::now() + limit, "the game did not start", |editor| {
+            let scene = editor.call("level_editor_query_scene", json!({ "file_path": level }))?;
+            play_state(&scene["play"])
+        })?;
+        match failed {
+            None => Ok(()),
+            Some(error) => Err(format!("Play failed: {error}").into()),
+        }
+    }
+
+    /// Stop the game on `level`.
+    pub fn stop(&self, level: &Path) -> Result<()> {
+        let level = level.display().to_string();
+        self.call(
+            "level_editor_play_control",
+            json!({ "file_path": level, "action": "stop" }),
+        )?;
+        Ok(())
+    }
+
     /// `ask` until it answers; at `deadline`, or once the editor is gone, an
     /// error that says what was awaited and the last reason.
     fn until<T>(
@@ -124,6 +152,18 @@ impl Editor {
             }
             std::thread::sleep(POLL);
         }
+    }
+}
+
+/// What `level_editor_query_scene` says of Play: running (`None`), failed
+/// (`Some`), or not there yet (an error, to ask again).
+fn play_state(play: &Value) -> Result<Option<String>> {
+    if let Some(error) = play["last_error"].as_str() {
+        Ok(Some(error.to_owned()))
+    } else if play["running"] == true && play["building"] != true {
+        Ok(None)
+    } else {
+        Err("it is not running yet".into())
     }
 }
 
@@ -177,6 +217,17 @@ mod tests {
             ..server
         };
         assert!(stranger.call("half", json!({ "of": 5 })).is_err());
+    }
+
+    #[test]
+    fn play_is_waited_for_until_it_runs_or_fails() {
+        let state = |running: bool, building: bool, error: Value| {
+            play_state(&json!({ "running": running, "building": building, "last_error": error }))
+        };
+        assert!(state(false, false, Value::Null).is_err());
+        assert!(state(false, true, Value::Null).is_err());
+        assert_eq!(state(true, false, Value::Null).unwrap(), None);
+        assert_eq!(state(false, false, "no".into()).unwrap(), Some("no".into()));
     }
 
     #[test]
