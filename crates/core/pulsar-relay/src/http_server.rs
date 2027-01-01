@@ -678,11 +678,17 @@ async fn relay_notification_handler(
     Ok(StatusCode::ACCEPTED)
 }
 
+/// The longest message taken from a client of the notification socket.
+const NOTIFICATION_MESSAGE_LIMIT: usize = 64 * 1024;
+
 async fn notifications_websocket_handler(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| state.notifications.handle_websocket(socket))
+    // A client sends its token and then only pings.
+    ws.max_message_size(NOTIFICATION_MESSAGE_LIMIT)
+        .max_frame_size(NOTIFICATION_MESSAGE_LIMIT)
+        .on_upgrade(move |socket| state.notifications.handle_websocket(socket))
 }
 
 async fn user_online_handler(
@@ -922,5 +928,36 @@ mod tests {
         assert_eq!(post(relay.clone(), Some(&token), body.clone()).await, 403);
         assert_eq!(post(relay, None, body).await, 401);
         assert!(bob.notifications.take_notifications("bob").is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_notification_socket_takes_no_long_message() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (_state, address) = relay().await;
+        let host = address.trim_start_matches("http://");
+        let mut socket = tokio::net::TcpStream::connect(host).await.unwrap();
+        let upgrade = format!(
+            "GET /api/v1/notifications/ws HTTP/1.1\r\nHost: {host}\r\nConnection: Upgrade\r\n\
+             Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+        );
+        socket.write_all(upgrade.as_bytes()).await.unwrap();
+        let mut reply = Vec::new();
+        while !reply.ends_with(b"\r\n\r\n") {
+            reply.push(socket.read_u8().await.unwrap());
+        }
+        assert!(reply.starts_with(b"HTTP/1.1 101"));
+
+        // The head of a masked text frame that claims a megabyte.
+        let mut frame = vec![0x81, 0xff];
+        frame.extend((1u64 << 20).to_be_bytes());
+        frame.extend([0; 4]);
+        socket.write_all(&frame).await.unwrap();
+        let mut rest = Vec::new();
+        let closed = std::time::Duration::from_secs(5);
+        tokio::time::timeout(closed, socket.read_to_end(&mut rest))
+            .await
+            .expect("the relay closes the connection")
+            .ok();
     }
 }
