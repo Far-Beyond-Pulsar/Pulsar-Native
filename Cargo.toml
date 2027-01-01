@@ -18,6 +18,12 @@ members = [
     # the engine's wgpu.
     "crates/external/nebula/crates/nebula",
     "crates/external/nebula/crates/nebula-proto",
+    "crates/external/nebula/crates/nebula-net",
+    "crates/external/nebula/crates/nebula-client",
+    # The cluster's own programs: what `pulsar_nebula`'s cluster test starts in process.
+    "crates/external/nebula/crates/nebula-coordinator",
+    "crates/external/nebula/crates/nebula-agent",
+    "crates/external/nebula/crates/nebula-rustc",
     "crates/external/nebula/crates/nebula-core",
     "crates/external/nebula/crates/nebula-gpu",
     "crates/external/nebula/crates/nebula-serialize",
@@ -27,6 +33,8 @@ members = [
     "crates/external/nebula/crates/nebula-audio",
     "crates/external/nebula/crates/nebula-visibility",
     "crates/external/nebula/crates/nebula-nav",
+    # The builder host of a Nebula cluster's agents (`just nebula-plugins`).
+    "tools/pulsar_builder_host",
     # Loads every plugin library of an install (`just load-test`).
     "tools/load_tester",
     # Build & Run with hot reload, without the editor.
@@ -283,12 +291,6 @@ members = [
     # probes' contract the voxel terrain traces; no SceneDB component, its
     # component crate holds its registrations) and the sky (atmosphere and
     # clouds; what others read of it is the frame's).
-    # Baked lighting (p24): the bake and the feature that renders it through
-    # the frame's contracts.
-    "plugins/vendor/bake",
-    "plugins/vendor/bake/api",
-    "plugins/vendor/bake/feature",
-    "plugins/vendor/bake/host",
     "plugins/vendor/gi",
     "plugins/vendor/gi/api",
     "plugins/vendor/gi/feature",
@@ -308,6 +310,7 @@ members = [
     # editor crate.
     "plugins/vendor/meshes",
     "plugins/vendor/meshes/api",
+    "plugins/vendor/meshes/feature/baked-visibility",
     "plugins/vendor/meshes/feature/forward",
     "plugins/vendor/meshes/feature/gbuffer",
     "plugins/vendor/meshes/feature/impostor",
@@ -357,6 +360,7 @@ members = [
     "plugins/vendor/materials/graph_editor",
     "plugins/vendor/lights",
     "plugins/vendor/lights/api",
+    "plugins/vendor/lights/feature/baked",
     "plugins/vendor/lights/feature/cull",
     "plugins/vendor/lights/feature/deferred",
     "plugins/vendor/lights/feature/direct",
@@ -382,6 +386,7 @@ members = [
     "tools/workspace_hack",
     "tools/sdk_roots",
     # The example plugin (plugins/examples/tint/README.md): in the workspace so that every check builds it, installed nowhere.
+    "plugins/examples/example_scene",
     "plugins/examples/tint",
     "plugins/examples/tint/api",
     # The plugin catalog's fixture plugin (plugins/installed/tests/projects/catalog.rs).
@@ -579,6 +584,7 @@ arc-swap                           = "1.9"
 profiling-v1                       = { package = "profiling", version = "1", default-features = false }
 engine_fs                          = { path = "crates/core/engine_fs", default-features = false }
 level_files                        = { path = "crates/core/level_files" }
+pulsar_fuzz                        = { path = "crates/core/pulsar_fuzz" }
 pulsar_traits                      = { path = "crates/core/pulsar_traits" }
 editor_task_queue                  = { path = "crates/core/editor_task_queue" }
 asset_preparation = { path = "crates/core/asset_preparation" }
@@ -668,7 +674,6 @@ foliage_component                  = { path = "plugins/vendor/foliage/component"
 foliage_plugin                     = { path = "plugins/vendor/foliage" }
 foliage_editor                     = { path = "plugins/vendor/foliage/editor" }
 # The lighting plugins, the same way.
-bake_plugin                        = { path = "plugins/vendor/bake" }
 gi_plugin                          = { path = "plugins/vendor/gi" }
 weather_sim                        = { path = "plugins/vendor/sky/weather" }
 sky_component                      = { path = "plugins/vendor/sky/component" }
@@ -687,6 +692,7 @@ lights_editor                      = { path = "plugins/vendor/lights/editor" }
 pulsar_std                         = { path = "crates/core/pulsar_std" }
 pulsar_plugins                     = { path = "crates/core/pulsar_plugins" }
 pulsar_project                     = { path = "crates/core/pulsar_project" }
+package_interface                  = { path = "crates/core/package_interface" }
 package_manager                    = { path = "crates/core/package_manager" }
 # Plugins whose crate is the plugin (the editor tools and the pre-rewrite
 # plugins), linked by the installed set (plugins/installed). `builtin` drops
@@ -823,6 +829,7 @@ ui_multiplayer        = { path = "crates/editor/ui_multiplayer" }
 ui_session_sync       = { path = "crates/editor/ui_session_sync" }
 project_session       = { path = "crates/editor/project_session" }
 pulsar_install_layout = { path = "crates/core/pulsar_install_layout" }
+disk_locations        = { path = "crates/core/disk_locations" }
 pulsar_project_trust  = { path = "crates/core/pulsar_project_trust" }
 pulsar_library_image  = { path = "crates/core/pulsar_library_image" }
 pulsar_dialog_embed    = { path = "crates/core/pulsar_dialog_embed" }
@@ -922,6 +929,8 @@ pulsar_vr = { path = "crates/core/pulsar_vr" }
 pulsar_vr_overlay = { path = "crates/core/pulsar_vr_overlay" }
 pulsar_vr_runtime = { path = "crates/core/pulsar_vr_runtime" }
 ui_vr = { path = "crates/editor/ui_vr" }
+helio-pass-baked-light = { path = "plugins/vendor/lights/feature/baked" }
+helio-pass-baked-visibility = { path = "plugins/vendor/meshes/feature/baked-visibility" }
 helio-pass-forward-lit = { path = "plugins/vendor/meshes/feature/forward" }
 helio-pass-gbuffer = { path = "plugins/vendor/meshes/feature/gbuffer" }
 helio-pass-impostor = { path = "plugins/vendor/meshes/feature/impostor" }
@@ -937,6 +946,7 @@ helio-pass-light-cull = { path = "plugins/vendor/lights/feature/cull" }
 helio-pass-light-sampler = { path = "plugins/vendor/lights/feature/sampler" }
 helio-pass-light-direct = { path = "plugins/vendor/lights/feature/direct" }
 helio-light-api = { path = "plugins/vendor/lights/api" }
+example_scene = { path = "plugins/examples/example_scene" }
 helio-light-host = { path = "plugins/vendor/lights/host" }
 helio-frame-api = { path = "crates/renderer/helio/crates/helio-frame-api" }
 helio-impostor-bake = { path = "plugins/vendor/meshes/impostor/bake" }
@@ -958,11 +968,7 @@ helio-tasks = { path = "crates/renderer/helio/crates/helio-tasks" }
 helio-pass-object-batch = { path = "plugins/vendor/meshes/feature/object-batch" }
 helio-pass-debug-overlay = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-debug-overlay" }
 helio-pass-perf-overlay = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-perf-overlay" }
-helio-pass-selection-outline = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-selection-outline" }
 helio-pass-editor-markers = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-editor-markers" }
-helio-bake = { path = "plugins/vendor/bake/feature" }
-helio-bake-api = { path = "plugins/vendor/bake/api" }
-helio-bake-host = { path = "plugins/vendor/bake/host" }
 helio-pass-deferred-light = { path = "plugins/vendor/lights/feature/deferred" }
 # Helio crates the voxel plugin's feature and hosts use.
 helio-xr = { path = "crates/renderer/helio/crates/helio-xr" }
@@ -990,7 +996,6 @@ helio-pass-vg-shade = { path = "plugins/vendor/meshes/feature/vg-shade" }
 helio-pass-instance-sets = { path = "plugins/vendor/meshes/feature/instance-sets" }
 helio-mesh-host = { path = "plugins/vendor/meshes/host" }
 meshes-examples = { path = "plugins/vendor/meshes/examples" }
-helio-web-demos = { path = "plugins/vendor/meshes/web-demos" }
 helio-controls = { path = "crates/renderer/helio/crates/helio-controls" }
 helio-capture = { path = "crates/renderer/helio/crates/helio-capture" }
 helio-network-fit = { path = "crates/renderer/helio/crates/helio-network-fit" }
@@ -1007,9 +1012,6 @@ graphy-blueprint      = { path = "crates/third-party/graphy/crates/graphy-bluepr
 tool_registry         = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "292ac8863c57134620d76697194af3d904c56144" }
 tool_registry_macros  = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "292ac8863c57134620d76697194af3d904c56144" }
 
-# ---------- Installer ----------
-rustup = { git = "https://github.com/tristanpoland/rustup", default-features = false, features = ["reqwest-native-tls"] }
-
 # ---------- Graphics ----------
 # DX12 compiles shaders with DXC, linked statically: wgpu's fallback, FXC,
 # takes minutes on the renderer's pipelines (and is unmaintained).
@@ -1020,27 +1022,20 @@ wgpu = { version = "31", features = ["static-dxc", "counters"] }
 # ---------- crates.io ----------
 aho-corasick = "1.1.3"
 ash = "0.38"
-ashpd = { version = "0.13", default-features = false }
-async-channel = "2.3.1"
 async-task = "4.7"
 async-trait = "0.1.92"
 bytes = "1.7"
 colored = "3.0"
 config = "0.15"
 core-graphics2 = "0.6"
-data-url = "0.3"
 dotenvy = "0.15"
 ed25519-dalek = "3.0"
-html5ever = "0.39"
 indoc = "2.0.7"
-instant = "0.1"
 intel_tex_2 = "0.5"
 js-sys = "0.3"
 jsonwebtoken = { version = "12.0", default-features = false }
 libc = "0.2"
 libm = "0.2.16"
-markdown = "1.0.0"
-markup5ever_rcdom = "0.39"
 ndk-context = "0.1"
 objc2 = "0.6"
 objc2-app-kit = "0.3"
@@ -1054,7 +1049,6 @@ prometheus = "0.14"
 quinn-proto = { version = "0.11", default-features = false }
 rcgen = { version = "0.14", default-features = false }
 rodio = { version = "0.23", default-features = false }
-rustls-pemfile = "2.1"
 signal-hook = { version = "0.3", default-features = false }
 time = { version = "0.3", default-features = false }
 unicode-segmentation = "1.12.0"
@@ -1134,13 +1128,17 @@ hashbrown = { version = "0.16.1", default-features = false, features = ["default
 flume = "0.12"
 futures = "0.3"
 axum = { version = "0.8", features = ["ws", "macros"] }
-parking_lot = { version = "0.12", features = ["deadlock_detection"] }
+parking_lot = "0.12"
 syn = { version = "2.0", features = ["full", "extra-traits"] }
 chrono = { version = "0.4", features = ["serde"] }
 tempfile = "3.27.0"
 base64 = "0.23"
 linkme = "0.3"
 tracing-subscriber = "0.3.23"
+# Tests that compare generated text.
+insta = "1"
+# Tests with random inputs.
+proptest = "1"
 rand = "0.10"
 core-foundation-sys = "0.8"
 libloading = "0.9"
@@ -1164,7 +1162,6 @@ pulsar_macros = { path = "crates/core/pulsar_macros" }
 pulsar-multiplayer-core = { path = "crates/core/pulsar-multiplayer-core" }
 once_cell = "1.20"
 tower-http = { version = "0.7", features = ["cors", "trace"] }
-lazy_static = "1.4"
 toml = "1.0"
 # The features `proc-macro-crate` takes it with. Its `default` adds nothing to
 # them but is another set, and a build with it replaces the shared libraries of
@@ -1201,13 +1198,11 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 bincode = { version = "2", default-features = false, features = ["std", "derive"] }
 async-tungstenite = "0.35"
 backtrace = "0.3.60"
-bitflags = "2"
 cfg-if = "1.0.0"
 chacha20 = { version = "0.10", default-features = false }
 collab = { path = "crates/ui/wgpui-component/crates/collab" }
 device_query = "4.0.1"
 dhat = "0.3"
-dotenv = "0.15"
 env_logger = "0.11.11"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.3"
@@ -1233,9 +1228,18 @@ plugin_loader_fixture = { path = "crates/core/plugin_manager/tests/fixtures/plug
 prettyplease = "0.2"
 pulsar_docs = { path = "crates/core/pulsar_docs" }
 pulsar_net = { path = "crates/core/pulsar_net" }
+pulsar_cook_builders = { path = "crates/core/pulsar_cook_builders" }
 pulsar_nebula = { path = "crates/core/pulsar_nebula" }
 nebula = { path = "crates/external/nebula/crates/nebula", default-features = false }
 nebula-proto = { path = "crates/external/nebula/crates/nebula-proto" }
+nebula-net = { path = "crates/external/nebula/crates/nebula-net" }
+nebula-client = { path = "crates/external/nebula/crates/nebula-client" }
+nebula-coordinator = { path = "crates/external/nebula/crates/nebula-coordinator" }
+nebula-agent = { path = "crates/external/nebula/crates/nebula-agent" }
+nebula-rustc = { path = "crates/external/nebula/crates/nebula-rustc" }
+# What the Nebula swarm crates take from their workspace.
+snow = "0.10"
+openraft = { version = "=0.9.26", features = ["serde", "storage-v2"] }
 pulsar_script_vm_test_library = { path = "crates/core/pulsar_script_vm/tests/fixtures/test_library" }
 pulsar_secrets = { path = "crates/core/pulsar_secrets" }
 pulsar_state_sync = { path = "crates/core/pulsar_state_sync" }
@@ -1243,8 +1247,6 @@ pulsar_workspace_hack = { path = "tools/workspace_hack" }
 rayon = "1.12"
 reqwest = { version = "0.13", default-features = false }
 ring = "0.17"
-rust-i18n-macro = "4.2.1"
-rust-i18n-support = "4.2.1"
 rustc-demangle = "0.1"
 # Without the feature a post-quantum key exchange is offered last, and not used.
 rustls = { version = "0.23", default-features = false, features = ["prefer-post-quantum"] }
@@ -1302,12 +1304,12 @@ rustc-hash = "2.1"
 rustc_version = "0.4"
 rustix = { version = "0.38", default-features = false }
 salva3d = "0.10"
-solid-fbx = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
-solid-gltf = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
-solid-obj = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
-solid-rs = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
-solid-unreal = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
-solid-usd = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
+solid-fbx = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "5954f3668f1b6d3ae54b3f24ffc4ed6ff2843456" }
+solid-gltf = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "5954f3668f1b6d3ae54b3f24ffc4ed6ff2843456" }
+solid-obj = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "5954f3668f1b6d3ae54b3f24ffc4ed6ff2843456" }
+solid-rs = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "5954f3668f1b6d3ae54b3f24ffc4ed6ff2843456" }
+solid-unreal = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "5954f3668f1b6d3ae54b3f24ffc4ed6ff2843456" }
+solid-usd = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "5954f3668f1b6d3ae54b3f24ffc4ed6ff2843456" }
 spade = "2.15"
 sum-tree = { version = "0.2.2", package = "gpui_sum_tree" }
 tar = "0.4"
@@ -1320,6 +1322,9 @@ which = "8"
 ###################################
 # Clippy Lints
 ###################################
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
 
 [workspace.lints.clippy]
 # `#[expect]` warns when there is nothing left to suppress.
@@ -1379,7 +1384,24 @@ sdk-files = [
 ]
 
 [workspace.metadata.typos]
-files.extend-exclude = ["**/fixtures/*"]
+# Translations, data, vendored code and the submodules (each repository checks its own).
+files.extend-exclude = [
+    "**/fixtures/*",
+    "**/locales/*",
+    "*.svg",
+    "crates/third-party/*",
+    "crates/external/*",
+    "crates/renderer/helio",
+    "crates/ui/wgpui",
+    "crates/ui/wgpui-component",
+    "crates/ui/wgpui-base",
+    "plugins/vendor/*",
+    "docs/*",
+]
+# Level of detail, multiple importance sampling and a material's usual name for how metal it is.
+default.extend-words = { lod = "lod", LOD = "LOD", Lod = "Lod", mis = "mis", MIS = "MIS", metalness = "metalness", Metalness = "Metalness", udid = "udid", nd = "nd", Nd = "Nd", ND = "ND", arbitre = "arbitre", Canva = "Canva", caf = "caf", unparseable = "unparseable", unparented = "unparented", PN = "PN" }
+# Names, licence codes, command flags and input that tests misspell on purpose.
+default.extend-identifiers = { ba = "ba", pn = "pn", abd = "abd", flase = "flase", fasle = "fasle", gam = "gam", FO = "FO", befores = "befores", an_attached_copys_repeat_of_a_registration_is_not_a_second_one = "an_attached_copys_repeat_of_a_registration_is_not_a_second_one", top_speed_is_the_benchs = "top_speed_is_the_benchs" }
 
 ###################################
 # Patch: redirect external git deps
@@ -1469,12 +1491,6 @@ pulsar_scenedb_derive = { path = "crates/external/scenedb/crates/pulsar_scenedb_
 
 [workspace.metadata.cargo-shear]
 ignored-paths = [
-    "crates/core/engine_backend/src/subsystems/framework.rs",
-    "crates/core/plugin_editor_api/src/subsystems.rs",
     "crates/core/pulsar_script_object_model/src/contract.rs",
-    "crates/core/pulsar_std/src/classynodes/mod.rs",
-    "crates/core/pulsar_std/src/engine/helpers/mod.rs",
-    "crates/editor/ui_about/src/utils/mod.rs",
-    "crates/editor/ui_common/src/menu/dev_popover.rs",
     "crates/ui/wgpui-base/src/**",
 ]

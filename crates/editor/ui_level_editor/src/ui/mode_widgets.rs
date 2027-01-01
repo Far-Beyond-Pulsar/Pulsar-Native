@@ -3,6 +3,7 @@
 //! (`ui/toolbar/mod.rs`).
 
 use gpui::*;
+use rust_i18n::t;
 use std::sync::Arc;
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -129,7 +130,7 @@ where
                             .child(
                                 Button::new(format!("{id}_dec"))
                                     .icon(IconName::Minus)
-                                    .tooltip("Decrease")
+                                    .tooltip(t!("LevelEditor.Camera.Decrease"))
                                     .small()
                                     .ghost()
                                     .disabled(value <= min)
@@ -158,7 +159,7 @@ where
                             .child(
                                 Button::new(format!("{id}_inc"))
                                     .icon(IconName::Plus)
-                                    .tooltip("Increase")
+                                    .tooltip(t!("LevelEditor.Camera.Increase"))
                                     .small()
                                     .ghost()
                                     .disabled(value >= max)

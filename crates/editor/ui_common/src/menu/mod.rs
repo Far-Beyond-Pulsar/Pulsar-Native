@@ -37,6 +37,22 @@ pub struct OpenEditorTool {
     pub id: String,
 }
 
+/// Open the project settings on the page titled `page` (a plugin's name); the
+/// settings UI handles it.
+#[derive(gpui::Action, Clone, PartialEq, Eq, serde::Deserialize)]
+#[action(namespace = menu, no_json)]
+pub struct OpenProjectSettingsPage {
+    pub page: String,
+}
+
+/// Open the editor settings on the page titled `page`; the settings UI handles
+/// it.
+#[derive(gpui::Action, Clone, PartialEq, Eq, serde::Deserialize)]
+#[action(namespace = menu, no_json)]
+pub struct OpenEditorSettingsPage {
+    pub page: String,
+}
+
 /// Open the Sketchfab Viewer window from a host menu such as the content drawer.
 #[derive(gpui::Action, Clone, PartialEq, Eq, serde::Deserialize)]
 #[action(namespace = menu, no_json)]
@@ -480,8 +496,8 @@ impl AppTitleBar {
                             return;
                         };
                         let pd = this.profile_dropdown.clone();
-                        let handle = cx.entity().clone();
-                        let cid = client_id.clone();
+                        let handle = cx.entity();
+                        let cid = client_id;
                         cx.spawn(async move |_, cx| {
                             let c_id = cid.clone();
                             let flow = cx

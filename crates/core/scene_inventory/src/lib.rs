@@ -46,9 +46,3 @@ pub fn repo_root() -> PathBuf {
         .canonicalize()
         .expect("repository root exists")
 }
-
-/// Path of the engine's closure ledger (each plugin's is beside its
-/// descriptor: [`home::ledger_files`]).
-pub fn ledger_path() -> PathBuf {
-    repo_root().join(home::CORE_LEDGER)
-}

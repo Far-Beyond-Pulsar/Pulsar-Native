@@ -90,10 +90,6 @@ pub fn is_user_online(username: &str) -> bool {
     }
 }
 
-pub fn get_broadcast_info(_username: &str) -> Option<(String, String)> {
-    None
-}
-
 mod hex {
     pub fn encode(bytes: &[u8]) -> String {
         bytes.iter().map(|b| format!("{:02x}", b)).collect()

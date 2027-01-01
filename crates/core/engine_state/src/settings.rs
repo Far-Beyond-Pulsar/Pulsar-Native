@@ -21,6 +21,9 @@ use std::{
 
 use anyhow::Context as _;
 use engine_fs::{FsProvider as _, LocalFsProvider};
+use std::sync::Arc;
+
+use crate::settings_secrets::{installed, Secrets};
 
 #[cfg(feature = "gpu")]
 use crate::known_issues::Advice;
@@ -476,6 +479,9 @@ pub fn any_backends() -> wgpu::Backends {
 /// Engine-wide (editor) settings backed by PulsarConfig's [`ConfigStore`].
 pub struct GlobalSettings {
     store: ConfigStore,
+    /// Where secret settings are kept; without one they are neither written
+    /// nor removed.
+    secrets: Option<Arc<Secrets>>,
 }
 
 impl Default for GlobalSettings {
@@ -490,13 +496,25 @@ impl GlobalSettings {
         let store = ConfigStore::new(manager, "PulsarEngine").unwrap_or_else(|_| {
             ConfigStore::with_dir(global_config().clone(), PathBuf::from("config")).unwrap()
         });
-        Self { store }
+        Self {
+            store,
+            secrets: installed(),
+        }
     }
 
     pub fn with_dir(dir: impl Into<PathBuf>) -> Self {
         let store = ConfigStore::with_dir(global_config().clone(), dir.into())
             .expect("invalid config directory");
-        Self { store }
+        Self {
+            store,
+            secrets: installed(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_secrets(mut self, secrets: Option<Arc<Secrets>>) -> Self {
+        self.secrets = secrets;
+        self
     }
 
     /// Load persisted values for all registered editor-namespace owners.
@@ -505,10 +523,7 @@ impl GlobalSettings {
             if ns != NS_EDITOR {
                 continue;
             }
-            let owner_path = owner_segs.join("/");
-            if let Some(handle) = global_config().owner_handle(&ns, &owner_path) {
-                let _ = self.store.load(&handle);
-            }
+            self.load_owner(&owner_segs.join("/"));
         }
     }
 
@@ -527,8 +542,78 @@ impl GlobalSettings {
         let Some(handle) = global_config().owner_handle(NS_EDITOR, owner) else {
             return;
         };
+        let secret_keys = secret_keys(&handle);
         if let Err(error) = self.store.load(&handle) {
-            tracing::debug!("editor settings `{owner}`: {error}");
+            // A parse error quotes the file, which may hold a secret.
+            if secret_keys.is_empty() {
+                tracing::debug!("editor settings `{owner}`: {error}");
+            } else {
+                tracing::warn!("editor settings `{owner}` could not be read");
+            }
+        }
+        if !secret_keys.is_empty() {
+            self.load_secrets(&handle, &secret_keys);
+        }
+    }
+
+    /// Give `handle`'s secret settings their stored values. A value found in
+    /// the settings file (written by an earlier editor, or by hand) moves to the
+    /// secret store and leaves the file.
+    fn load_secrets(&self, handle: &OwnerHandle, keys: &[String]) {
+        let Some(secrets) = &self.secrets else {
+            return;
+        };
+        let owner = handle.owner().join("/");
+        let _write_guard = SETTINGS_FILE_WRITE_LOCK.lock();
+        let table = self
+            .local_provider()
+            .and_then(|provider| self.read_owner_table(&provider, handle));
+        let mut table = match table {
+            Ok(table) => table.unwrap_or_default(),
+            Err(error) => {
+                tracing::warn!("{error:#}");
+                return;
+            }
+        };
+        let mut moved = false;
+        for key in keys {
+            let account = format!("{owner}/{key}");
+            let written = table
+                .get(key)
+                .and_then(toml::Value::as_str)
+                .map(str::to_owned);
+            let value = match written {
+                Some(plain) if !plain.is_empty() => {
+                    match secrets.keep(&account, &plain) {
+                        Ok(()) => {
+                            table.remove(key);
+                            moved = true;
+                        }
+                        Err(error) => tracing::warn!(
+                            "`{account}` stays in the settings file: it could not be \
+                             moved to the credential store: {error:#}"
+                        ),
+                    }
+                    Some(plain)
+                }
+                written => {
+                    if written.is_some() {
+                        table.remove(key);
+                        moved = true;
+                    }
+                    secrets.load(&account)
+                }
+            };
+            if let Some(value) = value {
+                if let Err(error) = handle.set(key, ConfigValue::String(value)) {
+                    tracing::warn!("`{account}`: {error}");
+                }
+            }
+        }
+        if moved {
+            if let Err(error) = self.write_owner_table(handle, &table) {
+                tracing::warn!("a secret was not taken out of the settings file: {error:#}");
+            }
         }
     }
 
@@ -605,10 +690,39 @@ impl GlobalSettings {
         let mut table = self
             .read_owner_table(&provider, &handle)?
             .unwrap_or_default();
+        let owner_name = handle.owner().join("/");
+        let mut not_kept = None;
         for info in selected {
-            table.insert(info.key.clone(), config_value_to_toml(&info.current_value));
+            if !pulsar_settings::editor::is_secret(&owner_name, &info.key) {
+                table.insert(info.key.clone(), config_value_to_toml(&info.current_value));
+                continue;
+            }
+            let (Some(secrets), Ok(secret)) = (&self.secrets, info.current_value.as_str()) else {
+                continue;
+            };
+            let account = format!("{owner_name}/{}", info.key);
+            match secrets.keep(&account, secret) {
+                Ok(()) => {
+                    table.remove(&info.key);
+                }
+                Err(error) => {
+                    not_kept = Some(
+                        error.context(format!("`{account}` was not saved to the credential store")),
+                    );
+                }
+            }
         }
+        self.write_owner_table(&handle, &table)?;
+        match not_kept {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
 
+    /// Replace `handle`'s settings file with `table`. The caller holds
+    /// [`SETTINGS_FILE_WRITE_LOCK`].
+    fn write_owner_table(&self, handle: &OwnerHandle, table: &toml::Table) -> anyhow::Result<()> {
+        let provider = self.local_provider()?;
         let path = self.store.toml_path(NS_EDITOR, handle.owner());
         let owner_display = if handle.owner().is_empty() {
             NS_EDITOR.to_owned()
@@ -621,7 +735,7 @@ impl GlobalSettings {
              # Missing keys fall back to the schema default.\n\
              # Read-only settings are managed by the application and are not listed here.\n\n"
         );
-        let body = toml::to_string(&table).context("failed to serialize settings as TOML")?;
+        let body = toml::to_string(table).context("failed to serialize settings as TOML")?;
         provider
             .write_file_atomically(&path, format!("{header}{body}").as_bytes())
             .with_context(|| format!("failed to write {}", path.display()))?;
@@ -648,8 +762,15 @@ impl GlobalSettings {
         };
         let content = String::from_utf8(bytes)
             .with_context(|| format!("settings file {} is not UTF-8", path.display()))?;
-        let table = toml::from_str(&content)
-            .with_context(|| format!("failed to parse {}", path.display()))?;
+        let table = toml::from_str(&content).map_err(|error| {
+            let what = format!("failed to parse {}", path.display());
+            // The parser's message quotes the file, which may hold a secret.
+            if secret_keys(handle).is_empty() {
+                anyhow::Error::new(error).context(what)
+            } else {
+                anyhow::anyhow!(what)
+            }
+        })?;
         Ok(Some(table))
     }
 
@@ -700,6 +821,17 @@ impl GlobalSettings {
             .read_owner_table(&provider, &handle)?
             .is_some_and(|table| table.contains_key(key)))
     }
+}
+
+/// The keys of `handle`'s owner that are secrets.
+fn secret_keys(handle: &OwnerHandle) -> Vec<String> {
+    let owner = handle.owner().join("/");
+    handle
+        .list_settings()
+        .into_iter()
+        .map(|info| info.key)
+        .filter(|key| pulsar_settings::editor::is_secret(&owner, key))
+        .collect()
 }
 
 fn editor_owner_handle(owner: &str) -> Result<OwnerHandle, ConfigError> {

@@ -1,0 +1,39 @@
+name: Build
+
+# The editor in release on x86 Linux. Built like the packages, so that it finds the crates a package run on
+# main cached. It saves none.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Clone the submodules in parallel.
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: submodule.fetchJobs
+  GIT_CONFIG_VALUE_0: "8"
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: ./.github/actions/sccache
+      - env:
+          SCCACHE_GHA_RW_MODE: READ_ONLY
+        run: |
+          build=(
+            cargo build --release --locked --target x86_64-unknown-linux-gnu
+            -p pulsar_engine -p profiling_impl -p scenedb_impl -p pulsar_workspace_hack
+            --features "pulsar_engine/link-plugins,scenedb_impl/gpu"
+          )
+          scripts/in-linux-container bash -c '"$@" && sccache --show-stats' _ "${build[@]}"

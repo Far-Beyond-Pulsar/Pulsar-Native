@@ -489,7 +489,9 @@ pub(super) fn save(
     level: &LevelFile,
     mut places: Places,
 ) -> Result<(), String> {
-    let failed = |error: &dyn std::fmt::Display| format!("Failed to write the level: {error:#}");
+    let failed = |error: &dyn std::fmt::Display| {
+        format!("Failed to write the level {}: {error:#}", path.display())
+    };
     // Through its text: numbers read as they do from a file.
     let text = serde_json::to_vec(level).map_err(|e| failed(&e))?;
     let mut level: Value = serde_json::from_slice(&text).map_err(|e| failed(&e))?;

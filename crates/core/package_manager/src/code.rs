@@ -8,6 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use pulsar_plugins::{External, PluginDescriptor, DESCRIPTOR_FILE};
 
+use package_interface::ExternalListing;
+
 use crate::id::is_commit;
 use crate::manifest::{overlap, Declared};
 use crate::{refused, Error, Result};
@@ -66,42 +68,6 @@ pub struct GitCrate {
     pub name: String,
     pub url: String,
     pub rev: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExternalListing {
-    pub name: String,
-    pub vendor: String,
-    pub version: String,
-    pub host: String,
-    pub bytes: u64,
-}
-
-impl ExternalListing {
-    pub fn of(external: &External) -> Self {
-        Self {
-            name: external.name.clone(),
-            vendor: external.vendor.clone(),
-            version: external.version.clone(),
-            host: external.host().to_owned(),
-            bytes: external
-                .files
-                .iter()
-                .fold(external.license.size, |sum, f| sum.saturating_add(f.size)),
-        }
-    }
-}
-
-/// The host the code at `source` comes from, when that is neither github.com
-/// nor crates.io. `source` is a git address, or a source as a `Cargo.lock`
-/// writes it (`git+https://…`, `registry+https://…`).
-pub fn other_host(source: &str) -> Option<&str> {
-    // crates.io by its git index and by its sparse one.
-    const KNOWN: [&str; 2] = ["github.com", "index.crates.io"];
-    let address = source.split_once("://").map_or(source, |(_, rest)| rest);
-    let host = address.split(['/', '?', '#']).next().unwrap_or(address);
-    let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
-    (!KNOWN.iter().any(|known| host.eq_ignore_ascii_case(known))).then_some(host)
 }
 
 pub(crate) struct Code {
@@ -507,6 +473,7 @@ fn is_crate_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use package_interface::other_host;
 
     const ROOT: &str = "[package]\nname = \"talk\"\nversion = \"1.0.0\"\n";
 

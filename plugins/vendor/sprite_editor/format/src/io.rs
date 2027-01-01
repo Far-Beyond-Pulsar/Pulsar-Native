@@ -107,6 +107,15 @@ pub fn to_bytes(s: &Sprite) -> Result<Vec<u8>> {
     serde_json::to_vec_pretty(&file).map_err(|e| SpriteError::Format(e.to_string()))
 }
 
+/// A slice whose numbers the editor can add up.
+fn bounded(mut slice: Slice) -> Slice {
+    let most = MAX_DIM as i32;
+    let clamp = |v: &mut i32| *v = (*v).clamp(-most, most);
+    slice.rect.iter_mut().for_each(clamp);
+    slice.nine.iter_mut().flatten().for_each(clamp);
+    slice
+}
+
 /// Reads a `.sprite` file.
 pub fn from_bytes(bytes: &[u8]) -> Result<Sprite> {
     let f: SpriteFile =
@@ -191,7 +200,7 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Sprite> {
         layers,
         frames: f.frames,
         tags,
-        slices: f.slices,
+        slices: f.slices.into_iter().map(bounded).collect(),
         palette: f.palette,
         pivot: f.pivot,
         pixels_per_unit: f.pixels_per_unit,
@@ -234,7 +243,10 @@ impl SheetLayout {
     }
 
     pub fn size(&self) -> (u32, u32) {
-        (self.columns * self.frame_w, self.rows * self.frame_h)
+        (
+            self.columns.saturating_mul(self.frame_w),
+            self.rows.saturating_mul(self.frame_h),
+        )
     }
 
     pub fn origin(&self, frame: usize) -> (u32, u32) {
@@ -250,6 +262,12 @@ impl SheetLayout {
 pub fn export_sheet(s: &Sprite) -> Result<(Vec<u8>, SheetLayout)> {
     let layout = SheetLayout::for_sprite(s);
     let (sw, sh) = layout.size();
+    // Empty frames cost a file nothing, and each is a cell of the sheet.
+    if u64::from(sw) * u64::from(sh) > MOST_PIXELS {
+        return Err(SpriteError::Image(format!(
+            "a sheet of {sw}x{sh} is too large"
+        )));
+    }
     let mut sheet = RgbaImage::new(sw, sh);
     for f in 0..s.frames.len() {
         let img = RgbaImage::from_raw(s.width, s.height, flatten(s, f))
@@ -365,29 +383,33 @@ pub fn import_sheet(bytes: &[u8], cell_w: u32, cell_h: u32) -> Result<Sprite> {
 
 /// A sprite from an animated GIF, one frame per GIF frame with its delay.
 pub fn import_gif(bytes: &[u8]) -> Result<Sprite> {
-    use image::AnimationDecoder;
-    let dec =
-        gif::GifDecoder::new(Cursor::new(bytes)).map_err(|e| SpriteError::Image(e.to_string()))?;
-    let frames = dec
-        .into_frames()
-        .collect_frames()
-        .map_err(|e| SpriteError::Image(e.to_string()))?;
-    let first = frames
-        .first()
-        .ok_or_else(|| SpriteError::Image("no frames".into()))?;
-    let (w, h) = first.buffer().dimensions();
+    use image::{AnimationDecoder, ImageDecoder};
+    let image_error = |e: image::ImageError| SpriteError::Image(e.to_string());
+    let dec = gif::GifDecoder::new(Cursor::new(bytes)).map_err(image_error)?;
+    // The canvas is checked before a frame is decoded: each one takes the
+    // whole canvas in memory, whatever the file's length.
+    let (w, h) = dec.dimensions();
     let mut s = Sprite::new(w, h)?;
     s.frames.clear();
     s.layers[0].cels.clear();
-    for f in &frames {
+    let mut pixels = 0u64;
+    for f in dec.into_frames() {
+        let f = f.map_err(image_error)?;
+        pixels += u64::from(w) * u64::from(h);
+        if pixels > MOST_PIXELS {
+            return Err(SpriteError::Invalid("too many frames".into()));
+        }
         let (n, d) = f.delay().numer_denom_ms();
         s.frames.push(Frame {
             id: crate::model::new_id(),
             duration_ms: (n / d.max(1)).max(10),
         });
         s.layers[0].cels.push(Some(Cel {
-            pixels: f.buffer().as_raw().clone().into(),
+            pixels: f.into_buffer().into_raw().into(),
         }));
+    }
+    if s.frames.is_empty() {
+        return Err(SpriteError::Image("no frames".into()));
     }
     Ok(s)
 }
@@ -438,6 +460,13 @@ mod tests {
         }
         let why = from_bytes(&serde_json::to_vec(&v).unwrap()).unwrap_err();
         assert!(why.to_string().contains("more pixels"), "{why}");
+    }
+
+    #[test]
+    fn a_sheet_of_empty_frames_too_large_to_hold_is_refused() {
+        let mut s = Sprite::new(MAX_DIM, MAX_DIM).unwrap();
+        s.frames = vec![s.frames[0].clone(); 1000];
+        assert!(export_sheet(&s).is_err());
     }
 
     #[test]
@@ -513,5 +542,41 @@ mod tests {
             vec![1, 2]
         );
         assert_eq!(a.tags[0].id, 1);
+    }
+}
+
+#[cfg(test)]
+mod damaged_files {
+    use super::*;
+
+    #[test]
+    fn damaged_copies_of_a_sprite_are_refused_not_crashed_on() {
+        let mut sprite = Sprite::new(4, 4).unwrap();
+        sprite.layers[0].cels[0] = Some(crate::model::Cel {
+            pixels: vec![255; 4 * 4 * 4].into(),
+        });
+        let valid = to_bytes(&sprite).unwrap();
+        assert!(from_bytes(&valid).is_ok());
+        let mut damaged = pulsar_fuzz::json(&valid);
+        damaged.extend(pulsar_fuzz::bytes(&valid, 200));
+        pulsar_fuzz::survives(&damaged, |file| {
+            if let Ok(sprite) = from_bytes(file) {
+                // What was accepted can be saved again.
+                let _ = to_bytes(&sprite);
+            }
+        });
+    }
+
+    /// A few bytes can claim a canvas of gigabytes.
+    #[test]
+    fn a_gif_with_a_canvas_over_the_limit_is_refused() {
+        let mut gif = b"GIF89a".to_vec();
+        gif.extend(30_000u16.to_le_bytes());
+        gif.extend(30_000u16.to_le_bytes());
+        gif.extend([0, 0, 0]);
+        // One 1x1 frame, then the end.
+        gif.extend([0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0x80, 0, 0, 0, 255, 255, 255]);
+        gif.extend([2, 2, 0x44, 1, 0, 0x3b]);
+        assert!(matches!(import_gif(&gif), Err(SpriteError::Invalid(_))));
     }
 }

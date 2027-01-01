@@ -3,6 +3,7 @@
 use super::common::placeholder;
 use crate::{DiffViewMode, GitManager};
 use gpui::*;
+use rust_i18n::t;
 use ui::{
     ActiveTheme as _, IconName,
     button::{Button, ButtonVariants as _},
@@ -25,8 +26,7 @@ pub(crate) fn render_diff_panel(
     let split = gm.diff_mode == DiffViewMode::SideBySide;
 
     let Some(target) = gm.target.clone() else {
-        return placeholder(IconName::Code, "Select a file to see its changes", cx)
-            .into_any_element();
+        return placeholder(IconName::Code, t!("Diff.SelectHint"), cx).into_any_element();
     };
     let path = target.path().to_string();
     let (name, directory) = match path.rsplit_once('/') {
@@ -74,9 +74,9 @@ pub(crate) fn render_diff_panel(
                 .ghost()
                 .compact()
                 .tooltip(if split {
-                    "Unified view"
+                    t!("Diff.Unified")
                 } else {
-                    "Side-by-side view"
+                    t!("Diff.SideBySide")
                 })
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_diff_view_mode(cx))),
         );
@@ -84,9 +84,9 @@ pub(crate) fn render_diff_panel(
     let body: AnyElement = if let Some(message) = gm.diff_message.clone() {
         placeholder(IconName::Code, message, cx).into_any_element()
     } else if gm.diff_loading {
-        placeholder(IconName::Loader, "Loading diff…", cx).into_any_element()
+        placeholder(IconName::Loader, t!("Diff.Loading"), cx).into_any_element()
     } else if split {
-        let caption = |text: &'static str| {
+        let caption = |text: std::borrow::Cow<'static, str>| {
             div()
                 .h(px(20.))
                 .px_3()
@@ -95,7 +95,7 @@ pub(crate) fn render_diff_panel(
                 .text_color(muted_fg)
                 .border_b_1()
                 .border_color(border)
-                .child(text)
+                .child(gpui::SharedString::from(text))
         };
         h_flex()
             .size_full()
@@ -105,7 +105,7 @@ pub(crate) fn render_diff_panel(
                     .min_w_0()
                     .h_full()
                     .overflow_hidden()
-                    .child(caption("Before"))
+                    .child(caption(t!("Diff.Before")))
                     .child(div().flex_1().min_h_0().child(gm.diff.left.clone())),
             )
             .child(div().w(px(1.)).h_full().bg(border))
@@ -115,7 +115,7 @@ pub(crate) fn render_diff_panel(
                     .min_w_0()
                     .h_full()
                     .overflow_hidden()
-                    .child(caption("After"))
+                    .child(caption(t!("Diff.After")))
                     .child(div().flex_1().min_h_0().child(gm.diff.right.clone())),
             )
             .into_any_element()

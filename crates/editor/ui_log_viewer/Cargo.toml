@@ -26,7 +26,6 @@ ui_common.workspace = true
 # Engine
 engine_backend.workspace = true
 # The per-texture residency snapshot of the Textures view (`texture_report`).
-helio_component.workspace = true
 helio_textures.workspace = true
 # The Textures view's editor settings (`editor.memory_explorer`).
 pulsar_settings = { workspace = true }
@@ -43,7 +42,6 @@ rust-i18n.workspace = true
 sysinfo = { workspace = true, features = ["default"] }
 parking_lot = { workspace = true }
 dashmap = { workspace = true }
-once_cell = { workspace = true }
 backtrace = { workspace = true }
 
 # Async

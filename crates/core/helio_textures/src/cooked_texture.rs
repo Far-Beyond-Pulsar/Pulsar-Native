@@ -56,7 +56,7 @@ const HEADER_LEN: usize = 24;
 pub const COOK_VERSION: u32 = 3;
 
 /// How a cooked texture's texels are stored.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum CookFormat {
     /// Uncompressed RGBA8: works on every device.
     Rgba8,
@@ -187,7 +187,7 @@ impl NormalFormat {
 }
 
 /// What a texture is sampled as.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum TextureUse {
     /// A colour: base colour, emissive, a sprite. Stored as sRGB.
     Color,
@@ -781,6 +781,27 @@ impl pulsar_scenedb::gpu::MipSource for CookedTexture {
 mod tests {
     use super::*;
 
+    #[test]
+    fn damaged_copies_of_a_cooked_texture_are_refused_not_crashed_on() {
+        for format in [CookFormat::Rgba8, CookFormat::Bc7, CookFormat::Bc5] {
+            let usage = match format {
+                CookFormat::Bc5 => TextureUse::Normal,
+                _ => TextureUse::Color,
+            };
+            let valid = cook_as(&solid(16, 8, [9, 8, 7, 255]), 16, 8, format, usage)
+                .unwrap()
+                .to_bytes();
+            assert!(CookedTexture::from_bytes(valid.clone()).is_ok());
+            pulsar_fuzz::survives(&pulsar_fuzz::bytes(&valid, 300), |file| {
+                let _ = CookedLayout::parse(file);
+                if let Ok(texture) = CookedTexture::from_bytes(file.to_vec()) {
+                    // What was accepted can be written again.
+                    let _ = texture.to_bytes();
+                }
+            });
+        }
+    }
+
     fn solid(width: u32, height: u32, texel: [u8; 4]) -> Vec<u8> {
         (0..width * height).flat_map(|_| texel).collect()
     }
@@ -1234,7 +1255,7 @@ mod tests {
             );
         }
         // A code from the future is refused, as it always was.
-        let mut future = bytes.clone();
+        let mut future = bytes;
         future[4] = 3;
         assert!(CookedTexture::from_bytes(&future[..]).is_err());
     }

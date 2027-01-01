@@ -45,7 +45,7 @@ use pulsar_pie_abi::{
 
 use crate::camera_selection::{select_world_camera, view_target_drives_camera};
 use crate::freecam::FreeCam;
-use crate::game_view::{FrameOrders, GameView};
+use crate::game_view::{FlightOrder, FrameOrders, GameView};
 use crate::tick::TickLoop;
 use pulsar_core::TickMode;
 use pulsar_world_registry::SessionKind;
@@ -453,7 +453,9 @@ impl EmbeddedGame {
             scene_store.clone(),
             Arc::clone(&orders),
             Arc::clone(&freecam),
+            session.tick_loop.control().clone(),
             (*device).clone(),
+            (*queue).clone(),
             color_format,
             width,
             height,
@@ -530,8 +532,8 @@ impl EmbeddedGame {
         // handles. `wgpu::Device`/`Queue` are cheap Arc-backed handles, so
         // cloning yields another handle to the *same* GPU device — the same
         // trick the editor's `helio_renderer` uses on GPUI's device.
-        let device_ref = &*(ctx.device as *const wgpu::Device);
-        let queue_ref = &*(ctx.queue as *const wgpu::Queue);
+        let device_ref = unsafe { &*(ctx.device as *const wgpu::Device) };
+        let queue_ref = unsafe { &*(ctx.queue as *const wgpu::Queue) };
         let device = Arc::new(device_ref.clone());
         let queue = Arc::new(queue_ref.clone());
 
@@ -540,14 +542,15 @@ impl EmbeddedGame {
         let width = ctx.width.max(1);
         let height = ctx.height.max(1);
 
-        let project_root = read_str(ctx.project_root_ptr, ctx.project_root_len)
+        let project_root = unsafe { read_str(ctx.project_root_ptr, ctx.project_root_len) }
             .map(PathBuf::from)
             .ok_or_else(|| "PiE: invalid project_root".to_string())?;
-        let scene_path = read_str(ctx.scene_path_ptr, ctx.scene_path_len).map(PathBuf::from);
+        let scene_path =
+            unsafe { read_str(ctx.scene_path_ptr, ctx.scene_path_len) }.map(PathBuf::from);
         // The open level's own project-relative path (ABI v6); a never-saved
         // level has none.
-        let level_name =
-            read_str(ctx.level_name_ptr, ctx.level_name_len).map(|name| name.replace('\\', "/"));
+        let level_name = unsafe { read_str(ctx.level_name_ptr, ctx.level_name_len) }
+            .map(|name| name.replace('\\', "/"));
 
         // ── Engine state / settings (mirror `TickLoop::run_with_windows`) ────
         // Must happen before scene loading: component sync reads the global
@@ -558,7 +561,7 @@ impl EmbeddedGame {
         // editor runs on the defaults, not on what the project saved.
         crate::standalone::load_project_settings(&project_root);
         let engine_ctx = engine_state::EngineContext::new();
-        engine_ctx.clone().set_global();
+        engine_ctx.set_global();
 
         // ── ECS tick loop + project setup ────────────────────────────────────
         let threads = std::thread::available_parallelism()
@@ -691,10 +694,14 @@ impl EmbeddedGame {
     /// back, the character put down where the free camera is. `false` with no
     /// character to leave.
     fn toggle_eject(&mut self) -> bool {
-        let control = self.session.tick_loop.control().clone();
+        let control = self.session.tick_loop.control();
         // The game decides how long its spectator flies.
         if control.is_spectating() {
             return false;
+        }
+        // A camera flight has the free camera until it ends.
+        if self.orders.lock().flying {
+            return true;
         }
         if control.is_ejected() {
             control.land(self.freecam.lock().position());
@@ -1103,6 +1110,22 @@ impl InEditorGame {
         self.game_mut().input(event);
     }
 
+    /// Fly the game's free camera along `flight` from the next frame drawn,
+    /// the player ejected meanwhile. `paced_hz` is the ticks a second the
+    /// host runs the game at, each drawing a frame.
+    pub fn fly(
+        &mut self,
+        flight: engine_backend::subsystems::render::camera_flight::CameraFlight,
+        paced_hz: f32,
+    ) {
+        let mut orders = self.game().orders.lock();
+        if orders.flight.is_some() {
+            flight.refuse("this game is already making a camera flight".into());
+            return;
+        }
+        orders.flight = Some(FlightOrder { flight, paced_hz });
+    }
+
     /// Draw one frame into the game's own picture at this size, on the
     /// calling thread, for a viewport nobody composites. The caller has turned
     /// drawing off, so the render thread is not drawing the same view.
@@ -1175,7 +1198,7 @@ impl Drop for InEditorGame {
             // No frame reads the world once it is being put back: wait out one
             // in flight and draw no more.
             game.orders.lock().stopped = true;
-            drop(lock_view(&game.view));
+            lock_view(&game.view).end_flight(Err("Play stopped before the flight ended".into()));
             // Scripts get end_play while the world still holds their objects.
             game.session.shutdown();
         }
@@ -1202,8 +1225,8 @@ where
     // it of classes compiled while no game ran.
     pulsar_class::modules::announce_module_changed(None);
     crate::standalone::own_compute_pool();
-    let ctx_ref = &mut *ctx;
-    match EmbeddedGame::new(ctx_ref, setup) {
+    let ctx_ref = unsafe { &mut *ctx };
+    match unsafe { EmbeddedGame::new(ctx_ref, setup) } {
         Ok(game) => {
             game.log(LOG_INFO, "PiE game initialized");
             // Move the game into its final resting place *first*, then take the
@@ -1256,7 +1279,7 @@ pub unsafe fn pie_input(ev: *const InputEvent) {
     if ev.is_null() {
         return;
     }
-    let ev = &*ev;
+    let ev = unsafe { &*ev };
     GAME.with(|g| {
         if let Some(game) = g.borrow_mut().as_mut() {
             game.input(ev);
@@ -1279,15 +1302,15 @@ pub unsafe fn pie_asset_updated(
     path_ptr: *const u8,
     path_len: usize,
 ) {
-    let Some(kind) = read_str(kind_ptr, kind_len)
+    let Some(kind) = unsafe { read_str(kind_ptr, kind_len) }
         .and_then(|k| serde_json::from_str::<pulsar_events::AssetKind>(&k).ok())
     else {
         tracing::warn!("PiE: asset update with an unreadable kind; ignored");
         return;
     };
     let mut event = pulsar_events::AssetUpdated::new(kind);
-    event.id = read_str(id_ptr, id_len);
-    event.path = read_str(path_ptr, path_len).map(PathBuf::from);
+    event.id = unsafe { read_str(id_ptr, id_len) };
+    event.path = unsafe { read_str(path_ptr, path_len) }.map(PathBuf::from);
     GAME.with(|g| match g.borrow().as_ref() {
         Some(game) => game.session.asset_updated(event),
         None => pulsar_events::publish_asset_updated(event),
@@ -1363,7 +1386,7 @@ pub unsafe fn pie_events_snapshot(out: *mut u8, capacity: usize) -> usize {
     });
     let Some(json) = json else { return 0 };
     if !out.is_null() && json.len() <= capacity {
-        std::ptr::copy_nonoverlapping(json.as_ptr(), out, json.len());
+        unsafe { std::ptr::copy_nonoverlapping(json.as_ptr(), out, json.len()) };
     }
     json.len()
 }
@@ -1396,7 +1419,7 @@ unsafe fn read_str(ptr: *const u8, len: usize) -> Option<String> {
     if ptr.is_null() || len == 0 {
         return None;
     }
-    let bytes = std::slice::from_raw_parts(ptr, len);
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
     std::str::from_utf8(bytes).ok().map(|s| s.to_string())
 }
 

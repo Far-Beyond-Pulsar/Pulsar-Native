@@ -115,7 +115,7 @@ impl PulsarApp {
                     let _ = cx.update_window(this_window, |_, window, _| window.remove_window());
                 });
                 cx.defer(move |cx| {
-                    ui_loading_screen::open_checked(project, on_complete, false, cx)
+                    ui_loading_screen::open_checked(project, on_complete, false, cx).detach()
                 });
             }
         }

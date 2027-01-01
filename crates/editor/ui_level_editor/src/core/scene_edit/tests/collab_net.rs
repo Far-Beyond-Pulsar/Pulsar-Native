@@ -153,7 +153,7 @@ fn run_drag(host_sends: bool) -> (f64, f64, f64, f64) {
     let epoch = Instant::now();
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let sampler = {
-        let (rs, id, stop) = (rs.clone(), id.clone(), Arc::clone(&stop));
+        let (rs, id, stop) = (rs, id.clone(), Arc::clone(&stop));
         std::thread::spawn(move || {
             let mut out: Vec<(f64, f64)> = Vec::new();
             let mut next = Instant::now();

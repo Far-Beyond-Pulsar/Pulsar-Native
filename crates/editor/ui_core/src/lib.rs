@@ -27,6 +27,7 @@ pub mod actions;
 pub mod app;
 pub mod builtin_editors;
 pub mod custom_providers;
+mod play_build;
 pub mod project_switcher;
 pub mod root;
 
@@ -65,6 +66,7 @@ pub fn init(cx: &mut gpui::App) {
         AboutApp, GoBack, GoForward, Preferences, Settings, ShowDocumentation, ShowShortcuts,
     };
 
+    play_build::install();
     root::register_window_wrappers(cx);
 
     // Secondary windows made by dragging a tab out of a dock area wear the

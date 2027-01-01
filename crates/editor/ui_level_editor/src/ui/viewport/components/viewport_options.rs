@@ -24,40 +24,44 @@ fn overlay_menu(
     shared: Arc<parking_lot::RwLock<LevelEditorState>>,
 ) -> impl IntoElement {
     Button::new("viewport_overlays")
-        .label("Overlays")
+        .label(t!("LevelEditor.Viewport.Overlays"))
         .dropdown_caret(true)
         .small()
         .ghost()
         .popup_menu(move |menu, _, _| {
             let state = state_arc.read();
-            let options: [(&str, bool, fn(&mut crate::state::OverlayDomain, bool)); 6] = [
+            let options: [(
+                std::borrow::Cow<'static, str>,
+                bool,
+                fn(&mut crate::state::OverlayDomain, bool),
+            ); 6] = [
                 (
-                    "Performance",
+                    t!("LevelEditor.Performance.Title"),
                     state.overlays.state.show_performance_overlay,
                     crate::state::OverlayDomain::set_show_performance_overlay,
                 ),
                 (
-                    "GPU pipeline",
+                    t!("LevelEditor.Viewport.GpuPipeline"),
                     state.overlays.state.show_gpu_pipeline_overlay,
                     crate::state::OverlayDomain::set_show_gpu_pipeline_overlay,
                 ),
                 (
-                    "Render stats",
+                    t!("LevelEditor.Viewport.RenderStats"),
                     state.overlays.state.show_render_stats_overlay,
                     crate::state::OverlayDomain::set_show_render_stats_overlay,
                 ),
                 (
-                    "Stats",
+                    t!("LevelEditor.Viewport.Stats"),
                     state.overlays.state.show_nerds_overlay,
                     crate::state::OverlayDomain::set_show_nerds_overlay,
                 ),
                 (
-                    "Warnings",
+                    t!("LevelEditor.Viewport.Warnings"),
                     state.overlays.state.show_warnings_overlay,
                     crate::state::OverlayDomain::set_show_warnings_overlay,
                 ),
                 (
-                    "Camera controls",
+                    t!("LevelEditor.Viewport.CameraControls"),
                     state.overlays.state.show_camera_mode_selector,
                     crate::state::OverlayDomain::set_show_camera_mode_selector,
                 ),
@@ -119,7 +123,8 @@ fn overlay_menu(
             }
             menu = menu.separator();
             let running = shared.read().editor.preview_speed;
-            for (label, speed) in PREVIEWS {
+            for (key, speed) in PREVIEWS {
+                let label = t!(key);
                 let shared = shared.clone();
                 let on = running == Some(speed);
                 let handler = move |_: &mut Window, _: &mut App| {
@@ -137,9 +142,9 @@ fn overlay_menu(
 
 /// The speeds at which the level's time can run while it is edited.
 const PREVIEWS: [(&str, u32); 3] = [
-    ("Run time", 1),
-    ("Run time 60 times as fast", 60),
-    ("Run time 600 times as fast", 600),
+    ("LevelEditor.Viewport.RunTime", 1),
+    ("LevelEditor.Viewport.RunTime60", 60),
+    ("LevelEditor.Viewport.RunTime600", 600),
 ];
 
 /// Runs the level's time `speed` times as fast as real time, or stops it.
@@ -168,7 +173,7 @@ fn gizmo_tool_buttons(
                 .icon(IconName::PcMouse)
                 .small()
                 .ghost()
-                .tooltip("Select Tool (Q)")
+                .tooltip(t!("LevelEditor.Viewport.SelectTool"))
                 .selected(state.editor.current_tool == TransformTool::Select)
                 .on_click(move |_, _, _| {
                     state_clone.write().editor.set_tool(TransformTool::Select);
@@ -180,7 +185,7 @@ fn gizmo_tool_buttons(
                 .icon(IconName::ArrowUnion)
                 .small()
                 .ghost()
-                .tooltip("Move Tool (W)")
+                .tooltip(t!("LevelEditor.Viewport.MoveTool"))
                 .selected(state.editor.current_tool == TransformTool::Move)
                 .on_click(move |_, _, _| {
                     state_clone.write().editor.set_tool(TransformTool::Move);
@@ -192,7 +197,7 @@ fn gizmo_tool_buttons(
                 .icon(IconName::Refresh)
                 .small()
                 .ghost()
-                .tooltip("Rotate Tool (E)")
+                .tooltip(t!("LevelEditor.Viewport.RotateTool"))
                 .selected(state.editor.current_tool == TransformTool::Rotate)
                 .on_click(move |_, _, _| {
                     state_clone.write().editor.set_tool(TransformTool::Rotate);
@@ -204,7 +209,7 @@ fn gizmo_tool_buttons(
                 .icon(IconName::Maximize)
                 .small()
                 .ghost()
-                .tooltip("Scale Tool (R)")
+                .tooltip(t!("LevelEditor.Viewport.ScaleTool"))
                 .selected(state.editor.current_tool == TransformTool::Scale)
                 .on_click(move |_, _, _| {
                     state_clone.write().editor.set_tool(TransformTool::Scale);
@@ -240,7 +245,7 @@ fn gizmo_tool_buttons(
                 })
         })
         .child({
-            let state_clone = state_arc.clone();
+            let state_clone = state_arc;
             let pivot = state.editor.gizmo_pivot;
             let label = match pivot {
                 GizmoPivot::Average => t!("LevelEditor.Viewport.PivotAverage"),
@@ -300,11 +305,11 @@ where
         .child(div().h(px(20.0)).w_px().bg(cx.theme().border))
         .child(TransformSnapControls::render(snap_panels, state))
         .child(div().h(px(20.0)).w_px().bg(cx.theme().border))
-        .child(overlay_menu(view_arc.clone(), state_arc.clone()))
+        .child(overlay_menu(view_arc.clone(), state_arc))
         .child(
             Button::new("collapse_viewport_options")
                 .icon(IconName::Close)
-                .tooltip("Hide viewport options")
+                .tooltip(t!("LevelEditor.Viewport.HideOptions"))
                 .small()
                 .ghost()
                 .on_click(move |_, _, _| {

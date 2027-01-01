@@ -129,6 +129,13 @@ pub use runtime_level::{
 /// renderer and the play-mode runtime. This alias only names the sharing.
 pub type SharedScene = std::sync::Arc<parking_lot::RwLock<pulsar_scenedb::SceneDb>>;
 
+/// Every scene still alive that has been pumped ([`pump_assets`]): for a tool
+/// that asks about all of them, such as a memory table naming objects.
+#[cfg(feature = "render")]
+pub fn live_scenes() -> Vec<SharedScene> {
+    texture_resize::scenes()
+}
+
 /// A fresh scene whose world counts its writes, so `World::revision` tells any
 /// reader whether it changed since it last looked. Nothing is kept of the
 /// writes themselves: who needs to know what changed reads the change journals

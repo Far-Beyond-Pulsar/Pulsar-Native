@@ -321,7 +321,7 @@ mod tests {
         let whole = level(
             vec![
                 object("sky", None, 1000.0, json!({})),
-                object("earth", Some("sky"), 1000.0, frame.clone()),
+                object("earth", Some("sky"), 1000.0, frame),
                 object("yard", Some("earth"), 30.0, json!({})),
                 object("east", Some("earth"), 5.0, json!({})),
                 object("west", Some("yard"), -40.0, json!({})),

@@ -231,7 +231,7 @@ pub enum ClientMessage {
         /// The frame's bytes, base64.
         data: String,
     },
-    // Legacy file-based messages (kept for backwards compatibility)
+    // Single-file transfer: ask the host for one file, send it in chunks
     RequestFile {
         session_id: String,
         peer_id: String,
@@ -357,7 +357,7 @@ pub enum ServerMessage {
         lane: u8,
         data: String,
     },
-    // Legacy file messages
+    // Single-file transfer
     RequestFile {
         session_id: String,
         from_peer_id: String,
@@ -629,26 +629,6 @@ impl MultiuserClient {
                 Err(anyhow::anyhow!("Connection task failed"))
             }
         }
-    }
-
-    /// Synchronous wrapper around [`connect_to_workspace`] that blocks on the global
-    /// Tokio runtime.  Lets callers from non-Tokio contexts (e.g. gpui background
-    /// threads) drive the async handshake without depending on tokio directly.
-    /// If `environment_id` is provided, connects to the per-environment session
-    /// endpoint for proper dashboard presence tracking.
-    pub fn connect_to_workspace_sync(
-        &mut self,
-        workspace_id: String,
-        auth_token: String,
-        username: String,
-        environment_id: Option<String>,
-    ) -> Result<mpsc::UnboundedReceiver<ServerMessage>> {
-        tokio_runtime().block_on(self.connect_to_workspace(
-            workspace_id,
-            auth_token,
-            username,
-            environment_id,
-        ))
     }
 
     /// Send a message to the server

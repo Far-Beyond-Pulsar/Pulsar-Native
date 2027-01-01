@@ -29,7 +29,7 @@ pub struct LoadingScreen {
     created_at: std::time::Instant,
     on_complete: Arc<dyn Fn(PathBuf, &mut App) + Send + Sync>,
     splash: Option<Arc<RenderImage>>,
-    credits: Option<ui_common::credits::Credits>,
+    credits: Option<ui_about::credits::Credits>,
     rx: std::sync::mpsc::Receiver<LoadingEvent>,
     running_since: Option<Instant>,
     /// Plugins being installed on this thread, one per frame, once their
@@ -64,7 +64,7 @@ impl LoadingScreen {
             .owner("ui_loading_screen"),
             move || {
                 let project = project_path_for_thread.as_path();
-                let credits = ui_common::credits::Credits::read(Some(project));
+                let credits = ui_about::credits::Credits::read(Some(project));
                 let _ = tx.send(LoadingEvent::Credits(credits));
                 for (idx, task) in tasks_for_thread.iter().enumerate() {
                     let label = &task.label;

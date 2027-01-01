@@ -83,7 +83,7 @@ impl ToolbarPanel {
                 .child(div().flex_1())
                 // Shows nothing until a VR runtime runs.
                 .child(ui_vr::toolbar_button(
-                    gpu_engine.clone(),
+                    gpu_engine,
                     crate::ui::vr::quick_actions(state_arc.clone()),
                 ))
                 .child(self.render_viewport_split_buttons())
@@ -136,11 +136,11 @@ impl ToolbarPanel {
         state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
         mailbox: Option<HelioEditorMailbox>,
     ) -> impl IntoElement {
-        let state_clone = state_arc.clone();
+        let state_clone = state_arc;
         Button::new("toolbar_save_scene")
-            .label("Save")
+            .label(t!("LevelEditor.Toolbar.Save"))
             .primary()
-            .tooltip("Save scene")
+            .tooltip(t!("LevelEditor.Toolbar.SaveTooltip"))
             .on_click(move |_, window, cx| {
                 // Asks for a file when the level has none (a new scene).
                 crate::ui::save::save_or_ask(
@@ -168,11 +168,11 @@ impl ToolbarPanel {
         state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
         mailbox: Option<HelioEditorMailbox>,
     ) -> impl IntoElement {
-        let state_clone = state_arc.clone();
+        let state_clone = state_arc;
         Button::new("save_as_default_level")
-            .label("Save as Default")
+            .label(t!("LevelEditor.Toolbar.SaveAsDefault"))
             .icon(ui::IconName::Star)
-            .tooltip("Save this scene as the engine's built-in default level (source builds only)")
+            .tooltip(t!("LevelEditor.Toolbar.SaveAsDefaultTooltip"))
             .on_click(move |_, window, cx| {
                 // Resolve the target path: <workspace_root>/assets/default.level
                 let target_path = engine_state::EngineContext::global()

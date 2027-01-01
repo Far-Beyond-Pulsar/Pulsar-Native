@@ -14,7 +14,7 @@ pub struct CookContext<'a> {
 }
 
 /// One artifact emitted by a file type's cook callback.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CookedFile {
     pub path: PathBuf,
     pub bytes: Vec<u8>,
@@ -23,7 +23,7 @@ pub struct CookedFile {
 /// The package-ready files emitted by a cook handler and its direct asset
 /// references. Hosts follow those references to a fixed point, so handlers
 /// only need to report immediate dependencies.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CookOutput {
     pub files: Vec<CookedFile>,
     pub dependencies: Vec<String>,

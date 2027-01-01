@@ -5,6 +5,8 @@ edition = "2021"
 
 [dependencies]
 editor_task_queue = { workspace = true }
+# The credits of the enabled plugins.
+ui_about.workspace = true
 gpui-ce.workspace = true
 ui.workspace = true
 ui_common.workspace = true
@@ -33,6 +35,7 @@ smallvec.workspace = true
 [dev-dependencies]
 engine_fs = { workspace = true, features = ["remote"] }
 tempfile.workspace = true
+gpui-ce = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

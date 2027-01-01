@@ -71,12 +71,12 @@ impl PlaybackControls {
                     .tooltip(t!("LevelEditor.Toolbar.StopSimulation"))
                     .on_click(move |_, _, _| {
                         if game_running {
-                            ui_build::stop_game();
+                            crate::play_build::stop_game();
                         } else {
                             send(PlaybackCommand::Stop);
                         }
                     });
-                if stopped && !game_running && !ui_build::play_build_running() {
+                if stopped && !game_running && !crate::play_build::play_build_running() {
                     btn.opacity(0.5).into_any_element()
                 } else {
                     btn.into_any_element()

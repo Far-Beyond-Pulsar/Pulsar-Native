@@ -53,17 +53,13 @@ fn a_reflection_follows_its_object_and_leaves_nothing_behind() {
     engine_state::set_project_path(project.path().display().to_string());
     engine_state::register_default_settings();
     pipelines::ensure_project_pipelines();
-    let settings = |owner: &str| {
-        global_config()
-            .owner_handle(NS_PROJECT, owner)
-            .expect("the settings are registered")
-    };
-    settings("rendering")
+    global_config()
+        .owner_handle(NS_PROJECT, "rendering")
+        .expect("the rendering settings are registered")
         .set("screen_space_reflections", true)
         .unwrap();
-    // Traced reflections composite over the screen-space ones, and without
-    // hardware ray queries no tracer sees a mesh: they would cover them.
-    settings("gi").set("reflections", "off").unwrap();
+    // Traced reflections stay on: without hardware ray queries they see no
+    // mesh, and must not put the sky over what the screen reflects.
     let target = Target::new(device, queue, SIDE);
 
     let mirror = json!({

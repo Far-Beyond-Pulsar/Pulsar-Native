@@ -3,6 +3,7 @@
 use super::common::{pill, placeholder, virtual_panel};
 use crate::{BranchRow, GitManager, ListState};
 use gpui::{prelude::FluentBuilder as _, *};
+use rust_i18n::t;
 use ui::{
     ActiveTheme as _, Icon, IconName,
     button::{Button, ButtonVariants as _},
@@ -46,7 +47,7 @@ pub(crate) fn render_branch_tree(
     cx: &mut Context<GitManager>,
 ) -> impl IntoElement + use<> {
     if gm.branch_rows.is_empty() {
-        return placeholder(IconName::GitBranch, "No branches yet", cx).into_any_element();
+        return placeholder(IconName::GitBranch, t!("Branches.Empty"), cx).into_any_element();
     }
     virtual_rows(
         "git-branch-tree",
@@ -76,7 +77,7 @@ pub(crate) fn render_branch_menu(
             .p_4()
             .text_xs()
             .text_color(muted_fg)
-            .child("No matching branches")
+            .child(t!("Branches.NoMatches").to_string())
             .into_any_element()
     } else {
         virtual_rows(
@@ -244,7 +245,7 @@ fn render_row(
                     .icon(IconName::GitMerge)
                     .ghost()
                     .compact()
-                    .tooltip("Merge into the current branch")
+                    .tooltip(t!("Branches.Merge"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.request_merge(name.clone(), remote, window, cx);
                     }))
@@ -255,7 +256,7 @@ fn render_row(
                         .icon(IconName::Trash)
                         .ghost()
                         .compact()
-                        .tooltip("Delete branch")
+                        .tooltip(t!("Branches.Delete"))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.request_delete_branch(name.clone(), window, cx);
                         }))

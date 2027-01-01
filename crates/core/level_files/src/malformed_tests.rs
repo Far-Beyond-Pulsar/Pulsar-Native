@@ -107,3 +107,16 @@ fn a_level_that_cannot_be_read_says_which_and_why() {
     assert!(error.contains("broken.level is not valid JSON"), "{error}");
     assert!(error.contains("line 1"), "{error}");
 }
+
+#[test]
+fn damaged_copies_of_a_level_never_crash_the_reader() {
+    let valid = br#"{"version":"2.2","objects":[{"id":"sun","name":"Sun","object_type":"Empty","parent":null,"children":["a"],"transform":{"position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1]},"components":[{"class_name":"LightComponent","data":{"intensity":2.5}}]},{"id":"a","name":"A","parent":"sun"}],"environment":{"sky":true}}"#;
+    let (_folder, path) = level_of(valid);
+    assert!(read_every_way(&path));
+    let mut damaged = pulsar_fuzz::json(valid);
+    damaged.extend(pulsar_fuzz::bytes(valid, 200));
+    pulsar_fuzz::survives(&damaged, |bytes| {
+        std::fs::write(&path, bytes).unwrap();
+        read_every_way(&path);
+    });
+}

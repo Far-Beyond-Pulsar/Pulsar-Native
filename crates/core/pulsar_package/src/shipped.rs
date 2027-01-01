@@ -40,6 +40,8 @@ pub(crate) struct ShippedFile {
 #[derive(Debug)]
 enum Source {
     Held(Vec<u8>),
+    /// A texture made ready for the GPU on another machine.
+    Made(Vec<u8>),
     /// This file as it is.
     File(PathBuf),
     /// A texture made ready for the GPU, made again (read from the project's
@@ -116,6 +118,17 @@ impl ShippedFile {
         }
     }
 
+    /// A texture that was made elsewhere, as [`Self::texture`] takes one made
+    /// here: its bytes are compressed texels, so no text in them is looked for.
+    pub fn made_texture(bytes: Vec<u8>) -> Self {
+        Self {
+            len: bytes.len() as u64,
+            hash: content_hash(&bytes),
+            secret: secret_in(&bytes),
+            source: Source::Made(bytes),
+        }
+    }
+
     /// The file at `path` as it is, read as `bytes`, which are let go.
     pub fn on_disk(path: &Path, bytes: &[u8]) -> Self {
         Self::known(
@@ -168,7 +181,7 @@ impl ShippedFile {
     pub fn held_bytes(&self) -> Option<&[u8]> {
         match &self.source {
             Source::Held(bytes) => Some(bytes),
-            Source::File(_) | Source::Texture(_) | Source::Cooked { .. } => None,
+            Source::Made(_) | Source::File(_) | Source::Texture(_) | Source::Cooked { .. } => None,
         }
     }
 
@@ -189,7 +202,7 @@ impl ShippedFile {
     /// read still is what was hashed is the caller's to check.
     pub fn load(&self) -> io::Result<Cow<'_, [u8]>> {
         match &self.source {
-            Source::Held(bytes) => Ok(Cow::Borrowed(bytes)),
+            Source::Held(bytes) | Source::Made(bytes) => Ok(Cow::Borrowed(bytes)),
             Source::File(path) => virtual_fs::read_file(path)
                 .map(Cow::Owned)
                 .map_err(|error| io::Error::other(format!("{}: {error:#}", path.display()))),

@@ -12,13 +12,13 @@ mod input;
 mod jobs;
 pub mod layout;
 mod overview;
-mod panels;
+pub(crate) mod panels;
 pub mod queries;
 mod render;
 mod state;
 mod strip;
-mod style;
-mod tables;
+pub(crate) mod style;
+pub(crate) mod tables;
 pub(crate) mod time;
 mod timeline;
 mod timeline_surface;
@@ -64,6 +64,9 @@ pub(crate) enum SessionEvent {
     /// Back to the start screen.
     Start,
     Open,
+    /// Show the cluster that the settings name.
+    #[cfg(feature = "cluster")]
+    Cluster,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,7 +164,19 @@ impl Focusable for SessionView {
     }
 }
 
-fn now_ns() -> u64 {
+/// A tab of the toolbar, with how many things it has to say.
+pub(crate) fn tab_button(title: &'static str, selected: bool, says: Option<usize>) -> Button {
+    Button::new(title)
+        .small()
+        .ghost()
+        .selected(selected)
+        .label(match says {
+            Some(n) => format!("{title} ({})", count(n as u64)),
+            None => title.to_owned(),
+        })
+}
+
+pub(crate) fn now_ns() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos() as u64)
