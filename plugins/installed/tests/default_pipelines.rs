@@ -51,23 +51,61 @@ fn node_kinds(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// A new level names Forward on an Apple device, in a new file and in one that
+/// is not saved yet. Elsewhere no plugin offers new levels a pipeline.
 #[test]
-fn forward_says_what_it_leaves_out_and_deferred_leaves_out_nothing() {
+fn a_new_level_starts_with_forward_on_an_apple_device_only() {
+    use ui_level_editor::world_settings_data::{settings_of_new_level, WorldSettingsData};
+
+    let _one = PROJECT.lock().unwrap_or_else(|e| e.into_inner());
+    let _project = open_project("# a test project\n");
+    pipelines::ensure_project_pipelines();
+    let expected = cfg!(target_vendor = "apple")
+        .then(|| "plugins/Default Pipelines/default/Forward.rendergraph".to_owned());
+
+    let unsaved = WorldSettingsData::of_new_level();
+    assert_eq!(unsaved.render_pipeline, expected);
+
+    let mut level = serde_json::json!({ "world_settings": settings_of_new_level() });
+    assert_eq!(
+        level["world_settings"]
+            .get("render_pipeline")
+            .and_then(|id| id.as_str()),
+        expected.as_deref()
+    );
+    // Reading the file keeps the choice: the migration is for old levels.
+    WorldSettingsData::migrate_level(&mut level);
+    if let Some(expected) = &expected {
+        assert_eq!(
+            level["world_settings"]["render_pipeline"],
+            expected.as_str()
+        );
+    }
+}
+
+#[test]
+fn forward_says_what_it_draws_through_a_gbuffer_and_leaves_nothing_out() {
     let _one = PROJECT.lock().unwrap_or_else(|e| e.into_inner());
     let _project = open_project("# a test project\n");
     pipelines::ensure_project_pipelines();
     // By what the plugins call it: no plugin says anything for this.
-    let left_out = pipelines::left_out_of("plugins/Default Pipelines/default/Forward.rendergraph");
+    const FORWARD: &str = "plugins/Default Pipelines/default/Forward.rendergraph";
+    let slower = pipelines::through_gbuffer_of(FORWARD);
+    println!("drawn through a G-buffer: {slower:?}");
     for name in [
-        "Decals",
         "Foliage",
-        "Mesh Impostors",
+        "Mesh Impostors, Second Batch",
         "Virtual Geometry",
         "Voxel",
     ] {
-        assert!(left_out.iter().any(|n| n == name), "{name} in {left_out:?}");
+        assert!(slower.iter().any(|n| n == name), "{name} in {slower:?}");
     }
-    assert!(pipelines::left_out_of(DEFERRED).is_empty());
+    // The surfaces' own shaders paint these.
+    assert!(!slower.iter().any(|n| n == "Decals"), "{slower:?}");
+    assert!(pipelines::through_gbuffer_of(DEFERRED).is_empty());
+    for id in [FORWARD, DEFERRED] {
+        assert!(pipelines::left_out_of(id).is_empty(), "{id}");
+    }
 }
 
 #[test]
