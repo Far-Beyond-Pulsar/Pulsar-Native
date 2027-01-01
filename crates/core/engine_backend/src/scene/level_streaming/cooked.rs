@@ -23,7 +23,7 @@ use pulsar_scene::format::SceneFile;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::missed::{hash_of, Named};
+use super::missed::{hash_of, hash_on, Named, HASH_OF_NOTHING};
 use super::plan::{
     part_of, template_of, Cell, Frame, Place, StreamedCells, StreamingSettings, Unit,
 };
@@ -38,9 +38,11 @@ const MAX_PLAN: u64 = 1 << 32;
 #[derive(Serialize, Deserialize)]
 struct Plan {
     /// Of the level's file: a level that has another size since is split again.
-    /// One that was changed and kept its size is not noticed, so whoever
-    /// replaces a level in a package replaces its cells too.
     level_size: u64,
+    /// Of what the file holds, for a change that keeps the size. A package from
+    /// before it was written has none.
+    #[serde(default)]
+    level_hash: Option<u64>,
     version: Value,
     world_settings: Value,
     editor: Value,
@@ -121,10 +123,10 @@ pub fn cook(level: &[u8], registry: &ClassRegistry) -> Result<Option<Vec<u8>>, S
     let Some(cells) = prepared.split_for_streaming(&Default::default()) else {
         return Ok(None);
     };
-    write(&prepared.file, &cells, level.len() as u64).map(Some)
+    write(&prepared.file, &cells, level).map(Some)
 }
 
-fn write(resident: &SceneFile, plan: &StreamedCells, level_size: u64) -> Result<Vec<u8>, String> {
+fn write(resident: &SceneFile, plan: &StreamedCells, level: &[u8]) -> Result<Vec<u8>, String> {
     let mut data = Vec::new();
     let mut cells = Vec::with_capacity(plan.cells.len());
     let mut units = Vec::with_capacity(plan.units.len());
@@ -155,7 +157,8 @@ fn write(resident: &SceneFile, plan: &StreamedCells, level_size: u64) -> Result<
     }
     let stays = encode(resident).map_err(|e| e.to_string())?;
     let header = Plan {
-        level_size,
+        level_size: level.len() as u64,
+        level_hash: Some(hash_on(HASH_OF_NOTHING, level)),
         version: resident.version.clone(),
         world_settings: resident.world_settings.clone(),
         editor: resident.editor.clone(),
@@ -243,6 +246,11 @@ pub fn open_cooked(
     if size != plan.level_size {
         return Ok(None);
     }
+    if let Some(cooked) = plan.level_hash {
+        if hash_of_file(level)? != cooked {
+            return Ok(None);
+        }
+    }
     let Some(classes) = classes_of(&plan.classes, registry) else {
         return Ok(None);
     };
@@ -257,6 +265,20 @@ pub fn open_cooked(
     let (level, mut cells) = of_plan(plan, data, Source::shared(file), registry)?;
     cells.classes = classes;
     Ok(Some((level, cells)))
+}
+
+/// [`hash_on`] of all of the file in `path`, read a piece at a time.
+fn hash_of_file(path: &Path) -> Result<u64, String> {
+    profiling::profile_scope!("level_streaming::hash_level");
+    let mut file = virtual_fs::open_read(path).map_err(|e| format!("{e:#}"))?;
+    let mut piece = vec![0; 64 * 1024];
+    let mut hash = HASH_OF_NOTHING;
+    loop {
+        match file.read(&mut piece).map_err(|e| e.to_string())? {
+            0 => return Ok(hash),
+            read => hash = hash_on(hash, &piece[..read]),
+        }
+    }
 }
 
 fn of_plan(

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::lock::{SceneLockExt as _, SceneWriteGuard};
+use engine_backend::scene::sublevel_display::{self, Choice, DisplayRegions};
 use engine_backend::scene::SceneWorldExt as _;
 use engine_fs::virtual_fs;
 use level_files::{ClosedRegions, Region, RegionSize};
@@ -63,6 +64,69 @@ impl SceneDomain {
     /// each frame.
     pub fn regions(&self) -> Vec<split_files::RegionInfo> {
         split_files::regions(&self.world())
+    }
+
+    /// The regions of the sublevels that are shown from split levels. Goes
+    /// through every object of theirs: not for each frame.
+    pub fn sublevel_regions(&self) -> Vec<DisplayRegions> {
+        sublevel_display::displays_in_regions(&self.world())
+    }
+
+    /// Leave the regions `closed` of the sublevel that the object `display`
+    /// shows closed, and every other one open. Its objects are never saved with
+    /// this level, so nothing has to be saved first. What opens is read by a
+    /// worker and comes in with a later frame.
+    pub fn choose_sublevel_regions(
+        &mut self,
+        display: &DisplayRegions,
+        closed: BTreeSet<Region>,
+    ) -> Result<(), RegionsBusy> {
+        if let Some(busy) = self.regions_busy() {
+            return Err(busy);
+        }
+        let selected = self.selected_objects();
+        {
+            let mut world = self.world_mut();
+            let closed = Some(ClosedRegions {
+                size: display.size,
+                regions: closed,
+            });
+            sublevel_display::choose_closed(&world, &display.owner, &display.level, closed);
+            sublevel_display::sync_level_instances_deferred(&mut world);
+        }
+        self.keep_selected(&selected);
+        self.regions_changed();
+        self.remember_sublevel_choices();
+        Ok(())
+    }
+
+    /// The sublevels of the level open like this the next time. It writes to the
+    /// disk on another thread.
+    fn remember_sublevel_choices(&self) {
+        let project = engine_state::get_project_path();
+        let (Some(level), Some(project)) = (self.current_scene.clone(), project) else {
+            return;
+        };
+        let shared = self.shared_scene();
+        let write = move || {
+            // Read here, so that of two quick changes the later one is kept
+            // whichever thread writes last.
+            let _order = REMEMBERS_SUBLEVELS.lock();
+            let choices = sublevel_display::choices(&shared.read_traced().world);
+            if let Err(error) = remember_sublevels(project.as_ref(), &level, choices) {
+                tracing::warn!(
+                    "Which regions of sublevels are closed is not remembered: {error:#}"
+                );
+            }
+        };
+        let thread = editor_task_queue::ThreadSpec::new(
+            "sublevel-regions",
+            editor_task_queue::ThreadRole::Io,
+        )
+        .owner("ui_level_editor");
+        if let Err(error) = editor_task_queue::spawn_thread(thread, write) {
+            tracing::warn!("Which regions of sublevels are closed is not remembered: {error}");
+        }
     }
 
     /// Why no region opens or closes now, if so.
@@ -377,11 +441,39 @@ pub(crate) async fn bring_closed_regions(
             return Ok(());
         }
     }
+    open_sublevels(state, epoch);
     let mut state = state.write();
     if state.scene.rebuild_epoch == epoch {
         state.scene.lacks_closed_regions = false;
     }
     Ok(())
+}
+
+/// The closed regions of shown sublevels into the world too, for a game to play
+/// in. They close again on Stop, as what is chosen for them stays.
+fn open_sublevels(state: &RwLock<LevelEditorState>, epoch: u64) {
+    let openings = sublevel_display::openings(&state.read().scene.world());
+    for opening in openings {
+        // Away from the world's lock: it reads files. One that cannot be read
+        // does not keep Play from starting: the game shows what it can.
+        let opened = match opening.read() {
+            Ok(opened) => opened,
+            Err(error) => {
+                tracing::warn!("A region of a sublevel is not there for Play: {error}");
+                continue;
+            }
+        };
+        let state = state.read();
+        // Stop came meanwhile.
+        if !state.scene.is_play_mode() || state.scene.rebuild_epoch != epoch {
+            return;
+        }
+        let mut world = state.scene.world_mut();
+        if let Err(error) = opening.apply(&mut world, &opened) {
+            tracing::warn!("A region of a sublevel is not there for Play: {error}");
+        }
+        engine_backend::scene::frames::sync_spaces(&mut world);
+    }
 }
 
 /// The most levels whose closed regions are remembered, so that the file stays
@@ -418,13 +510,7 @@ pub(super) fn key(project: &Path, level: &Path) -> Option<String> {
     Some(level.to_string_lossy().replace('\\', "/"))
 }
 
-/// Where the heads of a level's files are kept, so that the next open need not
-/// read those of closed regions. `engine_fs::disk_budget` limits the folder.
-pub(crate) fn heads_cache(project: &Path, level: &Path) -> Option<PathBuf> {
-    let name = key(project, level)?.replace('/', "__");
-    let folder = project.join(".pulsar").join("cache").join("level_heads");
-    Some(folder.join(name).with_extension("json"))
-}
+pub(crate) use level_files::heads_cache;
 
 /// The regions that were closed in this level when it was open last. `None` when
 /// none was closed, or nothing is remembered. It reads the disk.
@@ -470,9 +556,78 @@ pub(crate) fn remember(
     virtual_fs::write_file_atomically(&file, &serde_json::to_vec(&all)?)
 }
 
+/// By level, project-relative: what is chosen for its sublevels, by the id of
+/// the object that shows each.
+type Sublevels = BTreeMap<String, BTreeMap<String, Choice>>;
+
+fn sublevel_file(project: &Path) -> PathBuf {
+    file(project).with_file_name("sublevel_regions.json")
+}
+
+fn read_sublevels(project: &Path) -> Sublevels {
+    let bytes = virtual_fs::read_file(&sublevel_file(project)).ok();
+    let remembered = bytes.and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    remembered.unwrap_or_default()
+}
+
+/// The regions that were closed in the sublevels of `level` when it was open
+/// last. It reads the disk.
+pub(crate) fn remembered_sublevels(project: &Path, level: &Path) -> BTreeMap<String, Choice> {
+    let remembered = key(project, level).and_then(|key| read_sublevels(project).remove(&key));
+    remembered.unwrap_or_default()
+}
+
+static REMEMBERS_SUBLEVELS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+/// Remember, for this user, that `choices` are closed in the sublevels of
+/// `level`. It writes to the disk.
+fn remember_sublevels(
+    project: &Path,
+    level: &Path,
+    choices: BTreeMap<String, Choice>,
+) -> anyhow::Result<()> {
+    let Some(key) = key(project, level) else {
+        return Ok(());
+    };
+    let _writes = WRITES.lock();
+    let mut all = read_sublevels(project);
+    all.remove(&key);
+    while all.len() >= MOST_LEVELS {
+        all.pop_first();
+    }
+    if !choices.is_empty() {
+        all.insert(key, choices);
+    }
+    let file = sublevel_file(project);
+    if let Some(folder) = file.parent() {
+        virtual_fs::create_dir_all(folder)?;
+    }
+    virtual_fs::write_file_atomically(&file, &serde_json::to_vec(&all)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closed_regions_of_sublevels_are_remembered_by_level_and_object() {
+        let project = tempfile::tempdir().unwrap();
+        let project = project.path();
+        let (town, sea) = (project.join("scene/town.level"), project.join("sea.level"));
+        let choice = Choice {
+            level: "scene/isle.level".into(),
+            closed: ClosedRegions {
+                size: RegionSize::LOWEST,
+                regions: BTreeSet::from([Region { x: 1, z: -2 }]),
+            },
+        };
+        let choices = BTreeMap::from([("object_3".to_owned(), choice)]);
+        remember_sublevels(project, &town, choices.clone()).unwrap();
+        assert_eq!(remembered_sublevels(project, &town), choices);
+        assert!(remembered_sublevels(project, &sea).is_empty());
+        remember_sublevels(project, &town, BTreeMap::new()).unwrap();
+        assert!(remembered_sublevels(project, &town).is_empty());
+    }
 
     #[test]
     fn closed_regions_are_remembered_by_level() {

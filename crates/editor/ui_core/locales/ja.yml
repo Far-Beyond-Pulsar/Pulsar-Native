@@ -30,5 +30,3 @@ Notification.Title.SurvivedPanic: "エディターの一部の処理が失敗し
 Notification.Message.SurvivedPanic: "エディターはその処理なしで続行し、レポートを保存しました。「問題」パネルをご覧ください。今すぐ作業を保存してください。おかしな点があれば、エディターを再起動してください。"
 Notification.Title.ProjectOpenElsewhere: "このプロジェクトは別のエディターで開かれています"
 Notification.Message.ProjectOpenElsewhere: "一方のエディターで保存すると、もう一方で保存した内容が置き換わることがあります。どちらかを閉じてください。"
-FailedPanel.Title: "%{name}を開けませんでした"
-FailedPanel.Next: "エディターの他の部分は使えます。エラーはログに記録されています。もう一度試すにはエディターを再起動してください。"

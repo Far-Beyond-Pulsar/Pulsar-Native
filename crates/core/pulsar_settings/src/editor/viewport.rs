@@ -42,6 +42,18 @@ pub fn register(cfg: &'static ConfigManager) {
                 .validator(Validator::float_range(0.1, 5.0)),
         )
         .setting(
+            "camera_smoothing",
+            SchemaEntry::new("How much the fly camera eases into and out of moves and mouse turns: 1 is the usual amount, 0 is off", 1.0_f64)
+                .label("Camera Smoothing")
+                .page("Viewport")
+                .field_type(FieldType::NumberInput {
+                    min: Some(0.0),
+                    max: Some(3.0),
+                    step: Some(0.25),
+                })
+                .validator(Validator::float_range(0.0, 3.0)),
+        )
+        .setting(
             "camera_near_clip",
             SchemaEntry::new("The nearest distance the free camera draws, in metres. Raise it if far surfaces flicker", 0.1_f64)
                 .label("Near Clip")
