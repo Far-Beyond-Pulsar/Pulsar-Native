@@ -350,8 +350,10 @@ impl QueueInner {
             .name()
             .unwrap_or("unnamed")
             .to_owned();
-        let waited = {
+        let observer = crate::queue_wait::observer().filter(|_| shared.pooled);
+        let (waited, observed) = {
             let mut state = self.state.lock();
+            let still_waiting = state.pending.len();
             let Some(record) = state.records.get_mut(&shared.id) else {
                 return;
             };
@@ -360,8 +362,19 @@ impl QueueInner {
             }
             record.snapshot.started_at = Some(SystemTime::now());
             record.snapshot.worker = Some(thread.clone());
-            record.snapshot.submitted_at.elapsed().unwrap_or_default()
+            let waited = record.snapshot.submitted_at.elapsed().unwrap_or_default();
+            let observed =
+                observer.map(|tell| (tell, record.snapshot.category.clone(), still_waiting));
+            (waited, observed)
         };
+        // Outside the lock.
+        if let Some((tell, category, still_waiting)) = observed {
+            tell(&crate::QueueWait {
+                category: &category,
+                waited,
+                still_waiting,
+            });
+        }
         shared.touch();
         shared.last_beat_ms.store(now_ms(), Ordering::Release);
         self.changed();

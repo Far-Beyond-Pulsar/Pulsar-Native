@@ -10,14 +10,24 @@
 //! and redo put them back. Consecutive edits that share a merge key (a slider
 //! drag, typing in a field) collapse into one undo step.
 //!
+//! A file can also change under the editor (another program, a checkout, a
+//! second editor). A document with nothing unsaved then reads it again. One
+//! with unsaved changes is not written over: [`Document::save`] compares the
+//! file with what was last read or written here, and when they differ it writes
+//! nothing and asks ([`Document::changed_on_disk`]) until the person answers
+//! with [`Document::keep_mine`], [`Document::load_theirs`] or
+//! [`Document::cancel_save`].
+//!
 //! What differs between editors is in [`Kind`], which a plugin implements on a
 //! marker type of its own, once for all its asset types.
 
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use futures::channel::oneshot;
 use gpui::*;
 use plugin_editor_api::undo::lock;
 use plugin_editor_api::{DocumentId, SharedHistory, UndoEntry, UndoService};
@@ -52,6 +62,15 @@ pub enum Text<'a> {
     /// The repairs made while loading.
     BannerRepaired(&'a str),
     Dismiss,
+    /// A save found that the file no longer holds what was read or written
+    /// here; also the reason such a save gives for writing nothing.
+    BannerChangedOnDisk,
+    /// Write this document over the other version.
+    KeepMine,
+    /// Take the other version, dropping the unsaved changes.
+    LoadTheirs,
+    /// Write nothing for now.
+    CancelSave,
 }
 
 /// What an editor knows about its asset type `A`.
@@ -143,6 +162,12 @@ pub struct AssetEdit<K, A> {
 
 /// Edits closer together than this, with the same key, are one gesture.
 const MERGE_WINDOW: Duration = Duration::from_millis(900);
+/// A burst of file events (a save, a checkout) is one change.
+const SETTLE: Duration = Duration::from_millis(150);
+
+/// The bytes of a file as last read or written here; `None`: there was none.
+/// Shared with the writes, which run one after another off the UI thread.
+type OnDisk = Arc<Mutex<Option<Vec<u8>>>>;
 
 impl<K: Kind<A>, A: 'static> UndoEntry for AssetEdit<K, A> {
     fn label(&self) -> String {
@@ -293,6 +318,16 @@ pub struct Document<K, A> {
     remote_revision: u64,
     /// Others' edits are not in the undo history, but are not saved either.
     remote_dirty: bool,
+    on_disk: OnDisk,
+    /// What a save found in the file instead, until the person answers.
+    theirs: Option<Vec<u8>>,
+    /// Writes that have not ended.
+    writing: usize,
+    /// [`Self::live`] changed the asset and no gesture has ended since.
+    in_gesture: bool,
+    /// The running look at a file that may have changed.
+    looking: Option<Task<()>>,
+    _watching: Vec<Task<()>>,
 }
 
 impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
@@ -330,10 +365,17 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
             share: None,
             remote_revision: 0,
             remote_dirty: false,
+            on_disk: Default::default(),
+            theirs: None,
+            writing: 0,
+            in_gesture: false,
+            looking: None,
+            _watching: Vec::new(),
         };
         if doc.path.is_some() {
             doc.unread = true;
             doc.load(false, cx);
+            doc.watch(cx);
         }
         doc
     }
@@ -345,18 +387,104 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
             self.loaded(FileRead::Missing, reverting, cx);
             return;
         };
+        self.looking = None;
         self.loading = Some(document_io::read(
             cx,
             &path,
-            read_file::<K, A>,
-            move |doc, read, cx| doc.loaded(read, reverting, cx),
+            |path| read_file::<K, A>(path, true),
+            move |doc, found, cx| {
+                *lock_disk(&doc.on_disk) = found.bytes;
+                doc.loaded(found.read, reverting, cx);
+            },
         ));
         cx.notify();
+    }
+
+    /// Follow the file: the editor's own writes name it, and the project's
+    /// watcher only says that something changed.
+    fn watch(&mut self, cx: &mut Context<Self>) {
+        let mut written = engine_fs::subscribe();
+        let written = cx.spawn(async move |this, cx| loop {
+            let mut paths = match written.recv().await {
+                Ok(event) => vec![event.path],
+                // Too many at once to have kept them: look.
+                Err(error) if !error.to_string().contains("closed") => Vec::new(),
+                Err(_) => break,
+            };
+            cx.background_executor().timer(SETTLE).await;
+            let missed = paths.is_empty();
+            while let Ok(event) = written.try_recv() {
+                paths.push(event.path);
+            }
+            let looked = this.update(cx, |this, cx| {
+                if missed || this.path.as_ref().is_some_and(|path| paths.contains(path)) {
+                    this.look_again(cx);
+                }
+            });
+            if looked.is_err() {
+                break;
+            }
+        });
+        let mut outside = engine_fs::events::subscribe_disk_changes();
+        let outside = cx.spawn(async move |this, cx| loop {
+            if matches!(outside.recv().await, Err(error) if error.to_string().contains("closed")) {
+                break;
+            }
+            cx.background_executor().timer(SETTLE).await;
+            while outside.try_recv().is_ok() {}
+            if this.update(cx, |this, cx| this.look_again(cx)).is_err() {
+                break;
+            }
+        });
+        self._watching = vec![written, outside];
+    }
+
+    /// Nothing here would be lost by taking what the file holds now.
+    fn can_follow(&self) -> bool {
+        self.loading.is_none() && self.writing == 0 && !self.in_gesture && !self.is_dirty()
+    }
+
+    /// Read the file again if it may have changed elsewhere. A document with
+    /// unsaved changes stays as it is; its next save asks.
+    pub fn look_again(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.path.clone().filter(|_| self.can_follow()) else {
+            return;
+        };
+        self.looking = Some(document_io::read(
+            cx,
+            &path,
+            |path| read_file::<K, A>(path, false),
+            |doc, found, cx| doc.follow(found, cx),
+        ));
+    }
+
+    fn follow(&mut self, found: Found<A>, cx: &mut Context<Self>) {
+        if !self.can_follow() || *lock_disk(&self.on_disk) == found.bytes {
+            return;
+        }
+        // A file that is gone, or caught half written, leaves what is shown;
+        // a save still compares with what was read.
+        let FileRead::Asset(asset, notes) = found.read else {
+            return;
+        };
+        *lock_disk(&self.on_disk) = found.bytes;
+        self.theirs = None;
+        if asset == self.asset && self.unreadable.is_none() {
+            return;
+        }
+        lock(&self.history).clear();
+        lock(&self.history).mark_saved();
+        self.status = None;
+        // A new id is not written without being asked for: the file has none.
+        self.remote_dirty = found.stamped;
+        self.loaded(FileRead::Asset(asset, notes), false, cx);
     }
 
     fn loaded(&mut self, read: FileRead<A>, reverting: bool, cx: &mut Context<Self>) {
         self.loading = None;
         self.unread = false;
+        self.theirs = None;
+        self.in_gesture = false;
         // Reverting drops unsaved work only for what the file gave: a file that
         // is gone or can't be read leaves it, still unsaved.
         let reverted = reverting && matches!(read, FileRead::Asset(..));
@@ -512,6 +640,7 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
             return;
         }
         change(&mut self.asset);
+        self.in_gesture = true;
         self.revision += 1;
         cx.notify();
     }
@@ -521,6 +650,7 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
         if self.loading.is_some() {
             return;
         }
+        self.in_gesture = false;
         if self.asset == before {
             return;
         }
@@ -542,6 +672,7 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
             return;
         }
         self.asset = before;
+        self.in_gesture = false;
         self.revision += 1;
         cx.notify();
     }
@@ -606,13 +737,32 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
     // ── Files ──────────────────────────────────────────────────────────────
 
     /// Write the file, off the UI thread. The document stays unsaved until
-    /// the file has it, and when the write fails.
+    /// the file has it, and when the write fails. A file that changed on disk
+    /// is not written: see [`Self::changed_on_disk`].
     pub fn save(&mut self, cx: &mut Context<Self>) {
+        // How it went is in the status and the banners.
+        drop(self.save_then(cx));
+    }
+
+    /// [`Self::save`], for a caller that waits to hear whether the file has
+    /// the document. Dropping the task does not stop the write.
+    pub fn save_then(&mut self, cx: &mut Context<Self>) -> Task<Result<(), String>> {
         let Some(path) = self.path.clone().filter(|_| self.can_save()) else {
-            return;
+            let why = self.unreadable.clone();
+            return Task::ready(Err(why.unwrap_or_else(|| K::text(Text::StatusSaveFailed))));
         };
+        if self.theirs.is_some() {
+            return Task::ready(Err(K::text(Text::BannerChangedOnDisk)));
+        }
         let written = self.asset.clone();
         let text = K::to_text(&written);
+        let changed = K::text(Text::BannerChangedOnDisk);
+        let on_disk = self.on_disk.clone();
+        let theirs = Arc::new(Mutex::new(None));
+        let found = theirs.clone();
+        let (answer, answered) = oneshot::channel();
+        self.writing += 1;
+        self.looking = None;
         // What is edited from here on is a step of its own, so that undoing
         // it leads back to what is being written.
         lock(&self.history).seal();
@@ -621,16 +771,50 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
             path,
             move |path| {
                 check_not_newer(path, K::format())?;
+                let current = match engine_fs::virtual_fs::read_file(path) {
+                    Ok(bytes) => Some(bytes),
+                    Err(_) if !engine_fs::virtual_fs::exists(path).unwrap_or(true) => None,
+                    Err(error) => return Err(error.to_string()),
+                };
+                let mut expected = lock_disk(&on_disk);
+                if let Some(current) = current {
+                    if current != text.as_bytes() && expected.as_ref() != Some(&current) {
+                        *lock_disk(&found) = Some(current);
+                        return Err(changed);
+                    }
+                }
                 engine_fs::virtual_fs::save_file(path, text.as_bytes())
-                    .map_err(|error| error.to_string())
+                    .map_err(|error| error.to_string())?;
+                *expected = Some(text.into_bytes());
+                Ok(())
             },
-            move |doc, result, cx| doc.saved(&written, result, cx),
+            move |doc, result, cx| {
+                let theirs = lock_disk(&theirs).take();
+                doc.saved(&written, theirs, result.clone(), cx);
+                let _ = answer.send(result);
+            },
         );
+        cx.foreground_executor().spawn(async move {
+            answered
+                .await
+                .unwrap_or_else(|_| Err("the save did not finish".to_owned()))
+        })
     }
 
-    /// The write of `written` ended.
-    fn saved(&mut self, written: &A, result: Result<(), String>, cx: &mut Context<Self>) {
+    /// The write of `written` ended; `theirs` is what it found in the way.
+    fn saved(
+        &mut self,
+        written: &A,
+        theirs: Option<Vec<u8>>,
+        result: Result<(), String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.writing -= 1;
         match result {
+            _ if theirs.is_some() => {
+                self.theirs = theirs;
+                self.status = None;
+            }
             Ok(()) => {
                 if self.asset == *written {
                     lock(&self.history).mark_saved();
@@ -645,6 +829,37 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
             }
             Err(error) => self.status = Some(Status::SaveFailed(error)),
         }
+        cx.notify();
+    }
+
+    /// Whether a save is waiting for an answer, because the file changed on
+    /// disk since it was read or written here.
+    pub fn changed_on_disk(&self) -> bool {
+        self.theirs.is_some()
+    }
+
+    /// Write this document over the other version.
+    pub fn keep_mine(&mut self, cx: &mut Context<Self>) {
+        let Some(theirs) = self.theirs.take() else {
+            return;
+        };
+        // Only over the version asked about: a newer one asks again.
+        *lock_disk(&self.on_disk) = Some(theirs);
+        self.save(cx);
+        cx.notify();
+    }
+
+    /// Take the other version and drop the unsaved changes.
+    pub fn load_theirs(&mut self, cx: &mut Context<Self>) {
+        if self.theirs.take().is_some() {
+            self.revert(cx);
+        }
+    }
+
+    /// Write nothing; the document stays unsaved, and the next save asks
+    /// again.
+    pub fn cancel_save(&mut self, cx: &mut Context<Self>) {
+        self.theirs = None;
         cx.notify();
     }
 
@@ -695,30 +910,58 @@ fn check_not_newer(path: &Path, format: Option<(&str, u32)>) -> Result<(), Strin
     }
 }
 
-/// Read and parse the file at `path`. Blocks: not for the UI thread.
-fn read_file<K: Kind<A>, A>(path: &Path) -> FileRead<A> {
-    match engine_fs::virtual_fs::read_to_string(path) {
-        Ok(text) => match K::parse(&text) {
-            Ok((asset, notes)) => {
-                let mut asset = asset;
-                // A file that had no id has been given one; it has to be on
-                // disk before anything can refer to it.
-                if K::stamp(&mut asset) && check_not_newer(path, K::format()).is_ok() {
-                    if let Err(error) =
-                        engine_fs::virtual_fs::save_file(path, K::to_text(&asset).as_bytes())
-                    {
-                        tracing::error!(
-                            "couldn't write the new id into {}: {error}",
-                            path.display()
-                        );
+/// What was read, with the bytes it came from.
+struct Found<A> {
+    read: FileRead<A>,
+    bytes: Option<Vec<u8>>,
+    /// [`Kind::stamp`] changed the asset and the file does not have that.
+    stamped: bool,
+}
+
+fn lock_disk(disk: &Mutex<Option<Vec<u8>>>) -> std::sync::MutexGuard<'_, Option<Vec<u8>>> {
+    disk.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Read and parse the file at `path`, writing a new id into it when
+/// `write_stamp`. Blocks: not for the UI thread.
+fn read_file<K: Kind<A>, A>(path: &Path, write_stamp: bool) -> Found<A> {
+    let mut stamped = false;
+    let (read, bytes) = match engine_fs::virtual_fs::read_file(path) {
+        Ok(mut bytes) => {
+            let parsed = std::str::from_utf8(&bytes)
+                .map_err(|error| error.to_string())
+                .and_then(K::parse);
+            let read = match parsed {
+                Ok((mut asset, notes)) => {
+                    // A file that had no id has been given one; it has to be
+                    // on disk before anything can refer to it.
+                    if K::stamp(&mut asset) {
+                        stamped = true;
+                        if write_stamp && check_not_newer(path, K::format()).is_ok() {
+                            let text = K::to_text(&asset).into_bytes();
+                            match engine_fs::virtual_fs::save_file(path, &text) {
+                                Ok(()) => (bytes, stamped) = (text, false),
+                                Err(error) => tracing::error!(
+                                    "couldn't write the new id into {}: {error}",
+                                    path.display()
+                                ),
+                            }
+                        }
                     }
+                    FileRead::Asset(asset, notes)
                 }
-                FileRead::Asset(asset, notes)
-            }
-            Err(error) => FileRead::Unreadable(error),
-        },
-        Err(_) if !engine_fs::virtual_fs::exists(path).unwrap_or(true) => FileRead::Missing,
-        Err(error) => FileRead::Unreadable(error.to_string()),
+                Err(error) => FileRead::Unreadable(error),
+            };
+            (read, Some(bytes))
+        }
+        Err(_) if !engine_fs::virtual_fs::exists(path).unwrap_or(true) => (FileRead::Missing, None),
+        Err(error) => (FileRead::Unreadable(error.to_string()), None),
+    };
+    Found {
+        read,
+        bytes,
+        stamped,
     }
 }
 

@@ -45,6 +45,62 @@ pub enum DeviceOwner {
 /// What Helio's status screen says about assigning a pipeline.
 const PIPELINE_HINT: &str = "Pick a render pipeline asset in the level's World Settings.";
 
+/// A resolution one view draws at in place of the project's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewResolution {
+    Native,
+    Quality,
+    Balanced,
+    Performance,
+    UltraPerformance,
+}
+
+impl ViewResolution {
+    pub const ALL: [Self; 5] = [
+        Self::Native,
+        Self::Quality,
+        Self::Balanced,
+        Self::Performance,
+        Self::UltraPerformance,
+    ];
+
+    /// What a menu calls it: the share of the view's width and height drawn.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Native => "Resolution: 100%",
+            Self::Quality => "Resolution: 75%",
+            Self::Balanced => "Resolution: 67%",
+            Self::Performance => "Resolution: 50%",
+            Self::UltraPerformance => "Resolution: 33%",
+        }
+    }
+
+    const fn preset(self) -> helio::TsrQuality {
+        match self {
+            Self::Native => helio::TsrQuality::Native,
+            Self::Quality => helio::TsrQuality::Quality,
+            Self::Balanced => helio::TsrQuality::Balanced,
+            Self::Performance => helio::TsrQuality::Performance,
+            Self::UltraPerformance => helio::TsrQuality::UltraPerformance,
+        }
+    }
+}
+
+/// The preset and the render scale of a view that asks for `asked`, in a
+/// project with `preset` (`None`: no temporal upscaling) and `scale`. Whether
+/// frames resolve temporally stays as the project has it: switching that
+/// rebuilds the pipeline.
+fn upscaling(
+    preset: Option<helio::TsrQuality>,
+    scale: f32,
+    asked: Option<ViewResolution>,
+) -> (Option<helio::TsrQuality>, f32) {
+    match asked.map(ViewResolution::preset) {
+        None => (preset, scale),
+        Some(asked) => (preset.map(|_| asked), asked.render_scale()),
+    }
+}
+
 /// How a [`SceneRenderer`] is built.
 #[derive(Clone)]
 pub struct SceneRendererOptions {
@@ -242,6 +298,8 @@ type GameLines = (
 
 pub struct SceneRenderer {
     pub renderer: Renderer,
+    /// The resolution this view asks for in place of the project's.
+    pub(super) view_resolution: Option<ViewResolution>,
     /// Draws a game (not an editor's viewport): scripts ask for its view.
     draws_game: bool,
     /// The plugins' line sets for a running game ([`EditorLines::in_game`]),
@@ -461,6 +519,7 @@ impl SceneRenderer {
             camera: None,
             outgoing: Default::default(),
             view_transitions: true,
+            view_resolution: None,
             view_object: None,
             shots: Default::default(),
             asset_view: None,
@@ -953,10 +1012,13 @@ impl SceneRenderer {
         let settings = &project_settings.renderer;
         {
             profiling::profile_scope!("helio_apply_render_settings");
-            self.renderer
-                .set_render_scale(settings.number("render_scale") as f32);
-            self.renderer
-                .set_tsr_quality(helio::TsrQuality::of(settings));
+            let (quality, scale) = upscaling(
+                helio::TsrQuality::of(settings),
+                settings.number("render_scale") as f32,
+                self.view_resolution,
+            );
+            self.renderer.set_render_scale(scale);
+            self.renderer.set_tsr_quality(quality);
             self.pass_stepping = settings.bool("gpu_pass_stepping");
             let draws = self.renderer.pipeline_status().is_ready();
             let step = self.loss_stepping.frame(self.pass_stepping, draws);
@@ -1595,5 +1657,25 @@ mod loss_stepping_tests {
             assert!(stepping.frame(false, true));
         }
         assert!(!stepping.frame(false, true));
+    }
+}
+
+#[cfg(test)]
+mod view_resolution_tests {
+    use super::{upscaling, ViewResolution};
+    use helio::TsrQuality;
+
+    #[test]
+    fn a_view_takes_its_own_resolution_and_keeps_the_projects_kind_of_upscaling() {
+        let half = Some(ViewResolution::Performance);
+        assert_eq!(
+            upscaling(Some(TsrQuality::Quality), 1.0, None),
+            (Some(TsrQuality::Quality), 1.0)
+        );
+        assert_eq!(
+            upscaling(Some(TsrQuality::Quality), 1.0, half),
+            (Some(TsrQuality::Performance), 0.5)
+        );
+        assert_eq!(upscaling(None, 1.0, half), (None, 0.5));
     }
 }
