@@ -152,8 +152,8 @@ tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [target.'cfg(windows)'.dependencies]
 # `services::gpu_clock` reads a DX12 queue's clock calibration, `services::card_memory` its adapter's memory.
-windows = { workspace = true, optional = true, features = ["Win32_Foundation", "Win32_Media", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi"] }
+windows = { workspace = true, optional = true, features = ["Win32_Foundation", "Win32_Media", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-# `services::gpu_clock` reads CLOCK_MONOTONIC.
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+# `services::gpu_clock` reads CLOCK_MONOTONIC, `services::memory_peaks` the process's peak resident set.
 libc = { workspace = true }
