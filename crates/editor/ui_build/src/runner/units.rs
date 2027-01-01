@@ -273,6 +273,16 @@ impl<'a> Units<'a> {
                     outcome: Outcome::Succeeded,
                 };
                 self.tell(title, "compile.crate", ran);
+            } else if text("code") == "compile-error" {
+                // The mistake is in the code, wherever it is compiled.
+                let ran = Ran {
+                    machine: line["machine"].as_str(),
+                    start_ns: start,
+                    end_ns: end,
+                    log: Vec::new(),
+                    outcome: Outcome::Failed(text("why").to_owned()),
+                };
+                self.tell(self.packages.title(&package, name), "compile.crate", ran);
             } else {
                 let why = text("why").to_owned();
                 self.stayed(&package, name, start, end, text("code"), why);
@@ -420,6 +430,12 @@ mod tests {
                               "target": {"name": "my-game"}}),
         );
         writeln!(file, "{}", line("my_game", "my-game", "pc", "cluster")).unwrap();
+        writeln!(
+            file,
+            "{}",
+            line("derive", "derive", "cluster-failed", "compile-error")
+        )
+        .unwrap();
         units.read();
 
         let seen = seen.0.lock();
@@ -436,6 +452,7 @@ mod tests {
                 ("Proc macro: derive 1.0.0", None, 1, true),
                 ("Build script: ab-glyph 1.0.0", None, 1, true),
                 ("Link: my_game", None, 1, false),
+                ("Proc macro: derive 1.0.0", None, 0, false),
             ]
         );
         assert_eq!(seen[&1].2, ["Kept on this PC: because"]);
