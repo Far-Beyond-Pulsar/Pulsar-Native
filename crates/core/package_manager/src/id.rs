@@ -204,4 +204,18 @@ mod tests {
             "https://github.com/acme/x.git"
         );
     }
+
+    #[test]
+    fn only_a_full_lower_case_id_is_a_commit() {
+        assert!(is_commit(&"0123456789abcdef".repeat(3)[..40]));
+        for other in [
+            "a".repeat(39),
+            "a".repeat(41),
+            "A".repeat(40),
+            "g".repeat(40),
+            "main".to_owned(),
+        ] {
+            assert!(!is_commit(&other), "{other}");
+        }
+    }
 }
