@@ -1,6 +1,7 @@
 use crate::custom_providers;
 use agent_chat_core::{ChatMessage, ChatRole, ProviderConfig, ProviderCrate};
 use gpui::*;
+use rust_i18n::t;
 use std::{collections::HashMap, sync::Arc};
 use ui::{
     confirm::ConfirmHost,
@@ -146,7 +147,7 @@ impl AgentChatPanel {
             InputState::new(window, cx)
                 .multi_line()
                 .rows(2)
-                .placeholder("Ask the agent…")
+                .placeholder(t!("AgentChat.AskPlaceholder"))
         });
 
         let chat_history_list = cx.new(|cx| {
