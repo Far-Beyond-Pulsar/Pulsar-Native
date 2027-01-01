@@ -5,16 +5,16 @@
 
 use std::time::{Duration, Instant};
 
-use engine_backend::scene::SceneWorldExt as _;
 use engine_backend::scene::hierarchy_transform::world_transform_of;
 use engine_backend::scene::lock::SceneLockExt as _;
+use engine_backend::scene::SceneWorldExt as _;
 use installed_plugins as _;
 use physics_api::body::RigidBody;
 use pulsar_class::replication::Copied;
 use pulsar_game::net::Gateway;
 use pulsar_game::standalone::HEADLESS_STEP;
 use pulsar_game::tick::TickLoop;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use crate::common::blueprint_game::{component, level, object, write};
 use crate::common::shared_world::Shared;
