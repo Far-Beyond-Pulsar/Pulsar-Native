@@ -18,7 +18,6 @@ use crate::spec::{
 use crate::Language;
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct ServerFile {
     name: String,
     #[serde(default)]
@@ -38,15 +37,19 @@ pub struct ServerFile {
     initialization_options: Value,
     #[serde(default)]
     languages: BTreeMap<String, LanguageFile>,
+    /// What this version does not know, such as a newer plugin's keys.
+    #[serde(flatten)]
+    unknown: BTreeMap<String, toml::Value>,
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct LanguageFile {
     label: String,
     #[serde(deserialize_with = "extensions")]
     extensions: Vec<String>,
     highlight: Option<String>,
+    #[serde(flatten)]
+    unknown: BTreeMap<String, toml::Value>,
 }
 
 fn extensions<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
@@ -105,8 +108,24 @@ macro_rules! language_server_file {
 }
 
 impl ServerFile {
+    /// Unknown keys are only a warning, so that a typo or a newer plugin does
+    /// not keep the editor from starting.
     pub fn parse(source: &str) -> Result<Self, toml::de::Error> {
-        toml::from_str(source)
+        let file: Self = toml::from_str(source)?;
+        let unknown = file.unknown_keys();
+        if !unknown.is_empty() {
+            tracing::warn!(server = %file.name, keys = %unknown.join(", "),
+                "ignored unknown keys in the language server's file");
+        }
+        Ok(file)
+    }
+
+    fn unknown_keys(&self) -> Vec<String> {
+        let languages = self.languages.iter().flat_map(|(id, language)| {
+            let keys = language.unknown.keys();
+            keys.map(move |key| format!("languages.{id}.{key}"))
+        });
+        self.unknown.keys().cloned().chain(languages).collect()
     }
 
     pub fn describe(
@@ -318,23 +337,34 @@ mod tests {
     }
 
     #[test]
-    fn a_mistake_or_an_unknown_field_names_the_field() {
+    fn a_mistake_names_the_field() {
         for (source, field) in [
             ("name = \"x\"\nprogram = 3\n", "program"),
             ("name = \"x\"\n", "program"),
-            ("name = \"x\"\nprogram = \"x\"\nmystery = true\n", "mystery"),
+            ("program = \"x\"\nmystery = true\n", "name"),
             (
                 "name = \"x\"\nprogram = \"x\"\n[languages.json]\nlabel = \"JSON\"\nextensions = [\".json\"]\n",
                 "extensions",
             ),
             (
-                "name = \"x\"\nprogram = \"x\"\n[languages.json]\nlabel = \"JSON\"\nextensions = [\"json\"]\nmystery = true\n",
-                "mystery",
+                "name = \"x\"\nprogram = \"x\"\n[languages.json]\nlabel = \"JSON\"\nmystery = true\n",
+                "extensions",
             ),
         ] {
             let error = ServerFile::parse(source).unwrap_err().to_string();
             assert!(error.contains(field), "{source:?} -> {error}");
         }
+    }
+
+    #[test]
+    fn unknown_keys_are_ignored_and_named() {
+        let file = ServerFile::parse(
+            "name = \"x\"\nprogram = \"x\"\nasset = { windows = \"x.zip\" }\n\
+             [languages.json]\nlabel = \"JSON\"\nextensions = [\"json\"]\nmystery = true\n",
+        )
+        .unwrap();
+        assert_eq!(file.unknown_keys(), ["asset", "languages.json.mystery"]);
+        assert_eq!(file.languages["json"].extensions, ["json"]);
     }
 
     #[test]

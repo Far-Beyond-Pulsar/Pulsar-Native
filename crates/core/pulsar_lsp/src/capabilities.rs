@@ -21,7 +21,7 @@ pub fn base() -> Value {
                 "symbolKind": { "valueSet": (1..=26).collect::<Vec<u32>>() }
             },
             "didChangeConfiguration": { "dynamicRegistration": false },
-            "didChangeWatchedFiles": { "dynamicRegistration": false }
+            "didChangeWatchedFiles": { "dynamicRegistration": true, "relativePatternSupport": true }
         },
         "textDocument": {
             "synchronization": {
