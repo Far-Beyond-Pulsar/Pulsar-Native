@@ -6,8 +6,9 @@
 //! then samples the live heap every [`WINDOW`] ticks. Together the windows
 //! between the samples are `WINDOWS * WINDOW` ticks; a leak of even one block
 //! per few thousand ticks, or of a byte per few dozen ticks, shows up as growth
-//! beyond the tolerance. The last scenario repeats whole sessions instead: a
-//! level loaded, played and closed again must leave nothing behind.
+//! beyond the tolerance. The last two repeat something larger instead: one game
+//! that goes back and forth between two levels, and a level loaded, played and
+//! closed again. Neither may leave anything behind.
 //!
 //! A window in which a thread started or ended is set aside, and another one is
 //! run in its place. What the loaded libraries keep for each thread comes and
@@ -64,6 +65,14 @@ const SESSIONS: u32 = 10;
 /// Sessions before the first sample: the thread registry remembers the last 64
 /// threads that ended (`editor_task_queue::threads`), and a session ends one.
 const SESSION_WARMUP: u32 = 80;
+/// Objects in each of the two levels [`level_changes`] switches between.
+const SWITCHED: usize = 100;
+/// Rounds (there and back) before its first sample. A round records four
+/// changes an object in the `ClassInstance` journal (two removed, two added),
+/// which has to be full before the heap is flat ([`JOURNAL_WARMUP`]).
+const ROUND_WARMUP: u32 = pulsar_scenedb::change_journal::DEFAULT_JOURNAL_CAPACITY as u32
+    / (4 * SWITCHED as u32)
+    + SESSION_WARMUP;
 /// Growth allowed over all counted windows together. Instance ids of
 /// runtime spawns (`<Class>_rt<n>`) legitimately gain a digit at 10^k, a
 /// few bytes in total; a real leak over 9 000 ticks is far above this.
@@ -896,6 +905,51 @@ fn whole_sessions() -> Outcome {
     outcome
 }
 
+/// One running game that changes level and back, over and over: each change
+/// ends a level (its instances, their waits and their components) and loads
+/// the next one from its file.
+fn level_changes() -> Outcome {
+    let project = tempfile::tempdir().unwrap();
+    let ticker = write_class(project.path(), "Ticker", ticker_module());
+    let waiter = write_class(project.path(), "Waiter", waiter_module());
+    let first = write_level(project.path(), &ticker, "Ticker", SWITCHED);
+    std::fs::rename(first, project.path().join("a.level")).unwrap();
+    let second = write_level(project.path(), &waiter, "Waiter", SWITCHED);
+    std::fs::rename(second, project.path().join("b.level")).unwrap();
+    let mut game = standalone(project.path(), None);
+    game.set_blocking_level_loads(true);
+    let mut changes = 0u32;
+    let mut wrong = None;
+    let mut outcome = sample(
+        "one game changing between two levels",
+        ROUND_WARMUP,
+        (SESSIONS, "rounds"),
+        || {
+            for (level, class, var) in [
+                ("a.level", "Ticker", "label"),
+                ("b.level", "Waiter", "frames"),
+            ] {
+                game.request_level(level);
+                for _ in 0..3 {
+                    game.tick_once();
+                }
+                let running = vars(&game, class, var).len();
+                if game.current_level() != Some(level) || running != SWITCHED {
+                    wrong
+                        .get_or_insert_with(|| format!("{level}: {running} {class} instances run"));
+                }
+                changes += 1;
+            }
+            editor_task_queue::global().clear_history();
+        },
+    );
+    if changes != 2 * (ROUND_WARMUP + outcome.windows() * SESSIONS) {
+        wrong.get_or_insert_with(|| format!("{changes} level changes"));
+    }
+    outcome.idle = outcome.idle.take().or(wrong);
+    outcome.check(game, |_| Ok(()))
+}
+
 /// Blocks held by the thread that [`control_leak`] starts.
 const THREAD_BLOCKS: isize = 100;
 
@@ -956,6 +1010,7 @@ fn heap_does_not_grow_over_ticks() {
         events(),
         light_toggling(),
         pie_everything(),
+        level_changes(),
         whole_sessions(),
     ];
     let report: Vec<String> = std::iter::once(&control)
