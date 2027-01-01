@@ -1332,7 +1332,8 @@ fn remote_colors(remote: &[(u32, Vec<collab::ObjectId>)], id: &str) -> Vec<u32> 
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // Not `super::*`: it brings in `gpui::test` under the name `test`.
+    use super::{Duration, HierarchyPanel, Instant, GAME_REFRESH};
 
     #[test]
     fn what_a_game_changes_shows_four_times_a_second() {
