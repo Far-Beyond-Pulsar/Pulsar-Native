@@ -167,6 +167,21 @@ pub fn compiles() -> Compiles {
     Compiles::OnCluster(env)
 }
 
+/// The variables that have a `cargo` command compile where [`compiles`] says,
+/// for a caller that only logs why compiles stay here. An error when they must
+/// not.
+pub fn cargo_env() -> Result<Vec<(&'static str, String)>, String> {
+    match compiles() {
+        Compiles::OnCluster(env) => Ok(env),
+        Compiles::Here(_) => Ok(Vec::new()),
+        Compiles::Cannot(why) if crate::policy().fallback == crate::Fallback::Fail => Err(why),
+        Compiles::Cannot(why) => {
+            tracing::warn!("compiling here, not on the build cluster: {why}");
+            Ok(Vec::new())
+        }
+    }
+}
+
 /// How many compiles to start at once for a build on the cluster: what the
 /// policy says, else as many as the cluster has lanes and this machine has
 /// threads, whichever is more. `None` when the cluster does not answer, which
