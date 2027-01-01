@@ -153,8 +153,8 @@ fn write_as(
     if !virtual_fs::is_file(&ignore) {
         virtual_fs::write_file(&ignore, b"*\n").map_err(|error| error.to_string())?;
     }
-    let Some(level) = hand_over::write_level(state, camera, &into.join("contents.level"), kind)?
-    else {
+    let written = hand_over::write_level(state, camera, &into.join("contents.level"), kind);
+    let Some(level) = written.map_err(|error| format!("{error:#}"))? else {
         return Ok(false);
     };
     // Another level may have been opened meanwhile, or this one saved.

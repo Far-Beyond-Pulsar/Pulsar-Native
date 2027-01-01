@@ -138,6 +138,9 @@ pub struct LevelEditorPanel {
     /// A recovery copy of the level that was just loaded, to be asked about on
     /// the next render.
     pending_recovery: Option<crate::recovery::Offer>,
+    /// Why the last level that was asked for did not open, with its causes, to
+    /// be shown on the next render.
+    pending_load_error: Option<String>,
     /// Objects already warned about this session: one notice per object,
     /// not one per drag.
     warned_static_drags: std::collections::HashSet<String>,
@@ -327,6 +330,11 @@ impl Render for LevelEditorPanel {
             .and_then(|mut state| state.scene.pending_ask.take());
         if let Some(ask) = ask {
             self.on_file_changed(ask, window, cx);
+        }
+
+        if let Some(error) = self.pending_load_error.take() {
+            let title = rust_i18n::t!("Notification.Title.OpenSceneFailed").to_string();
+            window.push_notification(Notification::error(title).message(error), cx);
         }
 
         if let Some(offer) = self.pending_recovery.take() {

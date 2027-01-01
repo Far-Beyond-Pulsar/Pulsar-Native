@@ -4,6 +4,7 @@
 
 mod read;
 
+use anyhow::Context as _;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -203,8 +204,9 @@ pub struct RegionInfo {
 }
 
 /// The level in `path`, whichever way it is stored.
-pub(super) fn open(path: &Path) -> Result<level_files::Read, String> {
-    let read = level_files::read(path).map_err(|e| format!("Failed to read the level: {e:#}"))?;
+pub(super) fn open(path: &Path) -> anyhow::Result<level_files::Read> {
+    let read =
+        level_files::read(path).with_context(|| format!("reading the level {}", path.display()))?;
     for problem in &read.problems {
         tracing::error!(level = %path.display(), "{problem}");
     }

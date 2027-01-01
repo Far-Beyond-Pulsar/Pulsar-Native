@@ -377,7 +377,8 @@ impl<'a> Next<'a> {
         if !self.changed.values().all(|it| self.level.knows(it)) {
             return Ok(None);
         }
-        let mut prepared = level_io::prepare_level_value_for_hydration(read.level, path, registry)?;
+        let mut prepared = level_io::prepare_level_value_for_hydration(read.level, path, registry)
+            .map_err(|error| format!("{error:#}"))?;
         for object in &mut prepared.objects {
             // Read alone, it has no parent that is not read with it.
             object.parent = self.level.parent_of(&object.id).map(str::to_owned);
