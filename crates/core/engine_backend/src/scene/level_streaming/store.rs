@@ -509,6 +509,47 @@ mod tests {
         assert!(streaming.is_settled(&HERE));
     }
 
+    /// What another machine needs to know of a unit that is out, and what is
+    /// heard of one, both need its cell: neither waits for the disk for it.
+    #[test]
+    fn scenery_is_told_and_heard_without_a_tick_that_waits() {
+        let (cells, reads, let_through) = on_disk(1);
+        let world = World::new();
+        let mut server = LevelStreaming::new(cells);
+        server.destroy(&world, "o0");
+        let started = Instant::now();
+        assert!(server.share(&world, false, 8, &|_| false).is_empty());
+        assert!(server.share(&world, false, 8, &|_| false).is_empty());
+        assert!(server.has_more_to_share());
+        assert!(started.elapsed() < Duration::from_secs(5), "it waited");
+        assert_eq!(reads.load(Ordering::Relaxed), 0);
+
+        let_through.send(()).unwrap();
+        let mut shared = Vec::new();
+        while server.has_more_to_share() {
+            assert!(started.elapsed() < Duration::from_secs(20), "it goes on");
+            std::thread::yield_now();
+            shared.extend(server.share(&world, false, 8, &|_| false));
+        }
+        assert_eq!(shared.len(), 1);
+        assert_eq!(shared[0].unit, "o0");
+        assert_eq!(reads.load(Ordering::Relaxed), 1, "asked for once");
+
+        let (cells, reads, let_through) = on_disk(1);
+        let mut player = LevelStreaming::new(cells);
+        let mut world = World::new();
+        let now = shared[0].now.as_ref();
+        assert_eq!(player.hear_shared(&mut world, "o0", now), Ok(false));
+        assert_eq!(reads.load(Ordering::Relaxed), 0);
+        let_through.send(()).unwrap();
+        while player.hear_shared(&mut world, "o0", now) != Ok(true) {
+            assert!(started.elapsed() < Duration::from_secs(20), "it goes on");
+            std::thread::yield_now();
+        }
+        assert_eq!(reads.load(Ordering::Relaxed), 1, "asked for once");
+        assert!(player.destroyed.contains("o0"), "it is gone here too");
+    }
+
     /// The layer is on again before the disk has answered: its cell comes in
     /// from the same answer, around what never left.
     #[test]

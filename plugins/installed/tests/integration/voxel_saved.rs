@@ -1,6 +1,7 @@
 //! Somebody digs without a pause while the game is saved, several times in a
 //! row: each save holds the ground as it was when it was asked for, and the
-//! level's own edits stay in the file beside it.
+//! level's own edits stay in the file beside it. What was dug is also there
+//! after a packaged game is closed and started again.
 
 use std::path::Path;
 use std::time::Duration;
@@ -24,7 +25,7 @@ use pulsar_solids::{raycast, Ray};
 use pulsar_world_registry::attach_value;
 use serde_json::json;
 
-use crate::common::blueprint_game::{component, level, object, write};
+use crate::common::blueprint_game::{component, level, object, package_loose, write};
 use crate::common::session::session;
 
 /// Edits that the level brings, in the file beside it.
@@ -291,4 +292,100 @@ fn a_world_dug_and_restored_over_and_over_stays_the_same() {
     let grown: Vec<usize> = saved.iter().map(|(count, ..)| *count).collect();
     assert_eq!(grown, (FILED + 1..=FILED + ROUNDS).collect::<Vec<_>>());
     assert_eq!(files(&source.path().join("scene")), level_files);
+}
+
+/// Which half of [`dug_ground_survives_a_restart_of_a_packaged_game`] a process
+/// runs, and the folder its halves share.
+const HALF: &str = "PULSAR_TEST_RESTART_HALF";
+const SHARED: &str = "PULSAR_TEST_RESTART_FOLDER";
+/// Holes dug while the game is played.
+const PLAYED: usize = 10;
+
+/// A packaged game is dug and saved, ends, and another one, a process of its
+/// own, loads the save: the ground is as it was left.
+#[test]
+fn dug_ground_survives_a_restart_of_a_packaged_game() {
+    let _session = session();
+    if let (Ok(half), Ok(folder)) = (std::env::var(HALF), std::env::var(SHARED)) {
+        play_half(&half, Path::new(&folder));
+        return;
+    }
+    let source = tempfile::tempdir().unwrap();
+    project(source.path());
+    let shared = tempfile::tempdir().unwrap();
+    package_loose(source.path(), &shared.path().join("game"));
+    // Nothing of the project is left to read from.
+    drop(source);
+    for half in ["dig", "load"] {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "integration::voxel_saved::dug_ground_survives_a_restart_of_a_packaged_game",
+                "--nocapture",
+            ])
+            .env(HALF, half)
+            .env(SHARED, shared.path())
+            .status()
+            .unwrap();
+        assert!(status.success(), "{half}: {status}");
+    }
+    assert!(shared.path().join("loaded").is_file(), "no half ran");
+}
+
+/// Play the packaged game in `folder`: dig and save ("dig"), or load the save
+/// and look ("load").
+fn play_half(half: &str, folder: &Path) {
+    let content = ContentRoot::open(folder.join("game/Content")).unwrap();
+    content.install();
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
+    game.set_save_dir(folder.join("saves"));
+    let dig = half == "dig";
+    let mut checked = false;
+    let report = standalone::run_headless_with(
+        &mut game,
+        &content,
+        60,
+        HeadlessHooks {
+            after_load: None,
+            after_tick: Some(Box::new(|game: &mut TickLoop, tick| {
+                std::thread::sleep(Duration::from_millis(2));
+                if !dig && tick == 10 {
+                    game.load_game("left");
+                }
+                if tick != 40 {
+                    return;
+                }
+                let mut store = game.scene_store.write();
+                let world = &mut store.world;
+                assert!(wait_for_voxel_worlds(world, Duration::from_secs(120)));
+                let (ground, edits) = terrain(world).expect("the level has its ground");
+                if dig {
+                    let count = edits.len();
+                    assert_eq!(count, FILED, "the level's own edits");
+                    let holes = (count..count + PLAYED).map(hole).collect();
+                    append_edits(world, ground, holes).unwrap();
+                    let edits = terrain(world).unwrap().1;
+                    let left = format!("{} {}", edits.len(), edits.digest());
+                    std::fs::write(folder.join("left"), left).unwrap();
+                    drop(store);
+                    game.save_game("left");
+                } else {
+                    let left = std::fs::read_to_string(folder.join("left")).unwrap();
+                    assert_eq!(format!("{} {}", edits.len(), edits.digest()), left);
+                    assert!(wait_for_voxel_worlds(world, Duration::from_secs(120)));
+                    for dug in 0..FILED + PLAYED {
+                        let depth = depth(world, dug);
+                        assert!((depth - 1.0).abs() < 0.3, "hole {dug} is {depth} m");
+                    }
+                    let untouched = depth(world, FILED + PLAYED);
+                    assert!(untouched.abs() < 0.3, "{untouched} m");
+                    std::fs::write(folder.join("loaded"), "").unwrap();
+                }
+                checked = true;
+            })),
+        },
+    )
+    .expect("the headless run completes");
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert!(checked);
 }

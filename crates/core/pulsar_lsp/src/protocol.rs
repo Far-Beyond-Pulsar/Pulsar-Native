@@ -211,6 +211,10 @@ pub trait Handler {
     fn notification(&mut self, method: &str, params: Value);
 }
 
+/// The longest message read from a server. What is announced beyond it is refused, not
+/// allocated.
+const MAX_MESSAGE_BYTES: usize = 256 << 20;
+
 /// Read one framed message. `Ok(None)` is the end of the stream. Header
 /// lines other than `Content-Length` are ignored; a body that is not JSON
 /// is skipped with a warning.
@@ -235,7 +239,12 @@ pub fn read_message(reader: &mut impl BufRead) -> io::Result<Option<Value>> {
                 }
             }
         }
-        let mut body = vec![0u8; content_length.unwrap_or(0)];
+        let length = content_length.unwrap_or(0);
+        if length > MAX_MESSAGE_BYTES {
+            let why = format!("a language server announced a message of {length} bytes");
+            return Err(io::Error::new(io::ErrorKind::InvalidData, why));
+        }
+        let mut body = vec![0u8; length];
         reader.read_exact(&mut body)?;
         match serde_json::from_slice::<Value>(&body) {
             Ok(message) => return Ok(Some(message)),
@@ -396,6 +405,15 @@ pub(crate) mod fake {
 mod tests {
     use super::fake::*;
     use super::*;
+
+    #[test]
+    fn a_message_of_any_announced_length_is_refused_not_allocated() {
+        for length in ["1000000000000", "18446744073709551615"] {
+            let sent = format!("Content-Length: {length}\r\n\r\n");
+            let error = read_message(&mut sent.as_bytes()).expect_err("refused");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        }
+    }
     use std::thread;
     use std::time::Duration;
 
