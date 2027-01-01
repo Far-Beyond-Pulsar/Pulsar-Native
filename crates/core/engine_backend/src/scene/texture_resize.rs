@@ -47,6 +47,15 @@ fn with_cursor<R>(scene: &SharedScene, f: impl FnOnce(&StaleCursor) -> R) -> R {
     f(&table.last().expect("pushed").1)
 }
 
+/// Every scene with a cursor that is still alive.
+pub(super) fn scenes() -> Vec<SharedScene> {
+    let table = cursors().lock().unwrap_or_else(|p| p.into_inner());
+    table
+        .iter()
+        .filter_map(|(scene, _)| scene.upgrade())
+        .collect()
+}
+
 /// Whether some texture `scene` shows was loaded at a size its groups no
 /// longer ask for and the scene has not been told yet.
 pub fn pending(scene: &SharedScene) -> bool {
