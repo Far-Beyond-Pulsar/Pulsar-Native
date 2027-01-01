@@ -35,6 +35,24 @@ impl Watcher {
     }
 }
 
+#[derive(Clone)]
+struct BurstSender {
+    pending: Arc<Mutex<Option<Touched>>>,
+    wake: flume::Sender<()>,
+}
+
+impl BurstSender {
+    fn send(&self, touched: &Touched) {
+        let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        match pending.as_mut() {
+            Some(queued) => queued.add(touched.clone()),
+            None => *pending = Some(touched.clone()),
+        }
+        drop(pending);
+        let _ = self.wake.try_send(());
+    }
+}
+
 struct State {
     connection: Arc<Connection>,
     label: String,
@@ -45,6 +63,7 @@ struct State {
     registrations: Registrations,
     watches: BTreeMap<PathBuf, FileWatch>,
     snapshot: BTreeMap<PathBuf, Stamp>,
+    bursts: BurstSender,
 }
 
 pub(super) struct WatchedFiles(Arc<Mutex<State>>);
@@ -56,9 +75,12 @@ impl WatchedFiles {
         watch_folder: WatchFolder,
         label: &str,
     ) -> Self {
+        let (wake, bursts) = flume::bounded(1);
+        let pending = Arc::new(Mutex::new(None));
+        let label = label.to_owned();
         let state = State {
             connection,
-            label: label.to_owned(),
+            label: label.clone(),
             project_root: canonical_or(&context.project_root),
             workspace_root: canonical_or(&context.root),
             watch_folder,
@@ -66,8 +88,25 @@ impl WatchedFiles {
             registrations: BTreeMap::new(),
             watches: BTreeMap::new(),
             snapshot: BTreeMap::new(),
+            bursts: BurstSender {
+                pending: Arc::clone(&pending),
+                wake,
+            },
         };
-        Self(Arc::new(Mutex::new(state)))
+        let state = Arc::new(Mutex::new(state));
+        let weak = Arc::downgrade(&state);
+        let spawned = editor_task_queue::spawn_thread(
+            editor_task_queue::ThreadSpec::new(
+                format!("lsp watched files: {label}"),
+                editor_task_queue::ThreadRole::Io,
+            )
+            .owner("pulsar_lsp"),
+            move || run_bursts(weak, bursts, pending),
+        );
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "could not start the watched files worker");
+        }
+        Self(state)
     }
 
     pub(super) fn register(&mut self, params: &Value) {
@@ -113,12 +152,12 @@ impl WatchedFiles {
         let roots: BTreeSet<_> = watchers(&state.registrations)
             .map(|watcher| watcher.base.clone())
             .collect();
-        let weak = Arc::downgrade(&self.0);
         let watch = state.watch_folder;
+        let bursts = state.bursts.clone();
         for root in &roots {
             if !state.watches.contains_key(root) {
-                let weak = weak.clone();
-                let watcher = watch(root.clone(), Box::new(move |t| changed(&weak, t)));
+                let bursts = bursts.clone();
+                let watcher = watch(root.clone(), Box::new(move |t| bursts.send(t)));
                 state.watches.insert(root.clone(), watcher);
             }
         }
@@ -202,7 +241,26 @@ fn files_under(root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn changed(weak: &Weak<Mutex<State>>, touched: &Touched) {
+fn run_bursts(
+    state: Weak<Mutex<State>>,
+    wake: flume::Receiver<()>,
+    pending: Arc<Mutex<Option<Touched>>>,
+) {
+    while wake.recv().is_ok() {
+        loop {
+            let touched = pending
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            let Some(touched) = touched else {
+                break;
+            };
+            send_changes(&state, &touched);
+        }
+    }
+}
+
+fn send_changes(weak: &Weak<Mutex<State>>, touched: &Touched) {
     let Some(shared) = weak.upgrade() else {
         return;
     };
@@ -215,6 +273,7 @@ fn changed(weak: &Weak<Mutex<State>>, touched: &Touched) {
             .collect();
         (state.connection.clone(), state.label.clone(), changes)
     };
+    drop(shared);
     if !changes.is_empty() {
         if let Err(error) = connection.notify(METHOD, json!({ "changes": changes })) {
             tracing::debug!(server = %label, %error, "could not send watched file changes");

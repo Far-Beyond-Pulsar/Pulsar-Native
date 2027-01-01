@@ -460,6 +460,58 @@ fn a_change_survives_a_second_registration() {
     assert_eq!(change_type(changes, "/a.rs"), CHANGED);
 }
 
+#[test]
+fn a_server_that_stops_reading_does_not_block_the_index_watcher() {
+    let root = project("stops_reading");
+    let names: Vec<String> = (0..400)
+        .map(|i| format!("files/{i:03}_{}.rs", "x".repeat(180)))
+        .collect();
+    std::fs::create_dir_all(root.join("files")).unwrap();
+    for name in &names {
+        std::fs::write(root.join(name), "old").unwrap();
+    }
+    let (paused_tx, paused_rx) = mpsc::channel();
+    let (resume_tx, resume_rx) = mpsc::channel();
+    let registration = json!({
+        "registrations": [{
+            "id": "watch",
+            "method": "workspace/didChangeWatchedFiles",
+            "registerOptions": { "watchers": [{ "globPattern": "**/*.rs" }] }
+        }]
+    });
+    let mut running = launch(&root, spec(), move |message, reply| {
+        match message["method"].as_str() {
+            Some("initialize") => reply.result(&message["id"], json!({ "capabilities": {} })),
+            Some("initialized") => reply.request(
+                json!("register"),
+                "client/registerCapability",
+                registration.clone(),
+            ),
+            Some("test/pause") => {
+                let _ = paused_tx.send(());
+                let _ = resume_rx.recv();
+            }
+            _ => {}
+        }
+    });
+    wait(&running.received, "registration", |message| {
+        message.get("id").and_then(Value::as_str) == Some("register")
+    });
+    running.watch_bursts(&root);
+
+    running.trigger("test/pause");
+    paused_rx
+        .recv_timeout(WAIT)
+        .expect("the scripted server stopped reading");
+    for name in &names {
+        std::fs::write(root.join(name), "changed body").unwrap();
+    }
+    running.wait_burst();
+    std::fs::write(root.join("after.rs"), "new").unwrap();
+    running.wait_burst();
+    let _ = resume_tx.send(());
+}
+
 fn opt_out_spec() -> &'static LanguageServerSpec {
     Box::leak(Box::new(LanguageServerSpec {
         id: "opt-out",
