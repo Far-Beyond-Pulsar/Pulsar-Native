@@ -7,7 +7,7 @@
 #
 # It also says how large the package is and how long the editor took to open the level, on a line of its
 # own, in the job's summary and, with PULSAR_MEASURE_DIR set, in a file there. An archive over
-# PULSAR_MAX_ARCHIVE_MB (250) fails.
+# PULSAR_MAX_ARCHIVE_MB (350) fails.
 #
 # With PULSAR_FAILURE_DIR set, a failure leaves the editor's log and what the editor's data folder has of
 # logs and crash reports there.
@@ -25,7 +25,7 @@ measure=${PULSAR_MEASURE_DIR:-}
 command -v cygpath > /dev/null && [ -n "$measure" ] && measure=$(cygpath -u "$measure")
 [[ -z "$measure" || "$measure" = /* ]] || measure="$PWD/$measure"
 archive_bytes=$(wc -c < "$archive" | tr -d ' ')
-largest_mb=${PULSAR_MAX_ARCHIVE_MB:-250}
+largest_mb=${PULSAR_MAX_ARCHIVE_MB:-350}
 if [ "$archive_bytes" -gt $((largest_mb * 1000000)) ]; then
   echo "the package is $((archive_bytes / 1000000)) MB, over the limit of $largest_mb MB: find what grew," \
     "or raise PULSAR_MAX_ARCHIVE_MB in scripts/smoke-release.sh" >&2

@@ -59,14 +59,20 @@ impl Builtin for Engine {
     }
 }
 
-/// The builds seen, and the machine that started each of their jobs.
+/// The builds seen, and the machine that started each of their builder jobs.
+/// Other tests of this process package on the same executor at the same time:
+/// their jobs are closures, which no builder runs.
 #[derive(Default)]
 struct Seen(Mutex<Vec<(BuildId, u32)>>);
 
 impl Observer for Seen {
-    fn event(&self, build: BuildId, _: &Graph, event: &Event) {
-        if let EventKind::Started { machine, .. } = event.kind {
-            self.0.lock().unwrap().push((build, machine.0));
+    fn event(&self, build: BuildId, graph: &Graph, event: &Event) {
+        let builder = graph.jobs()[event.job.0 as usize].version != 0;
+        match event.kind {
+            EventKind::Started { machine, .. } if builder => {
+                self.0.lock().unwrap().push((build, machine.0));
+            }
+            _ => {}
         }
     }
 }
@@ -268,6 +274,7 @@ fn a_cook_and_a_pack_run_on_the_cluster() {
     // The same content packed here reads the same.
     let local = tempfile::tempdir().unwrap();
     assert!(pack_job::here(
+        &crate::units::open(),
         local.path(),
         &content,
         key,

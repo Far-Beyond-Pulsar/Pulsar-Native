@@ -121,6 +121,34 @@ fn a_job_that_was_skipped_is_recorded_and_the_build_is_on_disk_at_its_end() {
 }
 
 #[test]
+fn an_open_build_records_every_job_it_gains() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("build.pprec");
+    let lanes = Lanes { cpu: 1, gpu: 1 };
+    let recorder = Arc::new(Recorder::create(lanes, &path));
+    let executor = Local::new(lanes);
+    executor.observe(recorder.clone());
+    let id = BuildId::new();
+    let live = executor.open(id);
+    let first = live.run(JobSpec::new("First", "test", LaneKind::Cpu), |_| {
+        Ok(Status::Done)
+    });
+    let second = live.run(JobSpec::new("Second", "test", LaneKind::Cpu), |job| {
+        job.log("half way");
+        Err("no".to_owned())
+    });
+    drop(live);
+    assert_eq!(first, Outcome::Succeeded);
+    assert_eq!(second, Outcome::Failed("no".to_owned()));
+    let report = executor.run(Build::new(id));
+    assert_eq!(report.outcomes, [first, second]);
+    let recording = Recording::open(&path).unwrap();
+    let builds = scopes(&recording, BUILD_THREAD_ID);
+    let last: BuildRecord = serde_json::from_str(&builds.last().unwrap().1).unwrap();
+    assert_eq!((last.build, last.jobs), (id, 2));
+}
+
+#[test]
 fn a_large_file_is_finished_before_the_next_build() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().to_owned();
