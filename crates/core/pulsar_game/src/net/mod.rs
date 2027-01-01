@@ -137,22 +137,25 @@ impl NetRole {
 }
 
 /// How to join the network when the game starts (the command line).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, derive_more::Debug, PartialEq, Eq)]
 pub enum NetLaunch {
     /// Host on this port (`None`: the project's).
     Listen {
         port: Option<u16>,
+        #[debug(skip)]
         password: Option<String>,
     },
     /// Host on this port (`None`: the project's) with no player here.
     Serve {
         port: Option<u16>,
+        #[debug(skip)]
         password: Option<String>,
     },
     /// Join the server at `host:port`, or the game that a session service has
     /// at this address (a join code).
     Connect {
         server: String,
+        #[debug(skip)]
         password: Option<String>,
         /// Delay added to the connection, one way, in milliseconds.
         latency_ms: u16,
@@ -780,5 +783,33 @@ impl TickLoop {
             Side::Server { server, .. } => server.close(),
             Side::Client(client) | Side::Joining(client) => client.close(now),
         }
+    }
+}
+
+#[cfg(test)]
+mod secret_tests {
+    use super::NetLaunch;
+
+    #[test]
+    fn printing_how_to_join_shows_no_password() {
+        let launches = [
+            NetLaunch::Listen {
+                port: Some(7000),
+                password: Some("let-me-in".into()),
+            },
+            NetLaunch::Serve {
+                port: None,
+                password: Some("let-me-in".into()),
+            },
+            NetLaunch::Connect {
+                server: "localhost:7000".into(),
+                password: Some("let-me-in".into()),
+                latency_ms: 0,
+                loss_pct: 0,
+            },
+        ];
+        let printed = format!("{launches:?}");
+        assert!(!printed.contains("let-me-in"), "{printed}");
+        assert!(printed.contains("localhost:7000"), "{printed}");
     }
 }

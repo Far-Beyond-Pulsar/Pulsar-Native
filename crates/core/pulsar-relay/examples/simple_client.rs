@@ -47,7 +47,6 @@ async fn main() -> Result<()> {
 
     tracing::debug!("   ✓ Session created:");
     tracing::debug!("     - ID: {}", session_id);
-    tracing::debug!("     - Token: {}...", &join_token[..20]);
     tracing::debug!("");
 
     // Step 2: Join the session

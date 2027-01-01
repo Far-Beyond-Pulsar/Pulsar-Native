@@ -43,7 +43,7 @@ impl InputMode {
 }
 
 /// One request of a script to the host, applied after the script phase.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, derive_more::Debug, PartialEq, Eq)]
 pub enum HostRequest {
     /// Switch to this level (project-relative).
     LoadLevel(String),
@@ -84,12 +84,14 @@ pub enum HostRequest {
     /// Host a multiplayer session (`TickLoop::host_session`).
     HostSession {
         port: u16,
+        #[debug(skip)]
         password: String,
         level: String,
     },
     /// Join the server at `address` (`TickLoop::join_session`).
     JoinSession {
         address: String,
+        #[debug(skip)]
         password: String,
     },
     /// End the session and go on alone in this level.
@@ -487,5 +489,28 @@ mod tests {
         assert!(!control.is_ejected());
         assert_eq!(control.take_landing(), Some(DVec3::X));
         assert_eq!(control.take_landing(), None);
+    }
+}
+
+#[cfg(test)]
+mod secret_tests {
+    use super::HostRequest;
+
+    #[test]
+    fn a_logged_request_has_no_password() {
+        let requests = [
+            HostRequest::HostSession {
+                port: 7000,
+                password: "let-me-in".into(),
+                level: "arena".into(),
+            },
+            HostRequest::JoinSession {
+                address: "localhost:7000".into(),
+                password: "let-me-in".into(),
+            },
+        ];
+        let printed = format!("{requests:?}");
+        assert!(!printed.contains("let-me-in"), "{printed}");
+        assert!(printed.contains("arena"), "{printed}");
     }
 }

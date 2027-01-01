@@ -53,7 +53,7 @@ pub enum LinkState {
     Failed,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, derive_more::Debug, Default)]
 pub struct Status {
     pub host: bool,
     pub relay: bool,
@@ -61,6 +61,7 @@ pub struct Status {
     /// `address:port` joined, or `port N` hosted.
     pub endpoint: String,
     /// The join token (the host's; empty for a participant).
+    #[debug(skip)]
     pub token: String,
     /// Our participant number (the host is 0).
     pub me: u32,

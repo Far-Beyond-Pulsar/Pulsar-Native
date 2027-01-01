@@ -12,6 +12,8 @@ ignored = ["anyhow"]
 doctest = false
 
 [dependencies]
+# `Debug` that leaves passwords and tokens out.
+derive_more = { workspace = true }
 anyhow = { workspace = true }
 collab = { workspace = true, features = ["text"] }
 editor_task_queue = { workspace = true }

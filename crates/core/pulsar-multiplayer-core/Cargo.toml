@@ -8,6 +8,8 @@ description = "Shared protocol types, session model, and transport abstractions 
 workspace = true
 
 [dependencies]
+# `Debug` that leaves passwords and tokens out.
+derive_more = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 async-trait = { workspace = true }
