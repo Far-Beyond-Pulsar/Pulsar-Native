@@ -1,6 +1,7 @@
 //! Mission Control - Main screen component
 
 use gpui::*;
+use rust_i18n::t;
 use ui::{dock::DockItem, h_flex, v_flex, workspace::Workspace, ActiveTheme, TitleBar};
 
 use crate::components::{log_drawer, panels};
@@ -220,14 +221,16 @@ impl Render for MissionControlPanel {
                             .text_base()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(theme.foreground)
-                            .child("Mission Control"),
+                            .child(t!("MissionControl.Title").to_string()),
                     ),
                 ),
             )
             .child(if let Some(ref workspace) = self.workspace {
                 workspace.clone().into_any_element()
             } else {
-                div().child("Loading Mission Control...").into_any_element()
+                div()
+                    .child(t!("MissionControl.Loading").to_string())
+                    .into_any_element()
             })
     }
 }

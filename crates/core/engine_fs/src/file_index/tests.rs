@@ -40,7 +40,7 @@ fn a_durable_id_on_an_unlisted_file_does_not_fail_the_reopen() {
         index.ensure_typed_asset_id("texture", &unlisted).unwrap();
     }
 
-    let index = ProjectFileIndex::open(root.clone()).unwrap();
+    let index = ProjectFileIndex::open(root).unwrap();
     index.reconcile(&manifest).unwrap();
     index
         .restore_durable_asset_ids()
@@ -283,11 +283,7 @@ fn local_vfs_events_update_only_already_open_indexes() {
     );
     assert_eq!(index.query(&FileIndexQuery::default()).unwrap().len(), 1);
 
-    crate::events::emit_with_source(
-        file_path.clone(),
-        FsChangeKind::Deleted,
-        FsEventSource::Local,
-    );
+    crate::events::emit_with_source(file_path, FsChangeKind::Deleted, FsEventSource::Local);
     assert!(index.query(&FileIndexQuery::default()).unwrap().is_empty());
     SHARED_FILE_INDEXES.get().unwrap().lock().remove(&root);
 }
@@ -316,7 +312,7 @@ fn local_vfs_rename_moves_rows_and_preserves_stable_ids() {
 
     assert_eq!(
         index.paths_for_asset_id("widget-stable-id").unwrap(),
-        [normalize_absolute_path(new_path.clone())]
+        [normalize_absolute_path(new_path)]
     );
     assert!(index
         .query(&FileIndexQuery::default())
@@ -671,7 +667,7 @@ fn hiding_a_folder_behind_a_package_keeps_the_projects_ids() {
         &root,
         &[PackageMount {
             id: "me.kit".into(),
-            dir: real.clone(),
+            dir: real,
             writable: true,
         }],
     )
@@ -682,6 +678,54 @@ fn hiding_a_folder_behind_a_package_keeps_the_projects_ids() {
     );
     drop(index);
     virtual_fs::unmount_project(&root);
+}
+
+/// The project's copy of a plugin's file keeps the id, so what names the asset
+/// gets the copy. Two files of the project's own still claim it twice.
+#[test]
+fn a_project_copy_of_a_plugins_asset_stands_in_for_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = normalize_absolute_path(temp.path().canonicalize().unwrap());
+    let shipped = root.join("plugins/me.kit/examples/hero.png");
+    let copy = root.join("Assets/hero.png");
+    for path in [&shipped, &copy] {
+        crate::virtual_fs::write_file(path, b"png").unwrap();
+    }
+    let index = ProjectFileIndex::open(root.clone()).unwrap();
+    index
+        .reconcile(&crate::virtual_fs::manifest(&root).unwrap())
+        .unwrap();
+    let find = || index.path_for_asset_id_kind("texture", "hero").unwrap();
+    let record = |path| {
+        index
+            .record_typed_asset_id("texture", "hero", path)
+            .unwrap()
+    };
+
+    record(&shipped);
+    assert_eq!(find(), Some(shipped.clone()));
+    record(&copy);
+    assert_eq!(find(), Some(copy.clone()));
+    assert_eq!(
+        index.assets_of_kind("texture").unwrap(),
+        [("hero".to_owned(), copy.clone())]
+    );
+    assert_eq!(
+        index.paths_for_asset_ids_kind("texture", ["hero"]).unwrap()["hero"],
+        copy
+    );
+
+    let second = root.join("Assets/hero 2.png");
+    crate::virtual_fs::write_file(&second, b"png").unwrap();
+    index.refresh_path(&second).unwrap();
+    record(&second);
+    assert_eq!(find(), None, "the project's own two still claim it twice");
+
+    for path in [&copy, &second] {
+        crate::virtual_fs::delete_path(path).unwrap();
+        index.remove_path(path).unwrap();
+    }
+    assert_eq!(find(), Some(shipped));
 }
 
 /// A convert-in-place import, the file manager and a session sync keep
@@ -708,7 +752,7 @@ fn a_copy_in_the_trash_does_not_claim_its_originals_id() {
     }
 
     // Reopened: the rows are ones an existing index already holds.
-    let index = ProjectFileIndex::open(root.clone()).unwrap();
+    let index = ProjectFileIndex::open(root).unwrap();
     index.reconcile(&manifest).unwrap();
     let only = vec![original.clone()];
     assert_eq!(
@@ -726,7 +770,7 @@ fn a_copy_in_the_trash_does_not_claim_its_originals_id() {
     assert_eq!(index.paths_for_asset_id("hero").unwrap(), only);
     assert_eq!(
         index.assets_of_kind("skmesh").unwrap(),
-        vec![("hero".to_owned(), original.clone())]
+        vec![("hero".to_owned(), original)]
     );
     assert_eq!(index.all_asset_ids().unwrap().len(), 1);
 }

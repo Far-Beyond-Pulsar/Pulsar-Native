@@ -119,7 +119,6 @@ jobs:
         with:
           directory: pulsar
           target: ${{ matrix.target }}
-          cache: "true"
 
       # The released binaries of the tool: nothing is compiled here.
       - uses: Far-Beyond-Pulsar/Cargo-SDK@2eb50c7541327e9519c3a36f15f775bc20d457c3 # v0.1.1

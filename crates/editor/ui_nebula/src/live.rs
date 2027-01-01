@@ -1,0 +1,46 @@
+//! The builds of this editor, recorded while it runs.
+//!
+//! One [`Recorder`] watches `pulsar_nebula::local()` from startup. It makes a
+//! file at the first build, finishes it when the editor quits, and starts a
+//! new one when a file grows large. A file of an editor that was killed still
+//! opens, up to what had reached the disk; the end of every build does.
+
+use std::sync::{Arc, OnceLock};
+
+use gpui::App;
+use pulsar_nebula::record::Recorder;
+
+use crate::library;
+
+/// A recording past this size is finished between jobs.
+const ROLL_BYTES: u64 = 128 << 20;
+
+static RECORDER: OnceLock<Arc<Recorder>> = OnceLock::new();
+
+/// Record the shared executor's builds from now on.
+pub fn install(cx: &mut App) {
+    let recorder = Arc::new(
+        Recorder::new(pulsar_nebula::local().lanes(), || {
+            library::new_recording_path(engine_state::get_project_path().as_deref())
+        })
+        .roll_at(ROLL_BYTES),
+    );
+    if RECORDER.set(Arc::clone(&recorder)).is_err() {
+        return;
+    }
+    pulsar_nebula::local().observe(recorder.clone());
+    cx.on_app_quit(move |_| {
+        let recorder = Arc::clone(&recorder);
+        async move {
+            if let Err(e) = recorder.finish() {
+                tracing::warn!("nebula: the build recording was not finished: {e}");
+            }
+        }
+    })
+    .detach();
+}
+
+/// The editor's recorder; `None` where nothing installed it.
+pub fn recorder() -> Option<&'static Arc<Recorder>> {
+    RECORDER.get()
+}

@@ -849,7 +849,7 @@ async fn report_build_result(
         }
         Some(Err(StepError::Failed(message))) => {
             audio::play_build_error();
-            crate::findings::build_failed(&name, &message);
+            crate::findings::build_failed(&project_root, &name, &message);
             let _ = async_app.update_window(window_handle, |_, window, cx| {
                 window.push_notification(
                     Notification::error(t!("Build.Notification.Failed").to_string())
@@ -862,7 +862,11 @@ async fn report_build_result(
         }
         Some(Err(StepError::Missing(platform, missing))) => {
             audio::play_build_error();
-            crate::findings::build_failed(&name, &pulsar_platforms::missing_text(&missing));
+            crate::findings::build_failed(
+                &project_root,
+                &name,
+                &pulsar_platforms::missing_text(&missing),
+            );
             let _ = async_app.update_window(window_handle, |_, window, cx| {
                 window.push_notification(
                     Notification::error(t!("Build.Notification.Failed").to_string())
@@ -1232,6 +1236,10 @@ mod tests {
     fn what_a_build_leaves_out_of_the_game_is_said() {
         // A build can be cancelled through the engine context.
         engine_state::EngineContext::new().set_global();
+        // The test program can lie outside the checkout, where its SDK is not found.
+        let checkout = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
+        // SAFETY: std reads and sets the environment under one lock, and no test here reads it from C.
+        unsafe { std::env::set_var(pulsar_project::sdk::SDK_ENV, checkout) };
         let dir = tempfile::tempdir().unwrap();
         let write = |path: &str, text: &str| {
             let path = dir.path().join(path);
@@ -1255,8 +1263,9 @@ mod tests {
             warnings: Vec::new(),
         };
         let progress = Progress::new(Default::default(), Default::default());
-        let Ok(done) = execute(&plan, dir.path(), &progress, &Default::default(), false) else {
-            panic!("the project is synced");
+        let done = match execute(&plan, dir.path(), &progress, &Default::default(), false) {
+            Ok(done) => done,
+            Err(error) => panic!("the project is not synced: {error:?}"),
         };
         assert!(
             done.warnings.iter().any(|w| w.contains("acme.talk")),

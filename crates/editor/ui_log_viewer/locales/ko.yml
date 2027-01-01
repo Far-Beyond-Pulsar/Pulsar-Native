@@ -2,72 +2,67 @@
 
 # Mission Control Panel
 MissionControl.Title: "미션 컨트롤"
-MissionControl.System: "시스템"
 MissionControl.GPU: "GPU"
 MissionControl.Memory: "메모리"
 MissionControl.Resources: "리소스"
-MissionControl.Advanced: "고급"
+MissionControl.Loading: "미션 컨트롤 불러오는 중..."
 
 # Log Drawer
-LogDrawer.Filter: "필터"
-LogDrawer.Search: "검색..."
 LogDrawer.All: "모두"
 LogDrawer.Info: "정보"
-LogDrawer.Warning: "경고"
 LogDrawer.Error: "오류"
 LogDrawer.Debug: "디버그"
 LogDrawer.Trace: "추적"
 LogDrawer.Clear: "지우기"
-LogDrawer.Timestamp: "타임스탬프"
 LogDrawer.Level: "수준"
 LogDrawer.Message: "메시지"
-LogDrawer.Source: "소스"
+LogDrawer.Errors: "오류"
+LogDrawer.Warnings: "경고"
+LogDrawer.Line: "줄"
+LogDrawer.LineNumber: "%{number}번째 줄"
+LogDrawer.SearchLogs: "로그 검색..."
+LogDrawer.ClearSearch: "검색 지우기"
+LogDrawer.JumpToLatest: "최신 항목으로 이동"
+LogDrawer.Counts: "표시 %{shown} | 버퍼 %{buffered} | 수신 %{seen} | 삭제 %{dropped}"
+LogDrawer.LoadingTable: "표 불러오는 중..."
+LogDrawer.EntryDetails: "로그 항목 세부 정보"
+LogDrawer.Characters: "문자 수"
+LogDrawer.Utf8Bytes: "UTF-8 바이트"
+LogDrawer.BufferedRows: "버퍼의 행"
+LogDrawer.FilterActive: "필터 적용 중"
+LogDrawer.Yes: "예"
+LogDrawer.No: "아니요"
+LogDrawer.FullMessage: "전체 로그 메시지"
 
 # Logs Panel
 LogsPanel.Title: "로그"
-LogsPanel.NoEntries: "로그 항목 없음"
 
 # System Info Panel
 SystemInfo.Title: "시스템 정보"
 SystemInfo.OS: "OS"
 SystemInfo.CPU: "CPU"
-SystemInfo.RAM: "RAM"
 SystemInfo.Process: "프로세스"
+SystemInfo.TabTitle: "시스템 정보"
 
 # GPU Metrics Panel
-GpuMetrics.Title: "GPU 메트릭"
-GpuMetrics.Adapter: "어댑터"
 GpuMetrics.Driver: "드라이버"
 GpuMetrics.VRAM: "VRAM"
-GpuMetrics.Temperature: "온도"
-GpuMetrics.Utilization: "사용률"
 
 # Resource Monitor
-ResourceMonitor.Title: "리소스 모니터"
 ResourceMonitor.CPUUsage: "CPU 사용률"
 ResourceMonitor.MemoryUsage: "메모리 사용량"
-ResourceMonitor.DiskIO: "디스크 I/O"
-ResourceMonitor.Network: "네트워크"
-
-# Memory Breakdown
-MemoryBreakdown.Title: "메모리 분석"
-MemoryBreakdown.Allocations: "할당"
-MemoryBreakdown.Fragmentation: "단편화"
+ResourceMonitor.Heading: "시스템 리소스"
+ResourceMonitor.GpuVramUsed: "GPU VRAM 사용량"
+ResourceMonitor.NetworkIn: "네트워크 수신"
+ResourceMonitor.NetworkOut: "네트워크 송신"
+ResourceMonitor.DiskRead: "디스크 읽기"
+ResourceMonitor.DiskWrite: "디스크 쓰기"
 
 # Advanced Metrics
 AdvancedMetrics.Title: "고급 메트릭"
-AdvancedMetrics.FrameTime: "프레임 시간"
-AdvancedMetrics.DrawCalls: "드로우 콜"
-AdvancedMetrics.TriangleCount: "삼각형 수"
 
 # Caller Sites
-CallerSites.Title: "호출 위치"
-CallerSites.Function: "함수"
-CallerSites.Allocations: "할당"
-CallerSites.Bytes: "바이트"
+CallerSites.TabTitle: "호출자"
 
-# Performance Metrics
-Performance.FPS: "FPS"
-Performance.MinFPS: "최소 FPS"
-Performance.MaxFPS: "최대 FPS"
-Performance.AvgFPS: "평균 FPS"
+# 메모리 탐색기
+MemoryExplorer.TabTitle: "메모리 탐색기"

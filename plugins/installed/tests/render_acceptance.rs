@@ -51,6 +51,8 @@ mod portal_see_through;
 mod portal_views;
 #[path = "render_acceptance/see_through_blur.rs"]
 mod see_through_blur;
+#[path = "render_acceptance/session_pressure.rs"]
+mod session_pressure;
 
 const SIZE: u32 = 256;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -975,7 +977,7 @@ fn history_level_replacement_and_viewports_need_no_resync() {
             observe("placed", harness.frames(&mut renderer, || {})),
         );
 
-        execute_command(&mut state, SceneCommand::RemoveObject { id: id.clone() });
+        execute_command(&mut state, SceneCommand::RemoveObject { id: id });
         assert_not_drawn(
             "removed",
             observe("removed", harness.frames(&mut renderer, || {})),
@@ -2170,7 +2172,9 @@ fn a_captures_warm_up_frames_smooth_its_edges() {
     };
     let first = capture(1);
     let settled = capture(90);
-    println!("edge pixels: {viewport} in the viewport, {first} in a capture's first frame, {settled} once it has settled");
+    println!(
+        "edge pixels: {viewport} in the viewport, {first} in a capture's first frame, {settled} once it has settled"
+    );
     assert!(
         viewport * 4 > first * 5,
         "the viewport's edges are smoother than one frame's: {viewport}, {first}"
@@ -3459,7 +3463,7 @@ fn sprites_draw_in_2d_over_the_3d_scene() {
     {
         let mut world = state.scene.world_mut();
         assert_eq!(
-            world.asset_source_changed(&helio_component::texture_assets::texture_source_for_file(
+            world.asset_source_changed(&helio_textures::texture_assets::texture_source_for_file(
                 &image
             )),
             1
@@ -5928,7 +5932,7 @@ fn a_selected_mesh_is_outlined_in_the_editor_and_the_outline_leaves_with_the_sel
     let mut renderer = harness.renderer(&state);
     let unselected = harness.frames(&mut renderer, || {});
 
-    state.scene.select_object(Some(id.clone()));
+    state.scene.select_object(Some(id));
     let selected = harness.frames(&mut renderer, || {});
     selected.dump("selection_outline_selected");
     let outlined = outline_pixels(&selected, &unselected);
@@ -6009,7 +6013,7 @@ fn what_another_participant_selected_is_outlined_in_their_color_and_ours_stays_y
     );
 
     // We select it as well: ours wins.
-    state.scene.select_object(Some(id.clone()));
+    state.scene.select_object(Some(id));
     let both = harness.frames(&mut renderer, || {});
     assert!(
         outline_pixels(&both, &plain) >= 32,

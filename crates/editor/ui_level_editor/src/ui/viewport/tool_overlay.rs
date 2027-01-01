@@ -28,13 +28,26 @@ impl ViewportPanel {
             let view = self.view_state.read();
             super::spaces_overlay::is_among(&view.overlays.state.debug_overlays)
         };
+        let shows_cells = {
+            let view = self.view_state.read();
+            super::cells_overlay::is_among(&view.overlays.state.debug_overlays)
+        };
+        let shows_zones = {
+            let view = self.view_state.read();
+            super::zones_overlay::is_among(&view.overlays.state.debug_overlays)
+        };
+        if crate::core::scene_edit::view_aids::isolation_is_stale(&shared.read()) {
+            if let Some(mut state) = shared.try_write() {
+                crate::core::scene_edit::view_aids::sync_isolation(&mut state);
+            }
+        }
         let mut overlay = {
             let state = shared.read();
             // A playing game has no tool over it.
             if state.play.pie.active || !state.scene.is_edit_mode() {
                 ToolOverlay::default()
             } else {
-                state.editor.tool_mode_registry.selected().overlay(&state)
+                state.editor.tool_mode_registry.overlay(&state)
             }
         };
         if shows_spaces {
@@ -43,6 +56,24 @@ impl ViewportPanel {
             let world = state.scene.world();
             let eye = glam::DVec3::from_array(eye);
             super::spaces_overlay::add_to(&mut overlay, &world, selected.as_deref(), eye);
+        }
+        if shows_cells {
+            let eye = glam::DVec3::from_array(eye);
+            super::cells_overlay::add_to(&mut overlay, &shared.read(), eye);
+        }
+        if shows_zones {
+            super::zones_overlay::add_to(&mut overlay, shared);
+        }
+        {
+            let state = shared.read();
+            if state.editor.show_bounds && state.scene.is_edit_mode() && !state.play.pie.active {
+                let selected = state.scene.selected_objects();
+                let lines = crate::core::scene_edit::view_aids::bounds_lines(
+                    &state.scene.world(),
+                    &selected,
+                );
+                overlay.lines.extend(lines);
+            }
         }
         let has_labels = !overlay.labels.is_empty();
         mailbox.set_tool_overlay(overlay);

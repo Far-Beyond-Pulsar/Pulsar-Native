@@ -90,6 +90,13 @@ pub struct PieControl {
     /// A screenshot of the running game a tool waits for, taken by the Game
     /// tab on the game's next tick, painted or not.
     pub pending_screenshot: Option<GameScreenshotRequest>,
+    /// A camera flight a tool asked of the running game (`viewport_flight`
+    /// with `camera` `"play"`), which the game's thread takes once its tab is
+    /// on screen. One that is dropped here ends the tool's wait.
+    pub pending_flight: Option<engine_backend::subsystems::render::camera_flight::CameraFlight>,
+    /// The editor camera when the running game was started, where its free
+    /// camera began: what a relative flight is measured from.
+    pub start_view: Option<engine_backend::subsystems::render::EditorCameraState>,
 }
 
 /// A screenshot of the running game (`viewport_screenshot` with `camera`

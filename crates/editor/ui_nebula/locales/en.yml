@@ -1,0 +1,10 @@
+# Nebula Builds - en
+
+Nebula.Title: "Nebula"
+Nebula.OpenSession: "Open Session"
+Nebula.SectionRecent: "Recent sessions"
+Nebula.NoRecentSessions: "No saved sessions in this project yet."
+Nebula.JustNow: "just now"
+Nebula.MinutesAgo: "%{n} min ago"
+Nebula.HoursAgo: "%{n} h ago"
+Nebula.DaysAgo: "%{n} d ago"

@@ -110,7 +110,7 @@ mod tests {
             data.len() as u64
         );
         assert!(before.iter().all(|c| c.len as usize <= MAX_CHUNK));
-        let mut edited = data.clone();
+        let mut edited = data;
         edited.splice(1_000_000..1_000_000, *b"inserted bytes");
         let after = chunks(&mut &edited[..]).unwrap();
         let old: std::collections::HashSet<Hash> = before.iter().map(|c| c.hash).collect();

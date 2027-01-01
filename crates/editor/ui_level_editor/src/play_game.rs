@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use engine_backend::services::render_runtimes::FrameTarget;
+use engine_backend::subsystems::render::camera_flight::CameraFlight;
+use glam::DMat4;
 use pulsar_pie_abi::InputEvent;
 
 /// What [`PlayGame::read_content`] read ahead of a start; only the runtime
@@ -36,12 +38,34 @@ pub struct EditorGameStart {
     pub output: Arc<dyn FrameTarget>,
 }
 
+/// The part of one space that a zone of a server world has.
+pub struct ZoneBox {
+    pub zone: String,
+    /// From the axes of `min` and `max` to the world's.
+    pub to_world: DMat4,
+    pub min: [f64; 3],
+    pub max: [f64; 3],
+}
+
+/// A zone map laid over a level.
+#[derive(Default)]
+pub struct ZoneView {
+    /// The zones of the map, by name.
+    pub zones: Vec<String>,
+    pub boxes: Vec<ZoneBox>,
+    /// Why some frames are left out, a line each.
+    pub problems: Vec<String>,
+}
+
 /// A running game. It is made, driven and dropped on one thread; dropping it
 /// ends the session.
 pub trait EditorGame {
     /// Advance the game to now and draw a frame.
     fn tick(&mut self);
     fn resize(&mut self, width: u32, height: u32);
+    /// Fly the game's free camera along `flight` from the next frame drawn.
+    /// `paced_hz` is the ticks a second the host runs the game at.
+    fn fly(&mut self, flight: CameraFlight, paced_hz: f32);
     fn input(&mut self, event: &InputEvent);
     /// Draw one frame into the game's own picture, on this thread.
     fn draw_offscreen(&mut self, width: u32, height: u32);
@@ -69,6 +93,9 @@ pub trait PlayGame: Send + Sync {
     /// runs with.
     fn compile_scripts(&self, project_root: &Path) -> Result<(), String>;
     fn start(&self, start: EditorGameStart) -> Result<Box<dyn EditorGame>, String>;
+    /// Lay the zone map written in `map` over `world`, which holds the whole
+    /// level.
+    fn zone_view(&self, map: &str, world: &pulsar_scenedb::World) -> Result<ZoneView, String>;
 }
 
 static PLAY_GAME: OnceLock<Box<dyn PlayGame>> = OnceLock::new();
@@ -97,6 +124,10 @@ pub(crate) fn start(start: EditorGameStart) -> Result<Box<dyn EditorGame>, Strin
     PLAY_GAME.get().ok_or(NO_RUNTIME)?.start(start)
 }
 
+pub(crate) fn zone_view(map: &str, world: &pulsar_scenedb::World) -> Result<ZoneView, String> {
+    PLAY_GAME.get().ok_or(NO_RUNTIME)?.zone_view(map, world)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,6 +143,9 @@ mod tests {
         }
         fn start(&self, _: EditorGameStart) -> Result<Box<dyn EditorGame>, String> {
             Err("not in this test".into())
+        }
+        fn zone_view(&self, _: &str, _: &pulsar_scenedb::World) -> Result<ZoneView, String> {
+            Ok(ZoneView::default())
         }
     }
 

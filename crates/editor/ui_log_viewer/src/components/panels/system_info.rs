@@ -2,6 +2,7 @@
 
 use crate::utils::system_info::SharedSystemInfo;
 use gpui::*;
+use rust_i18n::t;
 use ui::{
     dock::{Panel, PanelEvent},
     v_flex, ActiveTheme, StyledExt,
@@ -80,7 +81,7 @@ impl Render for SystemInfoPanel {
                         .text_base()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.foreground)
-                        .child("System Information"),
+                        .child(t!("SystemInfo.Title").to_string()),
                 ),
             )
             .child(
@@ -88,7 +89,11 @@ impl Render for SystemInfoPanel {
                     .w_full()
                     .gap_1()
                     .child(Self::section_header("Operating System", cx))
-                    .child(Self::info_row("OS", &info.os_name, cx))
+                    .child(Self::info_row(
+                        t!("SystemInfo.OS").to_string(),
+                        &info.os_name,
+                        cx,
+                    ))
                     .child(Self::info_row("Version", &info.os_version, cx))
                     .child(Self::info_row("Kernel", &info.kernel_version, cx))
                     .child(Self::info_row("Hostname", &info.host_name, cx))
@@ -116,7 +121,10 @@ impl Render for SystemInfoPanel {
                 v_flex()
                     .w_full()
                     .gap_1()
-                    .child(Self::section_header("Memory", cx))
+                    .child(Self::section_header(
+                        t!("MissionControl.Memory").to_string(),
+                        cx,
+                    ))
                     .child(Self::info_row(
                         "Total RAM",
                         format!("{:.2} GB", info.total_memory_gb()),
@@ -133,10 +141,22 @@ impl Render for SystemInfoPanel {
                     .w_full()
                     .gap_1()
                     .child(Self::section_header("Graphics", cx))
-                    .child(Self::info_row("GPU", &info.gpu_name, cx))
+                    .child(Self::info_row(
+                        t!("MissionControl.GPU").to_string(),
+                        &info.gpu_name,
+                        cx,
+                    ))
                     .child(Self::info_row("Vendor", &info.gpu_vendor, cx))
-                    .child(Self::info_row("Driver", &info.gpu_driver_version, cx))
-                    .child(Self::info_row("VRAM", info.gpu_vram_formatted(), cx)),
+                    .child(Self::info_row(
+                        t!("GpuMetrics.Driver").to_string(),
+                        &info.gpu_driver_version,
+                        cx,
+                    ))
+                    .child(Self::info_row(
+                        t!("GpuMetrics.VRAM").to_string(),
+                        info.gpu_vram_formatted(),
+                        cx,
+                    )),
             )
             .child(
                 v_flex()
@@ -154,6 +174,6 @@ impl Panel for SystemInfoPanel {
         "system_info"
     }
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "System Info".into_any_element()
+        t!("SystemInfo.TabTitle").into_owned().into_any_element()
     }
 }

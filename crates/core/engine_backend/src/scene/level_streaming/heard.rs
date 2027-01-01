@@ -8,6 +8,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
+use std::task::Poll;
 
 use pulsar_scene::format::{SceneFile, SceneObject};
 use pulsar_scene_model::attachments;
@@ -27,10 +28,9 @@ use crate::scene::{Name, RenderProps, SceneWorldExt as _, Transform, TransformVa
 impl LevelStreaming {
     /// The unit with the object `first` is as `now` says on the machine that
     /// decides; `None`: as the level has it. `false` when it cannot be done yet,
-    /// because its cell is on its way in or out. An error when the level here is
+    /// because its cell is on its way in or out or is still to be read: it
+    /// never waits for the disk for that. An error when the level here is
     /// not the one there. What the level here does not have at all is passed over.
-    ///
-    /// It may read the unit's cell, and waits for that.
     pub fn hear_shared(
         &mut self,
         world: &mut World,
@@ -51,8 +51,10 @@ impl LevelStreaming {
             Some(now) => self.trees_of(unit, now)?,
             None => self.plan.units[unit].trees_from_zero(),
         };
-        let level = self.objects_of(cell).ok_or("its cell cannot be read")?;
-        self.lent.push(cell);
+        let level = match self.poll_objects_of(cell) {
+            Poll::Pending => return Ok(false),
+            Poll::Ready(level) => level.ok_or("its cell cannot be read")?,
+        };
         self.written.follow(world);
         let members = level.objects[self.plan.units[unit].objects()].to_vec();
         for object in &members {

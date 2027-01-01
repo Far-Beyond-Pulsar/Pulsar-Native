@@ -192,7 +192,7 @@ impl ProblemsDrawer {
                     .truncate()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(item.source.clone()),
+                    .child(item.source),
             )
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_expanded(&toggle_id, cx)));
 

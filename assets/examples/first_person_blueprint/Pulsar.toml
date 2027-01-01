@@ -1,0 +1,7 @@
+# Pulsar project: First Person in Blueprint, the First Person sample with visual scripts: throw three switches and walk out.
+# Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/first_person_blueprint
+[project]
+name = "First Person Blueprint"
+version = "0.1.0"
+
+[plugins]

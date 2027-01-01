@@ -44,6 +44,7 @@ pub(crate) mod clock {
 
 // The component lifecycle traits and the native script actors that run
 // through it (`docs/public/docs/engine-dev/scene-data/component-lifecycle.md`).
+pub mod capabilities;
 pub mod class;
 pub mod frame_pacer;
 #[cfg(feature = "client")]
@@ -56,6 +57,7 @@ pub mod latency;
 pub mod lifecycle;
 #[cfg_attr(target_arch = "wasm32", path = "log_web.rs")]
 pub mod log;
+mod log_sinks;
 mod logs;
 pub mod pointer;
 mod stage_times;
@@ -125,11 +127,14 @@ pub mod server;
 // One world on several servers.
 pub mod zones;
 
-// Legacy tick loop (uses extracted primitives)
+// The game loop.
 pub mod tick;
 
 // The Blueprints a level assigns to the engine roles, resolved for the spawn step.
 pub mod roles;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod stop_signal;
 
 // Saved games: what play changed in a level, on disk, and back.
 pub mod save;

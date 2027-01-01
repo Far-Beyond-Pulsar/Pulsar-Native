@@ -2,72 +2,67 @@
 
 # Mission Control Panel
 MissionControl.Title: "Control de Misión"
-MissionControl.System: "Sistema"
 MissionControl.GPU: "GPU"
 MissionControl.Memory: "Memoria"
 MissionControl.Resources: "Recursos"
-MissionControl.Advanced: "Avanzado"
+MissionControl.Loading: "Cargando Control de Misión..."
 
 # Log Drawer
-LogDrawer.Filter: "Filtro"
-LogDrawer.Search: "Buscar..."
 LogDrawer.All: "Todo"
 LogDrawer.Info: "Información"
-LogDrawer.Warning: "Advertencia"
 LogDrawer.Error: "Error"
 LogDrawer.Debug: "Depuración"
 LogDrawer.Trace: "Traza"
 LogDrawer.Clear: "Limpiar"
-LogDrawer.Timestamp: "Marca de Tiempo"
 LogDrawer.Level: "Nivel"
 LogDrawer.Message: "Mensaje"
-LogDrawer.Source: "Origen"
+LogDrawer.Errors: "Errores"
+LogDrawer.Warnings: "Advertencias"
+LogDrawer.Line: "Línea"
+LogDrawer.LineNumber: "Línea %{number}"
+LogDrawer.SearchLogs: "Buscar en los registros..."
+LogDrawer.ClearSearch: "Borrar búsqueda"
+LogDrawer.JumpToLatest: "Ir a lo más reciente"
+LogDrawer.Counts: "%{shown} mostradas | %{buffered} en búfer | %{seen} recibidas | %{dropped} descartadas"
+LogDrawer.LoadingTable: "Cargando tabla..."
+LogDrawer.EntryDetails: "Detalles de la entrada de registro"
+LogDrawer.Characters: "Caracteres"
+LogDrawer.Utf8Bytes: "Bytes UTF-8"
+LogDrawer.BufferedRows: "Filas en búfer"
+LogDrawer.FilterActive: "Filtro activo"
+LogDrawer.Yes: "sí"
+LogDrawer.No: "no"
+LogDrawer.FullMessage: "Mensaje de registro completo"
 
 # Logs Panel
 LogsPanel.Title: "Registros"
-LogsPanel.NoEntries: "Sin entradas de registro"
 
 # System Info Panel
 SystemInfo.Title: "Información del Sistema"
 SystemInfo.OS: "SO"
 SystemInfo.CPU: "CPU"
-SystemInfo.RAM: "RAM"
 SystemInfo.Process: "Proceso"
+SystemInfo.TabTitle: "Info del sistema"
 
 # GPU Metrics Panel
-GpuMetrics.Title: "Métricas de GPU"
-GpuMetrics.Adapter: "Adaptador"
 GpuMetrics.Driver: "Controlador"
 GpuMetrics.VRAM: "VRAM"
-GpuMetrics.Temperature: "Temperatura"
-GpuMetrics.Utilization: "Utilización"
 
 # Resource Monitor
-ResourceMonitor.Title: "Monitor de Recursos"
 ResourceMonitor.CPUUsage: "Uso de CPU"
 ResourceMonitor.MemoryUsage: "Uso de Memoria"
-ResourceMonitor.DiskIO: "E/S de Disco"
-ResourceMonitor.Network: "Red"
-
-# Memory Breakdown
-MemoryBreakdown.Title: "Desglose de Memoria"
-MemoryBreakdown.Allocations: "Asignaciones"
-MemoryBreakdown.Fragmentation: "Fragmentación"
+ResourceMonitor.Heading: "Recursos del sistema"
+ResourceMonitor.GpuVramUsed: "VRAM de GPU en uso"
+ResourceMonitor.NetworkIn: "Red entrante"
+ResourceMonitor.NetworkOut: "Red saliente"
+ResourceMonitor.DiskRead: "Lectura de disco"
+ResourceMonitor.DiskWrite: "Escritura de disco"
 
 # Advanced Metrics
 AdvancedMetrics.Title: "Métricas Avanzadas"
-AdvancedMetrics.FrameTime: "Tiempo de Fotograma"
-AdvancedMetrics.DrawCalls: "Llamadas de Dibujo"
-AdvancedMetrics.TriangleCount: "Conteo de Triángulos"
 
 # Caller Sites
-CallerSites.Title: "Sitios de Llamada"
-CallerSites.Function: "Función"
-CallerSites.Allocations: "Asignaciones"
-CallerSites.Bytes: "Bytes"
+CallerSites.TabTitle: "Llamadores"
 
-# Performance Metrics
-Performance.FPS: "FPS"
-Performance.MinFPS: "FPS Mín"
-Performance.MaxFPS: "FPS Máx"
-Performance.AvgFPS: "FPS Prom"
+# Explorador de memoria
+MemoryExplorer.TabTitle: "Explorador de memoria"

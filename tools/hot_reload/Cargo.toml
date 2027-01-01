@@ -27,5 +27,8 @@ platform_windows_plugin = { workspace = true }
 # The shared libraries built as every other program has them.
 pulsar_workspace_hack = { workspace = true }
 
+[dev-dependencies]
+tempfile = { workspace = true }
+
 [lints]
 workspace = true

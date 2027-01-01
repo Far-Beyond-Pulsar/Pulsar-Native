@@ -9,6 +9,9 @@ ui = { workspace = true }
 ui_common = { workspace = true }
 engine_state = { workspace = true }
 engine_fs = { workspace = true }
+# Whom the enabled plugins credit.
+pulsar_plugins = { workspace = true }
+pulsar_project = { workspace = true }
 window_manager = { workspace = true }
 chrono = { workspace = true }
 image.workspace = true

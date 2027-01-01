@@ -13,6 +13,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     locale,
     menu::AppMenuBar,
+    popup_menu::{PopupMenu, PopupMenuExt as _},
     ActiveTheme as _, ContextModal as _, IconName, Sizable as _, TitleBar,
 };
 
@@ -34,6 +35,14 @@ pub struct NewAsset {
 #[action(namespace = menu, no_json)]
 pub struct OpenEditorTool {
     pub id: String,
+}
+
+/// Open the project settings on the page titled `page` (a plugin's name); the
+/// settings UI handles it.
+#[derive(gpui::Action, Clone, PartialEq, Eq, serde::Deserialize)]
+#[action(namespace = menu, no_json)]
+pub struct OpenProjectSettingsPage {
+    pub page: String,
 }
 
 /// Open the Sketchfab Viewer window from a host menu such as the content drawer.
@@ -479,8 +488,8 @@ impl AppTitleBar {
                             return;
                         };
                         let pd = this.profile_dropdown.clone();
-                        let handle = cx.entity().clone();
-                        let cid = client_id.clone();
+                        let handle = cx.entity();
+                        let cid = client_id;
                         cx.spawn(async move |_, cx| {
                             let c_id = cid.clone();
                             let flow = cx
@@ -632,7 +641,8 @@ impl Render for AppTitleBar {
                                     .ghost()
                                     .compact()
                                     .tooltip("Notifications")
-                                    .icon(IconName::Bell),
+                                    .icon(IconName::Bell)
+                                    .popup_menu(past_notifications),
                             ),
                         ),
                     )
@@ -652,6 +662,27 @@ impl Render for AppTitleBar {
                     ),
             )
     }
+}
+
+/// The bell's menu: the notifications that went away, the newest first. Those
+/// still up are on screen.
+fn past_notifications(
+    mut menu: PopupMenu,
+    window: &mut gpui::Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    const MOST: usize = 20;
+    let history = window.notification_history(cx);
+    if history.is_empty() {
+        return menu.label("No past notifications");
+    }
+    for entry in history.into_iter().take(MOST) {
+        let parts: Vec<String> = [entry.title, entry.message].into_iter().flatten().collect();
+        if !parts.is_empty() {
+            menu = menu.label(parts.join(": "));
+        }
+    }
+    menu
 }
 
 static LOGO_PNG: &[u8] = include_bytes!("../../../../../assets/images/logo_sqrkl.png");

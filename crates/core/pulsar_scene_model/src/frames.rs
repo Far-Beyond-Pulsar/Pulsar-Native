@@ -13,7 +13,8 @@
 //!   sublevel placements), so the scene model needs no knowledge of them.
 //! * [`sync_spaces`] is the one allocator. It gives every defining object a
 //!   [`SpaceSlot`] (`1..=255`; 0 is the world), takes it away when the object
-//!   stops defining one, and runs each definer's normalizer.
+//!   stops defining one, and runs each definer's normalizer. When the slots run
+//!   out, a rigid frame that moves takes one from a rigid frame that is still.
 //! * [`SpaceSlot`] is mirrored to the GPU as the derived
 //!   [`ObjectFrame`](crate::ObjectFrame) row, so the hierarchy resolve can find
 //!   the nearest space above each object.
@@ -139,6 +140,28 @@ pub fn defining_entities(world: &World) -> Vec<Entity> {
     found
 }
 
+/// Rigid frames that move and have no slot. Moving one without a slot rewrites
+/// every member's row, so these gain most from a slot.
+fn moving_without_slot<'a>(
+    world: &'a World,
+    defining: &'a [Entity],
+) -> impl Iterator<Item = Entity> + 'a {
+    defining.iter().copied().filter(|&entity| {
+        world.get::<SpaceSlot>(entity).is_none() && pose::is_moving(world, entity)
+    })
+}
+
+/// Rigid frames that have a slot and are still: drawn as ordinary groups they
+/// cost nothing until they move again.
+fn still_with_slot(world: &World) -> impl Iterator<Item = (Entity, u32)> + '_ {
+    world
+        .query::<&SpaceSlot>()
+        .filter(|(entity, _)| {
+            world.get::<RigidFrame>(*entity).is_some() && !pose::is_moving(world, *entity)
+        })
+        .map(|(entity, space)| (entity, space.slot))
+}
+
 /// Whether [`sync_spaces`] has anything to do: a defining object that can get a
 /// slot, a slot on an object that no longer defines one, or a definer's object not yet
 /// normalized. Read-only and cheap, so a renderer can check every frame.
@@ -150,6 +173,12 @@ pub fn needs_space_sync(world: &World) -> bool {
         && defining
             .iter()
             .any(|entity| world.get::<SpaceSlot>(*entity).is_none())
+    {
+        return true;
+    }
+    if !has_free
+        && moving_without_slot(world, &defining).next().is_some()
+        && still_with_slot(world).next().is_some()
     {
         return true;
     }
@@ -199,16 +228,34 @@ pub fn sync_spaces(world: &mut World) -> bool {
     }
     let used: HashSet<u32> = world.query::<&SpaceSlot>().map(|(_, s)| s.slot).collect();
     let mut free = (1..=MAX_SPACES).filter(|slot| !used.contains(slot));
-    for entity in defining {
-        if world.get::<SpaceSlot>(entity).is_some() {
-            continue;
-        }
-        // Out of slots: it and the rest are drawn as ordinary groups.
+    // Moving frames first.
+    let mut waiting: Vec<Entity> = defining
+        .into_iter()
+        .filter(|entity| world.get::<SpaceSlot>(*entity).is_none())
+        .collect();
+    waiting.sort_by_key(|entity| !pose::is_moving(world, *entity));
+    let mut waiting = waiting.into_iter().peekable();
+    while waiting.peek().is_some() {
+        // Out of slots: the rest are drawn as ordinary groups.
         let Some(slot) = free.next() else {
             break;
         };
-        world.insert(entity, SpaceSlot { slot });
-        changed = true;
+        if let Some(entity) = waiting.next() {
+            world.insert(entity, SpaceSlot { slot });
+            changed = true;
+        }
+    }
+    let movers: Vec<Entity> = waiting
+        .filter(|entity| pose::is_moving(world, *entity))
+        .collect();
+    if !movers.is_empty() {
+        let mut still: Vec<(Entity, u32)> = still_with_slot(world).collect();
+        still.sort_by_key(|(_, slot)| std::cmp::Reverse(*slot));
+        for (mover, (from, slot)) in movers.into_iter().zip(still) {
+            world.remove::<SpaceSlot>(from);
+            world.insert(mover, SpaceSlot { slot });
+            changed = true;
+        }
     }
     changed
 }
@@ -474,6 +521,37 @@ mod tests {
         assert!(sync_spaces(&mut world));
         assert_eq!(without(&world).len(), 5, "four, and the one that is gone");
         assert!(!needs_space_sync(&world));
+    }
+
+    #[test]
+    fn a_moving_frame_takes_the_slot_of_a_still_one() {
+        let mut world = World::new();
+        let owners: Vec<Entity> = (0..=MAX_SPACES)
+            .map(|_| at(&mut world, None, [1.0, 0.0, 0.0]))
+            .collect();
+        for &owner in &owners {
+            make_frame(&mut world, owner).unwrap();
+        }
+        let slot = |world: &World, owner| world.get::<SpaceSlot>(owner).map(|it| it.slot);
+        let left_out = *owners
+            .iter()
+            .find(|owner| slot(&world, **owner).is_none())
+            .unwrap();
+        assert!(!needs_space_sync(&world));
+
+        let mut pose = FramePose::still_at(frame_time(&world));
+        pose.velocity = DVec3::X;
+        set_pose(&mut world, left_out, pose).unwrap();
+        assert!(needs_space_sync(&world));
+        assert!(sync_spaces(&mut world));
+        assert_eq!(slot(&world, left_out), Some(MAX_SPACES));
+        let without = owners
+            .iter()
+            .filter(|owner| slot(&world, **owner).is_none());
+        assert_eq!(without.count(), 1, "one still frame gave its slot up");
+        // The one that gave it up is still, so it does not take it back.
+        assert!(!needs_space_sync(&world));
+        assert!(!sync_spaces(&mut world));
     }
 
     #[test]

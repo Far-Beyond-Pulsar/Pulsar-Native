@@ -1,9 +1,11 @@
 //! GPU panel — per-engine utilization, VRAM breakdown, and static hardware info.
 
+use super::chart_card::mini_chart_card;
 use crate::utils::performance_metrics::SharedPerformanceMetrics;
 use crate::utils::system_info::SharedSystemInfo;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use rust_i18n::t;
 use ui::{
     dock::{Panel, PanelEvent},
     v_flex, ActiveTheme, StyledExt,
@@ -27,73 +29,6 @@ impl GpuMetricsPanel {
             metrics,
             system_info,
         }
-    }
-
-    pub fn mini_chart_card(
-        label: impl Into<String>,
-        value_str: impl Into<String>,
-        data: Vec<f64>,
-        color: gpui::Hsla,
-        cx: &App,
-    ) -> impl IntoElement {
-        use ui::chart::AreaChart;
-        use ui::h_flex;
-
-        #[derive(Clone)]
-        struct Pt {
-            i: usize,
-            v: f64,
-        }
-
-        let pts: Vec<Pt> = data
-            .into_iter()
-            .enumerate()
-            .map(|(i, v)| Pt { i, v })
-            .collect();
-        let label = label.into();
-        let value_str = value_str.into();
-        let theme = cx.theme().clone();
-
-        v_flex()
-            .w_full()
-            .p_2()
-            .gap_1()
-            .bg(theme.background)
-            .border_1()
-            .border_color(theme.border)
-            .rounded(px(6.0))
-            .child(
-                h_flex()
-                    .w_full()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(label),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(color)
-                            .child(value_str),
-                    ),
-            )
-            .when(!pts.is_empty(), |this| {
-                this.child(
-                    div().h(px(36.0)).w_full().child(
-                        AreaChart::<_, SharedString, f64>::new(pts)
-                            .x(|p: &Pt| format!("{}", p.i).into())
-                            .y(|p: &Pt| p.v)
-                            .stroke(color)
-                            .fill(color.opacity(0.2))
-                            .linear()
-                            .tick_margin(0)
-                            .max_points(crate::utils::performance_metrics::MAX_HISTORY_SIZE),
-                    ),
-                )
-            })
     }
 
     fn section_header(title: &str, cx: &App) -> impl IntoElement {
@@ -177,7 +112,7 @@ impl Render for GpuMetricsPanel {
                             .gap_1()
                             .child(info_row("Name", gpu_name, &theme))
                             .child(info_row("Vendor", gpu_vendor, &theme))
-                            .child(info_row("Driver", gpu_driver, &theme))
+                            .child(info_row(&t!("GpuMetrics.Driver"), gpu_driver, &theme))
                             .child(info_row("VRAM Total", vram_total, &theme)),
                     ),
             )
@@ -285,7 +220,7 @@ impl Render for GpuMetricsPanel {
                         } else {
                             theme.muted_foreground
                         };
-                        Self::mini_chart_card(name, format!("{:.1}%", current), hist, color, cx)
+                        mini_chart_card(name, format!("{:.1}%", current), hist, color, cx)
                     }),
                 ))
             })
@@ -316,7 +251,7 @@ impl Panel for GpuMetricsPanel {
         "gpu_metrics"
     }
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "GPU".into_any_element()
+        t!("MissionControl.GPU").into_owned().into_any_element()
     }
     fn closable(&self, _cx: &App) -> bool {
         false

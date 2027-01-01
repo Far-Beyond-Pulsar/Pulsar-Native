@@ -118,9 +118,6 @@ pub struct InitContext {
     /// Engine backend
     pub backend: Option<engine_backend::EngineBackend>,
 
-    // legacy channel fields (unused)
-    // pub window_tx: Option<WindowRequestSender>,
-    // pub window_rx: Option<WindowRequestReceiver>,
     /// Engine context (replaces EngineState)
     pub engine_context: Option<EngineContext>,
 }
@@ -133,8 +130,6 @@ impl InitContext {
             log_guard: None,
             runtime: None,
             backend: None,
-            // window_tx: None,
-            // window_rx: None,
             engine_context: None,
         }
     }

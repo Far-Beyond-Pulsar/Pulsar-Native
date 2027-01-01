@@ -23,7 +23,6 @@ tower-http = { workspace = true, features = ["trace", "cors", "timeout"] }
 # QUIC transport
 quinn = { workspace = true }
 rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
-rustls-pemfile = { workspace = true }
 # No crypto of its own: rcgen's `ring` feature here would turn it on across the
 # workspace, and plugin libraries then do not link on Windows. The certificate
 # is signed through `pulsar_net`.
@@ -57,9 +56,6 @@ tracing-opentelemetry = { workspace = true }
 # Metrics
 prometheus = { workspace = true }
 
-# Database
-sqlx = { workspace = true, features = ["default", "postgres", "runtime-tokio", "tls-rustls", "macros", "uuid", "chrono"] }
-
 # No AWS - using local storage only
 
 # Config & CLI
@@ -77,12 +73,12 @@ reqwest = { workspace = true, features = ["json", "rustls-no-provider"] }
 uuid = { workspace = true, features = ["v4", "serde"] }
 bytes = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
-once_cell = { workspace = true }
 parking_lot = { workspace = true }
 dashmap = { workspace = true }
 base64 = { workspace = true }
 
 [dev-dependencies]
+wiremock = { workspace = true }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 
 # [[bench]]

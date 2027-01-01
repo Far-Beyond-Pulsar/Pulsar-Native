@@ -3,11 +3,12 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use engine_backend::subsystems::render::camera_flight::CameraFlight;
 use pulsar_game::embed::{InEditorGame, InEditorStart};
 use pulsar_game::play_content::PlayContent as Read;
 use pulsar_pie_abi::InputEvent;
 use ui_level_editor::play_game::{
-    set_play_game, EditorGame, EditorGameStart, PlayContent, PlayGame,
+    set_play_game, EditorGame, EditorGameStart, PlayContent, PlayGame, ZoneBox, ZoneView,
 };
 
 pub(crate) fn install() {
@@ -54,6 +55,25 @@ impl PlayGame for Runtime {
         })?;
         Ok(Box::new(Game(game)))
     }
+
+    fn zone_view(&self, map: &str, world: &pulsar_scenedb::World) -> Result<ZoneView, String> {
+        let map = pulsar_game::zones::ZoneMap::read(map).map_err(|error| error.to_string())?;
+        let seen = pulsar_game::zones::view(&map, world);
+        Ok(ZoneView {
+            zones: seen.zones,
+            boxes: seen
+                .boxes
+                .into_iter()
+                .map(|part| ZoneBox {
+                    zone: part.zone,
+                    to_world: part.to_world,
+                    min: part.min,
+                    max: part.max,
+                })
+                .collect(),
+            problems: seen.problems,
+        })
+    }
 }
 
 struct Game(InEditorGame);
@@ -67,6 +87,9 @@ impl EditorGame for Game {
     }
     fn input(&mut self, event: &InputEvent) {
         self.0.input(event);
+    }
+    fn fly(&mut self, flight: CameraFlight, paced_hz: f32) {
+        self.0.fly(flight, paced_hz);
     }
     fn draw_offscreen(&mut self, width: u32, height: u32) {
         self.0.draw_offscreen(width, height);
@@ -97,5 +120,22 @@ impl EditorGame for Game {
     }
     fn export_event_bus(&self) -> pulsar_events::gamma::ffi::RawBus {
         self.0.export_event_bus()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_zone_map_is_laid_over_the_level() {
+        let map = r#"{"zones": {"east": "a:1", "west": "a:2"},
+            "ground": {"z": 0, "below": "west", "above": "east"}}"#;
+        let seen = Runtime
+            .zone_view(map, &pulsar_scenedb::World::new())
+            .expect("a map");
+        assert_eq!(seen.zones, ["east", "west"]);
+        let parts: Vec<_> = seen.boxes.iter().map(|it| it.zone.as_str()).collect();
+        assert_eq!(parts, ["east", "west"]);
     }
 }

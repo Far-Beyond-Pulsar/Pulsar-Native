@@ -44,6 +44,26 @@ pub fn header(cx: &App) -> Div {
     bar(HEADER_HEIGHT, cx).py_0p5().border_b_1()
 }
 
+/// A [`header`] that names its pane. Controls go in as children, on the right.
+pub fn titled_header(icon: IconName, title: impl Into<SharedString>, cx: &App) -> Div {
+    header(cx)
+        .child(
+            Icon::new(icon)
+                .size(tokens::ICON_BUTTON)
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(cx.theme().foreground)
+                .child(title.into()),
+        )
+}
+
 /// A header of several rows, such as a title over its search field.
 pub fn stacked_header(cx: &App) -> Div {
     v_flex()
@@ -71,6 +91,58 @@ pub fn divider(cx: &App) -> Div {
         .bg(cx.theme().border)
 }
 
+/// How serious a message is: the one icon and the one colour it has everywhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Severity {
+    Success,
+    Info,
+    Warning,
+    Error,
+}
+
+impl Severity {
+    pub fn icon(self) -> IconName {
+        match self {
+            Self::Success => IconName::CircleCheck,
+            Self::Info => IconName::Info,
+            Self::Warning => IconName::TriangleAlert,
+            Self::Error => IconName::CircleX,
+        }
+    }
+
+    pub fn color(self, cx: &App) -> Hsla {
+        let theme = cx.theme();
+        match self {
+            Self::Success => theme.success,
+            Self::Info => theme.info,
+            Self::Warning => theme.warning,
+            Self::Error => theme.danger,
+        }
+    }
+}
+
+/// One finding in a list, tinted, with the icon of its severity. The text and
+/// the buttons that repair it go in as children.
+pub fn finding(severity: Severity, cx: &App) -> Div {
+    let color = severity.color(cx);
+    h_flex()
+        .w_full()
+        .px_2()
+        .py_1p5()
+        .gap_2()
+        .rounded(cx.theme().radius)
+        .bg(color.opacity(0.08))
+        .border_1()
+        .border_color(color.opacity(0.35))
+        .text_xs()
+        .child(
+            Icon::new(severity.icon())
+                .flex_none()
+                .size(tokens::ICON_ROW)
+                .text_color(color),
+        )
+}
+
 /// A message across a panel, tinted in `tone`, the theme colour that says how
 /// serious it is. Pair the colour with an icon or a word: colour alone is lost
 /// on a colour-blind reader.
@@ -84,6 +156,27 @@ pub fn banner(tone: Hsla) -> Div {
         .bg(tone.opacity(0.12))
         .border_b_1()
         .border_color(tone.opacity(0.35))
+}
+
+/// A [`banner`] that says one thing, with the icon of its severity. The buttons
+/// that answer it go in as children.
+pub fn message(severity: Severity, text: impl Into<SharedString>, cx: &App) -> Div {
+    let color = severity.color(cx);
+    banner(color)
+        .child(
+            Icon::new(severity.icon())
+                .flex_none()
+                .size(tokens::ICON_BUTTON)
+                .text_color(color),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_xs()
+                .text_color(cx.theme().foreground)
+                .child(text.into()),
+        )
 }
 
 /// What a panel with nothing to show says: an icon, what is missing, and one

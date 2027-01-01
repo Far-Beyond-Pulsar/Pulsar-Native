@@ -57,7 +57,7 @@ impl SettingsScreen {
         self.disk_usage.busy = true;
         self.disk_usage.started = true;
         self.disk_usage.status = None;
-        cx.in_task(
+        cx.try_in_task(
             TaskDescription::new("Measure disk usage", "Settings", TaskDuration::Short),
             move |task| {
                 let status = change.and_then(|change| match change {
@@ -86,7 +86,15 @@ impl SettingsScreen {
                 task.set_phase("Measuring folders");
                 (status, disk_budget::usage(root, &base))
             },
-            |this, (status, mut entries), cx| {
+            |this, result, cx| {
+                let (status, mut entries) = match result {
+                    Ok(measured) => measured,
+                    Err(failed) => {
+                        this.disk_usage.busy = false;
+                        this.disk_usage.status = Some(failed.to_string());
+                        return cx.notify();
+                    }
+                };
                 entries.sort_by_key(|entry| std::cmp::Reverse(entry.bytes));
                 this.disk_usage.busy = false;
                 this.disk_usage.status = status;

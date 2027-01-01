@@ -1,8 +1,10 @@
 //! CPU panel — per-core utilization charts and temperature sensors.
 
+use super::chart_card::mini_chart_card;
 use crate::utils::performance_metrics::SharedPerformanceMetrics;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use rust_i18n::t;
 use ui::{
     dock::{Panel, PanelEvent},
     v_flex, ActiveTheme, StyledExt,
@@ -41,73 +43,6 @@ impl AdvancedMetricsPanel {
         } else {
             t.info
         }
-    }
-
-    pub fn mini_chart_card(
-        label: impl Into<String>,
-        value_str: impl Into<String>,
-        data: Vec<f64>,
-        color: gpui::Hsla,
-        cx: &App,
-    ) -> impl IntoElement {
-        use ui::chart::AreaChart;
-        use ui::h_flex;
-
-        #[derive(Clone)]
-        struct Pt {
-            i: usize,
-            v: f64,
-        }
-
-        let pts: Vec<Pt> = data
-            .into_iter()
-            .enumerate()
-            .map(|(i, v)| Pt { i, v })
-            .collect();
-        let label = label.into();
-        let value_str = value_str.into();
-        let theme = cx.theme().clone();
-
-        v_flex()
-            .w_full()
-            .p_2()
-            .gap_1()
-            .bg(theme.background)
-            .border_1()
-            .border_color(theme.border)
-            .rounded(px(6.0))
-            .child(
-                h_flex()
-                    .w_full()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(label),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(color)
-                            .child(value_str),
-                    ),
-            )
-            .when(!pts.is_empty(), |this| {
-                this.child(
-                    div().h(px(36.0)).w_full().child(
-                        AreaChart::<_, SharedString, f64>::new(pts)
-                            .x(|p: &Pt| format!("{}", p.i).into())
-                            .y(|p: &Pt| p.v)
-                            .stroke(color)
-                            .fill(color.opacity(0.2))
-                            .linear()
-                            .tick_margin(0)
-                            .max_points(crate::utils::performance_metrics::MAX_HISTORY_SIZE),
-                    ),
-                )
-            })
     }
 }
 
@@ -149,7 +84,7 @@ impl Render for AdvancedMetricsPanel {
                         .text_base()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.foreground)
-                        .child("Advanced Metrics"),
+                        .child(t!("AdvancedMetrics.Title").to_string()),
                 ),
             )
             // Temperatures
@@ -182,13 +117,7 @@ impl Render for AdvancedMetricsPanel {
                             temp_histories.into_iter().map(|(label, hist)| {
                                 let current = hist.last().copied().unwrap_or(0.0);
                                 let color = Self::temp_color(current, cx);
-                                Self::mini_chart_card(
-                                    label,
-                                    format!("{:.0}°C", current),
-                                    hist,
-                                    color,
-                                    cx,
-                                )
+                                mini_chart_card(label, format!("{:.0}°C", current), hist, color, cx)
                             }),
                         ))
                     }),
@@ -206,7 +135,7 @@ impl Render for AdvancedMetricsPanel {
                     core_histories.into_iter().enumerate().map(|(i, hist)| {
                         let current = hist.last().copied().unwrap_or(0.0);
                         let color = Self::core_color(current, cx);
-                        Self::mini_chart_card(
+                        mini_chart_card(
                             format!("Core {}", i),
                             format!("{:.1}%", current),
                             hist,
@@ -225,6 +154,6 @@ impl Panel for AdvancedMetricsPanel {
         "advanced_metrics"
     }
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "CPU".into_any_element()
+        t!("SystemInfo.CPU").into_owned().into_any_element()
     }
 }

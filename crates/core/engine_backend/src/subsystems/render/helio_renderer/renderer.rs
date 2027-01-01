@@ -4,7 +4,7 @@ use crate::clock::Instant;
 use crate::scene::lock::SceneLockExt as _;
 use crate::services::render_runtimes::FrameKind;
 use glam::{DVec3, Vec2, Vec3};
-use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::core::{CameraInput, GpuProfilerData, RenderMetrics, RenderSpikeLogConfig};
 use crate::scene::{GizmoType, SceneWorldExt};
@@ -14,6 +14,7 @@ use super::camera_travel::CameraTravel;
 use super::fly_camera::{direction, yaw_pitch, FlyCamera};
 use super::interaction::{SceneInteraction, View};
 use super::pad_control::{PadAction, PadInput};
+use super::scene_renderer::ViewResolution;
 use super::scene_renderer::{
     drawn_view_of, ortho_camera, ortho_depth_range, DeviceOwner, FrameCrop, FrameProjection,
     FrameView, PreparedFrame, SceneRenderer, SceneRendererOptions, ViewWindow,
@@ -218,6 +219,7 @@ struct FrameTimes {
 }
 
 mod camera_move;
+mod camera_smoothing;
 mod deferred_pick;
 mod flight;
 mod frame;
@@ -231,11 +233,6 @@ mod stand_in;
 pub use headset::{EyeView, RayAction};
 
 // ── Compatibility types retained for existing UI wiring ───────────────────────
-
-#[derive(Debug, Clone)]
-pub enum RendererCommand {
-    ToggleFeature(String),
-}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EditorCameraState {
@@ -515,6 +512,7 @@ pub struct HelioEditorMailbox {
     pending_deselect: Arc<AtomicBool>,
     viewport_bloom: Arc<AtomicBool>,
     viewport_realtime: Arc<AtomicBool>,
+    viewport_resolution: Arc<std::sync::Mutex<Option<ViewResolution>>>,
     viewport_grid: Arc<AtomicBool>,
     viewport_debug_mode: Arc<AtomicU32>,
     view_kind: Arc<AtomicU8>,
@@ -718,6 +716,14 @@ impl HelioEditorMailbox {
         self.viewport_bloom.store(enabled, Ordering::Release);
     }
 
+    /// The resolution this viewport draws at; `None` is the project's.
+    pub fn set_viewport_resolution(&self, resolution: Option<ViewResolution>) {
+        *self
+            .viewport_resolution
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = resolution;
+    }
+
     /// The toolbar's Realtime toggle: whether the viewport's animation
     /// (foliage wind, particles, shader-graph `time`) runs on wall time, or
     /// is frozen. See [`HelioRenderer::set_viewport_realtime`].
@@ -868,12 +874,6 @@ pub struct HelioRenderer {
     pub camera_input: Arc<Mutex<CameraInput>>,
     pub scene_store: crate::scene::SharedScene,
 
-    // ── Legacy feature commands ──
-    /// Drained every frame and otherwise ignored: viewport feature state
-    /// reaches the renderer through [`HelioEditorMailbox`].
-    pub command_sender: mpsc::Sender<RendererCommand>,
-    pub command_receiver: mpsc::Receiver<RendererCommand>,
-
     // ── Pending editor commands (written by UI thread, read by render thread) ──
     /// Next gizmo mode to apply; consumed at start of render_frame.
     pub pending_gizmo_mode: Arc<Mutex<Option<GizmoMode>>>,
@@ -892,6 +892,9 @@ pub struct HelioRenderer {
     pub viewport_bloom: Arc<AtomicBool>,
     /// The toolbar's Realtime toggle; see [`Self::set_viewport_realtime`].
     viewport_realtime: Arc<AtomicBool>,
+    /// The resolution this view asks for; see
+    /// [`HelioEditorMailbox::set_viewport_resolution`].
+    pub viewport_resolution: Arc<std::sync::Mutex<Option<ViewResolution>>>,
     /// The toolbar's grid toggle; see [`HelioEditorMailbox::set_viewport_grid`].
     viewport_grid: Arc<AtomicBool>,
     /// What the editor leaves out of a capture's frames; see [`CaptureView`].
@@ -989,6 +992,8 @@ pub struct HelioRenderer {
     active_space_traversal: bool,
     // Smoothed local-space velocity: x=right, y=up, z=forward (units/sec).
     cam_local_velocity: Vec3,
+    /// The part of the mouse's turn (yaw, pitch, radians) still to be made.
+    cam_pending_turn: glam::Vec2,
     /// The flight to a pose the camera is on.
     travel: Option<CameraTravel>,
     viewport_size: (u32, u32),
@@ -1129,9 +1134,12 @@ impl HelioRenderer {
         let r = &inner.scene.renderer;
         let legends = r.available_debug_view_legends();
         let categories = r.available_debug_view_categories();
+        // Several passes may offer one view (the mesh passes do): list it once.
+        let mut listed = std::collections::HashSet::new();
         *views = r
             .available_debug_views()
             .into_iter()
+            .filter(|view| listed.insert(view.debug_mode))
             .map(|view| ViewportDebugView {
                 name: view.name,
                 debug_mode: view.debug_mode,
@@ -1209,12 +1217,9 @@ impl HelioRenderer {
     }
 
     pub fn new(scene_store: crate::scene::SharedScene) -> Self {
-        let (command_sender, command_receiver) = mpsc::channel();
         Self {
             camera_input: Arc::new(Mutex::new(CameraInput::new())),
             scene_store,
-            command_sender,
-            command_receiver,
             pending_gizmo_mode: Arc::new(Mutex::new(None)),
             pending_camera_state: Arc::new(Mutex::new(None)),
             shown_camera: Default::default(),
@@ -1225,6 +1230,7 @@ impl HelioRenderer {
             // Matches the toolbar's default until the UI reports its state.
             viewport_bloom: Arc::new(AtomicBool::new(true)),
             viewport_realtime: Arc::new(AtomicBool::new(true)),
+            viewport_resolution: Default::default(),
             viewport_grid: Arc::new(AtomicBool::new(true)),
             capture_view: CaptureView::default(),
             viewport_debug_mode: Arc::new(AtomicU32::new(0)),
@@ -1274,6 +1280,7 @@ impl HelioRenderer {
             camera_space: 0,
             active_space_traversal: false,
             cam_local_velocity: Vec3::ZERO,
+            cam_pending_turn: glam::Vec2::ZERO,
             travel: None,
             viewport_size: (0, 0),
             drawn_fov_y: std::f32::consts::FRAC_PI_4,
@@ -1366,7 +1373,7 @@ impl HelioRenderer {
         );
         self.view_changed |=
             self.cam.position != before.0 || self.cam.forward().distance(before.1) > SAME_DIRECTION;
-        self.cam_local_velocity = Vec3::ZERO;
+        self.stop_coasting();
 
         if let Ok(mut input) = self.camera_input.lock() {
             input.forward = 0.0;
@@ -1389,6 +1396,7 @@ impl HelioRenderer {
         match travel.filter(|_| !self.active_view.is_orthographic()) {
             Some(travel) => {
                 self.camera_space = 0;
+                self.stop_coasting();
                 self.travel = Some(travel);
             }
             None => self.place_camera(state),
@@ -1701,20 +1709,18 @@ impl HelioRenderer {
     }
 
     /// Hand the toolbar's Bloom toggle to the scene renderer, which owns the
-    /// post-process baseline; returns whether the baseline changed. Also
-    /// drains the legacy feature commands, which carry no state.
+    /// post-process baseline; returns whether the baseline changed.
     fn apply_postprocess_baseline(&mut self) -> bool {
-        while let Ok(command) = self.command_receiver.try_recv() {
-            match command {
-                RendererCommand::ToggleFeature(feature) => {
-                    tracing::debug!(%feature, "Feature toggle received; viewport state arrives through the editor mailbox");
-                }
-            }
-        }
         let shown = self.viewport_bloom.load(Ordering::Acquire);
+        let resolution = *self
+            .viewport_resolution
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         self.inner.as_mut().is_some_and(|inner| {
+            let resized = inner.scene.view_resolution != resolution;
+            inner.scene.view_resolution = resolution;
             inner.scene.show_bloom(shown);
-            inner.scene.sync_post_baseline()
+            inner.scene.sync_post_baseline() || resized
         })
     }
 
@@ -1778,6 +1784,13 @@ impl HelioRenderer {
         self.inner
             .as_ref()
             .map(|inner| inner.scene.renderer.graph_texture_bytes())
+    }
+
+    /// The current graph's passes, textures and their last measured times.
+    pub fn graph_timeline(&self) -> Option<helio_core::GraphTimelineData> {
+        self.inner
+            .as_ref()
+            .map(|inner| inner.scene.renderer.graph_timeline())
     }
 
     pub fn get_metrics(&self) -> RenderMetrics {
@@ -1870,6 +1883,7 @@ impl HelioRenderer {
             pending_deselect: self.pending_deselect.clone(),
             viewport_bloom: self.viewport_bloom.clone(),
             viewport_realtime: self.viewport_realtime.clone(),
+            viewport_resolution: self.viewport_resolution.clone(),
             viewport_grid: self.viewport_grid.clone(),
             viewport_debug_mode: self.viewport_debug_mode.clone(),
             view_kind: self.view_kind.clone(),
@@ -2103,6 +2117,30 @@ impl HelioRenderer {
         );
         let distance = self.placement_rays.distance(query)?;
         Some(origin + direction.normalize_or_zero().as_dvec3() * f64::from(distance))
+    }
+
+    /// The side of the surface under a viewport pixel that faces the camera,
+    /// without the object being placed (`ignore_id`) and what is under it.
+    /// `None` over empty space. Reads every object's box once: ask at a
+    /// release, not each frame.
+    pub fn editor_placement_normal(
+        &self,
+        norm_x: f32,
+        norm_y: f32,
+        ignore_id: Option<&str>,
+    ) -> Option<[f64; 3]> {
+        let (origin, direction) = self.build_pick_ray(norm_x, norm_y);
+        let direction = direction.as_dvec3().try_normalize()?;
+        let store = self.scene_store.read_traced();
+        let world = &store.world;
+        let placed = ignore_id.and_then(|id| world.entity_for(id));
+        let mut own: Vec<_> = placed.into_iter().collect();
+        if let Some(placed) = placed {
+            own.extend(world.descendants_of(Some(placed)));
+        }
+        let surfaces = crate::scene::pick::Surfaces::collect(world, &|it| own.contains(&it));
+        let (_, normal) = surfaces.cast_with_normal(world, origin, direction)?;
+        Some(normal.to_array())
     }
 
     /// World-space placement target on the editor's ground plane (y = 0).
@@ -2843,6 +2881,29 @@ mod camera_sync_tests {
         assert!(usual > 0.01);
         assert!((turned(DEFAULT_LOOK_SENSITIVITY * 2.0) - usual * 2.0).abs() < 1e-4);
         assert!((turned(0.0) - usual).abs() < 1e-4, "unset is the usual");
+    }
+
+    #[test]
+    fn a_smoothed_camera_coasts_and_stops_where_it_is_put() {
+        let mut renderer = renderer();
+        {
+            let mut input = renderer.camera_input.lock().unwrap();
+            input.smoothing = 1.0;
+            input.forward = 1.0;
+        }
+        for _ in 0..30 {
+            renderer.apply_camera_input(1.0 / 60.0);
+        }
+        renderer.camera_input.lock().unwrap().forward = 0.0;
+        let released = renderer.cam.position;
+        renderer.apply_camera_input(1.0 / 60.0);
+        assert!(renderer.cam.position.distance(released) > 0.0, "it coasts");
+
+        let mut put = renderer.editor_camera_state();
+        put.position = [9.0, 2.0, 3.0];
+        renderer.set_editor_camera_state(put);
+        renderer.apply_camera_input(1.0 / 60.0);
+        assert_eq!(renderer.editor_camera_state().position, put.position);
     }
 
     #[test]

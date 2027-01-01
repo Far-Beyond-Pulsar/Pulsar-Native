@@ -1,6 +1,7 @@
 //! The program that decides where the borders of a world are and which server
 //! has which zone (`--director`, `crate::zones::director`).
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::{Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
@@ -16,6 +17,7 @@ use super::{stop_signal, ServerOptions, STATUS_EVERY};
 use crate::zones::director::Director;
 use crate::zones::links::{End, Links};
 use crate::zones::office::Office;
+use crate::zones::says::GatewayLoad;
 use crate::zones::world::WorldFile;
 
 /// How long it sleeps before it listens again.
@@ -37,7 +39,7 @@ pub(super) fn run_director(options: &ServerOptions, file: &WorldFile) -> Result<
     let store = pulsar_world_store::open(&place).map_err(|error| format!("--world: {error}"))?;
     let mut office = Office::open(links, store, file.border, file.rules)
         .map_err(|error| format!("--world: {error}"))?;
-    let numbers = Arc::new(Mutex::new(numbers_of(office.director(), office.refused())));
+    let numbers = Arc::new(Mutex::new(numbers_of(&office)));
     if let Some(address) = &options.metrics {
         tell_numbers(address, Arc::clone(&numbers))
             .map_err(|error| format!("--metrics {address}: {error}"))?;
@@ -48,7 +50,7 @@ pub(super) fn run_director(options: &ServerOptions, file: &WorldFile) -> Result<
         office.step().map_err(|error| error.to_string())?;
         let now = Instant::now();
         if now >= count {
-            *numbers.lock() = numbers_of(office.director(), office.refused());
+            *numbers.lock() = numbers_of(&office);
             count = now + COUNT_EVERY;
         }
         if now >= status {
@@ -76,7 +78,11 @@ fn log_status(director: &Director) {
 }
 
 /// How the zones do, as Prometheus reads it.
-fn numbers_of(director: &Director, refused: u64) -> String {
+fn numbers_of(office: &Office) -> String {
+    numbers(office.director(), office.refused(), office.gateways())
+}
+
+fn numbers(director: &Director, refused: u64, gateways: &BTreeMap<u8, GatewayLoad>) -> String {
     let (spares, zones) = director.status();
     let mut text = String::new();
     let mut family = |name: &str, kind: &str, help: &str, values: &[(String, f64)]| {
@@ -137,6 +143,26 @@ fn numbers_of(director: &Director, refused: u64) -> String {
     let unread = each(&|zone| f64::from(zone.unread));
     let help = "Zones from which something came that it cannot read.";
     family("zone_unread_neighbours", "gauge", help, &unread);
+    let lost = each(&|zone| zone.lost as f64);
+    let help = "Parcels for it that never came.";
+    family("zone_lost_parcels_total", "counter", help, &lost);
+    let refused = each(&|zone| zone.refused as f64);
+    let help = "Connections it refused: another version or other content, or no server.";
+    family("zone_refused_connections_total", "counter", help, &refused);
+    let each_gateway = |value: fn(&GatewayLoad) -> u64| {
+        let values = gateways.iter();
+        let values = values.map(|(it, load)| (format!("{{gateway=\"{it}\"}}"), value(load) as f64));
+        values.collect::<Vec<_>>()
+    };
+    let help = "Bytes of reliable messages that wait for its players.";
+    let queued = each_gateway(|load| load.queued_bytes);
+    family("gateway_queued_bytes", "gauge", help, &queued);
+    let help = "The same for the player with the most.";
+    let most = each_gateway(|load| load.most_queued_bytes);
+    family("gateway_most_queued_bytes", "gauge", help, &most);
+    let help = "Players it did not let in.";
+    let away = each_gateway(|load| load.turned_away);
+    family("gateway_turned_away_players_total", "counter", help, &away);
     text
 }
 
@@ -211,10 +237,17 @@ mod tests {
             parcel_bytes: 2048,
             full: 1,
             unread: 2,
+            lost: 5,
+            refused: 6,
             ..Report::default()
         };
         director.hear(1, ServerSays::Report(report), 0);
-        let text = numbers_of(&director, 4);
+        let load = GatewayLoad {
+            queued_bytes: 900,
+            most_queued_bytes: 700,
+            turned_away: 8,
+        };
+        let text = numbers(&director, 4, &BTreeMap::from([(1, load)]));
         for line in [
             "pulsar_zones 1",
             "pulsar_zone_up{zone=\"0\",server=\"a:1\"} 1",
@@ -227,6 +260,11 @@ mod tests {
             "pulsar_zone_waiting_bytes{zone=\"0\"} 2048",
             "pulsar_zone_full_neighbours{zone=\"0\"} 1",
             "pulsar_zone_unread_neighbours{zone=\"0\"} 2",
+            "pulsar_zone_lost_parcels_total{zone=\"0\"} 5",
+            "pulsar_zone_refused_connections_total{zone=\"0\"} 6",
+            "pulsar_gateway_queued_bytes{gateway=\"1\"} 900",
+            "pulsar_gateway_most_queued_bytes{gateway=\"1\"} 700",
+            "pulsar_gateway_turned_away_players_total{gateway=\"1\"} 8",
         ] {
             assert!(text.lines().any(|it| it == line), "{line}\n{text}");
         }

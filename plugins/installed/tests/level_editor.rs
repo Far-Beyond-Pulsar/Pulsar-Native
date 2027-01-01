@@ -77,6 +77,7 @@ fn every_create_kind_adds_one_selected_object_with_its_components() {
         ("fluid_spring", &["FluidPortComponent"]),
         ("fluid_drain", &["FluidPortComponent"]),
         ("fluid_fire", &["FluidFireComponent"]),
+        ("decal", &["DecalComponent"]),
         ("sprite2d", &["Sprite2DComponent"]),
         ("tilemap2d", &["Tilemap2DComponent"]),
         ("physics2d.static_collider", &["Collider2DComponent"]),
@@ -193,6 +194,7 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
             // Geometry uses splines when they are there, so it registers after.
             "geometry.model",
             "sprites.tile_paint",
+            "sprites.tile_paint_start",
             "physics.colliders",
             "physics2d.colliders",
             "voxel_sculpt",
@@ -329,7 +331,7 @@ fn a_voxel_world_is_one_undo_step_that_selects_its_terrain_and_moves_the_camera(
     let terrain = created.affected_ids[0].clone();
     assert_eq!(terrains(&state).len(), 1);
     assert!(terrains(&state)[0].editable, "sculpted at once");
-    assert_eq!(state.scene.selected_object(), Some(terrain.clone()));
+    assert_eq!(state.scene.selected_object(), Some(terrain));
     let camera = state
         .editor
         .camera_request
@@ -624,7 +626,7 @@ fn a_level_save_files_the_voxel_edits_beside_it() {
     // Saved on another thread while the viewport keeps drawing.
     let path = project.path().join("dug.level");
     let saving = {
-        let (state, path) = (state.clone(), path.clone());
+        let (state, path) = (state, path.clone());
         std::thread::spawn(move || extend::save_level_now(&state, &path))
     };
     while !saving.is_finished() {

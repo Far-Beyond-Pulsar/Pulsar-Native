@@ -30,11 +30,16 @@ pub(super) fn open(file: Option<&Path>, limit: u64) -> Result<Vec<LogGuard>, Str
             Some(fmt::layer().with_ansi(false).with_writer(lines))
         }
     };
+    let (sinks, guard) = crate::log::to_sinks();
+    guards.push(guard);
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     let _ = tracing_subscriber::registry()
         .with(filter)
-        .with(fmt::layer().with_writer(output))
+        // Before standard output's: the others write a span's fields without
+        // its colours.
         .with(file)
+        .with(sinks)
+        .with(fmt::layer().with_writer(output))
         .try_init();
     Ok(guards)
 }

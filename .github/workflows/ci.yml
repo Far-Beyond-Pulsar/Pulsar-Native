@@ -89,6 +89,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo repo-check sdk
 
+      # One version of each dependency and one set of lints, plugins included.
+      - name: Workspace inheritance
+        if: ${{ !cancelled() }}
+        run: cargo repo-check manifests
+
       # Editor panels use the shared pieces, sizes and icons
       # (.claude/commands/design-system.md, architecture/design-allowed.txt).
       - name: Design gate
@@ -328,8 +333,7 @@ jobs:
 
       - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
-        with:
-          cache: "true"
+      - uses: ./.github/actions/sccache
 
       # clippy is a superset of `cargo check`, so it replaces it here.
       - name: clippy (includes cargo check)
@@ -393,6 +397,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      # Only a failed job: what its tests left behind (scripts/collect-failure-artifacts.sh).
+      - name: Gather what the failed run left
+        if: ${{ failure() }}
+        shell: bash
+        run: scripts/collect-failure-artifacts.sh
+
+      - name: Keep what the failed run left
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: failure-artifacts-linux
+          path: target/failure-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Windows and macOS: compile only, no tests. Runs on staging and by
   # hand, never per pull request: a Windows or macOS minute costs 2x or 10x a
   # Linux minute.
@@ -425,8 +444,7 @@ jobs:
 
       - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
-        with:
-          cache: "true"
+      - uses: ./.github/actions/sccache
 
       - name: cargo check
         run: cargo check ${{ matrix.profile }} --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --all-targets
@@ -466,8 +484,7 @@ jobs:
 
       - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
-        with:
-          cache: "true"
+      - uses: ./.github/actions/sccache
 
       # `std` is a shared library (`-C prefer-dynamic`). Cargo puts its folder on the path of the tests it
       # runs, but not of doctests, and on Windows no other folder on the path has the DLL (0xc0000135).
@@ -534,8 +551,31 @@ jobs:
           cargo build $PROFILE -p pulsar_game $IMPL --all-targets
           cargo test $PROFILE -p pulsar_game $IMPL --test integration generated_project_compiles:: -- --ignored
 
-  # A plugin's repository tests its crates, but some have no workflow that does. They are tested here every
-  # night, and before each release (release.yml). Not on pull requests: it compiles most of the engine again.
+      # Only a failed job: what it ran and what it left behind, so that a failure of one system can be
+      # reproduced without the runner.
+      - name: Gather what the failed run left
+        if: ${{ failure() }}
+        run: scripts/collect-failure-artifacts.sh
+
+      - name: Say what the failed run was
+        if: ${{ failure() }}
+        run: |
+          python=$(command -v python3 || command -v python)
+          "$python" -I .github/scripts/run_info.py --out target/failure-artifacts/run-info.json -- \
+            package-smoke "${{ matrix.run_on }}"
+
+      - name: Keep what the failed run left
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: failure-artifacts-package-smoke-${{ matrix.run_on }}
+          path: target/failure-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # A plugin's repository tests its crates, but some have no workflow that does. They are tested here when
+  # CI is started by hand, and before each release (release.yml). Not on pull requests: it compiles most of
+  # the engine again.
   untested-plugins:
     name: plugins whose repository runs no tests
     if: ${{ github.event_name == 'workflow_dispatch' }}
@@ -569,6 +609,21 @@ jobs:
           path: |
             target/nextest/ci/junit.xml
             target/nextest/ci/run-info.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Only a failed job: what its tests left behind (scripts/collect-failure-artifacts.sh).
+      - name: Gather what the failed run left
+        if: ${{ failure() }}
+        shell: bash
+        run: scripts/collect-failure-artifacts.sh
+
+      - name: Keep what the failed run left
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: failure-artifacts-untested-plugins
+          path: target/failure-artifacts/
           if-no-files-found: ignore
           retention-days: 14
 

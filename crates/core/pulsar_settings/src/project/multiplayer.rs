@@ -231,7 +231,7 @@ pub fn register(cfg: &'static ConfigManager) {
         VISIBILITY,
         SchemaEntry::new(
             "Who may find and join a hosted game through the session service. Who knows its \
-             address can always join",
+             address can always join, and the built-in join codes let in anyone who has the code",
             VISIBLE_TO_FRIENDS,
         )
         .label("Who May Join")

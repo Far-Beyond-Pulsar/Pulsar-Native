@@ -209,7 +209,11 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
+    use pulsar_game_link::Link;
+    use pulsar_hot_reload::{FromGame, ToGame};
+
     use super::*;
+    use crate::Listener;
 
     #[test]
     fn a_change_is_seen_once_it_is_at_rest_also_one_made_before_the_wait() {
@@ -238,5 +242,74 @@ mod tests {
 
         let until = Instant::now() + LOOK * 4;
         assert!(watched.next(&|| Instant::now() > until).is_none());
+    }
+
+    /// A game that says hello and hands over whatever it is told.
+    fn game(address: &str) -> std::sync::mpsc::Receiver<ToGame> {
+        let mut link = Link::connect(address).unwrap();
+        link.say(&FromGame::Hello { main: 0x1000 }).unwrap();
+        let (told, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            while let Ok(Some(message)) = link.hear::<ToGame>() {
+                if told.send(message).is_err() {
+                    return;
+                }
+            }
+        });
+        heard
+    }
+
+    /// Code edited into a compile error while the game runs never reaches the
+    /// game: it hears nothing and goes on with what it has. The next edit that
+    /// compiles is acted on.
+    #[test]
+    fn code_that_does_not_compile_leaves_the_running_game_alone() {
+        let project = tempfile::tempdir().unwrap();
+        let write = |path: &str, text: &str| {
+            let path = project.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(
+            "Cargo.toml",
+            "[package]\nname = \"game_code\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[workspace]\n",
+        );
+        write("src/lib.rs", "pub struct Door {\n    pub speed: f32,\n}\n");
+        let target = project.path().join("target").display().to_string();
+        let build = Build {
+            args: Vec::new(),
+            envs: vec![("CARGO_TARGET_DIR".into(), target)],
+            folder: project.path().to_owned(),
+            code: "game_code".into(),
+        };
+        let watched = Watched::new(&project.path().join("src")).unwrap();
+        assert!(build.compile().library.is_ok());
+
+        let listener = Listener::new().unwrap();
+        let heard = game(&listener.link().unwrap());
+        let running = listener.wait(&|| false).unwrap();
+        // This test's own binary stands in for the program: nothing here gets as
+        // far as patching it.
+        let program = Program::read(&std::env::current_exe().unwrap()).unwrap();
+        let patches = project.path().join("patches");
+        let mut session = Session::new(program, running, build, watched, &patches).unwrap();
+
+        write(
+            "src/lib.rs",
+            "pub struct Door {\n    pub speed: f32\n    pub locked\n}\n",
+        );
+        let outcome = session.next(&|| false, &|| Ok(()));
+        assert!(
+            matches!(outcome, Outcome::Errors(CompileError::Errors(ref errors)) if !errors.is_empty()),
+            "{outcome:?}"
+        );
+        assert!(heard.try_recv().is_err(), "the game was told something");
+
+        write(
+            "src/lib.rs",
+            "pub struct Door {\n    pub speed: f32,\n    pub locked: bool,\n}\n",
+        );
+        let outcome = session.next(&|| false, &|| Ok(()));
+        assert!(matches!(outcome, Outcome::Restart(_)), "{outcome:?}");
     }
 }
