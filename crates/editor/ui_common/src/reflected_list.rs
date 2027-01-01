@@ -13,11 +13,11 @@ use std::any::Any;
 use std::sync::{Arc, Mutex};
 
 use gpui::{prelude::*, AnyElement, App, SharedString, WeakEntity, Window};
-pub use pulsar_world_registry::reflected_list::ReflectedListItem;
 use pulsar_reflection::{
     BoundPropertyEditor, EngineClass, PropertyEditorArgs, PropertyEditorFactory, PropertyMetadata,
     PropertyWriteBack, VirtualRows,
 };
+pub use pulsar_world_registry::reflected_list::ReflectedListItem;
 use ui::button::{Button, ButtonVariants as _};
 use ui::{h_flex, v_flex, ActiveTheme as _, IconName, Sizable as _};
 
