@@ -7,7 +7,7 @@ use ui_common::tokens;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use package_manager::{AddRequest, Incoming, Listing, Overview, Peek, Plan};
+use package_manager::{AddRequest, Category, Incoming, Listing, Overview, Peek, Plan};
 use pulsar_project::local_plugins::TrustStore;
 use pulsar_project::package_plugins::Review;
 use rust_i18n::t;
@@ -68,6 +68,8 @@ pub(crate) struct Packages {
     browsing: bool,
     /// What to find among them.
     find: Entity<InputState>,
+    /// Only the listed packages of this category are shown.
+    category: Option<Category>,
     _find_changed: Subscription,
     /// The new-package form is open.
     making: bool,
@@ -116,6 +118,7 @@ impl Packages {
             sample: None,
             browsing: false,
             find,
+            category: None,
             _find_changed: find_changed,
             making: false,
             local_id: input("studio.name"),
@@ -592,7 +595,45 @@ impl PluginManagerWindow {
             body.push(warning_line(text, cx));
         }
         let text = self.packages.find.read(cx).text().to_string();
-        let found = registry.search(&text);
+        let mut found = registry.search(&text);
+        // Only those that a listed package has; with none, there is no filter.
+        let listed = |category: &Category| {
+            let categories = registry.packages.iter().flat_map(|p| &p.categories);
+            categories.into_iter().any(|listed| listed == category)
+        };
+        let categories: Vec<Category> = Category::ALL.into_iter().filter(listed).collect();
+        let chosen = self.packages.category.filter(|c| categories.contains(c));
+        if let Some(chosen) = chosen {
+            found.retain(|listing| listing.categories.contains(&chosen));
+        }
+        if !categories.is_empty() {
+            let buttons = std::iter::once(None)
+                .chain(categories.into_iter().map(Some))
+                .enumerate()
+                .map(|(n, category)| {
+                    Button::new(("package-category", n))
+                        .xsmall()
+                        .label(category_label(category))
+                        .map(|button| {
+                            if category == chosen {
+                                button.primary()
+                            } else {
+                                button.ghost()
+                            }
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.packages.category = category;
+                            cx.notify();
+                        }))
+                });
+            body.push(
+                h_flex()
+                    .gap_1()
+                    .flex_wrap()
+                    .children(buttons)
+                    .into_any_element(),
+            );
+        }
         if found.is_empty() {
             let why = if registry.packages.is_empty() {
                 t!("Packages.Browse.Empty")
@@ -1598,6 +1639,19 @@ pub(crate) fn state_label(row: &PackageRow) -> String {
         PackageState::Installed => t!("Packages.State.Installed"),
         PackageState::Missing => t!("Packages.State.Missing"),
         PackageState::Update(version) => t!("Packages.State.Update", version = version),
+    }
+    .into_owned()
+}
+
+/// The name of a category; of `None`, of all of them.
+fn category_label(category: Option<Category>) -> String {
+    match category {
+        None => t!("Packages.Category.All"),
+        Some(Category::Languages) => t!("Packages.Category.Languages"),
+        Some(Category::Rendering) => t!("Packages.Category.Rendering"),
+        Some(Category::Gameplay) => t!("Packages.Category.Gameplay"),
+        Some(Category::Assets) => t!("Packages.Category.Assets"),
+        Some(Category::EditorTools) => t!("Packages.Category.EditorTools"),
     }
     .into_owned()
 }
