@@ -949,6 +949,7 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> OpenContents for Handle<
         Ok(OpenContentsState {
             text: document.contents()?,
             unsaved: document.is_dirty(),
+            cannot_undo: false,
         })
     }
 

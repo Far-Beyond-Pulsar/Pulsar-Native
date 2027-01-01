@@ -17,6 +17,9 @@ pub struct OpenContentsState {
     pub text: String,
     /// Whether it differs from the file.
     pub unsaved: bool,
+    /// Whether a [`OpenContents::replace`] cannot be undone in this editor.
+    /// The tool then says so in its answer.
+    pub cannot_undo: bool,
 }
 
 /// An editor's document, for a caller that is neither its panels nor its keys.
@@ -26,15 +29,11 @@ pub trait OpenContents: Send + Sync {
     /// could not be read).
     fn state(&self, cx: &mut gpui::App) -> Result<OpenContentsState, String>;
 
-    /// Put `contents` in place of the document's, as one undoable edit that is
-    /// not saved, if it still holds `expected`. `Err` says why nothing was
-    /// changed.
-    fn replace(
-        &self,
-        expected: &str,
-        contents: &str,
-        cx: &mut gpui::App,
-    ) -> Result<(), String>;
+    /// Put `contents` in place of the document's, as one edit that is not
+    /// saved, if it still holds `expected`. The edit can be undone unless
+    /// [`OpenContentsState::cannot_undo`] says otherwise. `Err` says why
+    /// nothing was changed.
+    fn replace(&self, expected: &str, contents: &str, cx: &mut gpui::App) -> Result<(), String>;
 }
 
 type Entries = Vec<(DocumentId, Weak<dyn OpenContents>)>;

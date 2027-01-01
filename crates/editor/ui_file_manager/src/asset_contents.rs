@@ -8,6 +8,7 @@
 
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -52,6 +53,8 @@ struct Host<U> {
     undo: UndoService,
     /// The registration for a file, by the type its name says it is.
     of_file: fn(&Path) -> Option<&'static AssetContentRegistration>,
+    /// How long a write waits to start: [`LIMIT`].
+    limit: Duration,
 }
 
 /// An editor's document that has the named file open.
@@ -102,12 +105,9 @@ impl<U: Ui> Host<U> {
         let given = argument(arguments, "path")?;
         let found = in_project(&self.project, Path::new(given), access)
             .map_err(|refused| refused.to_string())?;
-        // An editor opens files by the project's own spelling.
-        let path = if found.path.starts_with(&self.project) {
-            found.path
-        } else {
-            self.project.join(&found.relative)
-        };
+        // The checked place, in the project's own spelling, which is how an
+        // editor opens files.
+        let path = self.project.join(&found.relative);
         if !virtual_fs::is_file(&path) {
             return Err(format!("{} is not a file", path.display()));
         }
@@ -145,12 +145,19 @@ impl<U: Ui> Host<U> {
     fn read(&self, arguments: &Value) -> Result<Value, String> {
         let named = self.named(arguments, Access::Read)?;
         let offset = arguments.get("offset").and_then(Value::as_u64).unwrap_or(0);
-        let (text, open, unsaved) = match self.open(&named.path)? {
-            Some(open) => (open.state.text, true, open.state.unsaved),
-            None => (file_text(&named.path)?, false, false),
+        let (text, open, unsaved, cannot_undo) = match self.open(&named.path)? {
+            Some(open) => (
+                open.state.text,
+                true,
+                open.state.unsaved,
+                open.state.cannot_undo,
+            ),
+            None => (file_text(&named.path)?, false, false, false),
         };
         size_limit(text.len() as u64)?;
-        let mut start = usize::try_from(offset).unwrap_or(usize::MAX).min(text.len());
+        let mut start = usize::try_from(offset)
+            .unwrap_or(usize::MAX)
+            .min(text.len());
         while !text.is_char_boundary(start) {
             start -= 1;
         }
@@ -170,6 +177,9 @@ impl<U: Ui> Host<U> {
         });
         if end < text.len() {
             answer["next_offset"] = json!(end);
+        }
+        if cannot_undo {
+            answer["undoable"] = json!(false);
         }
         Ok(answer)
     }
@@ -211,17 +221,19 @@ impl<U: Ui> Host<U> {
                     open.document.state(cx)
                 })??;
                 answer["unsaved"] = json!(state.unsaved);
-                answer["note"] = json!(
+                answer["undoable"] = json!(!state.cannot_undo);
+                answer["note"] = json!(if state.cannot_undo {
+                    "the change is in the open editor and not saved; it cannot be undone there"
+                } else {
                     "the change is in the open editor and not saved: the person saves or undoes it there"
-                );
+                });
                 state.text
             }
             None => {
                 self.save(&named, current, checked.text.clone())?;
                 let saved = named.registration.saved;
                 if let Err(error) = self.ui.run(move |cx| saved(cx)) {
-                    answer["note"] =
-                        json!(format!("saved; open editors were not told: {error}"));
+                    answer["note"] = json!(format!("saved; open editors were not told: {error}"));
                 }
                 answer["unsaved"] = json!(false);
                 checked.text
@@ -236,6 +248,10 @@ impl<U: Ui> Host<U> {
     fn save(&self, named: &Named, current: String, text: String) -> Result<(), String> {
         let path = named.path.clone();
         let undo = self.undo.clone();
+        // Set once: by the job when it starts to write, or by this call when it
+        // gives up, so that a call that gave up never writes later.
+        let claimed = Arc::new(AtomicBool::new(false));
+        let claim = claimed.clone();
         let written = editor_task_queue::writes::write_to(
             vec![path.clone()],
             format!("Writing {}", named.relative),
@@ -246,24 +262,36 @@ impl<U: Ui> Host<U> {
                 if file_text(&path)? != current {
                     return Err("the file changed meanwhile".to_string());
                 }
+                if claim.swap(true, Ordering::SeqCst) {
+                    return Err("the call gave up waiting".to_string());
+                }
                 virtual_fs::save_file(&path, text.as_bytes()).map_err(|error| error.to_string())
             },
         );
+        let mut written = std::pin::pin!(written);
+        let limit = self.limit;
         let answered = smol::block_on(smol::future::or(
-            async { Some(written.await) },
-            async {
-                smol::Timer::after(LIMIT).await;
+            async { Some((&mut written).await) },
+            async move {
+                smol::Timer::after(limit).await;
                 None
             },
         ));
+        let answered = match answered {
+            Some(answered) => answered,
+            None if !claimed.swap(true, Ordering::SeqCst) => {
+                return Err(format!(
+                    "the write did not start within {limit:?}; nothing was written"
+                ));
+            }
+            // It is writing: only its result says what the file holds.
+            None => smol::block_on(written),
+        };
         match answered {
-            Some(Ok(result)) => {
+            Ok(result) => {
                 result.map_err(|error| format!("{error}; nothing was written. Read it again"))
             }
-            Some(Err(_)) => Err("the write failed; read the file to see what it holds".to_string()),
-            None => Err(format!(
-                "the write did not finish within {LIMIT:?}; it may still happen, so read the file before writing again"
-            )),
+            Err(_) => Err("the write failed; read the file to see what it holds".to_string()),
         }
     }
 }
@@ -291,6 +319,7 @@ fn host() -> Result<Host<Bridge>, String> {
         project,
         undo,
         of_file,
+        limit: LIMIT,
     })
 }
 
@@ -387,7 +416,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "asset_content_write",
         title: "Replace an asset file's contents",
-        description: "Replace the whole contents of an existing asset file, after checking them by the type's rules. A file open in an editor is changed there, unsaved, and the person can undo it. A file that is not open is saved to disk, which cannot be undone. Refused, with nothing changed, when the file differs from `revision` or the contents are wrong.",
+        description: "Replace the whole contents of an existing asset file, after checking them by the type's rules. A file open in an editor is changed there, unsaved, and the person can undo it unless the answer says `undoable`: false. A file that is not open is saved to disk, which cannot be undone. Refused, with nothing changed, when the file differs from `revision` or the contents are wrong.",
         input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"The file, absolute or relative to the project."},"revision":{"type":"string","description":"The revision asset_content_read gave for the contents being replaced."},"contents":{"type":"string","description":"The whole new text, in the format asset_content_describe gives."}},"required":["path","revision","contents"]}"#,
         annotations: Annotations::DESTRUCTIVE,
         call: write,
