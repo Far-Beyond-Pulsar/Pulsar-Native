@@ -87,6 +87,10 @@ package(installed_plugins) & binary(integration) & (
     test(=integration::npcs_planets::a_far_place_is_reached_over_ground_that_comes_on_the_way)
     | test(=integration::npcs_voxel::an_npc_walks_around_a_hole_dug_while_playing)
     | test(=integration::loose_ground_saved::a_saved_game_has_the_tracks_of_who_waded_there)
+    | test(=integration::npcs_level::a_level_left_mid_patrol_is_found_as_it_was_and_leaves_nothing_in_the_next)
+    | test(=integration::npcs_swim::an_npc_crosses_a_basin_of_the_engines_water)
+    | test(=integration::npcs_zones::each_npc_thinks_on_one_server_and_keeps_its_round_across_the_edge)
+    | test(=integration::npcs_zones::it_is_the_same_hour_on_every_server_whichever_was_away)
 )
 """
 threads-required = "num-test-threads"
