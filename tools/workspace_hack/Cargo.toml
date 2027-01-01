@@ -120,7 +120,7 @@ dtor = { version = "=0.1.1", default-features = false, features = ["__no_warn_on
 dtor-proc-macro = { version = "=0.0.6", default-features = false, features = ["default"] }
 dunce = { version = "=1.0.5", default-features = false, features = [] }
 dyn-clone = { version = "=1.0.20", default-features = false, features = [] }
-either = { version = "=1.19.0", default-features = false, features = ["default", "serde", "std", "use_std"] }
+either = { version = "=1.19.0", default-features = false, features = ["default", "std", "use_std"] }
 encoding_rs = { version = "=0.8.44", default-features = false, features = ["alloc", "default"] }
 encoding_rs_io = { version = "=0.1.8", default-features = false, features = [] }
 ensure-cov = { version = "=0.1.0", default-features = false, features = [] }
@@ -617,7 +617,7 @@ unicode-ccc = { version = "=0.4.0", default-features = false, features = [] }
 unicode-ident = { version = "=1.0.27", default-features = false, features = [] }
 unicode-linebreak = { version = "=0.1.5", default-features = false, features = [] }
 unicode-normalization = { version = "=0.1.26", default-features = false, features = ["default", "std"] }
-unicode-properties = { version = "=0.1.5", default-features = false, features = ["default", "emoji", "general-category"] }
+unicode-properties = { version = "=0.1.5", default-features = false, features = ["general-category"] }
 unicode-script = { version = "=0.5.9", default-features = false, features = [] }
 unicode-segmentation = { version = "=1.14.0", default-features = false, features = [] }
 unicode-vo = { version = "=0.1.0", default-features = false, features = [] }
@@ -1156,7 +1156,7 @@ dtor = { version = "=0.1.1", default-features = false, features = ["__no_warn_on
 dtor-proc-macro = { version = "=0.0.6", default-features = false, features = ["default"] }
 dunce = { version = "=1.0.5", default-features = false, features = [] }
 dyn-clone = { version = "=1.0.20", default-features = false, features = [] }
-either = { version = "=1.19.0", default-features = false, features = ["default", "serde", "std", "use_std"] }
+either = { version = "=1.19.0", default-features = false, features = ["default", "std", "use_std"] }
 encoding_rs = { version = "=0.8.44", default-features = false, features = ["alloc", "default"] }
 encoding_rs_io = { version = "=0.1.8", default-features = false, features = [] }
 ensure-cov = { version = "=0.1.0", default-features = false, features = [] }
@@ -1653,7 +1653,7 @@ unicode-ccc = { version = "=0.4.0", default-features = false, features = [] }
 unicode-ident = { version = "=1.0.27", default-features = false, features = [] }
 unicode-linebreak = { version = "=0.1.5", default-features = false, features = [] }
 unicode-normalization = { version = "=0.1.26", default-features = false, features = ["default", "std"] }
-unicode-properties = { version = "=0.1.5", default-features = false, features = ["default", "emoji", "general-category"] }
+unicode-properties = { version = "=0.1.5", default-features = false, features = ["general-category"] }
 unicode-script = { version = "=0.5.9", default-features = false, features = [] }
 unicode-segmentation = { version = "=1.14.0", default-features = false, features = [] }
 unicode-vo = { version = "=0.1.0", default-features = false, features = [] }

@@ -5,12 +5,18 @@
 #
 #   scripts/smoke-release.sh <archive>
 #
+# With PULSAR_FAILURE_DIR set, a failure leaves the editor's log and what the editor's data folder has of
+# logs and crash reports there.
 # It needs a graphics driver, for which a software one will do, and on Linux without a display xvfb-run.
 set -euo pipefail
 if [ "$(uname)" = Linux ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
   exec xvfb-run -a -s "-screen 0 1280x720x24" "$0" "$@"
 fi
 archive="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+# Absolute, as the script changes folder.
+keep=${PULSAR_FAILURE_DIR:-}
+command -v cygpath > /dev/null && [ -n "$keep" ] && keep=$(cygpath -u "$keep")
+[[ -z "$keep" || "$keep" = /* ]] || keep="$PWD/$keep"
 dir=$(mktemp -d)
 editor=""
 finish() {
@@ -91,7 +97,26 @@ cd "$root"
 "${start[@]}" "./$entry" --verbose --skip-compatibility-notice --project-path "$opened" > "$log" 2>&1 &
 editor=$!
 
+# The editor's data folder (`ProjectDirs::from("com", "Pulsar", "Pulsar_Engine")`).
+data_folder() {
+  case "$(uname)" in
+    Darwin) echo "$HOME/Library/Application Support/com.Pulsar.Pulsar_Engine" ;;
+    Linux) echo "${XDG_DATA_HOME:-$HOME/.local/share}/pulsar_engine" ;;
+    *) command -v cygpath > /dev/null && echo "$(cygpath -u "${APPDATA:-}")/Pulsar/Pulsar_Engine/data" ;;
+  esac
+}
+keep_what_it_wrote() {
+  [ -n "$keep" ] || return 0
+  mkdir -p "$keep"
+  cp -- "$log" "$keep/editor-run.log" || true
+  data=$(data_folder) || return 0
+  for folder in logs sessions crash-reports; do
+    if [ -d "$data/$folder" ]; then cp -R -- "$data/$folder" "$keep/" || true; fi
+  done
+}
+
 fail() {
+  keep_what_it_wrote
   # The lines that say what happened, then the end of the log.
   # A panic's message is on the line after its place.
   grep -aE -A1 "ERROR|panicked at" "$log" | grep -av "Slow UI work\|UI thread" | head -40 | cut -c1-400 >&2 || true
