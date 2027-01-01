@@ -303,6 +303,21 @@ fn test_role_can_write() {
 }
 
 #[test]
+fn test_role_capabilities() {
+    let host = [
+        "create_session",
+        "close_session",
+        "edit",
+        "read",
+        "invite",
+        "kick",
+    ];
+    assert_eq!(Role::Host.capabilities(), host);
+    assert_eq!(Role::Editor.capabilities(), ["edit", "read"]);
+    assert_eq!(Role::Observer.capabilities(), ["read"]);
+}
+
+#[test]
 fn test_file_change_kind() {
     let cases = [
         (FileChangeKind::Created, "created"),

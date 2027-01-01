@@ -379,15 +379,8 @@ mod tests {
         assert_eq!(claims.sub, "peer123");
         assert_eq!(claims.session_id, "session456");
         assert_eq!(claims.role, Role::Editor);
+        assert_eq!(claims.capabilities, Role::Editor.capabilities());
         assert_eq!(claims.exp, claims.iat + 3600);
-    }
-
-    #[test]
-    fn test_role_capabilities() {
-        assert!(Role::Host.capabilities().contains(&"kick".to_string()));
-        assert!(Role::Editor.capabilities().contains(&"edit".to_string()));
-        assert!(Role::Observer.capabilities().contains(&"read".to_string()));
-        assert!(!Role::Observer.capabilities().contains(&"edit".to_string()));
     }
 
     #[test]

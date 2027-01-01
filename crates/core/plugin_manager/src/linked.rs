@@ -278,6 +278,17 @@ mod tests {
         );
         assert_eq!(load.len(), 1);
         assert!(skipped.is_empty());
+
+        let lock = PluginLock {
+            plugins: vec![record("alpha_plugin.dll", "local:pulsar.gamma")],
+        };
+        let (load, skipped) = split_linked(
+            vec![PathBuf::from("plugins/editor/alpha_plugin.dll")],
+            &lock,
+            &linked(),
+        );
+        assert!(load.is_empty());
+        assert_eq!(skipped[0].plugin_id, "pulsar.alpha");
     }
 
     #[test]
@@ -345,6 +356,20 @@ mod tests {
 
     #[test]
     fn the_lock_is_read_only_beside_an_install() {
-        assert!(lock_of(Path::new("somewhere/else")).plugins.is_empty());
+        let install = tempfile::tempdir().unwrap();
+        let lock = PluginLock {
+            plugins: vec![record("x.dll", "local:pulsar.alpha")],
+        };
+        let json = serde_json::to_string(&lock).unwrap();
+        for dir in ["plugins/editor", "elsewhere/editor", "plugins/other"] {
+            std::fs::create_dir_all(install.path().join(dir)).unwrap();
+        }
+        let layout = pulsar_install_layout::InstallLayout::new(install.path());
+        std::fs::write(layout.plugin_lock_path(), json).unwrap();
+
+        assert_eq!(lock_of(&install.path().join("plugins/editor")), lock);
+        for dir in ["elsewhere/editor", "plugins/other"] {
+            assert!(lock_of(&install.path().join(dir)).plugins.is_empty());
+        }
     }
 }
