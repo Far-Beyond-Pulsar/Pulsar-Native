@@ -18,6 +18,12 @@ members = [
     # the engine's wgpu.
     "crates/external/nebula/crates/nebula",
     "crates/external/nebula/crates/nebula-proto",
+    "crates/external/nebula/crates/nebula-net",
+    "crates/external/nebula/crates/nebula-client",
+    # The cluster's own programs: what `pulsar_nebula`'s cluster test starts in process.
+    "crates/external/nebula/crates/nebula-coordinator",
+    "crates/external/nebula/crates/nebula-agent",
+    "crates/external/nebula/crates/nebula-rustc",
     "crates/external/nebula/crates/nebula-core",
     "crates/external/nebula/crates/nebula-gpu",
     "crates/external/nebula/crates/nebula-serialize",
@@ -27,6 +33,8 @@ members = [
     "crates/external/nebula/crates/nebula-audio",
     "crates/external/nebula/crates/nebula-visibility",
     "crates/external/nebula/crates/nebula-nav",
+    # The builder host of a Nebula cluster's agents (`just nebula-plugins`).
+    "tools/pulsar_builder_host",
     # Loads every plugin library of an install (`just load-test`).
     "tools/load_tester",
     # Build & Run with hot reload, without the editor.
@@ -284,12 +292,6 @@ members = [
     # probes' contract the voxel terrain traces; no SceneDB component, its
     # component crate holds its registrations) and the sky (atmosphere and
     # clouds; what others read of it is the frame's).
-    # Baked lighting (p24): the bake and the feature that renders it through
-    # the frame's contracts.
-    "plugins/vendor/bake",
-    "plugins/vendor/bake/api",
-    "plugins/vendor/bake/feature",
-    "plugins/vendor/bake/host",
     "plugins/vendor/gi",
     "plugins/vendor/gi/api",
     "plugins/vendor/gi/feature",
@@ -309,6 +311,7 @@ members = [
     # editor crate.
     "plugins/vendor/meshes",
     "plugins/vendor/meshes/api",
+    "plugins/vendor/meshes/feature/baked-visibility",
     "plugins/vendor/meshes/feature/forward",
     "plugins/vendor/meshes/feature/gbuffer",
     "plugins/vendor/meshes/feature/impostor",
@@ -358,6 +361,7 @@ members = [
     "plugins/vendor/materials/graph_editor",
     "plugins/vendor/lights",
     "plugins/vendor/lights/api",
+    "plugins/vendor/lights/feature/baked",
     "plugins/vendor/lights/feature/cull",
     "plugins/vendor/lights/feature/deferred",
     "plugins/vendor/lights/feature/direct",
@@ -671,7 +675,6 @@ foliage_component                  = { path = "plugins/vendor/foliage/component"
 foliage_plugin                     = { path = "plugins/vendor/foliage" }
 foliage_editor                     = { path = "plugins/vendor/foliage/editor" }
 # The lighting plugins, the same way.
-bake_plugin                        = { path = "plugins/vendor/bake" }
 gi_plugin                          = { path = "plugins/vendor/gi" }
 weather_sim                        = { path = "plugins/vendor/sky/weather" }
 sky_component                      = { path = "plugins/vendor/sky/component" }
@@ -927,6 +930,8 @@ pulsar_vr = { path = "crates/core/pulsar_vr" }
 pulsar_vr_overlay = { path = "crates/core/pulsar_vr_overlay" }
 pulsar_vr_runtime = { path = "crates/core/pulsar_vr_runtime" }
 ui_vr = { path = "crates/editor/ui_vr" }
+helio-pass-baked-light = { path = "plugins/vendor/lights/feature/baked" }
+helio-pass-baked-visibility = { path = "plugins/vendor/meshes/feature/baked-visibility" }
 helio-pass-forward-lit = { path = "plugins/vendor/meshes/feature/forward" }
 helio-pass-gbuffer = { path = "plugins/vendor/meshes/feature/gbuffer" }
 helio-pass-impostor = { path = "plugins/vendor/meshes/feature/impostor" }
@@ -965,9 +970,6 @@ helio-pass-object-batch = { path = "plugins/vendor/meshes/feature/object-batch" 
 helio-pass-debug-overlay = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-debug-overlay" }
 helio-pass-perf-overlay = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-perf-overlay" }
 helio-pass-editor-markers = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-editor-markers" }
-helio-bake = { path = "plugins/vendor/bake/feature" }
-helio-bake-api = { path = "plugins/vendor/bake/api" }
-helio-bake-host = { path = "plugins/vendor/bake/host" }
 helio-pass-deferred-light = { path = "plugins/vendor/lights/feature/deferred" }
 # Helio crates the voxel plugin's feature and hosts use.
 helio-xr = { path = "crates/renderer/helio/crates/helio-xr" }
@@ -1228,9 +1230,18 @@ plugin_loader_fixture = { path = "crates/core/plugin_manager/tests/fixtures/plug
 prettyplease = "0.2"
 pulsar_docs = { path = "crates/core/pulsar_docs" }
 pulsar_net = { path = "crates/core/pulsar_net" }
+pulsar_cook_builders = { path = "crates/core/pulsar_cook_builders" }
 pulsar_nebula = { path = "crates/core/pulsar_nebula" }
 nebula = { path = "crates/external/nebula/crates/nebula", default-features = false }
 nebula-proto = { path = "crates/external/nebula/crates/nebula-proto" }
+nebula-net = { path = "crates/external/nebula/crates/nebula-net" }
+nebula-client = { path = "crates/external/nebula/crates/nebula-client" }
+nebula-coordinator = { path = "crates/external/nebula/crates/nebula-coordinator" }
+nebula-agent = { path = "crates/external/nebula/crates/nebula-agent" }
+nebula-rustc = { path = "crates/external/nebula/crates/nebula-rustc" }
+# What the Nebula swarm crates take from their workspace.
+snow = "0.10"
+openraft = { version = "=0.9.26", features = ["serde", "storage-v2"] }
 pulsar_script_vm_test_library = { path = "crates/core/pulsar_script_vm/tests/fixtures/test_library" }
 pulsar_secrets = { path = "crates/core/pulsar_secrets" }
 pulsar_state_sync = { path = "crates/core/pulsar_state_sync" }

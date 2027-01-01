@@ -216,6 +216,8 @@ pub use profiling as profiling_dylib;
 /// built-in events). `export_plugin!` wires every plugin library to the
 /// host's bus through it.
 pub use pulsar_events;
+/// `export_plugin_build!` exports the library's build attach through it.
+pub use pulsar_nebula;
 /// `export_library_plugin!` exports the root's build through it.
 pub use pulsar_plugins;
 /// Plugin settings: `export_plugin!` binds a library's handles to the host.

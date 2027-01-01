@@ -9,6 +9,8 @@ use std::sync::{Arc, OnceLock};
 
 use gpui::App;
 use pulsar_nebula::record::Recorder;
+use pulsar_nebula::ClusterConfig;
+use pulsar_settings::editor::nebula as settings;
 
 use crate::library;
 
@@ -19,6 +21,8 @@ static RECORDER: OnceLock<Arc<Recorder>> = OnceLock::new();
 
 /// Record the shared executor's builds from now on.
 pub fn install(cx: &mut App) {
+    // Each build asks, so a change in Editor Settings applies to the next one.
+    pulsar_nebula::set_cluster_source(cluster_from_settings);
     let recorder = Arc::new(
         Recorder::new(pulsar_nebula::local().lanes(), || {
             library::new_recording_path(engine_state::get_project_path().as_deref())
@@ -38,6 +42,16 @@ pub fn install(cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// The cluster that Editor Settings > Build Cluster names.
+fn cluster_from_settings() -> Option<ClusterConfig> {
+    let config = engine_state::settings::global_config();
+    let text = |key| {
+        let value = config.get(settings::NS, settings::OWNER, key).ok()?;
+        value.as_str().ok().map(str::to_owned)
+    };
+    ClusterConfig::parse(&text(settings::COORDINATORS)?, &text(settings::SUBMIT_KEY)?)
 }
 
 /// The editor's recorder; `None` where nothing installed it.

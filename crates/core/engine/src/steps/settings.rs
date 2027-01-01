@@ -4,6 +4,25 @@ use crate::appdata;
 use crate::init::{InitContext, InitError};
 use crate::settings::EngineSettings;
 
+/// Secret editor settings, in the operating system's credential store.
+struct OsCredentials;
+
+const SECRET_SERVICE: &str = "com.pulsar.editor.settings";
+
+impl engine_state::SecretStore for OsCredentials {
+    fn load(&self, account: &str) -> anyhow::Result<Option<String>> {
+        pulsar_secrets::load(SECRET_SERVICE, account)
+    }
+
+    fn store(&self, account: &str, secret: &str) -> anyhow::Result<()> {
+        pulsar_secrets::store(SECRET_SERVICE, account, secret)
+    }
+
+    fn delete(&self, account: &str) -> anyhow::Result<()> {
+        pulsar_secrets::delete(SECRET_SERVICE, account)
+    }
+}
+
 pub fn run(_ctx: &mut InitContext) -> Result<(), InitError> {
     let appdata = appdata::setup_appdata();
     tracing::debug!("Loading engine settings from {:?}", appdata.config_file);
@@ -11,6 +30,9 @@ pub fn run(_ctx: &mut InitContext) -> Result<(), InitError> {
 
     // Initialize modern ConfigManager Global Settings
     engine_state::register_default_settings();
+    // Before the first load, which moves secrets an older editor wrote to a
+    // settings file into the credential store.
+    engine_state::set_secret_store(OsCredentials);
     let global_settings = engine_state::settings::GlobalSettings::new();
     global_settings.load_all();
     // The linked plugins' editor settings, with their saved values (plugins

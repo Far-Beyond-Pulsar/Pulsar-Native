@@ -43,6 +43,7 @@ pub fn new_scene_db(
     let gpu_store = Arc::new(gpu_store);
     let mirror = pulsar_scenedb::gpu::GpuMirrorHandle::new(gpu_store, queue.clone());
     scene_db.world.attach_gpu_mirror(mirror);
+    #[cfg(feature = "scenedb-inspector")]
     scenedb_inspector_agent::install_world(&mut scene_db.world);
     scene_db
 }
@@ -57,8 +58,8 @@ pub fn new_scene_db(
 /// [`pulsar_scenedb::World::publish_inspector_snapshot`] then feeds any
 /// attached `scenedb_inspector` client. It is throttled inside SceneDB and a
 /// no-op unless the inspector launched this process, so it is always safe to
-/// call. `scenedb_inspector_agent::install_world` only *installs* the bridge;
-/// the host must publish after each flush for the inspector to see any data.
+/// call. [`new_scene_db`] installs the bridge when the `scenedb-inspector`
+/// feature is on; the host must publish after each flush for the inspector to see any data.
 pub fn flush_scene_db(
     scene_db: &pulsar_scenedb::SceneDb,
     queue: &wgpu::Queue,

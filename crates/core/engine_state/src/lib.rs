@@ -94,6 +94,7 @@ mod toml_version;
 pub mod plugin_settings;
 pub mod settings;
 pub mod settings_defaults;
+mod settings_secrets;
 pub mod unreadable_settings;
 
 pub use discord::DiscordPresence;
@@ -138,6 +139,7 @@ pub use settings::{
     NS_PROJECT,
 };
 pub use settings_defaults::register_default_settings;
+pub use settings_secrets::{set_secret_store, SecretStore};
 
 /// Set the current project path, and activate the project's plugins
 /// (`pulsar_plugins::activate_project`).

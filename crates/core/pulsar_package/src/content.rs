@@ -15,7 +15,7 @@ use pulsar_content::{
 };
 
 mod cooked;
-mod textures;
+pub(crate) mod textures;
 
 use cooked::{CookedAsset, CookedAssets, CookedFile};
 

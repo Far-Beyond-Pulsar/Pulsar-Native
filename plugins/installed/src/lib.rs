@@ -25,7 +25,6 @@ pub use ai_plugin;
 #[cfg(feature = "editor")]
 pub use asset_viewer_plugin;
 pub use audio_plugin;
-pub use bake_plugin;
 #[cfg(feature = "editor")]
 pub use blueprint_editor_plugin;
 pub use cables_plugin;

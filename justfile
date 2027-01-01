@@ -283,3 +283,11 @@ disk *args:
 [group('repository')]
 clean-stale *args:
     pwsh -NoLogo -NoProfile -File scripts/target-disk.ps1 {{args}}
+
+# A Nebula cluster's builder host and plugin manifests: build every plugin library and `pulsar_builder_host`
+# into <out>, then write <out>/nebula/<plugin>.json for `nebula plugins add`. An agent runs with
+# `--host <out>/pulsar_builder_host`. <flags> go to plugin_builder (`--release`, `--only pulsar.lights,..`).
+[group('build')]
+nebula-plugins out *flags:
+    cargo run -p plugin_builder -- --no-host --out {{out}} --with pulsar_builder_host {{flags}}
+    {{out}}/pulsar_builder_host --plugin-dir {{out}}/plugins/editor --manifest {{out}}/nebula
