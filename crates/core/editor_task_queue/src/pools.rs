@@ -35,6 +35,9 @@ pub const TOKIO_POOL: &str = "tokio";
 /// Pool name shown for the workers of [`spawn_background`].
 pub const BACKGROUND_POOL: &str = "rayon-background";
 
+/// Pool name shown for the workers of [`in_loading`].
+pub const LOADING_POOL: &str = "rayon-loading";
+
 /// Make rayon's global pool ours. Call once at startup, before anything uses
 /// rayon (the first `par_iter` would otherwise create the default pool, whose
 /// threads we cannot see). `threads: None` keeps rayon's default width.
@@ -106,24 +109,42 @@ pub fn spawn_background(work: impl FnOnce() + Send + 'static) {
 /// Run `work` on the pool of [`spawn_background`] and wait for it: for a
 /// thread of its own that loads something while the game plays. The
 /// `par_iter`s inside stay off the global pool, which the game's tick waits
-/// on. A panic in `work` goes on in the caller.
+/// on. A panic in `work` goes on in the caller. Not for a load the tick may
+/// wait for: use [`in_loading`].
 pub fn in_background<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     background_pool().install(work)
 }
 
+/// [`in_background`] on a pool of its own, for a load that the tick may wait
+/// for while it holds the scene's lock (the cells of a streamed level). Jobs
+/// of [`spawn_background`] take that lock: with every thread of their pool
+/// waiting for it, a load that waits for one of those threads never ends. So
+/// nothing that takes the scene's lock runs on this pool.
+pub fn in_loading<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    loading_pool().install(work)
+}
+
 fn background_pool() -> &'static rayon::ThreadPool {
     static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
-    POOL.get_or_init(|| {
-        let cores = std::thread::available_parallelism().map_or(1, usize::from);
-        rayon::ThreadPoolBuilder::new()
-            .num_threads((cores / 2).max(1))
-            .thread_name(|index| format!("{BACKGROUND_POOL}-{index}"))
-            .start_handler(|_| helio_tasks::let_others_go_first())
-            .panic_handler(|payload| job_panicked("A background job", &*payload))
-            .spawn_handler(|thread| start_worker(thread, BACKGROUND_POOL, "background work"))
-            .build()
-            .expect("the machine starts threads")
-    })
+    POOL.get_or_init(|| yielding_pool(BACKGROUND_POOL, "background work", "A background job"))
+}
+
+fn loading_pool() -> &'static rayon::ThreadPool {
+    static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
+    POOL.get_or_init(|| yielding_pool(LOADING_POOL, "loading", "A loading job"))
+}
+
+/// A pool of half of the cores, whose threads let all others go first.
+fn yielding_pool(name: &'static str, owner: &'static str, job: &'static str) -> rayon::ThreadPool {
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    rayon::ThreadPoolBuilder::new()
+        .num_threads((cores / 2).max(1))
+        .thread_name(move |index| format!("{name}-{index}"))
+        .start_handler(|_| helio_tasks::let_others_go_first())
+        .panic_handler(move |payload| job_panicked(job, &*payload))
+        .spawn_handler(move |thread| start_worker(thread, name, owner))
+        .build()
+        .expect("the machine starts threads")
 }
 
 fn job_panicked(job: &str, payload: &(dyn Any + Send)) {
@@ -269,5 +290,40 @@ mod tests {
             threads.iter().all(|name| name.starts_with(BACKGROUND_POOL)),
             "{threads:?}"
         );
+    }
+
+    #[test]
+    fn parallel_work_of_a_load_stays_on_the_loading_pool() {
+        let threads: Vec<String> = in_loading(|| {
+            (0..64)
+                .into_par_iter()
+                .map(|_| std::thread::current().name().unwrap_or("").to_owned())
+                .collect()
+        });
+        assert!(
+            threads.iter().all(|name| name.starts_with(LOADING_POOL)),
+            "{threads:?}"
+        );
+    }
+
+    /// A load the tick waits for does not need a thread that may be waiting
+    /// for the tick.
+    #[test]
+    fn a_load_goes_on_while_every_background_job_waits() {
+        let (let_go, wait) = std::sync::mpsc::channel::<()>();
+        let wait = std::sync::Arc::new(std::sync::Mutex::new(wait));
+        for _ in 0..background_pool().current_num_threads() {
+            let wait = wait.clone();
+            spawn_background(move || {
+                let _ = wait.lock().unwrap().recv();
+            });
+        }
+        let (done, loaded) = std::sync::mpsc::channel();
+        std::thread::spawn(move || done.send(in_loading(|| 7)));
+        assert_eq!(
+            loaded.recv_timeout(std::time::Duration::from_secs(10)),
+            Ok(7)
+        );
+        drop(let_go);
     }
 }
