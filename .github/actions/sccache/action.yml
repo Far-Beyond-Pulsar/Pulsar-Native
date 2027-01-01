@@ -1,5 +1,5 @@
 name: Reuse compiled crates
-description: Takes crates compiled by earlier runs from GitHub's cache. Pull requests only read it
+description: Takes crates compiled by earlier runs from GitHub's cache. Only main adds to it
 
 runs:
   using: composite
@@ -7,7 +7,7 @@ runs:
     - uses: Mozilla-Actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
     - shell: bash
       env:
-        MODE: ${{ github.event_name == 'pull_request' && 'READ_ONLY' || 'READ_WRITE' }}
+        MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
       run: |
         cat >> "$GITHUB_ENV" <<ENV
         RUSTC_WRAPPER=sccache
