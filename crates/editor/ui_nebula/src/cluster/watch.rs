@@ -63,8 +63,10 @@ pub fn stage_of(kind: &str, title: &str) -> String {
         (_, "Link") => "Linking",
         ("cook" | "bake", _) | (_, "Cook") => "Cooking",
         ("pack", _) | (_, "Pack") => "Packing",
+        (_, "Build script") => "Build scripts",
+        (_, "Proc macro") => "Macros",
         ("rust" | "cargo" | "crate", _) => "Compiling",
-        (_, "Crate" | "Proc macro" | "Build script" | "Compile") => "Compiling",
+        (_, "Crate" | "Compile") => "Compiling",
         _ if title.starts_with("rustc ") || title.starts_with("cargo ") => "Compiling",
         (_, "") => "Other",
         (_, named) => named,
@@ -434,6 +436,7 @@ mod tests {
             label: "rustc syn".to_owned(),
             title: "rustc syn".to_owned(),
             start_ns: 10,
+            run_ns: Some(20),
             end_ns,
             succeeded,
         };
@@ -444,6 +447,7 @@ mod tests {
         assert_eq!(runs.told.len(), 1);
         let job = lane_job(runs.told.values().next().unwrap());
         assert_eq!((job.since_ns, job.end_ns, job.failed), (10, Some(30), true));
+        assert_eq!(job.run_ns, Some(20), "when it had its inputs");
         runs.forget_before(30);
         assert_eq!(runs.told.len(), 1);
         runs.forget_before(31);
@@ -458,6 +462,9 @@ mod tests {
             ("cargo.build", "cargo build", "Compiling"),
             ("", "rustc syn", "Compiling"),
             ("cargo.unit", "Link: my_game", "Linking"),
+            ("cargo.unit", "Build script: ring", "Build scripts"),
+            ("cargo.unit", "Proc macro: serde_derive", "Macros"),
+            ("cargo.unit", "Crate: serde", "Compiling"),
             ("", "Lightmap: Courtyard", "Lightmap"),
             ("", "something", "Other"),
         ] {
