@@ -598,7 +598,7 @@ fn a_crowd_without_time_walks_in_steps_nobody_sees() {
         places.collect()
     };
     let started = places(&world);
-    let mut before = started.clone();
+    let mut before = started;
     let speed = f64::from(NavAgentComponent::default().walk_speed);
     let mut furthest = 0.0_f64;
     for frame in 0..300 {

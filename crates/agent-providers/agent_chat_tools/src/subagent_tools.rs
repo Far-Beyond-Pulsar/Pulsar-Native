@@ -61,7 +61,7 @@ pub fn spawn_subagent(
             "event": "spawn_requested",
             "sequence": sequence,
             "workspace_root": workspace_root.display().to_string(),
-            "model": selected_model.clone(),
+            "model": selected_model,
         })],
     };
 

@@ -1808,6 +1808,13 @@ impl HelioRenderer {
             .map(|inner| inner.scene.renderer.graph_texture_bytes())
     }
 
+    /// The current graph's passes, textures and their last measured times.
+    pub fn graph_timeline(&self) -> Option<helio_core::GraphTimelineData> {
+        self.inner
+            .as_ref()
+            .map(|inner| inner.scene.renderer.graph_timeline())
+    }
+
     pub fn get_metrics(&self) -> RenderMetrics {
         self.metrics.lock().map(|m| m.clone()).unwrap_or_default()
     }

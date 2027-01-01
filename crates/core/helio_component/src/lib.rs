@@ -10,7 +10,7 @@
 #![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
 pub mod asset_component;
-pub mod asset_paths;
+pub use pulsar_world_registry::builtin_asset_paths as asset_paths;
 pub mod components;
 mod motion_gate;
 pub mod skinning;

@@ -146,7 +146,7 @@ fn objects_duplicated_together_name_each_other_and_are_one_undo_step() {
     let post = add(&mut state, "Post", None);
     let gate = add(&mut state, "Gate", None);
     join(&mut state, &gate, "Post");
-    state.scene.select_objects(&[gate.clone(), post.clone()]);
+    state.scene.select_objects(&[gate.clone(), post]);
 
     let copies = crate::ui::hierarchy::duplicate_selection(&mut state);
     assert_eq!(copies.len(), 2);

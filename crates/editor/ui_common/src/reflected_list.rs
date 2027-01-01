@@ -13,11 +13,11 @@ use std::any::Any;
 use std::sync::{Arc, Mutex};
 
 use gpui::{prelude::*, AnyElement, App, SharedString, WeakEntity, Window};
-pub use helio_component::components::reflected_list::ReflectedListItem;
 use pulsar_reflection::{
     BoundPropertyEditor, EngineClass, PropertyEditorArgs, PropertyEditorFactory, PropertyMetadata,
     PropertyWriteBack, VirtualRows,
 };
+pub use pulsar_world_registry::reflected_list::ReflectedListItem;
 use ui::button::{Button, ButtonVariants as _};
 use ui::{h_flex, v_flex, ActiveTheme as _, IconName, Sizable as _};
 
@@ -263,7 +263,7 @@ pub fn collapsible_item_card<V: 'static>(
             "Remove",
             ListEdit::Remove(index),
         ));
-    let toggle = toggle.clone();
+    let toggle = toggle;
     let header = h_flex()
         .id(SharedString::from(format!("{id}-{index}-header")))
         .w_full()

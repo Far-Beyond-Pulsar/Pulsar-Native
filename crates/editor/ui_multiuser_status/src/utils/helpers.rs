@@ -17,7 +17,7 @@ pub fn idle_state(cx: &App) -> (IconName, Hsla, String, String, Vec<MultiuserPar
     (
         IconName::Circle,
         cx.theme().muted_foreground,
-        label.clone(),
+        label,
         "No session connected".to_string(),
         Vec::new(),
     )

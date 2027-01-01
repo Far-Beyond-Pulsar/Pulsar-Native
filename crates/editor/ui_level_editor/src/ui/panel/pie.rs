@@ -215,12 +215,14 @@ fn play_in_editor(
             };
             let _ = cx.update(|window, cx| {
                 let name = t!("Notification.Title.PlayInEditor").to_string();
-                ui_build::show_missing_tools(platform, missing, name, window, cx)
+                if let Some(build) = crate::play_build::play_build() {
+                    build.show_missing_tools(platform, missing, name, window, cx);
+                }
             });
         })
         .detach();
 
-    let shared = shared_state.clone();
+    let shared = shared_state;
     editor_task_queue::global().submit(
         editor_task_queue::TaskDescription::new(
             "Build game for Play In Editor",
@@ -423,7 +425,7 @@ fn play_in_own_window(
             written
         },
     );
-    let stopped = shared_state.clone();
+    let stopped = shared_state;
     window
         .spawn(cx, async move |cx| {
             let Ok(written) = written_rx.recv().await else {
@@ -432,7 +434,11 @@ fn play_in_own_window(
             let _ = cx.update(|window, cx| match written {
                 // Stopped while the level was written.
                 _ if stopped.read().play.pie.build_generation != generation => {}
-                Ok(()) => ui_build::run_for_play(args, window, cx),
+                Ok(()) => {
+                    if let Some(build) = crate::play_build::play_build() {
+                        build.run_for_play(args, window, cx);
+                    }
+                }
                 Err(error) => window.push_notification(
                     Notification::error(t!("Notification.Title.PlayInEditor").to_string()).message(
                         t!("Notification.Message.FailedToWriteScene", error => error).to_string(),
@@ -504,7 +510,7 @@ fn snapshot_streams(path: &Path) -> bool {
 /// what scripts spawned. Without a running game it restores now.
 pub(crate) fn end_pie(shared_state: Arc<parking_lot::RwLock<LevelEditorState>>) {
     // A Play in a window of its own that is still building.
-    ui_build::cancel_play_build();
+    crate::play_build::cancel_play_build();
     let mut st = shared_state.write();
     st.play.pie.drop_build();
     st.play.pie.pause_request = None;
