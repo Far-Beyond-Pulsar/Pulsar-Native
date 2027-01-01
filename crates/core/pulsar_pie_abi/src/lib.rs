@@ -427,9 +427,5 @@ pub type ReplyFn = unsafe extern "C" fn(userdata: *mut c_void, answer: *const u8
 
 /// Ask the running game something (UTF-8 JSON), between two of its frames.
 /// The answer goes to `reply`, once, or not at all when no game runs.
-pub type FnRequest = unsafe extern "C" fn(
-    request: *const u8,
-    len: usize,
-    userdata: *mut c_void,
-    reply: ReplyFn,
-);
+pub type FnRequest =
+    unsafe extern "C" fn(request: *const u8, len: usize, userdata: *mut c_void, reply: ReplyFn);

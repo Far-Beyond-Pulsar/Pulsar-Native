@@ -30,9 +30,9 @@
 mod drive;
 mod frame_times;
 mod game_thread;
-mod inspecting;
 #[cfg(test)]
 mod input_tests;
+mod inspecting;
 mod playback;
 mod pump;
 mod running;

@@ -1487,7 +1487,10 @@ mod pie_session {
         let project = counter_project();
         let level = level(
             project.path(),
-            &[("c1", None, Some((COUNTER, "Counter"))), ("rock", None, None)],
+            &[
+                ("c1", None, Some((COUNTER, "Counter"))),
+                ("rock", None, None),
+            ],
         );
         let store = editor_world(project.path(), &level);
         let (mut session, _log) = start(project.path(), &store);
@@ -1501,7 +1504,10 @@ mod pie_session {
             })
             .unwrap();
         assert_eq!(read["details"][0]["class"], "Counter");
-        assert_eq!(read["details"][0]["position"], serde_json::json!([0.0, 0.0, 0.0]));
+        assert_eq!(
+            read["details"][0]["position"],
+            serde_json::json!([0.0, 0.0, 0.0])
+        );
         assert!(read["details"][0]["variables"]["count"].as_i64().unwrap() >= 1);
         assert_eq!(read["missing"], serde_json::json!(["nobody"]));
         assert!(read.get("objects").is_none(), "only what was named: {read}");
@@ -1551,7 +1557,10 @@ mod pie_session {
         assert!(error.contains("count"), "a typo is told at once: {error}");
         let absent = ask("nobody", "count").unwrap();
         assert_eq!(absent["condition"]["met"], false);
-        assert!(absent["condition"]["why"].as_str().unwrap().contains("nobody"));
+        assert!(absent["condition"]["why"]
+            .as_str()
+            .unwrap()
+            .contains("nobody"));
 
         let answer = session.request("{\"nonsense\":{}}");
         assert!(answer.contains("does not understand"), "{answer}");

@@ -93,11 +93,11 @@ pub mod movie;
 pub mod embed;
 // What the editor reads of that game (`level_editor_play_inspect`).
 #[cfg(feature = "client")]
-pub mod inspect;
-#[cfg(feature = "client")]
 mod game_view;
 #[cfg(feature = "client")]
 mod host_pacing;
+#[cfg(feature = "client")]
+pub mod inspect;
 
 // The game in a headset (OpenXR), for hosts on the platforms that have one.
 #[cfg(all(

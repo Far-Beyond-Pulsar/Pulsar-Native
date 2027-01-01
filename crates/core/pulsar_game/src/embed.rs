@@ -1388,7 +1388,11 @@ pub unsafe fn pie_request(
     let Some(request) = read_str(request, len) else {
         return;
     };
-    let answer = GAME.with(|g| g.borrow().as_ref().map(|game| game.session.request(&request)));
+    let answer = GAME.with(|g| {
+        g.borrow()
+            .as_ref()
+            .map(|game| game.session.request(&request))
+    });
     if let Some(answer) = answer {
         reply(userdata, answer.as_ptr(), answer.len());
     }

@@ -90,8 +90,8 @@ pub use phase::{PhaseStats, DEFAULT_PARALLEL_THRESHOLD};
 pub use reload::{ChangeKind, DroppedCall, RelinkReport, ReloadReport, VariableChange};
 pub use runtime::{ClassBreakpoints, InstanceRuntimeStats, ScriptRuntime};
 pub use state::{
-    value_to_json, value_to_json_naming, CapturedState, EntityName, RestoreReport, SavedEventTimer, SavedLatent,
-    SavedState, SavedTimer, SavedVariable, SavedWait, SavedWake,
+    value_to_json, value_to_json_naming, CapturedState, EntityName, RestoreReport, SavedEventTimer,
+    SavedLatent, SavedState, SavedTimer, SavedVariable, SavedWait, SavedWake,
 };
 pub use watched::same_value;
 pub use wire::{write_value, ValueReader, WireEntity};
