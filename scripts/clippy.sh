@@ -22,7 +22,9 @@ else
   # `-D`, because a crate that does not inherit the workspace lints would only warn (#1684).
   lints=(-D clippy::disallowed-methods)
   # CI lints on Linux only: elsewhere, code for one platform may still warn.
-  if [ "$(uname)" = Linux ]; then lints+=(-D warnings); fi
+  # Set through Cargo: `-D warnings` is part of each crate's fingerprint, so a run with it could not reuse
+  # a build made without it.
+  if [ "$(uname)" = Linux ]; then export CARGO_BUILD_WARNINGS=deny; fi
 fi
 
 cargo clippy "${workspace[@]}" --all-targets -- "${lints[@]}"
