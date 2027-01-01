@@ -1,0 +1,11 @@
+name = "jjp"
+program = "jjp"
+args = ["lsp"]
+
+[languages.json]
+label = "JSON"
+extensions = ["json"]
+
+[languages.jsonc]
+label = "JSON with Comments"
+extensions = ["jsonc"]
