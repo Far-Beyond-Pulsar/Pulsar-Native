@@ -67,6 +67,14 @@ case "$target" in
   *) prefix="lib"; ext="so" ;;
 esac
 
+stage=$(mktemp -d)
+finish() {
+  rm -rf -- "${stage:?}"
+  # After a failed build too: stopping waits for the crates still being saved, which die with the container.
+  if [ "${RUSTC_WRAPPER:-}" = sccache ]; then sccache --show-stats && sccache --stop-server > /dev/null || true; fi
+}
+trap finish EXIT
+
 if $build; then
   args=(build --release --locked ${cross_arg[@]+"${cross_arg[@]}"} -p pulsar_engine)
   for implementation in "${implementations[@]}"; do args+=(-p "$implementation"); done
@@ -76,14 +84,11 @@ if $build; then
   else
     cargo "${args[@]}"
   fi
-  if [ "${RUSTC_WRAPPER:-}" = sccache ]; then sccache --show-stats; fi
 fi
 
 built="${CARGO_TARGET_DIR:-$root/target}${cross_arg[1]:+/$target}/release"
 command -v cygpath > /dev/null && built=$(cygpath -u "$built")
 version=$(sed -n '/^\[package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p;}' crates/core/engine/Cargo.toml | head -1)
-stage=$(mktemp -d)
-trap 'rm -rf -- "${stage:?}"' EXIT
 folder="pulsar_engine-$platform"
 
 # `package` is what the manifest's paths are relative to, `docs` where the manifest and texts go.

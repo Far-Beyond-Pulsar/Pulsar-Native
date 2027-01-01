@@ -136,9 +136,11 @@ fn resolve_for_compare(path: &std::path::Path) -> std::path::PathBuf {
         if let Ok(canonical) = engine_fs::virtual_fs::canonicalize(existing) {
             break canonical;
         }
-        match (existing.parent(), existing.file_name()) {
-            (Some(parent), Some(name)) => {
-                rest.push(name.to_os_string());
+        // `components`, not `file_name`: a trailing `..` has no file name, and
+        // must still be resolved below.
+        match (existing.parent(), existing.components().next_back()) {
+            (Some(parent), Some(last)) => {
+                rest.push(last.as_os_str().to_os_string());
                 existing = parent;
             }
             // Nothing on this path exists: compare it lexically.
@@ -234,5 +236,19 @@ mod fs_context_tests {
             strip_verbatim(r"\\?\UNC\srv\share\x".into()),
             std::path::PathBuf::from(r"\\srv\share\x")
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dot_dot_cannot_leave_the_root_through_a_folder_that_does_not_exist() {
+        let root = std::env::temp_dir().join("pulsar-fs-context-root");
+        let context = FsContext::unrestricted(root.clone());
+        assert!(context.is_allowed(&root.join("levels/town.level")));
+        assert!(!context.is_allowed(&root.join("../outside.level")));
+        assert!(!context.is_allowed(&root.join("missing/../../outside.level")));
     }
 }

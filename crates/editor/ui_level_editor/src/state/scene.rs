@@ -135,6 +135,8 @@ pub struct SceneDomain {
     /// arrive through [`Self::pump_collab`], and undo/redo become the
     /// participant's own.
     pub collab: Option<Arc<parking_lot::Mutex<crate::core::collab::LevelCollab>>>,
+    /// Wakes the loop that takes what a session left for the editor.
+    pub collab_wake: crate::core::collab::CollabWake,
     /// The level held open in the project session (`core::collab::session`).
     pub shared_level: crate::core::collab::session::SharedLevel,
     /// Why a command did nothing, for the panel to show as a notification.
@@ -294,6 +296,7 @@ impl Default for SceneDomain {
             document: None,
             construct_pump: engine_backend::scene::EditorConstructPump::new(),
             collab: None,
+            collab_wake: Default::default(),
             shared_level: Default::default(),
             pending_notice: None,
             write_failure: Arc::default(),
@@ -338,6 +341,7 @@ impl SceneDomain {
             document: self.document.clone(),
             construct_pump: self.construct_pump.clone(),
             collab: self.collab.clone(),
+            collab_wake: self.collab_wake.clone(),
             shared_level: Default::default(),
             pending_notice: None,
             write_failure: Arc::default(),
@@ -1177,9 +1181,8 @@ impl SceneDomain {
         mut session: crate::core::collab::LevelCollab,
     ) -> Result<(), String> {
         // The session runs on its own thread; the editor drains it when it is woken.
-        session.set_wake(Arc::new(|| {
-            let _ = crate::core::collab::wake_channel().0.try_send(());
-        }));
+        let wake = self.collab_wake.clone();
+        session.set_wake(Arc::new(move || wake.wake()));
         // Changes made before the session are in what a joiner is told, not ops.
         drop(crate::extend::take_shared(&mut self.world_mut()));
         // Said before the thread starts: it applies what the others did as it joins.
@@ -1190,6 +1193,7 @@ impl SceneDomain {
             format!("could not start the shared editing thread: {e}")
         })?;
         self.collab = Some(Arc::new(parking_lot::Mutex::new(session)));
+        self.collab_wake.wake();
         Ok(())
     }
 
@@ -1200,6 +1204,7 @@ impl SceneDomain {
             for edits in crate::extend::shared_edits() {
                 (edits.sharing)(false);
             }
+            self.collab_wake.wake();
         }
         self.history = new_history();
         self.unfollowed = Before::default();

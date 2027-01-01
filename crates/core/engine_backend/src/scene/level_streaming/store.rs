@@ -297,8 +297,9 @@ fn read_assets_of(cell: &SceneFile) {
         .iter()
         .map(|record| (record.class_name.as_str(), &record.data));
     // Off the global pool: the game plays on while cells are read, and its
-    // tick would wait behind these file reads.
-    editor_task_queue::pools::in_background(|| {
+    // tick would wait behind these file reads. Nor on the background pool: a
+    // tick that waits for this cell holds the scene, which jobs there take.
+    editor_task_queue::pools::in_loading(|| {
         game_hooks::read_assets_ahead(&Default::default(), records)
     });
 }
@@ -462,6 +463,32 @@ mod tests {
         reads.store(0, Ordering::Relaxed);
         assert!(!streaming.step(&mut world, &HERE, Duration::ZERO));
         (streaming, world, reads, let_through)
+    }
+
+    /// Jobs of the background pool take the scene's lock, and a tick may wait
+    /// for a cell while it holds that lock: the cell is read without them.
+    #[test]
+    fn a_cell_is_read_while_every_background_job_waits() {
+        let (let_go, wait) = std::sync::mpsc::channel::<()>();
+        let wait = Arc::new(std::sync::Mutex::new(wait));
+        // At least as many as the pool has threads.
+        for _ in 0..std::thread::available_parallelism().map_or(1, usize::from) {
+            let wait = wait.clone();
+            editor_task_queue::pools::spawn_background(move || {
+                let _ = wait.lock().unwrap().recv();
+            });
+        }
+        let (done, read) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut streaming, mut world, _, let_through) = left_of_a_layer();
+            let_through.send(()).unwrap();
+            until_settled(&mut streaming, &mut world, &HERE);
+            done.send(()).unwrap();
+        });
+        // A deadline of its own: a tick that waits for the cell never returns.
+        let read = read.recv_timeout(Duration::from_secs(30));
+        drop(let_go);
+        assert_eq!(read, Ok(()), "the cell was not read");
     }
 
     /// The disk is slow: the tick goes on, and the objects leave once it has

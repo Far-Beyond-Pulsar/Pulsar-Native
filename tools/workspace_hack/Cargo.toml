@@ -73,7 +73,7 @@ cfg-if = { version = "=1.0.5", default-features = false, features = [] }
 cfg_aliases = { version = "=0.2.2", default-features = false, features = [] }
 chacha20 = { version = "=0.10.2", default-features = false, features = ["rng"] }
 chrono = { version = "=0.4.46", default-features = false, features = ["alloc", "clock", "default", "iana-time-zone", "js-sys", "now", "oldtime", "serde", "std", "wasm-bindgen", "wasmbind", "winapi", "windows-link"] }
-circular-buffer = { version = "=1.2.1", default-features = false, features = ["alloc", "default", "std"] }
+circular-buffer = { version = "=2.0.1", default-features = false, features = ["alloc", "default", "std"] }
 clipboard-rs = { version = "=0.3.6", default-features = false, features = ["image", "wayland"] }
 cmake = { version = "=0.1.58", default-features = false, features = [] }
 cmov = { version = "=0.5.4", default-features = false, features = [] }
@@ -342,7 +342,6 @@ num-integer = { version = "=0.1.47", default-features = false, features = ["i128
 num-iter = { version = "=0.1.46", default-features = false, features = ["i128", "std"] }
 num-rational = { version = "=0.4.2", default-features = false, features = ["default", "num-bigint", "num-bigint-std", "std"] }
 num-traits = { version = "=0.2.19", default-features = false, features = ["default", "i128", "libm", "std"] }
-num_cpus = { version = "=1.17.0", default-features = false, features = [] }
 object-0_39_1 = { package = "object", version = "=0.39.1", default-features = false, features = ["archive", "coff", "elf", "macho", "pe", "read", "read_core", "std", "write", "write_core", "write_std", "xcoff"] }
 once_cell = { version = "=1.21.4", default-features = false, features = ["alloc", "default", "race", "std"] }
 open = { version = "=5.4.5", default-features = false, features = [] }
@@ -1113,7 +1112,7 @@ cfg-if = { version = "=1.0.5", default-features = false, features = [] }
 cfg_aliases = { version = "=0.2.2", default-features = false, features = [] }
 chacha20 = { version = "=0.10.2", default-features = false, features = ["rng"] }
 chrono = { version = "=0.4.46", default-features = false, features = ["alloc", "clock", "default", "iana-time-zone", "js-sys", "now", "oldtime", "serde", "std", "wasm-bindgen", "wasmbind", "winapi", "windows-link"] }
-circular-buffer = { version = "=1.2.1", default-features = false, features = ["alloc", "default", "std"] }
+circular-buffer = { version = "=2.0.1", default-features = false, features = ["alloc", "default", "std"] }
 clipboard-rs = { version = "=0.3.6", default-features = false, features = ["image", "wayland"] }
 cmake = { version = "=0.1.58", default-features = false, features = [] }
 cmov = { version = "=0.5.4", default-features = false, features = [] }
@@ -1382,7 +1381,6 @@ num-integer = { version = "=0.1.47", default-features = false, features = ["i128
 num-iter = { version = "=0.1.46", default-features = false, features = ["i128", "std"] }
 num-rational = { version = "=0.4.2", default-features = false, features = ["default", "num-bigint", "num-bigint-std", "std"] }
 num-traits = { version = "=0.2.19", default-features = false, features = ["default", "i128", "libm", "std"] }
-num_cpus = { version = "=1.17.0", default-features = false, features = [] }
 object-0_39_1 = { package = "object", version = "=0.39.1", default-features = false, features = ["archive", "coff", "elf", "macho", "pe", "read", "read_core", "std", "write", "write_core", "write_std", "xcoff"] }
 once_cell = { version = "=1.21.4", default-features = false, features = ["alloc", "default", "race", "std"] }
 open = { version = "=5.4.5", default-features = false, features = [] }
