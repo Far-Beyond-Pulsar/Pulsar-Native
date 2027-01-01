@@ -12,6 +12,17 @@ $sign = Join-Path $here "sign.env"
 
 function Check($what) { if ($LASTEXITCODE -ne 0) { Write-Host "$what failed"; exit 1 } }
 
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+    Write-Host "docker is not on PATH. Install Docker Desktop and start it."; exit 1
+}
+docker compose version 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "docker has no compose plugin here ('docker compose version' failed). Docker Desktop brings it; a service or another account may not see the plugin folder."
+    exit 1
+}
+docker info 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) { Write-Host "Docker is not running. Start Docker Desktop and try again."; exit 1 }
+
 # compose reads the env files even to build, so they must exist first.
 $fresh = -not (Test-Path $cluster)
 if ($fresh) { New-Item -ItemType File -Force $cluster, $sign | Out-Null }

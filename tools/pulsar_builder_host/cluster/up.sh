@@ -4,6 +4,10 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 compose=(docker compose -f "$here/compose.yaml")
 
+docker compose version >/dev/null 2>&1 || {
+  echo "docker or its compose plugin is missing ('docker compose version' failed)." >&2; exit 1; }
+docker info >/dev/null 2>&1 || { echo "Docker is not running." >&2; exit 1; }
+
 # compose reads the env files even to build, so they must exist first.
 touch "$here/cluster.env" "$here/sign.env"
 "${compose[@]}" build net
