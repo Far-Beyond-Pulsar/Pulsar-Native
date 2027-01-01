@@ -20,7 +20,8 @@ const SIDE: u32 = 192;
 const CAMERA: EditorCameraState = EditorCameraState {
     position: [0.0, 8.0, 0.0],
     yaw: 0.0,
-    pitch: -1.5707,
+    // Just short of vertical, where yaw still means something.
+    pitch: -(std::f32::consts::FRAC_PI_2 - 1e-4),
 };
 const PIXELS_PER_METRE: f64 = 29.0;
 

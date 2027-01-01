@@ -228,8 +228,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let project = temp.path().join("project");
         let outside = temp.path().join("outside");
-        std::fs::create_dir_all(project.join("packages/real/content")).unwrap();
-        std::fs::create_dir_all(&outside).unwrap();
+        engine_fs::virtual_fs::create_dir_all(&project.join("packages/real/content")).unwrap();
+        engine_fs::virtual_fs::create_dir_all(&outside).unwrap();
         std::os::unix::fs::symlink(&outside, project.join("packages/link")).unwrap();
 
         assert!(check_no_links(&project, "packages/real/content").is_ok());
