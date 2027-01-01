@@ -175,8 +175,8 @@ pub use traits::{
 };
 #[cfg(feature = "editor")]
 pub use undo::{
-    bind_undo_keys, DocumentId, History, HistoryView, Redo, SharedHistory, Undo, UndoEntry,
-    UndoService,
+    bind_undo_keys, DocumentId, EditorUndo, EditorUndoState, History, HistoryView, Redo,
+    SharedHistory, Undo, UndoEntry, UndoService, UndoStep,
 };
 pub use version::*;
 
