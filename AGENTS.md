@@ -122,6 +122,7 @@ plugin"). A test that needs plugins belongs to
 just check        cargo check
 just build        cargo build -p pulsar_engine
 just test         this repository's tests, as CI runs them (just test-all: the submodules' too)
+just test-affected   only the tests your change can affect, in one build (`--dry-run` names them first)
 just clippy       lint this repository's crates, as CI does (just clippy-all: the submodules' too)
 just arch         the gates: core and editor depend on no plugin or tool and name no kind; file access; plugins use each other through contracts; a game has every file its crates embed; editor panels follow the design system; shaders read buffers as Rust lays them out
 just submodule-init   git submodule update --init --recursive
