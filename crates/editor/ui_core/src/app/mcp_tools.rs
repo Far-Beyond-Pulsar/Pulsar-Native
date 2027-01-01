@@ -99,20 +99,6 @@ pub(super) fn show_file_in(
     Ok(false)
 }
 
-/// `path` of a tool call: itself, or joined to the open project when relative.
-fn in_project(path: &str) -> Result<PathBuf, ToolResult> {
-    let path = PathBuf::from(path);
-    if path.is_absolute() {
-        return Ok(path);
-    }
-    match engine_state::get_project_path() {
-        Some(root) => Ok(PathBuf::from(root).join(path)),
-        None => Err(ToolResult::error(
-            "no project is open to resolve a relative path against",
-        )),
-    }
-}
-
 fn open_file(arguments: &str) -> ToolResult {
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
     let Some(path) = arguments.get("path").and_then(Value::as_str) else {
@@ -120,10 +106,15 @@ fn open_file(arguments: &str) -> ToolResult {
             "`path` is required: a file path, absolute or relative to the project",
         );
     };
-    let path = match in_project(path) {
-        Ok(path) => path,
-        Err(refusal) => return refusal,
-    };
+    let mut path = PathBuf::from(path);
+    if path.is_relative() {
+        match engine_state::get_project_path() {
+            Some(root) => path = PathBuf::from(root).join(path),
+            None => {
+                return ToolResult::error("no project is open to resolve a relative path against")
+            }
+        }
+    }
     // A plugin's mounted class (`plugins/Gameplay/...`) is virtual: it exists to the
     // editor's file system, not necessarily to the disk.
     if !engine_fs::virtual_fs::exists(&path).unwrap_or(false) {
@@ -465,10 +456,13 @@ fn step_tool(step: UndoStep, arguments: &str) -> ToolResult {
     let arguments = arguments_of(arguments);
     let file = match arguments.get("file_path") {
         None | Some(Value::Null) => None,
-        Some(Value::String(path)) => match in_project(path) {
-            Ok(path) => Some(path),
-            Err(refusal) => return refusal,
-        },
+        Some(Value::String(path)) => {
+            let project = engine_state::get_project_path().map(PathBuf::from);
+            match file_to_open(path, project.as_deref()) {
+                Ok(path) => Some(path),
+                Err(message) => return ToolResult::error(message),
+            }
+        }
         Some(_) => return ToolResult::error("`file_path` must be a string"),
     };
     let number = |key: &str| match arguments.get(key) {
@@ -538,9 +532,9 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "editor_undo",
         title: "Undo the last edit of an open file",
-        description: "Take back the last edit of a file that is open in an editor, wherever in the file it was made, as its editor's Undo does. One call is one step. It is refused, and changes nothing, unless `revision` is the file's current one: call without it to learn the revision and what would be taken back. An editor that offers no undo to tools is refused, and so is a level: use level_editor_undo for that. The change is not saved.",
+        description: "Take back the last edit of a file that is open in an editor, wherever in the file it was made, as its editor's Undo does. One call is one step. It is refused, and changes nothing, unless `revision` is the file's current one: call without it to learn the revision and what would be taken back. An editor that offers no undo to tools is refused, and so is a level: use level_editor_undo for that. The change is not saved. Only what the editor keeps a history of is stepped: not a change of a class's traits, and not the edits inside a macro that was deleted and restored.",
         input_schema: STEP_SCHEMA,
-        annotations: Annotations::WRITES,
+        annotations: Annotations::DESTRUCTIVE,
         call: editor_undo,
     }
 }
@@ -550,9 +544,9 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "editor_redo",
         title: "Redo the last undone edit of an open file",
-        description: "Make again the edit of an open file that was undone last, as its editor's Redo does. One call is one step, and there is nothing to redo once a new edit was made. It is refused, and changes nothing, unless `revision` is the file's current one: call without it to learn the revision and what would be made again. An editor that offers no redo to tools is refused, and so is a level: use level_editor_redo for that. The change is not saved.",
+        description: "Make again the edit of an open file that was undone last, as its editor's Redo does. One call is one step, and there is nothing to redo once a new edit was made. It is refused, and changes nothing, unless `revision` is the file's current one: call without it to learn the revision and what would be made again. An editor that offers no redo to tools is refused, and so is a level: use level_editor_redo for that. The change is not saved. Only what the editor keeps a history of is stepped: not a change of a class's traits, and not the edits inside a macro that was deleted and restored.",
         input_schema: STEP_SCHEMA,
-        annotations: Annotations::WRITES,
+        annotations: Annotations::DESTRUCTIVE,
         call: editor_redo,
     }
 }
