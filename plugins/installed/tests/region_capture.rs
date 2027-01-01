@@ -6,8 +6,7 @@
 use installed_plugins as _;
 
 mod common;
-use common::impostor_scene::{add_object, add_sun, read_texture, shipped_pipeline, FORMAT};
-use common::pictures::device;
+use common::impostor_scene::{add_object, add_sun, device, read_texture, shipped_pipeline, FORMAT};
 use common::settled_frames::settled_frames;
 use engine_backend::scene::level_streaming::squares::bake::bake_level;
 use engine_backend::scene::level_streaming::squares::FarSquares;
