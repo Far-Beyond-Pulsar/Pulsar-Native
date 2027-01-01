@@ -413,6 +413,53 @@ fn renaming_a_folder_reports_old_files_deleted_and_new_files_created() {
     assert_eq!(change_type(changes, "/new/nested/b.rs"), CREATED);
 }
 
+#[test]
+fn a_change_survives_a_second_registration() {
+    let root = project("registration_during_change");
+    std::fs::write(root.join("a.rs"), "old").unwrap();
+    let first = json!({
+        "registrations": [{
+            "id": "first",
+            "method": "workspace/didChangeWatchedFiles",
+            "registerOptions": { "watchers": [{ "globPattern": "**/*.rs" }] }
+        }]
+    });
+    let second = json!({
+        "registrations": [{
+            "id": "second",
+            "method": "workspace/didChangeWatchedFiles",
+            "registerOptions": { "watchers": [{ "globPattern": "**/*.txt" }] }
+        }]
+    });
+    let mut running = launch(&root, spec(), move |message, reply| {
+        match message["method"].as_str() {
+            Some("initialize") => reply.result(&message["id"], json!({ "capabilities": {} })),
+            Some("initialized") => {
+                reply.request(json!("first"), "client/registerCapability", first.clone())
+            }
+            Some("test/register-second") => {
+                reply.request(json!("second"), "client/registerCapability", second.clone())
+            }
+            _ => {}
+        }
+    });
+    wait(&running.received, "first registration", |message| {
+        message.get("id").and_then(Value::as_str) == Some("first")
+    });
+    running.watch_bursts(&root);
+
+    std::fs::write(root.join("a.rs"), "a changed body").unwrap();
+    running.trigger("test/register-second");
+    wait(&running.received, "second registration", |message| {
+        message.get("id").and_then(Value::as_str) == Some("second")
+    });
+    running.wait_burst();
+    let notification = running.notification();
+    let changes = changes_of(&notification);
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(change_type(changes, "/a.rs"), CHANGED);
+}
+
 fn opt_out_spec() -> &'static LanguageServerSpec {
     Box::leak(Box::new(LanguageServerSpec {
         id: "opt-out",

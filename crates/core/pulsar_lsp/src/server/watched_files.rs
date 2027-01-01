@@ -110,22 +110,35 @@ impl WatchedFiles {
     }
 
     fn rebuild(&self, state: &mut State) {
-        let registrations = &state.registrations;
-        let roots: BTreeSet<_> = watchers(registrations).map(|w| w.base.clone()).collect();
-        let files = roots.iter().flat_map(|root| files_under(root));
-        let snapshot = files.filter(|path| watchers(registrations).any(|w| w.matches(path)));
-        let snapshot = snapshot.filter_map(|path| stamp(&path).map(|stamp| (path, stamp)));
-        state.snapshot = snapshot.collect();
+        let roots: BTreeSet<_> = watchers(&state.registrations)
+            .map(|watcher| watcher.base.clone())
+            .collect();
         let weak = Arc::downgrade(&self.0);
         let watch = state.watch_folder;
-        state.watches = roots
-            .into_iter()
-            .map(|root| {
+        for root in &roots {
+            if !state.watches.contains_key(root) {
                 let weak = weak.clone();
                 let watcher = watch(root.clone(), Box::new(move |t| changed(&weak, t)));
-                (root, watcher)
-            })
+                state.watches.insert(root.clone(), watcher);
+            }
+        }
+        state.watches.retain(|root, _| roots.contains(root));
+
+        let registrations = &state.registrations;
+        let mut snapshot: BTreeMap<PathBuf, Stamp> = state
+            .snapshot
+            .iter()
+            .filter(|(path, _)| watchers(registrations).any(|w| w.matches(path)))
+            .map(|(path, stamp)| (path.clone(), *stamp))
             .collect();
+        let files = roots.iter().flat_map(|root| files_under(root));
+        let fresh: Vec<_> = files
+            .filter(|path| watchers(registrations).any(|w| w.matches(path)))
+            .filter(|path| !snapshot.contains_key(path))
+            .filter_map(|path| stamp(&path).map(|stamp| (path, stamp)))
+            .collect();
+        snapshot.extend(fresh);
+        state.snapshot = snapshot;
     }
 }
 
