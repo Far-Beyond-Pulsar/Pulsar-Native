@@ -4,7 +4,7 @@
 use engine_backend::scene::content::{is_arriving, Content, ContentRegistration};
 use engine_backend::scene::level_streaming::{
     cook, cooked_path, heads, layers, layers::LayerState, missed, open_cooked, placeless, sources,
-    AreaState, HowFar, KeptGroup, KeptReason, LevelStreaming, SolidClassRegistration,
+    AreaState, HowFar, KeptGroup, KeptReason, LevelStreaming, PlannedCell, SolidClassRegistration,
     StreamedCells, StreamingBodiesRegistration, StreamingBody, StreamingClassRegistration,
     StreamingRole, StreamingRoleRegistration, StreamingSource,
 };
@@ -2618,4 +2618,24 @@ fn a_head_names_every_asset_of_a_reach() {
     assert_eq!(more(0)["assets"], both(b));
     assert_eq!(more(1)["assets"], both(b));
     assert_eq!(more(2), json!({"reach": {"StreamingBlock": 2.0}}));
+}
+
+#[test]
+fn the_planned_cells_are_where_the_objects_are() {
+    let mut prepared = prepare(vec![
+        object("near", 0.0, None, block(1.0)),
+        object("far", 4096.0, None, block(1.0)),
+    ]);
+    prepared.validate().unwrap();
+    let cells = prepared
+        .split_for_streaming(&Default::default())
+        .expect("the level streams")
+        .planned_cells();
+    assert_eq!(cells.iter().map(|cell| cell.objects).sum::<usize>(), 2);
+    for x in [0.0, 4096.0] {
+        let holds = |cell: &&PlannedCell| cell.min[0] <= x && x <= cell.max[0];
+        let cell = cells.iter().find(holds).expect("a cell around each");
+        assert_eq!((cell.frame.as_deref(), cell.layer.as_deref()), (None, None));
+        assert!(!cell.scenery);
+    }
 }

@@ -83,6 +83,23 @@ pub struct StreamedCells {
     pub(super) store: Option<CellStore>,
 }
 
+/// A cell as the level has it, for a view of the cells.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlannedCell {
+    /// From the axes of `min` and `max` to the world's.
+    pub to_world: DMat4,
+    /// The stable id of the rigid frame it goes with; `None` for the level itself.
+    pub frame: Option<String>,
+    /// Around everything in it, in metres.
+    pub min: [f64; 3],
+    pub max: [f64; 3],
+    pub objects: usize,
+    /// Whether all of it is only there to be seen.
+    pub scenery: bool,
+    /// `None` for the level itself.
+    pub layer: Option<String>,
+}
+
 /// A space with cells of its own, which go where its object goes: a planet, a
 /// station.
 pub(super) struct Frame {
@@ -159,6 +176,24 @@ impl Unit {
 
 impl StreamedCells {
     /// How many cells there are.
+    /// Every cell of the level, in no particular order.
+    pub fn planned_cells(&self) -> Vec<PlannedCell> {
+        let of = |cell: &Cell| {
+            let frame = cell.frame.checked_sub(1).map(|at| &self.frames[at]);
+            let layer = cell.layer.checked_sub(1);
+            PlannedCell {
+                to_world: frame.map_or(DMat4::IDENTITY, |frame| frame.at),
+                frame: frame.map(|frame| frame.id.clone()),
+                min: cell.bounds.min,
+                max: cell.bounds.max,
+                objects: cell.objects,
+                scenery: cell.scenery,
+                layer: layer.map(|at| self.layers[at].clone()),
+            }
+        };
+        self.cells.iter().map(of).collect()
+    }
+
     pub fn len(&self) -> usize {
         self.cells.len()
     }

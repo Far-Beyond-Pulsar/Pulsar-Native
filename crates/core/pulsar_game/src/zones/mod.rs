@@ -60,6 +60,10 @@ pub(crate) trait Wire: Send {
         Vec::new()
     }
     fn say_to_gateway(&mut self, _to: u8, _says: Says) {}
+    /// Connections refused since it began.
+    fn refused(&self) -> u64 {
+        0
+    }
 }
 
 use crate::logs::rules::Says;
