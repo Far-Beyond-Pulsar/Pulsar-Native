@@ -208,6 +208,7 @@ impl Plan<'_> {
                 graph,
                 inputs,
                 requirements,
+                policy: Default::default(),
             })
             .map_err(|e| e.to_string())?;
         Ok(())
