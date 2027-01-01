@@ -698,11 +698,13 @@ fn render_with_stand_ins(scene: &SharedScene) {
     // pass with its pipelines ready, however long the compiles took. Nothing in
     // flight at both ends is not enough, as a draw's variant is asked for while
     // the frame records and can be built before it ends, after its draw was
-    // skipped.
+    // skipped. The renderer must also have asked for no more frames: without
+    // `MULTI_DRAW_INDIRECT_COUNT` (Metal) the mesh draws are sized by counts
+    // read back from the GPU some frames after the content appears.
     let started = std::time::Instant::now();
     let mut frames = 0;
     loop {
-        let before = frames > 0 && helio_core::compile::in_flight() == 0;
+        let before = frames > 0 && helio_core::compile::in_flight() == 0 && !renderer.needs_frame();
         let started_before = helio_core::compile::started();
         renderer.step_scene(&mut scene.write());
         let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
@@ -714,7 +716,7 @@ fn render_with_stand_ins(scene: &SharedScene) {
         }
         assert!(
             started.elapsed() < std::time::Duration::from_secs(600),
-            "pipelines still compiling after ten minutes ({frames} frames)"
+            "the renderer has not settled after ten minutes ({frames} frames)"
         );
     }
     let pixels = read(&device, &queue, &texture);
