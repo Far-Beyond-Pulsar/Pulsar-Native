@@ -11056,7 +11056,7 @@ dependencies = [
 [[package]]
 name = "mockaco-core"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=473773366ac8f94a3bb3754426c654a18d94d41c#473773366ac8f94a3bb3754426c654a18d94d41c"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3ce2803eaaa534a378ea0dcf2fb03617b34e97f#e3ce2803eaaa534a378ea0dcf2fb03617b34e97f"
 dependencies = [
  "regex",
  "ropey 1.6.1",
@@ -11065,7 +11065,7 @@ dependencies = [
 [[package]]
 name = "mockaco-diff"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=473773366ac8f94a3bb3754426c654a18d94d41c#473773366ac8f94a3bb3754426c654a18d94d41c"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3ce2803eaaa534a378ea0dcf2fb03617b34e97f#e3ce2803eaaa534a378ea0dcf2fb03617b34e97f"
 dependencies = [
  "mockaco-core",
  "similar",
@@ -11074,7 +11074,7 @@ dependencies = [
 [[package]]
 name = "mockaco-gpui"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=473773366ac8f94a3bb3754426c654a18d94d41c#473773366ac8f94a3bb3754426c654a18d94d41c"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3ce2803eaaa534a378ea0dcf2fb03617b34e97f#e3ce2803eaaa534a378ea0dcf2fb03617b34e97f"
 dependencies = [
  "gpui-ce",
  "mockaco-core",
@@ -11086,7 +11086,7 @@ dependencies = [
 [[package]]
 name = "mockaco-language"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=473773366ac8f94a3bb3754426c654a18d94d41c#473773366ac8f94a3bb3754426c654a18d94d41c"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3ce2803eaaa534a378ea0dcf2fb03617b34e97f#e3ce2803eaaa534a378ea0dcf2fb03617b34e97f"
 dependencies = [
  "mockaco-core",
  "streaming-iterator",
@@ -11097,7 +11097,7 @@ dependencies = [
 [[package]]
 name = "mockaco-renderer"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=473773366ac8f94a3bb3754426c654a18d94d41c#473773366ac8f94a3bb3754426c654a18d94d41c"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3ce2803eaaa534a378ea0dcf2fb03617b34e97f#e3ce2803eaaa534a378ea0dcf2fb03617b34e97f"
 dependencies = [
  "mockaco-core",
 ]
