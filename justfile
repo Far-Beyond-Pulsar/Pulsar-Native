@@ -157,6 +157,12 @@ _test-crate profile name *args:
     cargo build {{profile}} -p {{name}} {{impls}} --features "{{impl_features}}" --lib
     cargo test {{profile}} -p {{name}} {{impls}} --features "{{impl_features}}" {{args}}
 
+# What should pass before a release, as far as one machine can check it (needs cargo-audit).
+[group('test')]
+pre-release: fmt-check clippy arch test
+    cargo metadata --locked --format-version 1 {{ if os_family() == "windows" { "> $null" } else { "> /dev/null" } }}
+    cargo audit
+
 # Compare interpreted and generated Rust, in debug and release.
 [group('test')]
 conformance:
@@ -206,7 +212,7 @@ clippy:
 clippy-all:
     bash scripts/clippy.sh --all
 
-# Lint or test one plugin as its own CI does: `just plugin-ci lint fog`.
+# Lint, build or test one plugin as its own CI does: `just plugin-ci lint fog`.
 [group('lint')]
 plugin-ci task plugin:
     bash scripts/plugin-ci.sh {{task}} plugins/vendor/{{plugin}}
@@ -277,3 +283,11 @@ disk *args:
 [group('repository')]
 clean-stale *args:
     pwsh -NoLogo -NoProfile -File scripts/target-disk.ps1 {{args}}
+
+# A Nebula cluster's builder host and plugin manifests: build every plugin library and `pulsar_builder_host`
+# into <out>, then write <out>/nebula/<plugin>.json for `nebula plugins add`. An agent runs with
+# `--host <out>/pulsar_builder_host`. <flags> go to plugin_builder (`--release`, `--only pulsar.lights,..`).
+[group('build')]
+nebula-plugins out *flags:
+    cargo run -p plugin_builder -- --no-host --out {{out}} --with pulsar_builder_host {{flags}}
+    {{out}}/pulsar_builder_host --plugin-dir {{out}}/plugins/editor --manifest {{out}}/nebula

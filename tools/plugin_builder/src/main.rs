@@ -12,6 +12,9 @@
 //! ```text
 //! cargo run -p plugin_builder -- [--release] [--only <id>,..] [--out <dir>] [--no-host] [--check]
 //!     [--with <package>]..
+//!
+//! With `--no-host`, the programs of the `--with` packages are copied beside the
+//! shared libraries.
 //! cargo run -p plugin_builder -- [--release] --plugin-dir <folder>.. --out <dir>
 //!     [--within <folder> [--skip <path>]..] [--lock <Cargo.lock>] [--resolve <dir>]
 //! ```
@@ -233,6 +236,8 @@ struct BuildOutput {
     shared: Vec<PathBuf>,
     /// The directory of the editor executable, when the editor was built.
     editor_dir: Option<PathBuf>,
+    /// The programs of the `--with` packages.
+    programs: Vec<PathBuf>,
 }
 
 /// The package name in a cargo package id: `path+file:///.../fog#fog_plugin@0.1.0`, or
@@ -305,6 +310,7 @@ fn build(plugins: &[&Plugin], options: &Options) -> Result<BuildOutput> {
         libraries: Vec::new(),
         shared: Vec::new(),
         editor_dir: None,
+        programs: Vec::new(),
     };
     let stdout = child.stdout.take().ok_or("no cargo output")?;
     for line in BufReader::new(stdout).lines() {
@@ -349,6 +355,8 @@ fn build(plugins: &[&Plugin], options: &Options) -> Result<BuildOutput> {
         } else if let Some(executable) = message["executable"].as_str() {
             if name == EDITOR_PACKAGE {
                 output.editor_dir = Path::new(executable).parent().map(Path::to_path_buf);
+            } else if options.with.iter().any(|with| with == package) {
+                output.programs.push(executable.into());
             }
         }
     }
@@ -817,6 +825,17 @@ fn run() -> Result<()> {
         editor_dir.as_deref().unwrap_or(layout.root()),
         &output.shared,
     )?;
+    // Without the editor, the programs built with the libraries go beside the
+    // shared libraries they load (`pulsar_builder_host`, `load_tester`).
+    if editor_dir.is_none() {
+        for program in &output.programs {
+            let name = program.file_name().ok_or("a program without a name")?;
+            let destination = layout.root().join(name);
+            if &destination != program {
+                virtual_fs::copy(program, &destination)?;
+            }
+        }
+    }
     verify(&layout, &to_build)?;
     eprintln!(
         "[plugin_builder] {} plugin librar{} ready in {}",

@@ -1,0 +1,21 @@
+[package]
+name = "pulsar_cook_builders"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The engine's own Nebula builders: a texture made ready for the GPU, and a game's content written as its pak set. Each is a function of its input bytes, so it runs on any machine."
+
+[dependencies]
+pulsar_nebula = { workspace = true }
+nebula-proto = { workspace = true }
+pulsar_content = { workspace = true }
+engine_fs = { workspace = true }
+helio_textures = { workspace = true, features = ["gpu"] }
+serde = { workspace = true, features = ["derive"] }
+tempfile = { workspace = true }
+
+[dev-dependencies]
+image = { workspace = true }
+
+[lints]
+workspace = true

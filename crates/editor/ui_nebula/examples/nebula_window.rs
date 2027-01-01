@@ -4,6 +4,11 @@
 //! cargo run --release -p ui_nebula --example nebula_window -- [session.pprec]
 //! ```
 //!
+//! With the feature `cluster` and `--cluster` in place of a session, it shows
+//! the cluster that `NEBULA_COORDINATORS` and `NEBULA_SUBMIT_KEY` name. It
+//! then has two pretend builders for the build check: `test.sleep`, which
+//! `nebula-testhost` offers, and `bake.lightmap`, which it does not.
+//!
 //! With `NEBULA_BUILD=<folder>` it records as the editor does and builds while
 //! the window is open: it writes small Rust crates into the folder and
 //! compiles them with `rustc`, one of them with an error.
@@ -252,8 +257,36 @@ fn build(folder: PathBuf) {
     println!("build: succeeded {}", report.succeeded());
 }
 
+/// What the build check of the cluster view asks about.
+#[cfg(feature = "cluster")]
+mod builders {
+    use pulsar_nebula::proto::LaneKind;
+    use pulsar_nebula::{Builder, JobContext, Resources};
+
+    fn build(_: &JobContext<'_>, _: &Resources, input: &[u8]) -> Result<Vec<u8>, String> {
+        Ok(input.to_vec())
+    }
+
+    const fn builder(id: &'static str) -> Builder {
+        Builder {
+            origin: "engine:nebula_window",
+            id,
+            version: 1,
+            lane: LaneKind::Cpu,
+            build,
+        }
+    }
+
+    pulsar_nebula::inventory::submit! { builder("test.sleep") }
+    pulsar_nebula::inventory::submit! { builder("bake.lightmap") }
+}
+
 fn main() {
-    let recording = std::env::args().nth(1).map(PathBuf::from);
+    let cluster = std::env::args().any(|a| a == "--cluster");
+    let recording = std::env::args()
+        .nth(1)
+        .filter(|a| a != "--cluster")
+        .map(PathBuf::from);
     let script =
         std::env::var_os("NEBULA_SCRIPT").and_then(|path| std::fs::read_to_string(path).ok());
     let folder = std::env::var_os("NEBULA_BUILD").map(PathBuf::from);
@@ -280,6 +313,14 @@ fn main() {
                 let view = ui_nebula::NebulaWindow::new(cx);
                 if scripted {
                     keep_drawing(view.downgrade(), cx);
+                }
+                #[cfg(feature = "cluster")]
+                if cluster {
+                    view.update(cx, |view, cx| view.show_cluster(cx));
+                }
+                #[cfg(not(feature = "cluster"))]
+                if cluster {
+                    eprintln!("built without the feature `cluster`");
                 }
                 if let Some(path) = recording {
                     view.update(cx, |view, cx| view.open_recording(path, cx));

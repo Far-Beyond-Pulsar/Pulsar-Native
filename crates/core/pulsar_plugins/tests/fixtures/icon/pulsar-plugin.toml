@@ -1,0 +1,4 @@
+id = "p.test.icon"
+name = "Icon test"
+icon = "icon.svg"
+root = "pulsar_plugins"

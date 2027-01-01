@@ -10,7 +10,7 @@
 //! (the number after the last entry it saw) and asks for what came after; lines that
 //! fell out of the ring before it asked are counted, not lost silently.
 
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 use parking_lot::{Condvar, Mutex};
 use smol::channel::{self, Receiver, Sender, TrySendError};
 use std::collections::VecDeque;
@@ -52,7 +52,7 @@ impl LiveLogBus {
     }
 }
 
-static LIVE_LOG_BUS: Lazy<Mutex<LiveLogBus>> = Lazy::new(|| Mutex::new(LiveLogBus::new()));
+static LIVE_LOG_BUS: LazyLock<Mutex<LiveLogBus>> = LazyLock::new(|| Mutex::new(LiveLogBus::new()));
 /// Woken by every publish, for [`wait_for_new`].
 static PUBLISHED: Condvar = Condvar::new();
 

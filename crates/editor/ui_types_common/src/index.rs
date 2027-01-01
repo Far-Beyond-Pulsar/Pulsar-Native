@@ -41,11 +41,6 @@ impl TypeIndexEntry {
             version: 1,
         }
     }
-
-    pub fn increment_version(&mut self) {
-        self.version += 1;
-        self.last_compiled = chrono::Utc::now().to_rfc3339();
-    }
 }
 
 /// Central type index
@@ -138,11 +133,6 @@ impl TypeIndex {
         }
     }
 
-    /// Get all aliases (for type pickers)
-    pub fn get_all_aliases(&self) -> Vec<&TypeIndexEntry> {
-        self.types.aliases.values().collect()
-    }
-
     /// Get all types of a specific kind
     pub fn get_all(&self, kind: TypeKind) -> Vec<&TypeIndexEntry> {
         self.get_map(kind).values().collect()
@@ -192,14 +182,5 @@ impl IndexManager {
             .join("types")
             .join(kind.plural())
             .join(name)
-    }
-
-    pub fn get_json_path(&self, kind: TypeKind, name: &str) -> PathBuf {
-        self.get_type_dir(kind, name)
-            .join(format!("{}.json", kind.as_str()))
-    }
-
-    pub fn get_rs_path(&self, kind: TypeKind, name: &str) -> PathBuf {
-        self.get_type_dir(kind, name).join("mod.rs")
     }
 }

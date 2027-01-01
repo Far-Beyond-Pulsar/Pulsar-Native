@@ -7,6 +7,7 @@ fn plugin(id: &str, requires: &[&str], by_default: bool) -> PluginDescriptor {
         id: id.into(),
         name: id.into(),
         description: String::new(),
+        icon: None,
         enabled_by_default: by_default,
         provides: vec![ProvidedContract {
             id: format!("{id}.rows"),
@@ -53,6 +54,7 @@ fn a_descriptor_parses() {
     )
     .unwrap();
     assert_eq!(descriptor.id, "pulsar.voxel");
+    assert_eq!(descriptor.icon, None);
     assert!(descriptor.enabled_by_default);
     assert_eq!(
         descriptor.provides[0].version, 1,

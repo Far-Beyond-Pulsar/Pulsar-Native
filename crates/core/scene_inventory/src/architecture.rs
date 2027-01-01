@@ -127,8 +127,13 @@ pub const RENDERER_QUERY_SITES: &[(&str, usize, &str)] = &[
         "the camera's ground: the instances of components with an `eye_altitude` method (by method, no kind named), found again only when a change journal says an instance of such a kind could have come, gone or changed",
     ),
     (
-        "plugins/vendor/bake/host/src/lib.rs",
-        4,
+        "plugins/vendor/lights/host/src/bake.rs",
+        1,
+        "add_bake_lights: a standalone host's explicit one-shot bake input, not the frame path",
+    ),
+    (
+        "plugins/vendor/meshes/host/src/bake.rs",
+        3,
         "bake_scene_from_world: a standalone host's explicit one-shot bake input, not the frame path",
     ),
     (

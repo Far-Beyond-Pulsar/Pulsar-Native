@@ -15,6 +15,7 @@ use crate::spec::{
     LanguageServerSpec, LocateContext, LocateError, ReadinessRule, RootStrategy, ServerCommand,
     ServerContext, ServerHooks,
 };
+use crate::Language;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,6 +36,34 @@ pub struct ServerFile {
     root_markers: Vec<String>,
     #[serde(default)]
     initialization_options: Value,
+    #[serde(default)]
+    languages: BTreeMap<String, LanguageFile>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LanguageFile {
+    label: String,
+    #[serde(deserialize_with = "extensions")]
+    extensions: Vec<String>,
+    highlight: Option<String>,
+}
+
+fn extensions<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let extensions = Vec::<String>::deserialize(deserializer)?;
+    if extensions.is_empty()
+        || extensions
+            .iter()
+            .any(|extension| extension.is_empty() || extension.starts_with('.'))
+    {
+        return Err(serde::de::Error::custom(
+            "extensions must be non-empty names without a dot",
+        ));
+    }
+    Ok(extensions)
 }
 
 pub struct DescribedServer {
@@ -42,6 +71,7 @@ pub struct DescribedServer {
     pub label: &'static str,
     pub description: &'static str,
     pub spec: LanguageServerSpec,
+    file: &'static ServerFile,
 }
 
 /// Build a described server from a TOML file at `$path`, relative to the
@@ -59,6 +89,15 @@ macro_rules! server_file {
             |_| FILE.initialization_options(),
         )
     }};
+}
+
+/// Register one `Language` per `[languages]` table in a TOML file at `$path`,
+/// relative to the calling source file, all sharing its server.
+#[macro_export]
+macro_rules! language_server_file {
+    ($builder:expr, $path:literal) => {
+        $crate::server_file!($path).register($builder)
+    };
 }
 
 impl ServerFile {
@@ -89,6 +128,7 @@ impl ServerFile {
             name: &self.name,
             label,
             description,
+            file: self,
             spec: LanguageServerSpec {
                 id: &self.name,
                 display_name: &self.name,
@@ -149,6 +189,33 @@ impl ServerFile {
 
     pub fn initialization_options(&self) -> Value {
         self.initialization_options.clone()
+    }
+}
+
+impl DescribedServer {
+    pub fn register(self, builder: &mut pulsar_plugins::PluginBuilder) {
+        let spec: &'static LanguageServerSpec = Box::leak(Box::new(self.spec));
+        for (id, language) in &self.file.languages {
+            builder.add(Language {
+                origin: builder.origin(),
+                id: id.as_str(),
+                display_name: &language.label,
+                file_extensions: Box::leak(
+                    language
+                        .extensions
+                        .iter()
+                        .map(String::as_str)
+                        .collect::<Vec<_>>()
+                        .into_boxed_slice(),
+                ),
+                language_ids: &[],
+                highlight_id: language.highlight.as_deref().unwrap_or(id.as_str()),
+                class_markers: &[],
+                config_files: &[],
+                compiler: None,
+                server: Some(spec),
+            });
+        }
     }
 }
 
@@ -219,10 +286,44 @@ mod tests {
             ("name = \"x\"\nprogram = 3\n", "program"),
             ("name = \"x\"\n", "program"),
             ("name = \"x\"\nprogram = \"x\"\nmystery = true\n", "mystery"),
+            (
+                "name = \"x\"\nprogram = \"x\"\n[languages.json]\nlabel = \"JSON\"\nextensions = [\".json\"]\n",
+                "extensions",
+            ),
+            (
+                "name = \"x\"\nprogram = \"x\"\n[languages.json]\nlabel = \"JSON\"\nextensions = [\"json\"]\nmystery = true\n",
+                "mystery",
+            ),
         ] {
             let error = ServerFile::parse(source).unwrap_err().to_string();
             assert!(error.contains(field), "{source:?} -> {error}");
         }
+    }
+
+    #[test]
+    fn a_file_with_languages_gives_them_one_shared_server() {
+        let mut build = pulsar_plugins::PluginBuilder::new("describe_languages_test");
+        crate::language_server_file!(&mut build, "../tests/fixtures/languages.toml");
+        pulsar_plugins::import_library(build);
+        let registry = crate::LanguageRegistry::current();
+        let json = registry.by_id("json").expect("the json language");
+        let jsonc = registry.by_id("jsonc").expect("the jsonc language");
+        assert_eq!(json.display_name, "JSON");
+        assert_eq!(json.file_extensions, ["json"]);
+        assert_eq!(json.highlight_id, "json");
+        assert_eq!(jsonc.display_name, "JSON with Comments");
+        assert_eq!(jsonc.file_extensions, ["jsonc"]);
+        assert_eq!(jsonc.highlight_id, "jsonc");
+        let spec = json.server.expect("json's server");
+        assert_eq!(spec.id, "jjp");
+        assert!(std::ptr::eq(spec, jsonc.server.expect("jsonc's server")));
+        assert_eq!(
+            registry
+                .with_servers()
+                .filter(|(_, spec)| spec.id == "jjp")
+                .count(),
+            1
+        );
     }
 
     #[test]

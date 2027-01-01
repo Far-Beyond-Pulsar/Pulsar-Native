@@ -313,11 +313,6 @@ impl AuthService {
 
         Ok(())
     }
-
-    /// Get server public key
-    pub fn server_public_key(&self) -> &VerifyingKey {
-        &self.server_verifying_key
-    }
 }
 
 #[async_trait::async_trait]

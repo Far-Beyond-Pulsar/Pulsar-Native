@@ -542,6 +542,16 @@ pub fn texture_source_for_file(abs: &std::path::Path) -> String {
     normal.to_string_lossy().into_owned()
 }
 
+// A changed image reloads its texture asset.
+inventory::submit! {
+    helio_component::asset_component::AssetReloadRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "textures",
+        kind: ui_types_common::AssetKind::Texture,
+        sources_for_file: |path| vec![texture_source_for_file(path)],
+    }
+}
+
 /// The asset id of the image `path` names, without declaring it.
 /// [`AssetId::ZERO`] for an empty path.
 pub fn texture_asset_id_of(path: &str) -> AssetId {
@@ -992,7 +1002,7 @@ pub(crate) fn opacity_of(path: &std::path::Path) -> Result<bool, String> {
 /// Decode `path` to RGBA8 with its larger side at most `cap` (0 = no cap).
 /// The scale-down happens before the RGBA conversion so a 4K RGB source never
 /// becomes a 64 MiB RGBA buffer on the way to a 16 MiB one.
-fn decode_rgba(
+pub(crate) fn decode_rgba(
     path: &std::path::Path,
     cap: u32,
     usage: TextureUse,

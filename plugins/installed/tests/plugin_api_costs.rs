@@ -61,7 +61,6 @@ const NOT_MEASURED: &[(&str, &str)] = &[
         "pulsar.audio.api",
         "answers from a thread of its own; each question is one `Arc`",
     ),
-    ("pulsar.bake.api", ASSETS),
     ("pulsar.blueprints.api", EDITOR),
     (
         "pulsar.fog.api",

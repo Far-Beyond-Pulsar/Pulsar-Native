@@ -3,6 +3,7 @@ use super::*;
 use crate::protocol::fake::*;
 use crate::protocol::{Handler, RequestOutcome, METHOD_NOT_FOUND};
 use pulsar_language::spec::{section_of, LocateError, RootStrategy, ServerHooks};
+use pulsar_language::LanguageRegistry;
 
 fn spec() -> &'static LanguageServerSpec {
     Box::leak(Box::new(LanguageServerSpec {
@@ -57,6 +58,29 @@ fn fixture() -> Fixture {
         rx,
         written,
     }
+}
+
+#[gpui::test]
+fn a_shared_server_uses_the_language_of_each_file(cx: &mut gpui::TestAppContext) {
+    let mut build = pulsar_plugins::PluginBuilder::new("shared_id_test");
+    pulsar_language::language_server_file!(
+        &mut build,
+        "../../../../pulsar_language/tests/fixtures/languages.toml"
+    );
+    pulsar_plugins::import_library(build);
+    let (language, spec) = LanguageRegistry::current()
+        .server_for_path(Path::new("/p/a.json"))
+        .expect("the json language");
+    let diagnostics = cx.new(|_| DiagnosticsStore::new());
+    let server = LanguageServer::new(
+        language,
+        spec,
+        "/p".into(),
+        "/p".into(),
+        ServerSettings::default(),
+        diagnostics,
+    );
+    assert_eq!(server.language_id_of(Path::new("/p/b.jsonc")), "jsonc");
 }
 
 #[test]
