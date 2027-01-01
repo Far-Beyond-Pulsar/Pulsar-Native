@@ -442,6 +442,115 @@ fn a_character_walks_from_a_mesh_floor_through_a_voxel_tunnel_up_stairs_and_back
     }
 }
 
+/// A walker of `height` from x 0 towards `end` along the x axis, over ground at
+/// 2 m, and where its feet were on the way. It stops when it is there, or
+/// after 10 s.
+fn walk_along(level: &mut Level, height: f32, end: f64) -> (DVec3, f64, f64) {
+    let walker = level.object(DVec3::new(0.0, 2.1 + f64::from(height) * 0.5, 0.0));
+    let mut controller = CharacterControllerComponent::default();
+    controller.height = height;
+    let half_height = f64::from(height) * 0.5;
+    let controller = attach_value(&mut level.world, walker, controller).unwrap();
+    level.play(1.0);
+    level
+        .world
+        .get_mut::<CharacterControllerComponent>(controller)
+        .unwrap()
+        .desired_velocity = [3.0, 0.0, 0.0];
+    let (mut lowest, mut highest) = (f64::INFINITY, f64::NEG_INFINITY);
+    for _ in 0..100 {
+        level.play(0.1);
+        let feet = level.at(walker).y - half_height;
+        lowest = lowest.min(feet);
+        highest = highest.max(feet);
+        if level.at(walker).x >= end {
+            break;
+        }
+    }
+    let at = level.at(walker);
+    level.world.despawn_tree(walker);
+    level.play(0.1);
+    (at, lowest, highest)
+}
+
+/// A tunnel 1.4 m high lets a walker of 1.2 m through, and stops one who
+/// stands 1.8 m tall at its mouth.
+#[test]
+fn a_low_voxel_tunnel_lets_only_the_short_through() {
+    let _session = session();
+    let block = |center: [f64; 3], radius: f64| VoxelBrushEdit {
+        center,
+        radius,
+        shape: VoxelBrushShape::Cube,
+        op: VoxelBrushOp::Add,
+        material: 4,
+        height: 0.0,
+    };
+    for surface in [VoxelSurface::Blocks, VoxelSurface::Smooth] {
+        // From x 3 to 7, under a roof at 3.4 m, between walls 1.2 m apart.
+        let mut edits = vec![block([5.0, 5.4, 0.0], 2.0)];
+        for x in [4.0, 6.0] {
+            for z in [-1.6, 1.6] {
+                edits.push(block([x, 2.5, z], 1.0));
+            }
+        }
+        let mut level = Level::new(surface, edits.into_iter());
+        let (short, lowest, highest) = walk_along(&mut level, 1.2, 9.0);
+        assert!(short.x >= 9.0, "{surface:?}: it snags at {short}");
+        assert!(
+            lowest > 1.85 && highest < 2.15,
+            "{surface:?}: off the floor, {lowest} to {highest}"
+        );
+        let (tall, ..) = walk_along(&mut level, 1.8, 9.0);
+        assert!(
+            tall.x < 3.1,
+            "{surface:?}: it went in under the roof: {tall}"
+        );
+    }
+}
+
+/// A cave dug through a hill, its floor and roof made of overlapping hollows,
+/// is walked from one end to the other.
+#[test]
+fn a_character_walks_through_a_dug_cave() {
+    let _session = session();
+    let edit = |center: [f64; 3], radius: f64, shape, op| VoxelBrushEdit {
+        center,
+        radius,
+        shape,
+        op,
+        material: if op == VoxelBrushOp::Add { 4 } else { 0 },
+        height: 0.0,
+    };
+    for surface in [VoxelSurface::Blocks, VoxelSurface::Smooth] {
+        // A hill from x 2 to 10 and up to 7 m.
+        let mut edits = vec![edit(
+            [6.0, 4.0, 0.0],
+            4.0,
+            VoxelBrushShape::Cube,
+            VoxelBrushOp::Add,
+        )];
+        // Hollows 1.5 m around, a metre apart, winding a little: their floors
+        // dip below the ground between them.
+        for n in 0..11 {
+            let (x, z) = (1.0 + f64::from(n), if n % 2 == 0 { 0.2 } else { -0.2 });
+            edits.push(edit(
+                [x, 3.4, z],
+                1.5,
+                VoxelBrushShape::Sphere,
+                VoxelBrushOp::Remove,
+            ));
+        }
+        let mut level = Level::new(surface, edits.into_iter());
+        let (at, lowest, highest) = walk_along(&mut level, 1.8, 12.0);
+        assert!(at.x >= 12.0, "{surface:?}: it snags at {at}");
+        assert!(
+            lowest > 1.7 && highest < 2.5,
+            "{surface:?}: off the cave floor, {lowest} to {highest}"
+        );
+    }
+}
+
 /// A terrain that gives its pieces a lifetime takes them away when it is over.
 #[test]
 fn a_fallen_piece_is_gone_after_its_lifetime() {
