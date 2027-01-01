@@ -47,7 +47,7 @@ pub use settings::{
 };
 pub use spec::{
     CommandContext, CommandResult, InstallContext, LanguageServerSpec, LocateContext, LocateError,
-    ProgressEvent, ProgressKind, ProgressText, QuickFix, QuickFixEdit, ReadinessRule, RootStrategy,
+    ProgressEvent, ProgressKind, ProgressText, QuickFixEdit, ReadinessRule, RootStrategy,
     ServerCommand, ServerCommandSpec, ServerContext, ServerHooks, ServerInstaller, ServerSignal,
 };
 pub use starter::StarterSource;

@@ -91,9 +91,7 @@ impl Handler for ServerHandler {
                 }
             }
             "textDocument/publishDiagnostics" => {
-                if let Some((path, diagnostics)) =
-                    parse_publish(&params, self.spec.id, &self.spec.hooks)
-                {
+                if let Some((path, diagnostics)) = parse_publish(&params, self.spec.id) {
                     let _ = self.tx.send(Msg::Diagnostics { path, diagnostics });
                 }
             }

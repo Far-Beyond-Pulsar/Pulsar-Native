@@ -255,13 +255,6 @@ pub struct QuickFixEdit {
     pub new_text: String,
 }
 
-/// A fix a server offers for a diagnostic.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct QuickFix {
-    pub title: String,
-    pub edits: Vec<QuickFixEdit>,
-}
-
 /// Hooks for what only one server knows. Every hook has a neutral default.
 #[derive(Clone, Copy)]
 pub struct ServerHooks {
@@ -270,17 +263,12 @@ pub struct ServerHooks {
     pub progress: fn(&ProgressEvent) -> Option<ProgressText>,
     /// A server-specific notification (`rust-analyzer/serverStatus`).
     pub notification: fn(&str, &Value) -> Option<ServerSignal>,
-    /// The quick fixes a server ships inside one raw `publishDiagnostics`
-    /// diagnostic (`data.fixes`, related information) and the path of its
-    /// file; the host attaches them to the diagnostic it shows.
-    pub quick_fixes: fn(&Value, &str) -> Vec<QuickFix>,
 }
 
 impl ServerHooks {
     pub const DEFAULT: Self = Self {
         progress: default_progress,
         notification: |_, _| None,
-        quick_fixes: |_, _| Vec::new(),
     };
 }
 
