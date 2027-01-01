@@ -12,7 +12,9 @@ use ui::{h_flex, v_flex, ActiveTheme, IconName, Sizable};
 use ui_common::tokens;
 
 use super::bindings::bound_field::NumberBoundField;
-use crate::core::commands::{execute_command, SceneCommand, TransformField, TransformOnMany};
+use crate::core::commands::{
+    execute_command_in_run, SceneCommand, TransformField, TransformOnMany,
+};
 use crate::state::LevelEditorState;
 use crate::ui::selection::{mass_edit, MassEdit};
 use engine_backend::scene::SharedScene;
@@ -50,6 +52,7 @@ fn write_axis(
     field: TransformField,
     axis: usize,
     value: f64,
+    run: Option<u64>,
 ) -> bool {
     let MassEdit::All(peers) = mass_edit(state, id) else {
         let found = {
@@ -83,7 +86,7 @@ fn write_axis(
             rotation,
             scale,
         };
-        return execute_command(state, command).changed;
+        return execute_command_in_run(state, command, run).changed;
     };
     let edit = TransformOnMany {
         ids: std::iter::once(id.to_string()).chain(peers).collect(),
@@ -96,7 +99,7 @@ fn write_axis(
             transforms: vec![edit],
             properties: Vec::new(),
         };
-        return execute_command(state, command).changed;
+        return execute_command_in_run(state, command, run).changed;
     }
     // A value every object already has is nothing to hold.
     let unchanged = {
@@ -117,7 +120,8 @@ fn write_axis(
         let selection = state.scene.selected_objects();
         state.batch_preview.hold_move(selection, edit);
     }
-    false
+    // What is held changed, or may have.
+    true
 }
 
 /// Builds an `NumberFieldBinding` for one axis (x/y/z) of one transform
@@ -164,7 +168,7 @@ fn axis_binding(
                 TransformField::Scale => f64::from(t.scale[index]),
             })
         },
-        move |id, val, _db| write_axis(&mut state_arc.write(), id, field, index, val),
+        move |id, val, run, _db| write_axis(&mut state_arc.write(), id, field, index, val, run),
     );
     if field != TransformField::Position {
         return binding;
@@ -408,6 +412,11 @@ impl TransformSection {
             TransformField::Scale,
         ];
         held_value(&self.state_arc, &self.object_id, FIELDS[at / 3], at % 3)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shown_held(&self) -> [Option<f64>; 9] {
+        self.shown_held
     }
 
     /// Show a value that became held, and put back the object's own where a

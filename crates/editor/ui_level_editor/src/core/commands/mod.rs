@@ -19,6 +19,7 @@ mod types;
 mod tests;
 
 pub use executor::execute_command;
+pub(crate) use executor::execute_command_in_run;
 pub use types::{
     CommandResult, ComponentData, PropertyOnMany, SceneCommand, TransformField, TransformOnMany,
     TypedComponent,

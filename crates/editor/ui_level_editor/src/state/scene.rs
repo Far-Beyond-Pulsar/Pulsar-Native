@@ -183,6 +183,18 @@ impl UndoEntry for SceneEdit {
         }
     }
 
+    fn merge(&mut self, next: &Self) -> bool {
+        let (SceneEdit::Scene(last), SceneEdit::Scene(next)) = (self, next) else {
+            return false;
+        };
+        // The same objects, changed again by the same typing.
+        if last.run.is_none() || last.run != next.run || last.overtaken {
+            return false;
+        }
+        last.after = next.after.clone();
+        true
+    }
+
     fn bytes(&self) -> usize {
         match self {
             SceneEdit::Scene(delta) => {
@@ -601,14 +613,30 @@ impl SceneDomain {
         post_state: SceneHistorySnapshot,
         label: Option<scene_edit::history::UndoLabel>,
     ) {
+        self.commit_run_checkpoint(pre_state, post_state, label, None);
+    }
+
+    /// [`Self::commit_labeled_checkpoint`] for one change of a value being
+    /// typed: changes of the same `run` are one undo step.
+    pub fn commit_run_checkpoint(
+        &mut self,
+        pre_state: SceneHistorySnapshot,
+        post_state: SceneHistorySnapshot,
+        label: Option<scene_edit::history::UndoLabel>,
+        run: Option<u64>,
+    ) {
         let mut history = lock(&self.history);
         history.push(SceneEdit::Scene(Box::new(SceneHistoryDelta {
             before: pre_state,
             after: post_state,
             label,
             overtaken: false,
+            run,
         })));
-        history.seal();
+        // Only a run is left open for the next change to join.
+        if run.is_none() {
+            history.seal();
+        }
     }
 
     /// Record a finished gizmo drag as one undo step, however many
