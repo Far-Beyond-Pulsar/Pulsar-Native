@@ -97,31 +97,68 @@ impl pulsar_plugins::Contribution for PluginEditorSettings {
 
 pulsar_plugins::registration!(PluginEditorSettings);
 
-/// The `editor` owner paths plugins contribute ([`PluginEditorSettings`]),
+/// [`SettingsGroups`] for **editor** settings: groups derived at runtime whose
+/// values are the person's own, never a project's.
+pub struct EditorSettingsGroups {
+    /// The package that submitted it (`engine_origin!()`).
+    pub origin: &'static str,
+    /// Names the source (`"language.launch"`).
+    pub id: &'static str,
+    pub groups: fn() -> Vec<SettingsGroup>,
+}
+
+impl pulsar_plugins::Contribution for EditorSettingsGroups {
+    const CATEGORY: &'static str = "plugin.editor_settings.groups";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.id.to_string()
+    }
+}
+
+pulsar_plugins::registration!(EditorSettingsGroups);
+
+/// Every editor group, declared or derived.
+fn all_editor_groups() -> Vec<SettingsGroup> {
+    let mut groups: Vec<SettingsGroup> = pulsar_plugins::all_registered::<PluginEditorSettings>()
+        .map(|settings| {
+            let schema = settings.schema;
+            SettingsGroup {
+                origin: settings.origin,
+                id: settings.id,
+                schema: Arc::new(schema),
+                file_suffix: None,
+            }
+        })
+        .collect();
+    groups.extend(
+        pulsar_plugins::all_registered::<EditorSettingsGroups>()
+            .flat_map(|source| (source.groups)()),
+    );
+    groups
+}
+
+/// The `editor` owner paths plugins contribute ([`PluginEditorSettings`] and
+/// [`EditorSettingsGroups`]),
 /// whether or not their plugins are enabled: what tells a plugin's editor
 /// settings from the engine's own.
 pub fn editor_owners() -> std::collections::BTreeSet<String> {
-    pulsar_plugins::all_registered::<PluginEditorSettings>()
-        .map(|settings| owner_of(settings.origin, settings.id))
+    all_editor_groups()
+        .iter()
+        .map(|group| owner_of(group.origin, group.id))
         .collect()
 }
 
 /// [`sync`] for the plugins' editor settings. The caller loads the saved
 /// values of the owners it newly registers (`engine_state` owns the files).
 pub fn sync_editor(cfg: &ConfigManager) -> SyncReport {
-    let groups = pulsar_plugins::all_registered::<PluginEditorSettings>().map(|settings| {
-        let schema = settings.schema;
-        SettingsGroup {
-            origin: settings.origin,
-            id: settings.id,
-            schema: Arc::new(schema),
-            file_suffix: None,
-        }
-    });
     sync_namespace(
         cfg,
         crate::editor::NS,
-        groups,
+        all_editor_groups(),
         pulsar_plugins::origin_enabled,
     )
 }

@@ -10,6 +10,7 @@ const LEVEL_FLAG: &str = "--level";
 const SKIP_NOTICE_FLAG: &str = "--skip-compatibility-notice";
 /// Set to anything but empty, `0` or `false` to act as [`SKIP_NOTICE_FLAG`].
 const SKIP_NOTICE_ENV: &str = "PULSAR_SKIP_COMPATIBILITY_NOTICE";
+const TRUST_PROJECT_FLAG: &str = "--trust-project";
 
 /// Result of parsing command-line arguments.
 #[derive(Clone)]
@@ -22,6 +23,9 @@ pub struct ParsedArgs {
     /// A scripted run: log the startup compatibility notice instead of showing it, and do not ask
     /// whether to continue without a discrete GPU.
     pub skip_compatibility_notice: bool,
+    /// Open the `--project-path` project without asking whether it is
+    /// trusted, for this run. A command-line flag only.
+    pub trust_project: bool,
     pub uri_command: Option<uri::UriCommand>,
 }
 
@@ -33,12 +37,14 @@ pub fn parse_args() -> ParsedArgs {
     let level = parse_path(&args, LEVEL_FLAG);
     let skip_compatibility_notice =
         skips_compatibility_notice(&args, std::env::var(SKIP_NOTICE_ENV).ok().as_deref());
+    let trust_project = args.iter().any(|a| a == TRUST_PROJECT_FLAG);
     let uri_command = uri::parse_launch_args().unwrap_or_default();
     ParsedArgs {
         verbose,
         project_path,
         level,
         skip_compatibility_notice,
+        trust_project,
         uri_command,
     }
 }
