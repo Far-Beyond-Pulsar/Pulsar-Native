@@ -14,13 +14,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use engine_backend::scene::SceneWorldExt as _;
 use installed_plugins::voxel_plugin::voxel_component::{
-    presets::VoxelWorldPreset, VoxelTerrainComponent, VoxelTerrainLayersComponent,
+    VoxelTerrainComponent, VoxelTerrainLayersComponent, presets::VoxelWorldPreset,
 };
 use installed_plugins::voxel_plugin::voxel_editor::level_editor::add_world::AddVoxelWorld;
-use ui_level_editor::commands::{execute_command, SceneCommand};
+use ui_level_editor::LevelEditorState;
+use ui_level_editor::commands::{SceneCommand, execute_command};
 use ui_level_editor::extend;
 use ui_level_editor::scene_edit::{components, level_io, objects};
-use ui_level_editor::LevelEditorState;
 
 /// The process has one open project: held by the test that opens one.
 static PROJECT: Mutex<()> = Mutex::new(());
@@ -374,8 +374,8 @@ fn a_voxel_world_is_one_undo_step_that_selects_its_terrain_and_moves_the_camera(
 /// property: saved with the level and read back with it.
 #[test]
 fn foliage_brush_rules_are_saved_with_the_volume() {
-    use installed_plugins::foliage_plugin::foliage_component::stored::PlantBrushRule;
     use installed_plugins::foliage_plugin::foliage_component::FoliageVolume;
+    use installed_plugins::foliage_plugin::foliage_component::stored::PlantBrushRule;
     use ui_level_editor::commands::TypedComponent;
     use ui_level_editor::scene_edit::{ObjectType, SceneObjectData, Transform};
 
@@ -440,7 +440,7 @@ fn foliage_brush_rules_are_saved_with_the_volume() {
 /// there. A material is shared by all that is drawn with it.
 #[test]
 fn a_mesh_and_a_material_that_are_not_there_lead_to_their_objects() {
-    use engine_backend::scene::{asset_users, SpawnObject};
+    use engine_backend::scene::{SpawnObject, asset_users};
     use installed_plugins::meshes_plugin::meshes_component::mesh_materials::MeshMaterialInstances;
 
     let _open = PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
@@ -735,12 +735,96 @@ fn the_assistants_npc_tools_write_behaviors_and_ask_npcs() {
     assert_eq!(read["runs"], true, "{read}");
     assert_eq!(read["outline"].as_array().unwrap().len(), 1);
 
+    // A write names what was read, and a refused one leaves the file alone.
+    let file = project.path().join(path);
+    let mut renamed = behavior("wait");
+    renamed["nodes"]["a"]["name"] = json!("Later");
+    let replace = |revision: Option<&serde_json::Value>| {
+        let mut args = json!({ "path": path, "behavior": renamed });
+        if let Some(revision) = revision {
+            args["revision"] = revision.clone();
+        }
+        call("behavior_write", args)
+    };
+    let first = std::fs::read_to_string(&file).unwrap();
+    assert!(replace(None).is_err(), "the file is there already");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), first);
+    let written = replace(Some(&read["revision"])).unwrap();
+    assert_eq!(written["written"], true, "{written}");
+    let read = call("behavior_read", json!({ "path": path })).unwrap();
+    assert_eq!(read["revision"], written["revision"]);
+    let changed = first.clone() + "\n";
+    std::fs::write(&file, &changed).unwrap();
+    assert!(replace(Some(&read["revision"])).is_err(), "changed since");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), changed);
+
+    // A new task needs no graph in the file: one is made, then changed in steps.
+    let shout = "ai/shout.behavior";
+    let mut with_task = behavior("graph");
+    with_task["nodes"]["a"]["task"] = json!("t1");
+    with_task["tasks"] = json!([{
+        "id": "t1", "name": "Shout", "kind": "task",
+        "variables": [{ "id": "v1", "name": "Count", "type": "integer" }],
+    }]);
+    let args = json!({ "path": shout, "behavior": with_task });
+    assert_eq!(call("behavior_write", args).unwrap()["written"], true);
+    let shout_file = project.path().join(shout);
+    let edit = |steps: serde_json::Value| {
+        let args = json!({ "path": shout, "task": "Shout", "steps": steps });
+        call("behavior_task_edit", args)
+    };
+    let edited = edit(json!([
+        { "do": "add_node", "definition": "set_Count", "as": "set" },
+        { "do": "set_value", "node": "set", "pin": "value", "value": 3 },
+        { "do": "connect", "from": "input", "from_pin": "start", "to": "set", "to_pin": "exec" },
+        { "do": "connect", "from": "set", "from_pin": "exec_out", "to": "finish", "to_pin": "exec" },
+        { "do": "rename_variable", "variable": "Count", "to": "Shouts" },
+    ]))
+    .unwrap();
+    assert_eq!(edited["written"], true, "{edited}");
+    assert_eq!(edited["nodes"][0]["definition"], "set_Shouts", "{edited}");
+    let args = json!({ "path": shout, "task": "t1", "search": "finish" });
+    let graph = call("behavior_task_read", args).unwrap();
+    // The wire from Task Input to Finish gave way.
+    assert_eq!(graph["wires"].as_array().unwrap().len(), 2, "{graph}");
+    assert!(graph["found"]["matches"].as_u64() >= Some(1), "{graph}");
+    let nodes = graph["nodes"].as_array().unwrap();
+    let set = nodes.iter().find(|node| node["definition"] == "set_Shouts");
+    let pins = set.unwrap()["inputs"].as_array().unwrap();
+    assert!(pins.iter().any(|pin| pin["value"] == 3), "{graph}");
+    // A refused call changes nothing, whichever step or check refuses it.
+    let before = std::fs::read_to_string(&shout_file).unwrap();
+    for steps in [
+        json!([{ "do": "remove_node", "node": "finish" }]),
+        json!([{ "do": "remove_node", "node": "input" }]),
+        json!([
+            { "do": "remove_node", "node": "finish" },
+            { "do": "connect", "from": "input", "from_pin": "start", "to": "gone", "to_pin": "exec" },
+        ]),
+        json!([{ "do": "rename_variable", "variable": "Shouts", "to": "" }]),
+    ] {
+        assert!(edit(steps.clone()).is_err(), "{steps}");
+        assert_eq!(std::fs::read_to_string(&shout_file).unwrap(), before);
+    }
+
     let npc = extend::create(&mut state.write(), "npc").affected_ids[0].clone();
     let listed = call("npc_list", json!({})).unwrap();
     assert_eq!(listed["count"], 1);
     assert_eq!(listed["npcs"][0]["id"], json!(npc));
     let idle = call("npc_why", json!({ "id": npc })).unwrap_err();
     assert!(idle.to_string().contains("played"), "{idle}");
+    // Debugging is refused while nothing is played, and for what is not there.
+    for (args, said) in [
+        (json!({ "id": npc }), "played"),
+        (json!({ "id": "nobody" }), "nobody"),
+        (json!({ "id": npc, "act": "jump" }), "jump"),
+        (json!({ "id": npc, "wait_seconds": 51 }), "50"),
+    ] {
+        let why = call("npc_debug", args).unwrap_err().to_string();
+        assert!(why.contains(said), "{why}");
+    }
+    let none = call("npc_list", json!({ "behavior": "ai/none.behavior" })).unwrap();
+    assert_eq!(none["count"], 0, "{none}");
     let way = json!({ "from": [0.0, 0.0, 0.0], "to": [5.0, 0.0, 0.0] });
     let nowhere = call("nav_test_path", way).unwrap_err();
     assert!(nowhere.to_string().contains("navmesh"), "{nowhere}");
