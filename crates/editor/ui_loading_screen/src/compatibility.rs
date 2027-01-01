@@ -402,9 +402,9 @@ mod tests {
     #[gpui::test]
     fn continue_keeps_a_window_open_until_the_next_one(cx: &mut TestAppContext) {
         let project = tempfile::tempdir().expect("temporary directory");
-        std::fs::write(
-            project.path().join("Pulsar.toml"),
-            "[project]\nname = \"p\"\n",
+        engine_fs::virtual_fs::write_file(
+            &project.path().join("Pulsar.toml"),
+            b"[project]\nname = \"p\"\n",
         )
         .expect("project file");
         // Another engine opened it last, so the backup question comes next.
