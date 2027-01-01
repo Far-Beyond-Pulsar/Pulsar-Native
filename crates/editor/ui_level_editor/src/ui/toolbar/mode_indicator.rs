@@ -1,4 +1,5 @@
 use gpui::*;
+use rust_i18n::t;
 use ui::ActiveTheme;
 use ui_common::tokens;
 
@@ -55,9 +56,9 @@ impl ModeIndicator {
                         theme.foreground.opacity(0.8)
                     })
                     .child(if state.scene.is_play_mode() {
-                        "Playing"
+                        t!("LevelEditor.Toolbar.Playing").to_string()
                     } else {
-                        "Editing"
+                        t!("LevelEditor.Toolbar.Editing").to_string()
                     }),
             )
             .child(

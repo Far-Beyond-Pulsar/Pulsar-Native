@@ -531,7 +531,7 @@ version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -542,7 +542,7 @@ checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -611,7 +611,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -674,19 +674,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0bb44936d800fea8f016d7f2311c6a4f97aebd5dc86f09906139ec848cf3a46f"
 dependencies = [
  "libloading 0.8.9",
-]
-
-[[package]]
-name = "ashpd"
-version = "0.13.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb8421aaa9644a5faf26735f258b669b15f063313ef8f8e2bdb28912a1a6f111"
-dependencies = [
- "enumflags2",
- "futures-util",
- "getrandom 0.4.4",
- "serde",
- "zbus",
 ]
 
 [[package]]
@@ -1094,6 +1081,7 @@ dependencies = [
  "pulsar_class",
  "pulsar_component_lifecycle",
  "pulsar_events",
+ "pulsar_fuzz",
  "pulsar_movie",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -1422,7 +1410,7 @@ dependencies = [
  "spin 0.10.1",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1736,6 +1724,7 @@ dependencies = [
  "pulsar_script_vm",
  "scenedb_api",
  "serde_json",
+ "stacker",
  "ui_types_common",
 ]
 
@@ -2400,7 +2389,7 @@ checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
  "serde",
  "termcolor",
- "unicode-width 0.1.14",
+ "unicode-width 0.2.0",
 ]
 
 [[package]]
@@ -2447,7 +2436,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2547,6 +2536,17 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "winnow 1.0.5",
  "yaml-rust2",
+]
+
+[[package]]
+name = "console"
+version = "0.16.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dd750a4de70c5061be919fd94fc5a79d6edb134ca5c1b18e0826c8de9e4f72f3"
+dependencies = [
+ "encode_unicode",
+ "libc",
+ "windows-link 0.101.0",
 ]
 
 [[package]]
@@ -3578,7 +3578,16 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "disk_locations"
+version = "0.1.0"
+dependencies = [
+ "engine_fs",
+ "package_manager",
+ "tempfile",
 ]
 
 [[package]]
@@ -3642,12 +3651,6 @@ checksum = "d4b8a88685455ed29a21542a33abd9cb6510b6b129abadabdcef0f4c55bc8f61"
 dependencies = [
  "litrs",
 ]
-
-[[package]]
-name = "dotenv"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77c90badedccf4105eca100756a0b1289e191f6fcbdadd3cee1d2f614f97da8f"
 
 [[package]]
 name = "dotenvy"
@@ -3984,6 +3987,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "encode_unicode"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34aa73646ffb006b8f5147f3dc182bd4bcb190227ce861fc4a4844bf8e3cb2c0"
+
+[[package]]
 name = "encoding_rs"
 version = "0.8.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4130,7 +4139,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "similar",
+ "similar 3.3.0",
  "tempfile",
  "tokio",
  "toml 1.2.3+spec-1.1.0",
@@ -4343,7 +4352,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5346,8 +5355,8 @@ dependencies = [
  "libc",
  "log",
  "rustversion",
- "windows-link 0.1.3",
- "windows-result 0.3.4",
+ "windows-link 0.2.1",
+ "windows-result 0.4.1",
 ]
 
 [[package]]
@@ -5624,7 +5633,7 @@ dependencies = [
  "vec_map",
  "wasm-bindgen",
  "web-sys",
- "windows 0.48.0",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -6527,6 +6536,7 @@ dependencies = [
  "helio-core",
  "helio-mesh-api",
  "naga",
+ "pulsar_fuzz",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -8123,6 +8133,7 @@ dependencies = [
 name = "helio-voxel-data"
 version = "0.1.0"
 dependencies = [
+ "pulsar_fuzz",
  "serde",
  "serde_json",
 ]
@@ -8366,6 +8377,7 @@ dependencies = [
  "profiling_api",
  "pulsar_events",
  "pulsar_findings",
+ "pulsar_fuzz",
  "pulsar_plugins",
  "pulsar_settings",
  "scenedb_api",
@@ -8931,6 +8943,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "insta"
+version = "1.49.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b67d3d2e287e4b86c10b3f3b641033d1f89b74bdb39d05f34952e2b9a6fe21cd"
+dependencies = [
+ "console",
+ "once_cell",
+ "similar 2.7.0",
+ "tempfile",
+]
+
+[[package]]
 name = "instability"
 version = "0.3.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9109,6 +9133,7 @@ dependencies = [
  "sprite_editor_plugin",
  "sprites_api",
  "sprites_plugin",
+ "symphonia",
  "tempfile",
  "tint_example_plugin",
  "toml 1.2.3+spec-1.1.0",
@@ -9129,18 +9154,6 @@ dependencies = [
  "wgpu",
  "widget_component",
  "winit",
-]
-
-[[package]]
-name = "instant"
-version = "0.1.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0242819d153cba4b4b05a5a8f2a7e9bbf97b6055b2a002b395c96b5ff3c0222"
-dependencies = [
- "cfg-if 1.0.5",
- "js-sys",
- "wasm-bindgen",
- "web-sys",
 ]
 
 [[package]]
@@ -9657,6 +9670,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "engine_fs",
+ "pulsar_fuzz",
  "rayon",
  "serde",
  "serde_json",
@@ -10424,16 +10438,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "markdown"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5cab8f2cadc416a82d2e783a1946388b31654d391d1c7d92cc1f03e295b1deb"
-dependencies = [
- "serde",
- "unicode-id",
-]
-
-[[package]]
 name = "markup5ever"
 version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11039,6 +11043,7 @@ version = "0.1.0"
 dependencies = [
  "crc32fast",
  "lz4_flex",
+ "pulsar_fuzz",
  "serde",
  "serde_json",
  "thiserror 2.0.27",
@@ -11073,7 +11078,7 @@ version = "0.1.0"
 source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
 dependencies = [
  "mockaco-core",
- "similar",
+ "similar 3.3.0",
 ]
 
 [[package]]
@@ -11891,7 +11896,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -12855,7 +12860,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -13085,12 +13090,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "package_interface"
+version = "0.1.0"
+dependencies = [
+ "engine_fs",
+ "inventory",
+ "pulsar_plugins",
+ "semver",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
 name = "package_manager"
 version = "0.1.0"
 dependencies = [
  "editor_task_queue",
  "engine_fs",
  "git2",
+ "inventory",
+ "package_interface",
  "pulsar_install_layout",
  "pulsar_language",
  "pulsar_plugins",
@@ -13102,10 +13121,12 @@ dependencies = [
  "sha2",
  "tempfile",
  "thiserror 2.0.27",
+ "tokio",
  "toml 1.2.3+spec-1.1.0",
  "toml_edit 0.25.22+spec-1.1.0",
  "tracing",
  "unicode-normalization",
+ "wiremock",
 ]
 
 [[package]]
@@ -13273,6 +13294,7 @@ dependencies = [
  "profiling_api",
  "pulsar_air",
  "pulsar_findings",
+ "pulsar_fuzz",
  "pulsar_gravity",
  "pulsar_liquids",
  "pulsar_reflection",
@@ -14726,7 +14748,6 @@ dependencies = [
  "rcgen",
  "reqwest",
  "rustls",
- "rustls-pemfile",
  "serde",
  "serde_json",
  "tokio",
@@ -14758,8 +14779,11 @@ dependencies = [
  "dotenvy",
  "keyring",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
+ "tokio",
+ "wiremock",
 ]
 
 [[package]]
@@ -14813,6 +14837,7 @@ dependencies = [
  "getrandom 0.3.4",
  "level_files",
  "parking_lot",
+ "pulsar_fuzz",
  "pulsar_plugins",
  "rayon",
  "serde",
@@ -14900,7 +14925,7 @@ dependencies = [
  "dhat",
  "directories",
  "dirs",
- "dotenv",
+ "disk_locations",
  "editor_task_queue",
  "engine_backend",
  "engine_fs",
@@ -14985,6 +15010,13 @@ version = "0.1.0"
 dependencies = [
  "parking_lot",
  "pulsar_plugins",
+]
+
+[[package]]
+name = "pulsar_fuzz"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
@@ -15376,6 +15408,7 @@ version = "0.1.0"
 dependencies = [
  "engine_fs",
  "git2",
+ "package_interface",
  "package_manager",
  "pulsar_class",
  "pulsar_install_layout",
@@ -15483,6 +15516,7 @@ dependencies = [
 name = "pulsar_script_codegen"
 version = "0.1.0"
 dependencies = [
+ "insta",
  "pulsar_script_module",
 ]
 
@@ -15565,6 +15599,7 @@ dependencies = [
  "pulsar_script_vm",
  "scenedb_api",
  "serde_json",
+ "stacker",
  "tempfile",
 ]
 
@@ -15655,6 +15690,7 @@ dependencies = [
  "crc32fast",
  "engine_fs",
  "getrandom 0.4.4",
+ "parking_lot",
  "pulsar_macros",
  "pulsar_reflection",
  "pulsar_script_vm",
@@ -15811,7 +15847,6 @@ dependencies = [
  "arref",
  "as-raw-xcb-connection",
  "ash",
- "ashpd",
  "async-broadcast",
  "async-channel",
  "async-compression",
@@ -16096,7 +16131,6 @@ dependencies = [
  "indexmap",
  "inotify",
  "inotify-sys",
- "instant",
  "inventory",
  "io-surface",
  "ipnet",
@@ -16151,7 +16185,6 @@ dependencies = [
  "mach-dxcompiler-rs",
  "macro_rules_attribute",
  "macro_rules_attribute-proc_macro",
- "markdown",
  "markup5ever",
  "markup5ever_rcdom",
  "matchers",
@@ -16520,7 +16553,6 @@ dependencies = [
  "unicode-bidi",
  "unicode-bidi-mirroring",
  "unicode-ccc",
- "unicode-id",
  "unicode-ident",
  "unicode-linebreak",
  "unicode-normalization",
@@ -16848,7 +16880,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -17861,7 +17893,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -17904,15 +17936,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rustls-pemfile"
-version = "2.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dce314e5fee3f39953d46bb63bb8a46d40c2f8fb7cc5a3b6cab2bde9721d6e50"
-dependencies = [
- "rustls-pki-types",
-]
-
-[[package]]
 name = "rustls-pki-types"
 version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -17940,7 +17963,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -18362,6 +18385,7 @@ dependencies = [
  "pulsar_scene_model",
  "pulsar_timeline",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "sequencer_format",
  "sequencer_runtime",
@@ -18384,6 +18408,7 @@ dependencies = [
 name = "sequencer_format"
 version = "0.1.0"
 dependencies = [
+ "pulsar_fuzz",
  "pulsar_keyframes",
  "serde",
  "serde_json",
@@ -18799,6 +18824,12 @@ checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 
 [[package]]
 name = "similar"
+version = "2.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
+
+[[package]]
+name = "similar"
 version = "3.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2bfe70f49889649adf3570fc2c89c7c8a858f05539d5b5befe3707c66483f24e"
@@ -19147,7 +19178,7 @@ dependencies = [
 [[package]]
 name = "solid-fbx"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b#a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c7bd16f81ae96094a591ca66ddea7da2468123a3#c7bd16f81ae96094a591ca66ddea7da2468123a3"
 dependencies = [
  "flate2",
  "glam 0.33.12",
@@ -19158,7 +19189,7 @@ dependencies = [
 [[package]]
 name = "solid-gltf"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b#a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c7bd16f81ae96094a591ca66ddea7da2468123a3#c7bd16f81ae96094a591ca66ddea7da2468123a3"
 dependencies = [
  "base64 0.22.1",
  "glam 0.33.12",
@@ -19171,7 +19202,7 @@ dependencies = [
 [[package]]
 name = "solid-obj"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b#a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c7bd16f81ae96094a591ca66ddea7da2468123a3#c7bd16f81ae96094a591ca66ddea7da2468123a3"
 dependencies = [
  "glam 0.33.12",
  "solid-rs",
@@ -19180,7 +19211,7 @@ dependencies = [
 [[package]]
 name = "solid-rs"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b#a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c7bd16f81ae96094a591ca66ddea7da2468123a3#c7bd16f81ae96094a591ca66ddea7da2468123a3"
 dependencies = [
  "glam 0.33.12",
  "serde",
@@ -19190,7 +19221,7 @@ dependencies = [
 [[package]]
 name = "solid-unreal"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b#a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c7bd16f81ae96094a591ca66ddea7da2468123a3#c7bd16f81ae96094a591ca66ddea7da2468123a3"
 dependencies = [
  "bitflags 2.13.3",
  "flate2",
@@ -19204,7 +19235,7 @@ dependencies = [
 [[package]]
 name = "solid-usd"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b#a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c7bd16f81ae96094a591ca66ddea7da2468123a3#c7bd16f81ae96094a591ca66ddea7da2468123a3"
 dependencies = [
  "glam 0.33.12",
  "lz4_flex",
@@ -19493,6 +19524,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "image",
+ "pulsar_fuzz",
  "serde",
  "serde_json",
  "thiserror 2.0.27",
@@ -19552,6 +19584,7 @@ dependencies = [
  "helio_textures",
  "image",
  "parking_lot",
+ "pulsar_fuzz",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -20116,8 +20149,6 @@ dependencies = [
 [[package]]
 name = "symphonia-codec-vorbis"
 version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f025837c309cd69ffef572750b4a2257b59552c5399a5e49707cc5b1b85d1c73"
 dependencies = [
  "log",
  "symphonia-core",
@@ -20340,10 +20371,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix 1.1.7",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -21060,7 +21091,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab27f167b093214c68413a2e0bcd318f0591af475597405ff68138ba0a433379"
 dependencies = [
  "cc",
- "windows-targets 0.48.5",
+ "windows-targets 0.52.6",
 ]
 
 [[package]]
@@ -22031,7 +22062,7 @@ dependencies = [
  "rust-i18n",
  "serde",
  "serde_json",
- "similar",
+ "similar 3.3.0",
  "smol",
  "tempfile",
  "tracing",
@@ -22245,7 +22276,6 @@ dependencies = [
  "engine_state",
  "futures",
  "gpui-ce",
- "helio_component",
  "helio_textures",
  "inventory",
  "once_cell",
@@ -22382,7 +22412,7 @@ dependencies = [
  "pulsar_language",
  "rust-i18n",
  "serde",
- "similar",
+ "similar 3.3.0",
  "tracing",
  "ui",
  "ui_common",
@@ -22421,7 +22451,7 @@ dependencies = [
  "mockaco-gpui",
  "mockaco-language",
  "parking_lot",
- "similar",
+ "similar 3.3.0",
  "smol",
  "tempfile",
  "tracing",
@@ -22488,7 +22518,6 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "inventory",
- "lazy_static",
  "regex",
  "schemars",
  "serde",
@@ -22579,12 +22608,6 @@ name = "unicode-general-category"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f"
-
-[[package]]
-name = "unicode-id"
-version = "0.3.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65dd75ab2d9d379dbe86d4059e91d8b5a6e7054865eaba1ddbfc7a817ff96392"
 
 [[package]]
 name = "unicode-id-start"
@@ -23079,6 +23102,7 @@ dependencies = [
  "pulsar_air",
  "pulsar_class",
  "pulsar_events",
+ "pulsar_fuzz",
  "pulsar_gravity",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -23087,6 +23111,7 @@ dependencies = [
  "scenedb_api",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
 ]
 
@@ -23829,21 +23854,11 @@ version = "0.6.1"
 dependencies = [
  "aho-corasick",
  "anyhow",
- "ashpd",
- "async-channel",
- "chrono",
- "data-url",
- "futures",
  "gpui-ce",
  "gpui_sum_tree",
- "html5ever",
  "indoc",
- "instant",
  "lsp-types",
- "markdown",
- "markup5ever_rcdom",
  "objc2 0.6.4",
- "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "raw-window-handle",
  "regex",
@@ -23852,11 +23867,8 @@ dependencies = [
  "serde",
  "serde_json",
  "smallvec",
- "smol",
- "tracing",
  "unicode-segmentation",
  "web-time",
- "windows 0.62.2",
 ]
 
 [[package]]
@@ -24028,7 +24040,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -24137,6 +24149,12 @@ name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-link"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
 
 [[package]]
 name = "windows-native-keyring-store"
@@ -24535,7 +24553,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if 1.0.5",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

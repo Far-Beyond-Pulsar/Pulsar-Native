@@ -221,7 +221,7 @@ fn main() {
     // enables/disables profiling itself, scoped to its recording session.
 
     // Parse arguments first (needed for init context)
-    let _ = dotenv::dotenv();
+    pulsar_auth::load_dotenv();
     configure_pipeline_cache_path();
     let parsed = args::parse_args();
     let project_path = parsed.project_path.clone();

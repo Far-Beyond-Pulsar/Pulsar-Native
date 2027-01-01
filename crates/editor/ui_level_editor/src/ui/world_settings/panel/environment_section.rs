@@ -10,6 +10,7 @@ use engine_backend::scene::{attachments, SceneWorldExt as _};
 use gpui::prelude::*;
 use gpui::*;
 use pulsar_scenedb::World;
+use rust_i18n::t;
 use ui::{
     button::{Button, ButtonVariants as _},
     h_flex, v_flex, ActiveTheme, Disableable as _, Sizable,
@@ -108,7 +109,7 @@ impl super::WorldSettingsPanelImpl {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Starter setups add a sky and sun when missing, then tune the sun."),
+                    .child(t!("LevelEditor.WorldSettings.StarterHint").to_string()),
             )
             .when(presets_available, |this| {
                 this.child(h_flex().gap_2().children(presets))
@@ -120,7 +121,7 @@ impl super::WorldSettingsPanelImpl {
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child("Add component"),
+                            .child(t!("LevelEditor.WorldSettings.AddComponent").to_string()),
                     )
                     .children(addable.chunks(4).map(|group| {
                         h_flex()
@@ -228,7 +229,7 @@ impl super::WorldSettingsPanelImpl {
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(cx.theme().muted_foreground)
-                            .child("ENVIRONMENT ITEMS"),
+                            .child(t!("LevelEditor.WorldSettings.EnvironmentItems").to_string()),
                     )
                     .child(div().flex_1().min_h_0().overflow_hidden().child(sidebar)),
             )
@@ -337,7 +338,7 @@ impl super::WorldSettingsPanelImpl {
                         div()
                             .text_sm()
                             .text_color(cx.theme().muted_foreground)
-                            .child("This environment item is not in the level yet."),
+                            .child(t!("LevelEditor.WorldSettings.ItemNotInLevel").to_string()),
                     )
                     .when_some(create, |this, create| {
                         this.child(
@@ -389,7 +390,7 @@ impl super::WorldSettingsPanelImpl {
                 else {
                     return div()
                         .text_sm()
-                        .child("This environment component is unavailable.")
+                        .child(t!("LevelEditor.WorldSettings.ComponentUnavailable").to_string())
                         .into_any_element();
                 };
                 if !self.environment_properties.contains_key(&class_name) {
@@ -401,7 +402,7 @@ impl super::WorldSettingsPanelImpl {
                 let Some(properties) = self.environment_properties.get(&class_name).cloned() else {
                     return div()
                         .text_sm()
-                        .child("Component properties are unavailable.")
+                        .child(t!("LevelEditor.WorldSettings.PropertiesUnavailable").to_string())
                         .into_any_element();
                 };
                 let Some(rows) = component_property_rows(
@@ -416,7 +417,7 @@ impl super::WorldSettingsPanelImpl {
                 ) else {
                     return div()
                         .text_sm()
-                        .child("This component was removed from the level.")
+                        .child(t!("LevelEditor.WorldSettings.ComponentRemoved").to_string())
                         .into_any_element();
                 };
                 v_flex()
@@ -443,7 +444,7 @@ impl super::WorldSettingsPanelImpl {
             None => div()
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
-                .child("Select an environment item to edit its properties.")
+                .child(t!("LevelEditor.WorldSettings.SelectItem").to_string())
                 .into_any_element(),
         }
     }
