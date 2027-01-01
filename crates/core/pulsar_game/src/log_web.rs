@@ -12,6 +12,8 @@ extern "C" {
     fn print(line: &str);
 }
 
+pub use crate::log_sinks::{add_sink, LogSink};
+
 /// One entry of the log, printed when it is complete.
 struct Entry(Vec<u8>);
 
@@ -29,6 +31,8 @@ impl Write for Entry {
 impl Drop for Entry {
     fn drop(&mut self) {
         if !self.0.is_empty() {
+            // A sink that cannot take it does not keep it from the console.
+            let _ = crate::log_sinks::Sinks.write_all(&self.0);
             print(String::from_utf8_lossy(&self.0).trim_end());
         }
     }
