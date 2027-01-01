@@ -186,12 +186,17 @@ pub(crate) fn install(cx: &mut App) {
                         "mcp",
                         editor_task_queue::TaskDuration::Short,
                     ),
-                    move |_| {
-                        apply(enabled, port);
-                        APPLYING.store(false, std::sync::atomic::Ordering::Release);
-                        // What changed meanwhile was passed over: look again.
-                        let _ = applied.try_send(());
-                        Ok::<(), String>(())
+                    {
+                        let release = editor_task_queue::OnDrop::new(|| {
+                            APPLYING.store(false, std::sync::atomic::Ordering::Release);
+                        });
+                        move |_| {
+                            apply(enabled, port);
+                            drop(release);
+                            // What changed meanwhile was passed over: look again.
+                            let _ = applied.try_send(());
+                            Ok::<(), String>(())
+                        }
                     },
                 );
             }

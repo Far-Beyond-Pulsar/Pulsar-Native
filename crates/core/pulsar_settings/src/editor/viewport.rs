@@ -67,7 +67,7 @@ pub fn register(cfg: &'static ConfigManager) {
         )
         .setting(
             "camera_far_clip",
-            SchemaEntry::new("The farthest distance the free camera draws, in metres", 10000.0_f64)
+            SchemaEntry::new("How far the free camera's fog and other distance effects reach, in metres. Geometry farther away is still drawn", 10000.0_f64)
                 .label("Far Clip")
                 .page("Viewport")
                 .field_type(FieldType::NumberInput {

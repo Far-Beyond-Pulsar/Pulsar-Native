@@ -144,7 +144,7 @@ impl FileManagerDrawer {
         let browser = picker.browser.clone();
         let options = picker.options.clone();
         let handle = window.window_handle();
-        picker.task = Some(cx.in_task(
+        picker.task = Some(cx.try_in_task(
             TaskDescription::new("Browse files", "filesystem", TaskDuration::Short),
             move |task| {
                 task.set_phase("Listing folder");
@@ -166,7 +166,7 @@ impl FileManagerDrawer {
                     return;
                 };
                 picker.busy = false;
-                match result {
+                match result.unwrap_or_else(|failed| Err(anyhow::anyhow!(failed.to_string()))) {
                     Ok((browser, folder, entries, sidebar_locations)) => {
                         if let Some(locations) = sidebar_locations {
                             picker.places.locations = locations;
@@ -249,7 +249,7 @@ impl FileManagerDrawer {
         picker.busy = true;
         picker.error = None;
         let handle = window.window_handle();
-        picker.task = Some(cx.in_task(
+        picker.task = Some(cx.try_in_task(
             TaskDescription::new("Confirm file selection", "filesystem", TaskDuration::Short),
             move |task| {
                 task.set_phase("Checking selected paths");
@@ -260,7 +260,7 @@ impl FileManagerDrawer {
                     return;
                 };
                 picker.busy = false;
-                match result {
+                match result.unwrap_or_else(|failed| Err(anyhow::anyhow!(failed.to_string()))) {
                     Ok(paths) => {
                         if let Some(complete) = picker.completion.take() {
                             complete(Some(paths));
