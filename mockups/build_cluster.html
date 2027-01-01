@@ -139,7 +139,7 @@ const BASE = [
   {name:'TridentUltra',os:'win',cores:20,ram:64,disk:1022,free:319,keep:100,gpu:'RTX Spark N1X',speed:1,gpuSpeed:.6},
   {name:'Tristans-Mac-mini',os:'mac',cores:10,ram:24,disk:494,free:60.9,keep:60,gpu:'Apple M4',speed:.95,gpuSpeed:.3}
 ];
-// The plugin set the coordinators have committed. Every agent syncs it, and each file is signed.
+// The plugin set the coordinators have committed. Every agent syncs it. Requiring signed files is a cluster setting, on by default.
 const PLUGINS = [
   {id:'pulsar.lights', v:'2.0.3', builders:'Lightmaps, reflection probes, ambient occlusion'},
   {id:'pulsar.meshes', v:'3.1.0', builders:'Visibility, impostors, virtual geometry'},
@@ -163,7 +163,7 @@ function reset(size) {
     for (let i = 1; i <= 7; i++) defs.push({name:`farm-win-0${i}`,os:'win',cores:16,ram:64,disk:1000,free:200+i*60,keep:100,gpu:i%3?null:'RTX 4070',speed:.9,gpuSpeed:.55,offline:i===5});
     for (let i = 1; i <= 2; i++) defs.push({name:`farm-mac-0${i}`,os:'mac',cores:12,ram:32,disk:1000,free:400,keep:60,gpu:'Apple M4 Pro',speed:1,gpuSpeed:.45});
   }
-  S = {rnd, t:0, size, set:14, plugins:PLUGINS.map(p => ({...p})), jobs:[], serial:0, log:[], alerts:[], ticks:[], hits:0, lookups:0, cacheGB:38.2, cacheMax:100,
+  S = {rnd, t:0, size, set:14, signed:true, plugins:PLUGINS.map(p => ({...p})), jobs:[], serial:0, log:[], alerts:[], ticks:[], hits:0, lookups:0, cacheGB:38.2, cacheMax:100,
     nodes: defs.map(d => { const lanes = d.cores + (d.gpu ? 1 : 0); return {...d, set:14, syncAt:0, online:!d.offline, slots:Array(lanes).fill(null), hist:Array.from({length:lanes},()=>[]), load:Array(lanes).fill(3), cgus:[], have:new Set(), cpu:0, mem:8, gpuUse:2, busyT:0, upT:0}; })};
   log('info','cluster',`Scheduler started. Shared cache at ${S.cacheGB.toFixed(1)} GB of ${S.cacheMax} GB.`);
   S.nodes.forEach(n => log(n.online?'info':'warn', n.name, n.online ? `Joined with ${n.cores} threads, ${n.ram} GB of memory${n.gpu ? ` and one GPU lane (${n.gpu})` : ''}.` : 'No heartbeat since the scheduler started.'));
@@ -252,7 +252,7 @@ function complete(n, j, i) {
 
 function step() {
   const {rnd} = S; S.t += DT;
-  for (const n of S.nodes) if (n.syncAt && S.t >= n.syncAt) { n.syncAt = 0; n.set = S.set; log('info', n.name, `Synced plugin set ${S.set}, signatures checked.`); }
+  for (const n of S.nodes) if (n.syncAt && S.t >= n.syncAt) { n.syncAt = 0; n.set = S.set; log('info', n.name, `Synced plugin set ${S.set}, ${S.signed ? 'signatures' : 'hashes only'} checked.`); }
   // finish what is due
   for (const n of S.nodes) n.slots.forEach((s, c) => {
     if (!s || s.end > S.t) return;
@@ -464,10 +464,12 @@ const VIEWS = {
     return `<div class="pad"><div class="tiles">
       ${tile('Plugin set', S.set, 'decided by the coordinators')}
       ${tile('Agents ready', `${ok}/${on.length}`, `synced to set ${S.set}`)}
-      ${tile('Plugins', S.plugins.length, 'signed for all three platforms')}
+      ${tile('Plugins', S.plugins.length, S.signed ? 'signatures required' : 'signature check off')}
       ${tile('Builds on an older set', old.length, old.length ? old.map(j => '#' + j.num).join(', ') + ' finishing first' : 'none')}</div>
     <div class="panel">${header('Cluster plugins', `<button class="outline" data-rollout="1" ${S.plugins[0].v === '2.1.0' ? 'disabled' : ''}>${S.plugins[0].v === '2.1.0' ? 'lights 2.1.0 rolled out' : 'Roll out lights 2.1.0 (admin)'}</button>`)}
       <div class="scrollx"><table><thead><tr><th>Plugin</th><th>Version</th><th>Builders</th><th>Platforms</th></tr></thead><tbody>${S.plugins.map(p => `<tr><td class="mono">${p.id}</td><td class="mono">${p.v}</td><td>${p.builders}</td><td>${['win x64','win arm64','mac arm64'].map(t => `<span class="chip">${t}</span>`).join('')}</td></tr>`).join('')}</tbody></table></div></div>
+    <div class="panel">${header('Cluster setting', `<button class="outline" data-signing="1" aria-pressed="${S.signed}">Require signed plugins: ${S.signed ? 'on' : 'off'}</button>`)}
+      <div style="padding:10px 12px"><div class="finding" style="--t:var(--${S.signed ? 'success' : 'warning'})">${ic(S.signed ? 'CircleCheck' : 'TriangleAlert')}<span>${S.signed ? 'Agents refuse a plugin file that is unsigned or altered. This is the default.' : 'Agents run any plugin the coordinators list. Only file hashes are checked.'}</span></div></div></div>
     <div class="panel">${header('Will my build run?', '<span class="xs mut">asked before sending, and again on submit</span>')}
       <div class="bar">${CHECKS.map((c, i) => `<button class="outline" data-check="${i}" aria-pressed="${i === check}">${esc(c.name)}</button>`).join('')}</div>
       <div style="padding:10px 12px"><div class="finding" style="--t:var(--${v.tone})">${ic(v.icon)}<b>${v.word}</b><span>${esc(v.why)}</span></div></div>
@@ -595,7 +597,7 @@ function chrome_() {
 }
 function render() {
   chrome_();
-  const v = $('#view'), focus = document.activeElement, key = focus && v.contains(focus) ? ['pick','win','level','dismiss','check'].map(k => focus.dataset[k] !== undefined ? `[data-${k}="${CSS.escape(focus.dataset[k])}"]` : '').join('') : '';
+  const v = $('#view'), focus = document.activeElement, key = focus && v.contains(focus) ? ['pick','win','level','dismiss','check','signing'].map(k => focus.dataset[k] !== undefined ? `[data-${k}="${CSS.escape(focus.dataset[k])}"]` : '').join('') : '';
   // The log keeps its filter box while new lines arrive.
   if (tab === 'log' && $('#lines')) { $('#lines').innerHTML = logLines(); return; }
   v.innerHTML = VIEWS[tab]();
@@ -606,7 +608,7 @@ function render() {
 }
 function go(k) { tab = TABS.some(t => t[0] === k) ? k : 'overview'; hideTip(); $('#view').innerHTML = ''; $('#view').scrollTop = 0; render(); }
 addEventListener('click', e => {
-  const b = e.target.closest('[data-tab],[data-pick],[data-win],[data-level],[data-dismiss],[data-node],[data-check],[data-rollout],#pause'); if (!b) return;
+  const b = e.target.closest('[data-tab],[data-pick],[data-win],[data-level],[data-dismiss],[data-node],[data-check],[data-rollout],[data-signing],#pause'); if (!b) return;
   const d = b.dataset;
   if (b.id === 'pause') { paused = !paused; pauseButton(); return; }
   if (d.tab) { history.replaceState(null, '', '#' + d.tab); go(d.tab); return; }
@@ -615,6 +617,7 @@ addEventListener('click', e => {
   if (d.win) win = +d.win;
   if (d.check !== undefined) check = +d.check;
   if (d.rollout) rollout();
+  if (d.signing) { S.signed = !S.signed; log(S.signed ? 'info' : 'warn', 'cluster', `An administrator turned the plugin signature check ${S.signed ? 'on' : 'off'}.`); }
   if (d.level) { logLevel = d.level; $('#view').innerHTML = ''; }
   if (d.dismiss) { const [t, key] = d.dismiss.split('|'); S.alerts.forEach(a => { if (a.key === key && a.t === +t) a.dismissed = true; }); }
   render();
