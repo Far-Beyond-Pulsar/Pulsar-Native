@@ -5,15 +5,98 @@ use serde_json::Value;
 
 use crate::spec::merge_json;
 
+/// The JSON Schema of a server's own settings, shown beside the standard ones.
+pub struct ServerConfigSchema {
+    pub origin: &'static str,
+    /// The `id` of the server's spec.
+    pub server: &'static str,
+    pub schema: &'static str,
+}
+
+impl pulsar_plugins::Contribution for ServerConfigSchema {
+    const CATEGORY: &'static str = "language server settings schema";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        format!("{}.{}", self.origin, self.server)
+    }
+
+    fn label(&self) -> String {
+        self.server.to_string()
+    }
+}
+
+pulsar_plugins::registration!(ServerConfigSchema);
+
+/// The key prefix of a schema setting in the server's settings group.
+const OPTIONS_PREFIX: &str = "options.";
+
+impl ServerConfigSchema {
+    pub(crate) fn of(origin: &str, server: &str) -> Option<&'static Self> {
+        pulsar_plugins::all_registered::<Self>()
+            .find(|schema| schema.origin == origin && schema.server == server)
+    }
+
+    pub(crate) fn settings(&self) -> Vec<(String, SchemaEntry)> {
+        self.declared()
+            .into_iter()
+            .map(|(key, entry)| (format!("{OPTIONS_PREFIX}{key}"), entry))
+            .collect()
+    }
+
+    fn declared(&self) -> Vec<(String, SchemaEntry)> {
+        serde_json::from_str(self.schema)
+            .map(|value| settings_from_schema(&value))
+            .unwrap_or_else(|error| {
+                tracing::warn!(
+                    server = self.server,
+                    %error,
+                    "invalid language server settings schema"
+                );
+                Vec::new()
+            })
+    }
+}
+
+/// The server's `initialization_options` from its schema's changed settings
+/// with the raw JSON field merged over them (the raw field wins).
+pub(crate) fn initialization_options(
+    origin: &str,
+    server: &str,
+    value: impl Fn(&str) -> Option<ConfigValue>,
+    raw: Option<Value>,
+) -> Option<Value> {
+    let Some(registration) = ServerConfigSchema::of(origin, server) else {
+        return raw;
+    };
+    let mut changed = changed_options(&registration.declared(), |key| {
+        value(&format!("{OPTIONS_PREFIX}{key}"))
+    });
+    if changed
+        .as_object()
+        .is_some_and(|options| !options.is_empty())
+    {
+        if let Some(raw) = &raw {
+            merge_json(&mut changed, raw);
+        }
+        Some(changed)
+    } else {
+        raw
+    }
+}
+
 /// The settings a language server's JSON Schema describes, by dotted name (`format.mode`).
-pub fn settings_from_schema(schema: &Value) -> Vec<(String, SchemaEntry)> {
+fn settings_from_schema(schema: &Value) -> Vec<(String, SchemaEntry)> {
     let mut settings = Vec::new();
     collect(schema, "", &mut settings);
     settings
 }
 
 /// The values that differ from their default, as the nested JSON the server reads.
-pub fn changed_options(
+pub(crate) fn changed_options(
     settings: &[(String, SchemaEntry)],
     value: impl Fn(&str) -> Option<ConfigValue>,
 ) -> Value {
