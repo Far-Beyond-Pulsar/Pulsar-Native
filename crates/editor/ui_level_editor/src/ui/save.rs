@@ -125,6 +125,21 @@ pub(crate) fn save_as(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let dialog = save_as_dialog(&state);
+    window
+        .spawn(cx, async move |cx| {
+            if let Some(handle) = dialog.save_file().await {
+                let path = handle.path().to_path_buf();
+                // Background save; on success the level's path becomes `path`.
+                cx.update(|window, cx| save_level(state, path, editor_camera, window, cx))
+                    .ok();
+            }
+        })
+        .detach();
+}
+
+/// The Save As dialog of the level in `state`.
+fn save_as_dialog(state: &StateArc) -> rfd::AsyncFileDialog {
     // The kind of the current file gives the default's extension: a 2D
     // level saves as `untitled.level2d`, not `untitled.level`.
     let current = state.read().scene.current_scene.clone();
@@ -141,16 +156,52 @@ pub(crate) fn save_as(
     if let Some(folder) = folder {
         dialog = dialog.set_directory(folder);
     }
-    window
-        .spawn(cx, async move |cx| {
-            if let Some(handle) = dialog.save_file().await {
-                let path = handle.path().to_path_buf();
-                // Background save; on success the level's path becomes `path`.
-                cx.update(|window, cx| save_level(state, path, editor_camera, window, cx))
-                    .ok();
+    dialog
+}
+
+/// [`save_or_ask`], for closing the editor, which waits to hear whether the
+/// level was written. Choosing no file is a save that did not happen.
+pub(crate) fn save_for_close(
+    state: StateArc,
+    editor_camera: Option<LevelEditorCameraState>,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui::Task<Result<(), String>> {
+    let current = state.read().scene.current_scene.clone();
+    let dialog = current.is_none().then(|| save_as_dialog(&state));
+    window.spawn(cx, async move |cx| {
+        let path = match current {
+            Some(path) => path,
+            None => {
+                let picked = match dialog {
+                    Some(dialog) => dialog.save_file().await,
+                    None => None,
+                };
+                let picked = picked.ok_or("no file was chosen for the level")?;
+                picked.path().to_path_buf()
             }
+        };
+        let (answer, answered) = smol::channel::bounded(1);
+        cx.update(|window, cx| {
+            save_in_background(
+                state,
+                path,
+                editor_camera,
+                SaveKind::Level,
+                window,
+                cx,
+                move |result, _, _| {
+                    let result = result.as_ref().map(|_| ()).map_err(Clone::clone);
+                    let _ = answer.try_send(result);
+                },
+            )
         })
-        .detach();
+        .map_err(|error| error.to_string())?;
+        answered
+            .recv()
+            .await
+            .unwrap_or_else(|_| Err("the save did not finish".to_owned()))
+    })
 }
 
 /// Save in the background, then call `then(result)` on the UI thread (e.g.

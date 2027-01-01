@@ -243,6 +243,19 @@ impl Panel for LevelEditorPanel {
         self.tab_decoration().unsaved
     }
 
+    fn can_save_tab(&self, _cx: &App) -> bool {
+        true
+    }
+
+    fn save_tab(&mut self, window: &mut Window, cx: &mut App) -> ui::dock::SaveTab {
+        crate::ui::save::save_for_close(
+            self.shared_state.clone(),
+            self.current_editor_camera_state(),
+            window,
+            cx,
+        )
+    }
+
     fn set_active(&mut self, active: bool, _window: &mut Window, cx: &mut App) {
         if active {
             crate::core::collab::carets::SessionCarets::install(&self.shared_state, cx);

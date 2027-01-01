@@ -11056,7 +11056,7 @@ dependencies = [
 [[package]]
 name = "mockaco-core"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3ce2803eaaa534a378ea0dcf2fb03617b34e97f#e3ce2803eaaa534a378ea0dcf2fb03617b34e97f"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=ebc27db6e9e47745a988bb21129e391bcb26d9c1#ebc27db6e9e47745a988bb21129e391bcb26d9c1"
 dependencies = [
  "regex",
  "ropey 1.6.1",
@@ -11065,7 +11065,7 @@ dependencies = [
 [[package]]
 name = "mockaco-diff"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3ce2803eaaa534a378ea0dcf2fb03617b34e97f#e3ce2803eaaa534a378ea0dcf2fb03617b34e97f"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=ebc27db6e9e47745a988bb21129e391bcb26d9c1#ebc27db6e9e47745a988bb21129e391bcb26d9c1"
 dependencies = [
  "mockaco-core",
  "similar",
@@ -11074,7 +11074,7 @@ dependencies = [
 [[package]]
 name = "mockaco-gpui"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3ce2803eaaa534a378ea0dcf2fb03617b34e97f#e3ce2803eaaa534a378ea0dcf2fb03617b34e97f"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=ebc27db6e9e47745a988bb21129e391bcb26d9c1#ebc27db6e9e47745a988bb21129e391bcb26d9c1"
 dependencies = [
  "gpui-ce",
  "mockaco-core",
@@ -11086,7 +11086,7 @@ dependencies = [
 [[package]]
 name = "mockaco-language"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3ce2803eaaa534a378ea0dcf2fb03617b34e97f#e3ce2803eaaa534a378ea0dcf2fb03617b34e97f"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=ebc27db6e9e47745a988bb21129e391bcb26d9c1#ebc27db6e9e47745a988bb21129e391bcb26d9c1"
 dependencies = [
  "mockaco-core",
  "streaming-iterator",
@@ -11097,7 +11097,7 @@ dependencies = [
 [[package]]
 name = "mockaco-renderer"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3ce2803eaaa534a378ea0dcf2fb03617b34e97f#e3ce2803eaaa534a378ea0dcf2fb03617b34e97f"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=ebc27db6e9e47745a988bb21129e391bcb26d9c1#ebc27db6e9e47745a988bb21129e391bcb26d9c1"
 dependencies = [
  "mockaco-core",
 ]
@@ -21682,6 +21682,7 @@ name = "ui_asset_editor"
 version = "0.1.0"
 dependencies = [
  "engine_fs",
+ "futures",
  "gpui-ce",
  "plugin_editor_api",
  "serde_json",
@@ -22951,6 +22952,7 @@ dependencies = [
  "engine_backend",
  "engine_fs",
  "engine_state",
+ "futures",
  "glam 0.33.12",
  "gpui-ce",
  "helio",
