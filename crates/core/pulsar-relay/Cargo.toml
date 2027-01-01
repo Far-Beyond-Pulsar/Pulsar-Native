@@ -23,7 +23,6 @@ tower-http = { workspace = true, features = ["trace", "cors", "timeout"] }
 # QUIC transport
 quinn = { workspace = true }
 rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
-rustls-pemfile = { workspace = true }
 # No crypto of its own: rcgen's `ring` feature here would turn it on across the
 # workspace, and plugin libraries then do not link on Windows. The certificate
 # is signed through `pulsar_net`.
