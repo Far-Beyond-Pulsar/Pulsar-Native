@@ -212,7 +212,7 @@ clippy:
 clippy-all:
     bash scripts/clippy.sh --all
 
-# Lint or test one plugin as its own CI does: `just plugin-ci lint fog`.
+# Lint, build or test one plugin as its own CI does: `just plugin-ci lint fog`.
 [group('lint')]
 plugin-ci task plugin:
     bash scripts/plugin-ci.sh {{task}} plugins/vendor/{{plugin}}
