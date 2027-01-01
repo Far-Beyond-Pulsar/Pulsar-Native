@@ -129,14 +129,16 @@ impl LanguageRegistry {
             .collect()
     }
 
-    /// The languages that have a language server.
+    /// The languages that have a language server, once per server: languages
+    /// that share a server are one process.
     pub fn with_servers(
         &self,
     ) -> impl Iterator<Item = (&'static Language, &'static LanguageServerSpec)> + '_ {
-        self.languages
-            .iter()
-            .copied()
-            .filter_map(|language| language.server.map(|spec| (language, spec)))
+        let mut seen = std::collections::HashSet::new();
+        self.languages.iter().copied().filter_map(move |language| {
+            let spec = language.server?;
+            seen.insert(spec.id).then_some((language, spec))
+        })
     }
 
     /// The language and server spec that handle `path`.
