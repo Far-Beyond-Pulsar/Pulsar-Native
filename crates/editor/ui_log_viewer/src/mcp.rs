@@ -437,7 +437,7 @@ pulsar_plugins::inventory::submit! {
         name: "memory_heap",
         title: "Where the heap memory is",
         description: "Attribute the engine's heap. action `start` begins tracking allocations of at least min_kib (default 1024); with all_sizes it also counts every smaller one by call site, which slows loading many times over. Allocations made before it are not counted. `report` lists live memory grouped by call stack; `stop` ends it. GPU memory is not heap and is not listed.",
-        input_schema: r#"{"type":"object","properties":{"action":{"type":"string","enum":["start","report","stop"]},"all_sizes":{"type":"boolean"},"min_kib":{"type":"integer","description":"With start: smallest allocation that keeps its whole stack (64 or more, default 1024)."},"top":{"type":"integer","description":"With report: how many groups (default 30)."}},"required":["action"]}"#,
+        input_schema: r#"{"type":"object","properties":{"action":{"type":"string","enum":["start","report","stop"],"description":"start begins tracking, report lists what is held, stop ends it."},"all_sizes":{"type":"boolean","description":"With start: also count every smaller allocation by call site, which is much slower."},"min_kib":{"type":"integer","description":"With start: smallest allocation that keeps its whole stack (64 or more, default 1024)."},"top":{"type":"integer","description":"With report: how many groups (default 30)."}},"required":["action"]}"#,
         annotations: Annotations::WRITES_IDEMPOTENT,
         call: heap,
     }

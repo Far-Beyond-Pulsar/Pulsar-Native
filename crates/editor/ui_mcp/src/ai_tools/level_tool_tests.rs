@@ -1,5 +1,5 @@
-//! The level editor's tools: what each declares, and that the chat panel decides
-//! about them as it did when their effects were guessed.
+//! The level editor's tools: what each declares, and that the declarations
+//! change no question of the chat panel, whose own table decides first.
 
 use std::sync::Arc;
 
@@ -33,14 +33,13 @@ const DESTROY: &[&str] = &[
     "level_editor_save_scene",
     "level_editor_undo",
 ];
-const UNDECLARED: &[&str] = &["level_editor_collab_status"];
 
 #[test]
 fn every_level_tool_declares_what_it_does() {
     // No plugin is linked into this test program: these are the editor's own.
     let tools = ai_tools();
     assert_eq!(tools.len(), 42, "a tool was added or removed");
-    for name in READ.iter().chain(DESTROY).chain(UNDECLARED) {
+    for name in READ.iter().chain(DESTROY) {
         assert!(
             tools.iter().any(|tool| tool.name == *name),
             "no tool {name}"
@@ -48,16 +47,14 @@ fn every_level_tool_declares_what_it_does() {
     }
     for tool in &tools {
         let name = tool.name.as_str();
-        let expected = if UNDECLARED.contains(&name) {
-            None
-        } else if READ.contains(&name) {
-            Some(ToolEffect::ReadOnly)
+        let expected = if READ.contains(&name) {
+            ToolEffect::ReadOnly
         } else if DESTROY.contains(&name) {
-            Some(ToolEffect::Destructive)
+            ToolEffect::Destructive
         } else {
-            Some(ToolEffect::Writes)
+            ToolEffect::Writes
         };
-        assert_eq!(tool.effect, expected, "{name}");
+        assert_eq!(tool.effect, Some(expected), "{name}");
     }
 }
 

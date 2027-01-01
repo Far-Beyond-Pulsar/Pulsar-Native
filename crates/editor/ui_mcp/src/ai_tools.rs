@@ -24,9 +24,9 @@ use serde_json::{Value, json};
 
 struct AiTools;
 
-/// The MCP label of a tool: what it declares it does, and for a tool that
-/// declares nothing what its name says.
-fn annotations_of(tool: &AiToolDefinition) -> Annotations {
+/// The MCP label of a tool: what it declares it does. A tool that declares
+/// nothing counts as able to destroy; nothing is read from its name.
+pub fn annotations_of(tool: &AiToolDefinition) -> Annotations {
     match tool.effect {
         Some(ToolEffect::ReadOnly) => Annotations::READ_ONLY,
         Some(ToolEffect::Writes) => Annotations::WRITES,
@@ -34,24 +34,7 @@ fn annotations_of(tool: &AiToolDefinition) -> Annotations {
             idempotent: true,
             ..Annotations::WRITES
         },
-        Some(ToolEffect::Destructive) => Annotations::DESTRUCTIVE,
-        None => annotations_for(&tool.name),
-    }
-}
-
-/// What a tool name says about its effects, for a tool that declares none: a
-/// conservative reading of the verb, where an unknown verb is a write.
-fn annotations_for(name: &str) -> Annotations {
-    let words: Vec<&str> = name.split('_').collect();
-    let has = |verbs: &[&str]| words.iter().any(|word| verbs.contains(word));
-    if has(&["delete", "remove", "destroy", "overwrite", "save", "clear"]) {
-        Annotations::DESTRUCTIVE
-    } else if has(&[
-        "list", "get", "query", "describe", "find", "read", "search", "inspect",
-    ]) {
-        Annotations::READ_ONLY
-    } else {
-        Annotations::WRITES
+        Some(ToolEffect::Destructive) | None => Annotations::DESTRUCTIVE,
     }
 }
 
@@ -209,7 +192,7 @@ mod tests {
     }
 
     #[test]
-    fn a_declared_effect_is_the_label_whatever_the_name_says() {
+    fn the_label_is_the_declared_effect_whatever_the_name_says() {
         let tool = |effect| {
             let tool = AiToolDefinition::new("level_editor_delete_objects", "", json!({}));
             annotations_of(&match effect {
@@ -230,33 +213,12 @@ mod tests {
             tool(Some(ToolEffect::Destructive)),
             Annotations::DESTRUCTIVE
         );
-        // Nothing declared: the name decides, as before.
+        // Nothing declared: the strictest label, even for a name that reads.
         assert_eq!(tool(None), Annotations::DESTRUCTIVE);
+        let reads = AiToolDefinition::new("level_editor_list_objects", "", json!({}));
+        assert_eq!(annotations_of(&reads), Annotations::DESTRUCTIVE);
     }
 
-    #[test]
-    fn effects_are_read_from_the_verb() {
-        assert_eq!(
-            annotations_for("level_editor_list_objects"),
-            Annotations::READ_ONLY
-        );
-        assert_eq!(
-            annotations_for("level_editor_delete_objects"),
-            Annotations::DESTRUCTIVE
-        );
-        assert_eq!(
-            annotations_for("level_editor_save_scene"),
-            Annotations::DESTRUCTIVE
-        );
-        assert_eq!(
-            annotations_for("level_editor_spawn_object"),
-            Annotations::WRITES
-        );
-        assert_eq!(
-            annotations_for("level_editor_set_transform"),
-            Annotations::WRITES
-        );
-    }
 }
 
 #[cfg(test)]
