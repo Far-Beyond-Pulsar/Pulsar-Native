@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Pulsar build cluster</title>
-<meta name="claude:search" content="A mock-up of a build cluster dashboard drawn like a game engine editor: build jobs and machine health, a square for every CPU core, a timeline lane per core, scheduling statistics, alerts and a log. All numbers are simulated sample data. Also known as a swarm compiler or distributed build monitor.">
+<meta name="claude:search" content="A mock-up of a build cluster dashboard drawn like a game engine editor: build jobs and machine health, a timeline lane for every CPU thread and GPU, each numbered on a square coloured by how busy it is, scheduling statistics, alerts and a log. The cluster is simulated, using crate times from a real build. Also known as a swarm compiler or distributed build monitor.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
@@ -58,10 +58,6 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--box)}tr.sel,tr.sel:hover
 .meter u{position:absolute;inset:0 auto 0 0;background:var(--accent-line);border-radius:3px}.meter u.hot{background:var(--warning)}
 .meter em{position:absolute;top:0;bottom:0;width:2px;background:var(--warning)}
 .meter span:last-child{text-align:right;font-family:var(--mono)}
-.cpu{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}
-.squares{display:flex;flex-wrap:wrap;gap:6px;padding:12px}
-.sq{width:26px;height:26px;border-radius:5px;border:0;padding:0;justify-content:center;font:9px var(--mono);color:#000a;transition:background-color .4s,opacity .2s}
-.sq:hover{background:var(--bg);outline:2px solid #fff}.sq{background:var(--bg)}.sq.dim{opacity:.18}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:var(--xs);color:var(--muted-fg)}
 .legend span{display:inline-flex;gap:5px;align-items:center}.legend i{width:10px;height:10px;border-radius:3px;background:var(--c)}
 .lanehead{display:flex;gap:8px;align-items:center}
@@ -76,19 +72,19 @@ canvas{display:block;width:100%}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
 .stack{display:flex;gap:2px;height:18px;margin:10px 12px}.stack i{background:var(--c);border-radius:3px}
 .hbar{display:grid;grid-template-columns:130px 1fr 42px;gap:8px;align-items:center;padding:3px 12px;font-size:var(--xs)}.hbar .track{height:10px}.hbar u{display:block;height:100%;background:#3987e5;border-radius:0 4px 4px 0}.hbar span:last-child{text-align:right;font-family:var(--mono)}
-@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}.cpu{grid-template-columns:minmax(0,1fr)}.log div{grid-template-columns:60px 38px 1fr}.log div span:last-child{grid-column:1/-1}}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}.log div{grid-template-columns:60px 38px 1fr}.log div span:last-child{grid-column:1/-1}}
 @media(max-width:700px){body{overflow:auto;height:auto}#view{overflow:visible}}
 </style>
 </head>
 <body>
 <div class="bar toolbar">
   <h1>Build cluster</h1>
-  <span class="tag">Mock-up with simulated data</span>
+  <span class="tag">Mock-up: simulated cluster, crate times from a real Pulsar build</span>
   <span class="divider"></span>
   <span id="health" class="st"></span>
   <span class="sp"></span>
   <select id="farm" aria-label="Cluster size"><option value="3">Our 3 machines</option><option value="12">12 node farm (made up)</option></select>
-  <select id="speed" aria-label="Simulation speed"><option value="1">1× speed</option><option value="4">4× speed</option><option value="12">12× speed</option></select>
+  <select id="speed" aria-label="Simulation speed"><option value="1">1× speed</option><option value="4" selected>4× speed</option><option value="12">12× speed</option></select>
   <button class="outline" id="pause"></button>
 </div>
 <div id="tabs" role="tablist"></div>
@@ -117,24 +113,30 @@ const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 
-/* ---------------- the simulated cluster ---------------- */
-const DT = 0.5, KEEP = 660;
+/* ---------------- the simulated cluster ----------------
+   The crates and their codegen times come from file times of one real release build of Pulsar on TridentUltra.
+   Front-end times are estimates, and the scheduler, the other jobs and the GPU bakes are simulated. */
+const DT = 0.25, KEEP = 660, NET = 280 /* MB/s, 2.5 GbE */, CGU_PARALLEL = 2.5;
 const JOB_COLORS = ['#3987e5','#d95926','#199e70','#c98500','#d55181','#9085e9'];
-const CRATES = {
-  deps:'serde serde_json syn quote proc-macro2 tokio futures wgpu naga glam bytemuck image rayon parking_lot anyhow thiserror tracing regex chrono uuid reqwest hyper rustls ring zstd lz4 notify dashmap smallvec indexmap toml ron bincode egui_winit winit cosmic-text taffy rusqlite git2 libloading symphonia cpal gilrs rapier3d parry3d'.split(' '),
-  engine:'pulsar_reflection pulsar_ecs scene_db engine_fs engine_backend engine_class_derive pulsar_std pulsar_physics pulsar_audio pulsar_network helio helio_pass_gbuffer helio_pass_shadow helio_pass_lighting helio_pass_sky helio_pass_taa blueprint_compiler type_db plugin_manager pulsar_config asset_import pulsar_content'.split(' '),
-  editor:'wgpui wgpui_base wgpui_component ui_common ui_shell ui_core ui_level_editor ui_file_manager ui_build ui_settings ui_git_manager ui_log_viewer ui_problems ui_multiplayer ui_plugin_manager ui_flamegraph ui_type_debugger'.split(' '),
-  plugins:'blueprint_plugin physics_plugin terrain_plugin water_plugin foliage_plugin animation_plugin input_plugin particles_plugin voxel_plugin light_plugin'.split(' ')
-};
+const GRAPH = [["unicode_ident",0.4,0.0,[],0,51],["cfg_if",0.3,0.0,[],0,6],["rand_core",0.5,0.0,[],0,139],["getrandom",0.4,0.0,[2,1],0,90],["quote",0.8,0.7,[],0,458],["serde_core",1.0,0.2,[],0,5437],["proc_macro2",1.5,2.8,[0],0,1014],["jobserver",0.6,0.5,[3],0,221],["shlex",0.4,0.2,[],0,68],["find_msvc_tools",1.0,3.0,[],0,768],["cc",3.3,6.4,[8,9,7],0,2581],["foldhash",0.4,0.1,[],0,125],["allocator_api2",1.0,0.1,[],0,900],["hashbrown",1.0,0.0,[11,12,5],0,1499],["typeid",0.3,0.1,[],0,22],["equivalent",0.3,0.0,[],0,9],["erased_serde",1.5,0.3,[14,5],0,1027],["serde_fmt",0.4,0.2,[5],0,86],["windows_link",0.3,0.0,[],0,5],["value_bag_serde1",0.3,0.0,[17,5,16],0,3],["value_bag",0.6,0.5,[19],0,779],["log",1.0,0.1,[20,5],0,651],["indexmap",2.5,0.0,[13,5,15],0,1840],["libm",1.0,0.9,[],0,1658],["syn",6.1,14.0,[6,4,0],0,13154],["memchr",1.0,0.3,[],0,1215],["itoa",0.4,0.1,[],0,82],["autocfg",0.6,0.9,[],0,248],["num_traits",2.6,0.2,[27,23],0,1990],["crossbeam_utils",1.0,0.2,[],0,805],["scopeguard",0.3,0.0,[],0,27],["zmij",0.5,0.1,[],0,171],["windows_sys",19.4,0.0,[18],0,32585],["bytemuck_derive",6.9,0,[6,4,24],1,3043],["bytemuck",0.5,0.1,[33],0,685],["serde_derive",7.5,0,[6,4,24],1,3611],["serde_json",3.6,1.7,[22,11,25,26,5,31],0,2792],["serde",1.0,0.1,[5,35],0,982],["bitflags",0.6,0.0,[5],0,288],["pin_project_lite",0.4,0.0,[],0,104],["smallvec",0.6,0.1,[37],0,295],["either",0.7,0.1,[37],0,337],["rustc_demangle",0.5,0.9,[],0,176],["libc",0.6,0.1,[],0,244],["lock_api",0.8,0.0,[30],0,398],["fixedbitset",0.6,0.3,[],0,292],["backtrace",0.8,0.6,[42,43,18,1],0,418],["crossbeam_epoch",0.8,0.3,[29],0,405],["crossbeam_deque",0.6,0.1,[47,29],0,231],["once_cell",0.6,0.1,[],0,240],["petgraph",5.5,0.6,[22,37,45,13],0,4634],["thiserror_impl",7.0,0,[6,4,24,0],1,3175],["pkg_config",0.7,1.4,[],0,320],["thiserror",0.3,0.0,[51],0,33],["parking_lot",0.8,0.6,[44],0,386],["parking_lot_core",1.2,0.2,[43,40,18,46,50,1],0,756],["rayon_core",1.4,1.3,[29,48],0,936],["tracing_core",1.0,0.4,[],0,806],["rayon",5.1,0.4,[56,41],0,4526],["zeroize_derive",6.3,0,[6,4,24],1,2549],["zeroize",0.3,0.1,[59],0,538],["vcpkg",0.9,3.1,[],0,534],["bytes",1.0,0.5,[],0,1180],["subtle",0.5,0.0,[],0,142],["futures_core",0.4,0.1,[],0,69],["typenum",1.0,0.1,[],0,3680],["crc32fast",0.4,0.1,[1],0,106],["simd_adler32",0.8,0.1,[],0,406],["tracing_attributes",7.3,0,[6,4,24],1,3453],["tracing",0.7,0.2,[39,21,68,57],0,677],["slab",0.5,0.0,[],0,182],["adler2",0.3,0.0,[],0,22],["libz_sys",0.6,0.1,[52,61,10,43],0,243],["stable_deref_trait",0.3,0.1,[],0,18],["miniz_oxide",0.5,1.1,[71,67],0,492],["futures_io",0.4,0.1,[],0,83],["rustc_hash",0.3,0.0,[],0,40],["futures_sink",0.3,0.1,[],0,33],["arrayvec",0.7,0.0,[],0,349],["flate2",1.2,0.1,[66,72,74],0,755],["hybrid_array",1.8,0.1,[65,63,60],0,1290],["windows_aarch64_msvc",0.3,0.1,[],0,2],["zlib_rs",1.0,1.8,[],0,1151],["windows_targets",0.3,0.0,[81,18],0,3],["cmov",0.7,0.0,[],0,355],["const_oid",0.5,0.2,[],0,207],["zerocopy_derive",7.4,0,[6,4,24],1,3470],["ctutils",0.4,0.0,[63,84],0,523],["percent_encoding",0.4,0.2,[],0,72],["futures_channel",0.7,0.1,[64,77],0,322],["zerocopy",3.8,0.1,[86],0,16159],["futures_task",0.4,0.1,[],0,110],["sha1_smol",0.4,0.1,[],0,93],["uuid",0.5,0.3,[3,92,5],0,777],["block_buffer",0.4,0.0,[80,60],0,127],["crypto_common",1.0,0.1,[3,65,80,2],0,571],["aho_corasick",3.3,3.1,[25],0,2569],["futures_macro",6.7,0,[6,4,24],1,2881],["futures_util",2.6,0.2,[89,75,70,39,77,97,91,25,64],0,6545],["digest",0.6,0.1,[85,87,95,60,94],0,285],["regex_syntax",1.0,5.9,[],0,8835],["lazy_static",0.3,0.1,[],0,22],["http",2.7,1.2,[26,62],0,2012],["version_check",0.5,0.7,[],0,142],["cfg_aliases",0.3,0.0,[],0,18],["half",1.5,0.3,[90,28,34,1],0,992],["fastrand",0.5,0.1,[3],0,204],["synstructure",3.3,7.5,[6,4,24],0,2518],["zerovec_derive",6.6,0,[6,4,24],1,2850],["regex_automata",5.1,13.8,[100,25,96],0,8009],["byteorder",0.7,0.0,[],0,347],["cpufeatures",0.3,0.0,[43],0,18],["displaydoc",6.3,0,[6,4,24],1,2566],["rustversion",3.6,0,[],1,253],["libloading",0.5,0.1,[18,1],0,184],["yoke_derive",6.8,0,[6,107,4,24],1,3021],["anyhow",1.0,0.5,[],0,568],["zerofrom_derive",7.2,0,[6,107,4,24],1,3358],["siphasher",0.6,0.1,[],0,225],["zerofrom",0.3,0.0,[117],0,89],["yoke",0.3,0.0,[119,115,73],0,296],["sha2",1.3,1.0,[111,99,1],0,889],["zerovec",1.1,0.1,[119,37,108,120],0,2183],["crossbeam_queue",0.5,0.0,[29],0,132],["tinystr",0.6,0.1,[112,122,5],0,359],["litemap",0.7,0.0,[],0,355],["potential_utf",0.4,0.0,[122],0,65],["chrono",3.5,1.7,[18,37,28],0,2733],["writeable",0.8,0.2,[],0,401],["zerotrie",1.3,1.2,[112,122,119,120],0,890],["icu_collections",0.9,0.4,[119,122,120,112,126],0,480],["icu_provider",1.2,0.9,[119,122,120,128,37,112,129,73],0,784],["futures_executor",0.5,0.3,[91,98,64],0,170],["winapi_util",0.5,0.1,[32],0,143],["fnv",0.3,0.1,[],0,13],["same_file",0.4,0.1,[133],0,60],["icu_normalizer_data",0.8,0.0,[],0,394],["icu_properties_data",1.0,0.0,[],0,1678],["icu_locale_core",1.3,4.4,[122,125,124,128,37,112],0,2723],["windows_result",0.5,0.2,[18],0,142],["windows_strings",0.6,0.3,[18],0,257],["atomic_waker",0.3,0.0,[],0,20],["icu_properties",2.7,0.6,[122,131,138,130,137,112,129,126],0,2982],["icu_normalizer",1.2,0.8,[122,142,131,130,40,112,136],0,1013],["windows_interface",6.2,0,[6,4,24],1,2446],["walkdir",0.6,0.7,[133,135],0,266],["form_urlencoded",0.4,0.1,[88],0,49],["utf_types",1.0,0.0,[],0,651],["regex",1.6,0.9,[109,25,96,100],0,1134],["utf8_iter",0.4,0.1,[147],0,195],["idna_adapter",0.5,0.1,[143,142],0,169],["memmap2",0.5,0.1,[43],0,163],["windows_implement",6.3,0,[6,4,24],1,2526],["windows_core",0.7,0.3,[144,139,152,18,140],0,780],["winnow",3.3,0.3,[25],0,2566],["idna",0.7,1.7,[149,40,150],0,664],["windows_threading",0.4,0.0,[18],0,52],["toml_datetime",0.5,0.1,[5,37],0,211],["toml_parser",0.6,1.2,[154],0,477],["parking",0.3,0.1,[],0,40],["semver",0.5,0.7,[],0,213],["toml_writer",0.6,0.1,[],0,227],["windows_collections",1.1,0.1,[153],0,687],["windows_future",1.5,0.2,[18,153,156],0,1012],["windows_numerics",0.5,0.0,[18,153],0,203],["http_body",0.4,0.1,[102,62],0,55],["serde_spanned",0.4,0.1,[5,37],0,57],["simdutf8",0.5,0.1,[],0,183],["multiversion_no_op",3.5,0,[],1,131],["url",1.2,1.9,[88,146,35,37,155],0,732],["toml",1.7,2.3,[22,154,161,158,37,166,157,5],0,2352],["unicode_width",1.0,0.0,[],0,825],["encoding_rs",1.7,4.5,[168,30,167,113,1],0,1715],["inventory",0.3,0.0,[113],0,35],["raw_window_handle",0.8,0.1,[],0,406],["static_assertions",0.4,0.0,[],0,52],["tinyvec",1.0,0.0,[],0,930],["event_listener",0.7,0.1,[39,159],0,362],["thread_local",0.5,0.1,[1],0,146],["concurrent_queue",0.6,0.0,[29],0,223],["rustc_version",0.5,0.8,[160],0,144],["futures",0.3,0.1,[89,75,132,77,91,98,64],0,19],["base64",0.7,0.3,[],0,366],["profiling_procmacros",5.8,0,[4,24],1,2128],["profiling",0.2,0.0,[183],0,8],["ordered_float",1.2,0.0,[28],0,726],["ref_cast_impl",6.0,0,[6,4,24],1,2315],["chacha20",1.0,0.1,[2,111,1],0,570],["unicode_segmentation",1.0,0.4,[],0,1266],["ref_cast",0.3,0.0,[186],0,31],["khronos_api",1.0,0.0,[],0,6766],["bstr",1.5,0.3,[109,25,5],0,1024],["xml",1.0,2.6,[],0,1306],["dyn_clone",0.3,0.0,[],0,39],["option_ext",0.3,0.0,[],0,10],["naga_types",0.5,0.0,[13,22,34,76],0,208],["serde_derive_internals",5.3,13.7,[6,4,24],0,4244],["dirs_sys",0.3,0.2,[32,43,194],0,20],["gl_generator",1.7,1.4,[21,190],0,1201],["globset",1.5,4.0,[191,21,100,96,109],0,999],["fdeflate",0.6,0.6,[67],0,241],["weezl",0.8,1.0,[],0,387],["bit_vec",0.7,0.1,[37],0,307],["zune_core",0.8,0.1,[],0,418],["quick_error",0.4,0.0,[],0,80],["pastey",3.6,0,[],1,252],["bit_field",0.4,0.0,[],0,108],["macro_rules_attribute_proc_macro",3.5,0,[],1,179],["macro_rules_attribute",0.2,0.0,[205,207],0,22],["schemars_derive",8.5,0,[6,196,4,24],1,4404],["zune_jpeg",5.0,1.1,[203],0,3980],["bit_set",0.5,0.1,[202],0,154],["png",2.1,2.1,[38,66,79,200,74],0,1559],["schemars",1.7,6.2,[22,36,193,209,37,189],0,3314],["rand",1.8,0.1,[43,3,2,187],0,1261],["codespan_reporting",0.8,0.8,[171,37],0,408],["spirv",6.1,1.4,[38],0,4958],["approx",0.4,0.1,[28],0,122],["byteorder_lite",0.8,0.0,[],0,398],["color_quant",0.4,0.5,[],0,43],["gif",1.1,1.8,[219,201],0,683],["image_webp",2.5,3.0,[218,204],0,1889],["ash",83.4,2.4,[114],0,70883],["wgpu_types",9.1,2.9,[174,208,38,21,195,37,175,34],0,7486],["tree_sitter_language",0.3,0.0,[],0,5],["zune_inflate",0.9,2.1,[67],0,497],["pxfm",1.0,4.4,[],0,2311],["fax",0.6,0.1,[],0,258],["presser",0.4,0.0,[],0,74],["lebe",0.6,0.0,[],0,270],["naga",24.6,33.3,[22,104,38,78,215,105,13,21,49,53,195,23,216,211,76,28,0,1],0,23499],["windows",109.4,0.9,[163,162,164,153,83],0,236687],["gpu_allocator",1.2,1.6,[222,228,13,53,21,231],0,795],["tiff",3.2,2.4,[210,105,227,201,204,79],0,2445],["wgpu_naga_bridge",0.3,0.0,[230,223],0,26],["glutin_wgl_sys",0.5,0.0,[198],0,159],["khronos_egl",1.3,0.0,[114,52,43],0,888],["exr",4.0,5.6,[56,229,105,225,40,74,206],0,7540],["wgpu_sync",0.3,0.0,[49,54,44,1],0,32],["renderdoc_sys",0.4,0.1,[],0,65],["range_alloc",0.4,0.0,[],0,61],["glow",1.0,1.1,[],0,3697],["heck",0.5,0.5,[],0,133],["glam",31.5,0.6,[34,5,217,23],0,26636],["moxcms",9.1,12.2,[28,226],0,7493],["ignore",3.0,4.8,[48,133,21,135,25,199,145,109],0,2339],["mime",0.5,0.3,[],0,182],["litrs",1.0,0.7,[],0,708],["document_features",3.6,0,[247],1,253],["wgpu_core_deps_windows",0.3,0.0,[],0,3],["wgpu_hal",8.7,26.3,[222,174,38,211,234,241,231,1,238,43,239,153,175,34,78,235,114,30,223,195,230,232,40,104,13,53,139,21,240,185,184,236],0,12454],["image",13.3,28.7,[218,212,210,220,203,237,221,219,244,233,28,34],0,11066],["directories",0.5,0.1,[197],0,134],["libsqlite3_sys",6.8,0.1,[52,61,10],0,5514],["core_maths",0.4,0.0,[23],0,59],["hashlink",1.0,0.0,[13],0,613],["fallible_iterator",0.9,0.0,[],0,516],["fallible_streaming_iterator",0.4,0.0,[],0,103],["wgpu",7.9,7.8,[174,38,179,1,238,175,34,78,223,230,40,250,104,248,13,21,184],0,6462],["rusqlite",2.8,1.3,[256,38,253,40,257,255],0,2889],["futures_lite",2.3,0.1,[75,39,106,64,159],0,1742],["phf_shared",1.0,0.1,[118],0,572],["notify_types",0.8,0.3,[38],0,407],["event_listener_strategy",0.4,0.1,[39,177],0,65],["pulsar_boundary",0.4,0.1,[114],0,68],["errno",0.3,0.1,[43,32],0,33],["unicode_properties",0.9,0.4,[],0,553],["notify",1.0,4.8,[43,38,262,21,32,145],0,1151],["unicode_bidi",1.0,0.8,[],0,777],["phf_generator",0.4,0.4,[261,106],0,46],["ppv_lite86",0.8,0.0,[90],0,402],["wgpu_core",11.5,49.0,[174,38,211,234,238,249,76,34,78,30,223,195,230,40,250,22,104,248,13,53,21,202,184,28],0,17379],["async_task",0.7,0.0,[],0,303],["async_channel",0.6,0.0,[263,39,64,179],0,268],["piper",0.4,0.3,[141,75,106],0,105],["blocking",0.5,0.5,[260,75,274,273,272],0,201],["rustix",1.8,0.3,[43,38,32,265,26],0,1294],["ttf_parser",5.1,3.7,[254],0,4100],["strsim",0.5,0.9,[],0,138],["polling",1.1,1.5,[39,32,276,179,1],0,685],["slotmap",1.6,0.0,[103],0,1074],["num_integer",0.7,0.3,[28],0,358],["async_io",1.2,1.4,[260,75,70,32,27,279,276,179,159,1],0,743],["pin_project_internal",7.0,0,[6,4,24],1,3190],["euclid",2.5,0.0,[28],0,1920],["async_lock",1.5,0.3,[263,39,177],0,1032],["pin_project",0.3,0.0,[283],0,22],["convert_case",0.6,0.6,[188],0,266],["unicode_xid",0.3,0.0,[],0,36],["async_fs",0.9,0.9,[260,285,275],0,544],["async_net",0.8,0.6,[260,282,275],0,433],["async_process",1.2,1.8,[260,285,282,177,273,276,275,272,1],0,773],["num_bigint",4.1,3.1,[28,37,281],0,3235],["async_executor",0.6,0.6,[260,70,39,106,179,272],0,288],["anstyle",0.6,0.1,[],0,244],["polycool",0.5,1.0,[78],0,193],["smol",0.7,1.5,[260,285,282,293,273,289,291,275,290],0,341],["num_rational",1.0,1.1,[28,281,292],0,592],["kurbo",2.5,2.7,[295,284,78,40],0,1906],["num_complex",1.3,0.2,[28],0,821],["winapi",1.0,0.1,[],0,16441],["fontdb",0.7,1.2,[176,21,151,277,280],0,370],["font_types",1.3,0.1,[34],0,817],["phf_macros",6.2,0,[4,6,24,261,269],1,2454],["phf",0.3,0.0,[261,37,303],0,205],["ahash",0.6,0.0,[103,49,90,3,1],0,263],["object",11.5,3.9,[66,25,22,13],0,9533],["unicode_normalization",2.5,0.1,[176],0,1902],["hash32",0.4,0.0,[110],0,43],["linebender_resource_handle",0.3,0.0,[],0,32],["derive_more_impl",8.7,0,[180,6,4,24,287,288],1,4628],["derive_more",0.4,0.0,[310],0,179],["virtue",1.0,1.3,[],0,1083],["pollster",0.3,0.0,[],0,24],["arraydeque",0.7,0.0,[],0,306],["bincode_derive",3.8,0,[312],1,418],["dirs",0.3,0.1,[197],0,26],["itertools",3.5,0.1,[41],0,2745],["unty",0.3,0.0,[],0,10],["read_fonts",10.9,15.3,[302,254,49,34],0,15031],["bincode",1.2,0.0,[318,315,37],0,2138],["ar_archive_writer",1.2,2.2,[306],0,808],["dashmap",1.0,0.2,[49,13,29,55,44,1],0,590],["phf_codegen",0.4,0.0,[261,269],0,114],["normpath",0.6,0.3,[32],0,296],["float_cmp",0.4,0.0,[28],0,56],["sys_locale",0.3,0.0,[43],0,14],["strict_num",0.5,0.2,[325],0,146],["lyon_geom",1.3,0.1,[28,284,78],0,847],["smol_str",0.5,0.1,[5,37],0,201],["arrayref",0.3,0.0,[],0,17],["cursor_icon",0.4,0.0,[],0,50],["self_cell",0.4,0.0,[],0,79],["ident_case",0.3,0.0,[],0,41],["num_cpus",0.3,0.1,[43],0,14],["twox_hash",1.0,0.4,[],0,893],["dpi",0.6,0.0,[],0,229],["unicode_script",1.0,0.2,[],0,766],["error_code",0.4,0.1,[],0,58],["windows_win",0.5,0.2,[338],0,417],["skrifa",6.4,11.0,[319,34],0,5195],["tiny_skia_path",1.1,0.9,[330,327,34],0,692],["winit",4.6,4.1,[141,174,38,32,179,43,329,151,88,34,336,69,188,305,104,286,331,276],0,5079],["lyon_path",1.3,0.3,[28,328],0,859],["accesskit",1.6,0.3,[93],0,1109],["helio_tasks",0.5,0.3,[],0,150],["unicode_ccc",0.4,0.1,[],0,50],["debug_unreachable",0.3,0.0,[],0,3],["unicode_bidi_mirroring",0.3,0.0,[],0,25],["darling_core",7.3,15.5,[134,4,6,24,278,333],0,7444],["rustybuzz",2.6,8.8,[38,346,266,21,277,337,348,254,40,34],0,4505],["darling_macro",7.5,0,[349,4,24],1,3574],["psm",0.3,0.1,[10,321],0,15],["pathfinder_simd",0.9,0.0,[180],0,494],["clipboard_win",0.7,0.4,[338,339],0,327],["wio",0.3,0.1,[300],0,42],["svgtypes",1.1,1.4,[118,298],0,682],["accesskit_consumer",1.5,3.9,[344,13],0,1024],["string_cache_codegen",0.6,1.1,[261,269,4,6],0,283],["pico_args",0.4,0.1,[],0,94],["simplecss",0.6,1.0,[21],0,285],["roxmltree",1.2,1.5,[25],0,753],["unicode_vo",0.3,0.1,[],0,22],["zeno",1.0,0.3,[],0,876],["precomputed_hash",0.3,0.0,[],0,5],["imagesize",0.9,0.6,[],0,537],["float_next_after",0.3,0.0,[],0,20],["dtor_proc_macro",3.5,0,[],1,169],["ucd_trie",0.4,0.4,[],0,85],["xmlwriter",0.4,0.2,[],0,76],["data_url",0.5,0.6,[],0,148],["yazi",1.0,1.0,[],0,606],["dtor",0.4,0.0,[367],0,64],["json5",1.5,0.4,[37,368],0,982],["lyon_tessellation",1.3,1.8,[366,343,28],0,867],["heapless",1.9,0.0,[180,308,37,73],0,1364],["dwrote",1.1,0.9,[355,43,300,101],0,668],["pathfinder_geometry",0.8,0.1,[21,353],0,385],["usvg",2.4,10.9,[362,356,298,337,327,370,301,369,268,350,359,341,365,361,182,21,360,277,79,118],0,4023],["stacker",0.3,0.1,[10,43,352,32,1],0,37],["darling",0.3,0.0,[349,351],0,18],["accesskit_windows",4.7,3.1,[13,344,153,357,175,231],0,3790],["swash",4.1,10.3,[371,363,340],0,8619],["lyon_algorithms",0.8,1.0,[28,343],0,468],["tiny_skia",3.7,4.8,[212,78,21,341,330,34,1],0,2896],["lz4_flex",0.8,0.2,[335],0,442],["num_iter",0.4,0.0,[28,281],0,44],["harfrust",6.1,10.5,[38,254,40,319,34],0,4915],["cobs",0.4,0.1,[53],0,66],["spin",0.7,0.0,[44],0,313],["rgb",1.2,0.0,[34],0,742],["stacksafe_macro",6.2,0,[6,4,24],1,2479],["svg_fmt",0.5,0.1,[],0,176],["rangemap",0.9,0.0,[],0,541],["unicode_linebreak",0.4,0.0,[],0,103],["float_ord",0.3,0.0,[],0,22],["gpui_derive_refineable",6.2,0,[6,4,24],1,2502],["ctor_proc_macro",3.5,0,[],1,167],["grid",0.7,0.0,[],0,321],["atomic",0.6,0.0,[],0,249],["which",0.6,0.2,[43,49,276,41],0,272],["postage",0.7,0.2,[313,53,54,21,286,123,399,175,181],0,768],["gpui_util",0.6,1.0,[21,116,400,76],0,294],["strum_macros",7.2,0,[242,6,4,24,113],1,3353],["strum",0.3,0.0,[403],0,30],["ctor",0.4,0.0,[397,372],0,68],["taffy",3.8,0.5,[280,37,78,398],0,2958],["gpui_refineable",0.3,0.1,[396],0,24],["etagere",0.5,0.3,[392,284],0,152],["stacksafe",0.4,0.0,[379,391],0,47],["font_kit",1.4,1.7,[38,43,300,21,110,395,377,101,353,376,145,316],0,956],["flume",0.8,0.1,[77,106,389,64],0,451],["postcard",0.9,0.0,[375,37,388],0,551],["num",0.3,0.0,[297,292,281,28,299,386],0,13],["device_query",0.7,0.7,[52,231],0,347],["lyon",0.3,0.0,[383,374],0,13],["cosmic_text",3.3,7.7,[332,188,38,329,326,394,21,268,309,393,337,382,387,76,301,340],0,2586],["accesskit_winit",0.4,0.0,[174,344,342,381],0,44],["rfd",1.1,1.0,[174,32,43,88,313,21],0,683],["string_cache",0.5,0.1,[54,261,37,364],0,138],["arboard",0.9,2.7,[354,54,21,88,32,251],0,533],["resvg",1.9,10.7,[210,356,220,384,221,21,359,378,390],0,1368],["opener",0.5,0.5,[191,32,169,324],0,134],["gpui_ce_http_client",1.0,2.7,[102,36,54,21,311,62,169,37,116,165,181],0,594],["serde_columnar_derive",7.7,0,[6,24,4,380],1,3714],["futures_concurrency",14.2,0.3,[260,286,45,40,64],0,11884],["gpui_sum_tree",1.0,0.0,[58,21,78],0,564],["gpui_collections",0.3,0.0,[22,76],0,5],["derive_arbitrary",6.5,0,[6,4,24],1,2715],["append_only_bytes",0.4,0.1,[],0,70],["str_indices",0.5,0.0,[],0,183],["circular_buffer",0.7,0.0,[],0,352],["seahash",0.4,0.1,[],0,50],["gpui_macros",7.3,0,[242,6,4,24],1,3408],["nohash_hasher",0.3,0.0,[],0,19],["waker_fn",0.3,0.1,[],0,8],["loro_rle",0.5,0.1,[429,413,40],0,191],["open",0.7,1.6,[43],0,321],["arbitrary",2.5,0.3,[428],0,1919],["rand_chacha",0.5,1.5,[270,2],0,209],["serde_columnar",1.0,0.4,[424,53,37,317,412],0,568],["web_atoms",3.9,0.1,[358,304,419,323],0,3063],["tendril",0.8,0.1,[],0,449],["clipboard_rs",7.7,38.3,[354,21,251,231],0,6274],["safe_arch",0.3,0.1,[34],0,29],["loro_thunderdome",0.5,0.1,[],0,204],["nonmax",0.8,0.1,[],0,439],["arref",0.3,0.0,[],0,9],["enum_as_inner",5.8,0,[242,6,4,24],1,2163],["leb128",0.3,0.1,[],0,26],["generic_btree",0.9,1.3,[6,76,447,375,445,317],0,1190],["loro_common",1.3,2.8,[36,448,76,440,40,53,449,446,436,37,438],0,2632],["markup5ever",0.5,0.2,[21,441,442],0,201],["wide",7.5,1.0,[444,34],0,6721],["quick_cache",1.2,0.1,[54,13,305,15],0,799],["globwalk",0.5,0.3,[145,245,38],0,138],["rand_xoshiro",0.7,0.3,[2],0,344],["ratex_types",1.0,0.3,[],0,649],["archery",0.4,0.1,[],0,110],["xxhash_rust",0.3,0.1,[],0,31],["unicase",0.4,0.1,[],0,127],["toml_write",0.5,0.0,[],0,197],["imbl_sized_chunks",1.0,0.0,[],0,1408],["ensure_cov",0.3,0.1,[],0,5],["imbl",1.6,0.0,[103,458,2,15,462,453,5,456],0,2541],["loro_kv_store",1.2,4.6,[69,49,62,463,451,76,385,454,459],0,1887],["loro_fractional_index",0.4,0.2,[37,214,49],0,93],["loro_delta",0.7,0.0,[450,375,78,448],0,352],["granit_parser",2.0,0.3,[40,314],0,1479],["toml_edit",4.1,6.0,[22,154,161,158,37,166,157,461],0,3223],["encoding_rs_io",0.4,0.1,[172],0,93],["arc_swap",0.8,0.1,[113],0,436],["annotate_snippets",1.3,3.5,[294,171],0,879],["md5",0.4,0.0,[],0,44],["triomphe",0.9,0.0,[471,37,73],0,478],["enum_dispatch",6.8,0,[6,24,4,49],1,3025],["serde_saphyr",6.0,10.7,[468,305,182,3,472,434,40,470,28,5,31],0,4877],["ratex_font",1.0,0.5,[],0,1278],["html5ever",2.4,0.6,[21,452],0,1764],["base62",0.5,0.2,[],0,192],["rust_i18n_support",1.7,6.4,[36,474,476,324,455,170,471,37,118,479,317],0,1956],["loro",2.3,3.2,[69,448,465,62,451,76,467],0,1731],["mime_guess",1.6,0.5,[460,246],0,1131],["linkme_impl",6.5,0,[6,4,24],1,2701],["system_fonts",0.5,0.7,[],0,191],["shellexpand",0.4,0.1,[316],0,121],["owned_ttf_parser",0.4,0.1,[277],0,68],["rust_embed_utils",0.4,0.3,[121,145,199],0,83],["collab_derive",6.1,0,[6,4,24],1,2364],["ab_glyph_rasterizer",0.4,0.1,[],0,46],["streaming_iterator",0.8,0.0,[],0,458],["glob",0.6,0.7,[],0,231],["rust_i18n_macro",9.8,0,[6,4,36,24,37,480,491],1,5515],["tree_sitter",2.3,1.0,[10,36,148,224,100,490],0,1673],["ab_glyph",0.8,0.6,[489,486],0,417],["collab",4.4,8.3,[488,481],0,3499],["rust_embed_impl",8.0,0,[6,4,482,24,485,487,145],1,3972],["ratex_unicode_font",0.5,0.3,[],0,135],["linkme",0.3,0.0,[483],0,33],["tree_sitter_rust",2.0,0.0,[10,224],0,1429],["fancy_regex",1.0,6.0,[],0,2905],["ratex_lexer",0.4,0.1,[],0,90],["xml5ever",1.4,0.7,[21,452],0,934],["fluent_uri",0.9,0.3,[38],0,527],["gpui",1.0,110.6,[],0,57720],["serde_repr",6.1,0,[6,4,24],1,2369],["web_time",0.3,0.0,[],0,11],["ratex_katex_fonts",1.0,0.0,[],0,1019],["unicode_id",0.3,0.0,[],0,37],["regex_lite",1.0,1.9,[],0,1103],["markdown",3.0,5.1,[508,37],0,7860],["ratex_font_loader",0.9,1.9,[],0,536],["ratex_parser",1.0,11.7,[],0,7872],["markup5ever_rcdom",0.7,0.9,[442,502,452,478],0,318],["rust_i18n",0.4,0.2,[148,455,492,480,40],0,68],["rust_embed",0.3,0.0,[145,487,496],0,16],["ropey",1.6,2.1,[430,40],0,1088],["lsp_types",22.8,0.5,[36,38,505,37,503],0,19190],["instant",0.3,0.1,[1],0,7],["loro_internal",22.1,129.0,[3,413,436,317,448,440,449,429,446,447,451,464,76,475,450,69,49,465,54,463,473,37,41,40,467,412,459,36,214,53,62,466,28,178],0,41881],["tree_sitter_c_sharp",6.9,0.1,[10,224],0,5662],["tree_sitter_typescript",4.4,0.0,[10,224],0,3503],["tree_sitter_graphql",0.5,0.0,[10,224],0,163],["tree_sitter_md",1.6,0.1,[10,224],0,1124],["tree_sitter_elixir",2.2,0.1,[10,224],0,1640],["tree_sitter_proto",0.5,0.1,[10,224],0,170],["tree_sitter_javascript",1.1,0.1,[10,224],0,665],["tree_sitter_bash",2.2,0.0,[10,224],0,1663],["tree_sitter_toml_ng",0.4,0.0,[10,224],0,71],["tree_sitter_yaml",0.6,0.1,[10,224],0,287],["tree_sitter_json",0.3,0.0,[10,224],0,26],["tree_sitter_jsdoc",0.4,0.0,[10,224],0,66],["tree_sitter_zig",1.3,0.0,[10,224],0,881],["tree_sitter_scala",6.6,0.1,[10,224],0,5364],["tree_sitter_cpp",4.8,0.1,[10,224],0,3877],["tree_sitter_cmake",0.5,0.0,[10,224],0,170],["tree_sitter_java",1.1,0.1,[10,224],0,683],["enum_iterator_derive",6.5,0,[6,4,24],1,2757],["tree_sitter_diff",0.4,0.0,[10,224],0,64],["tree_sitter_sequel",16.7,0.0,[10,224],0,14019],["tree_sitter_c",1.4,0.0,[10,224],0,914],["tree_sitter_ruby",3.1,0.3,[10,224],0,2348],["enum_iterator",2.4,0.2,[537],0,3319],["tree_sitter_html",0.4,0.0,[10,224],0,76],["tree_sitter_go",0.8,0.1,[10,224],0,399],["tree_sitter_css",0.7,0.1,[10,224],0,303],["tree_sitter_embedded_template",0.3,0.0,[10,224],0,28],["tree_sitter_python",1.1,0.0,[10,224],0,690],["tree_sitter_swift",11.6,0.0,[10,224],0,9620],["tree_sitter_make",0.7,0.0,[10,224],0,308],["ratex_svg",0.5,0.9,[],0,167],["rust_decimal",1.2,1.8,[36,78,214,62,37,28],0,804],["paste",3.6,0,[],1,233],["ratex_layout",1.0,7.3,[],0,1683],["wgpui_base",4.8,25.5,[174,518,148,506,116,513,426,127,181,231,296,510,370,517,478,69,273,96,37,40,188,213,36,516],0,11472],["ui_macros",5.8,0,[6,4,24],1,2170],["gen_lsp_types",1.0,1.0,[],0,23643],["pulsar_reflection_codegen",1.9,3.3,[6,4,24],0,1359],["owo_colors",1.0,0.2,[],0,2797],["pulsar_reflection_derive",7.2,0,[6,4,24,557,558],1,3287],["pulsar_scenedb_derive",7.4,0,[6,4,24,557],1,3480],["socket2",0.9,0.6,[43,32],0,502],["mio",1.4,1.2,[21,43,32],0,909],["rustls_pki_types",0.9,0.6,[60,506],0,553],["tokio_macros",6.7,0,[6,4,24],1,2869],["pulsar_reflection",10.7,13.0,[69,243,173,49,36,322,37,559,93],0,8902],["mermaid_rs_renderer",19.6,147.0,[36,49,373,53,148,277,37,116,301],0,16482],["untrusted",0.4,0.0,[],0,51],["tokio",15.5,6.8,[69,43,54,39,62,32,564,561,562],0,12941],["cmake",0.7,1.3,[10],0,351],["dunce",0.3,0.1,[],0,20],["ring",2.5,2.5,[10,567,43,3,32,1],0,3488],["httparse",1.0,0.2,[],0,568],["async_trait",7.5,0,[6,4,24],1,3581],["webpki_roots",0.4,0.0,[563],0,127],["sharded_slab",1.4,0.1,[101],0,900],["matchers",0.4,0.1,[109],0,47],["tracing_log",0.4,0.2,[21,49,57],0,119],["tracing_serde",0.5,0.0,[37,57],0,138],["nu_ansi_term",0.7,0.3,[32],0,338],["tracing_subscriber",1.7,5.4,[576,69,36,49,578,579,37,575,577,40,109,178,57],0,4018],["ui_types_common",3.4,4.0,[173,127,36,53,148,101,37,213],0,2644],["gamma_core",1.7,3.2,[76],0,1184],["gamma_derive",6.1,0,[6,4,24],1,2389],["gamma",0.1,0.0,[583,582],0,7],["helio_settings",0.9,0.9,[],0,501],["ureq_proto",1.6,2.7,[21,102,572,182],0,1116],["utf8_zero",0.4,0.1,[],0,67],["similar",5.7,22.7,[191],0,4621],["editor_task_queue",3.3,5.7,[58,345,127,69,54,580,506,568,181],0,2570],["urlencoding",0.4,0.1,[],0,48],["tokio_util",1.7,0.5,[43,39,62,77,568,64],0,1197],["tower_service",0.3,0.1,[],0,23],["sync_wrapper",0.3,0.0,[64],0,24],["try_lock",0.3,0.0,[],0,27],["want",0.1,0.1,[594],0,45],["aws_lc_sys",9.5,0.1,[52,569,10,570],0,7872],["h2",7.7,4.6,[141,134,102,22,70,69,62,77,568,64,591],0,6808],["aws_lc_rs",2.0,1.5,[60,596],0,3105],["webpki",1.0,1.8,[],0,1237],["tower_layer",0.4,0.0,[],0,88],["httpdate",0.4,0.2,[],0,58],["hyper",2.0,3.0,[89,141,102,601,39,62,595,572,568,597,40,26,64,165],0,3172],["ui",44.2,222.1,[3,267,231,505,296,555,549,34,538,545,539,49,520,54,547,40,531,541,258,148,170,513,493,421,514,499,540,93,526,478,525,96,213,566,548,437,490,28,6,522,542,116,317,517,535,530,521,69,523,529,252,36,182,544,516,515,533,551,524,101,527,554,251,426,546,127,510,534,543,4,37,188,532,495,528,536,498,552],0,90006],["ureq",4.7,7.8,[36,574,586,182,21,88,587,79,563,37],0,3772],["rustls",6.4,18.1,[60,63,571,49,21,563,598],0,9834],["windows_registry",0.6,0.2,[139,140,83],0,219],["ipnet",0.9,1.1,[],0,479],["hyper_util",3.4,2.2,[102,572,568,607,165,43,88,89,606,69,39,602,592,593,561,182,62,98],0,3200],["http_body_util",0.8,0.0,[102,39,62,64,165],0,436],["tower",3.0,0.2,[22,70,69,600,39,568,592,593,64,98,591],0,2337],["alloc_no_stdlib",0.4,0.0,[],0,72],["alloc_stdlib",0.1,0.1,[611],0,36],["rustls_platform_verifier",0.5,0.7,[49,21,32,605],0,157],["ryu",0.4,0.3,[],0,77],["brotli_decompressor",2.6,4.9,[612,611],0,1935],["brotli",6.6,3.0,[612,615,611],0,5347],["compression_core",0.4,0.1,[],0,49],["tokio_rustls",0.6,0.1,[568,605],0,278],["async_compression",1.0,0.2,[617,39,568],0,614],["serde_urlencoded",0.6,0.1,[146,37,26,614],0,274],["tower_http",1.4,0.3,[102,619,38,69,600,39,62,88,169,568,609,98,592,64,165,610,591],0,933],["hyper_rustls",0.5,0.2,[102,602,608,568,605,618,592],0,153],["compression_codecs",0.9,8.7,[616,25,617,79],0,1141],["dotenvy",0.5,0.7,[],0,183],["engine_fs",14.5,50.7,[259,170,568,267,116,573,181,589,93,245,121,58,69,590,54,604,37,36,581,182,588],0,14704],["openxr_sys",8.3,0.4,[43],0,6852],["openxr",1.4,2.1,[114,43,626],0,3106],["pulsar_config",2.0,3.7,[54,322,170,316],0,1488],["quark_macros",5.8,0,[6,4,24],1,2158],["quark",0.4,0.4,[53,629],0,97],["reqwest",2.4,18.9,[102,613,169,568,609,605,621,172,620,165,88,618,622,64,610,246,89,39,602,563,597,37,593,592,36,182,21,62,608,98],0,9034],["keyring_core",0.7,1.1,[21],0,362],["pulsar_settings",3.2,7.5,[69,585,628],0,2475],["keyring",0.3,0.1,[632],0,25],["windows_native_keyring_store",0.7,1.2,[148,110,32,632,60],0,373],["rust_discord_activity",0.9,1.4,[36,21,110,37,93],0,539],["pulsar_auth",0.5,3.4,[36,634,624,116,37,252,631],0,1178],["engine_state",3.8,15.6,[69,633,628,636,296,177,54,637,581,258,625,170,322,116,37,93,181],0,5133],["helio_presets",1.2,1.9,[258,251,243,36,21],0,754],["helio_clade_format",0.8,0.9,[258,313],0,403],["helio_light_api",5.4,12.1,[313,345,243,36,258,21,585,230,76,565,34,560],0,4391],["helio_mats",6.7,14.9,[313,258,633,36,21,230,37,251,565,638,34,560],0,5424],["zstd_sys",3.2,0.0,[52,10],0,2494],["zstd_safe",0.4,0.2,[643],0,279],["zstd",0.7,0.2,[644],0,343],["helio_mesh_api",5.7,8.1,[258,243,105,36,642,230,565,34,560],0,4618],["serde_path_to_error",0.9,0.0,[26,5,37],0,512],["helio_vg_stream",2.8,8.1,[313,345,258,21,230,34],0,2171],["pulsar_language",1.9,4.5,[69,628,633,36,625,37,116],0,1377],["helio_bake_api",0.4,0.1,[230,34],0,66],["helio_pass_vg_bvh",1.3,1.8,[313,258,243,21,646,230,34],0,831],["num_derive",6.1,0,[6,4,24],1,2387],["helio_pass_gbuffer",1.3,6.6,[313,641,243,36,258,642,21,646,230,650,251,565,34],0,3503],["helio_pass_vg_cull",2.2,5.3,[313,258,243,642,21,651,646,230,648,34],0,1583],["pulsar_findings",0.9,2.4,[54],0,551],["helio_pass_vg_raster",2.7,6.0,[313,258,243,642,21,646,654,230,34],0,2015],["ispc_rt",0.6,0.8,[334,43],0,271],["helio_pass_vg_shade",2.2,3.3,[313,641,243,258,642,21,646,654,230,648,656,653,34],0,1603],["solid_rs",1.8,1.2,[243,37,53],0,1291],["bumpalo",0.7,0.0,[],0,343],["helio_foliage_api",5.2,9.5,[258,243,36,646,565,34,560],0,4172],["constant_time_eq",0.8,0.1,[113],0,424],["zopfli",0.9,1.2,[66,660,67,21],0,683],["bcdec_rs",0.4,0.5,[],0,64],["enum_primitive_derive",5.8,0,[28,4,24],1,2133],["ddsfile",0.9,0.4,[28,110,38,665],0,1222],["typed_path",1.0,1.6,[],0,2372],["image_dds",1.5,3.3,[105,664,53,666,251,34],0,988],["intel_tex_2",1.7,0.2,[657],0,1198],["zip",3.0,4.4,[663,22,43,3,66,32,79,25,662,60,667],0,3964],["helio_pass_indirect_dispatch",0.7,0.7,[258,646,230,34],0,306],["binread_derive",6.8,0,[6,4,24,41],1,2971],["binread",1.2,0.2,[113,672],0,2339],["uasset",0.6,0.1,[53,673,28,652,206],0,836],["helio_pass_occlusion_cull",1.4,2.0,[313,671,243,258,646,230,650,34],0,928],["solid_unreal",0.8,2.5,[243,38,53,79,674,659,385],0,721],["solid_fbx",2.3,8.0,[659,243,53,79],0,1700],["solid_obj",0.7,1.5,[243,659],0,331],["solid_usd",3.5,10.6,[243,53,670,659,385],0,2731],["helio_pass_forward_lit",1.7,2.1,[313,641,36,258,642,21,646,230,565,34],0,1201],["helio_pass_shadow_dirty",0.7,0.8,[313,641,243,258,646,230,34],0,371],["bevy_mikktspace",0.8,0.5,[],0,411],["solid_gltf",5.2,10.8,[36,243,182,21,37,659],0,4162],["helio_asset_compat",2.2,9.7,[258,679,642,646,251,683,682,243,677,676,678,34,641,680,659,36,53,21,625],0,2728],["helio_pass_shadow",2.3,4.2,[258,642,646,243,34,313,641,230,21,681,653],0,1716],["helio_pass_transparent",3.1,4.3,[313,641,243,258,642,21,585,646,230,675,34],0,2362],["helio_pass_vg",2.5,4.1,[258,642,646,654,648,639,685,243,651,34,313,641,230,656,658,21],0,1869],["helio_pass_object_batch",1.9,2.5,[313,243,641,642,21,258,646,230,34],0,1350],["helio_pass_mesh_rays",3.4,4.0,[313,243,258,642,21,585,646,661,639,34],0,2651],["helio_pass_light_cull",1.1,1.4,[313,641,258,21,34],0,707],["helio_component",5.6,43.4,[258,173,633,506,669,251,565,589,243,34,313,345,69,37,668,638,36,581,655,625],0,12625],["helio_pass_light_direct",2.1,2.9,[313,243,641,258,642,21,646,639,34],0,1554],["helio_pass_deferred_light",2.7,3.5,[313,641,36,258,565,34,560],0,2046],["helio_pass_light_sampler",1.4,1.3,[313,641,243,258,34],0,920],["helio_pass_shadow_matrix",2.5,4.1,[313,641,243,258,21,230,34],0,1861],["meshopt",2.8,0.7,[10,325,38,53],0,2114],["pulsar_class",9.0,18.7,[173,36,69,320,625,649,37,335,93,565],0,7407],["level_files",10.5,20.0,[121,58,69,36,625,37,116,93],0,8716],["crossbeam_channel",1.4,0.3,[29],0,928],["helio_pass_billboard",1.5,2.5,[313,258,36,21,251,565,34,560],0,1033],["pulsar_traits",4.7,11.0,[173,36,69,625,649,37,116,93,565],0,3788],["pulsar_scene",1.5,2.9,[69,36,37,625],0,1001],["helio_pass_materials",1.4,1.7,[313,258,642,21,585,230,34],0,900],["helio_light_host",1.0,0.1,[313,243,641,695,690,258,692,693,700,639,694],0,578],["helio_mesh_host",0.9,3.6,[258,642,646,689,675,648,639,565,685,243,688,34,641,680,684,687,704,560,686,703,36,21,335,653],0,1012],["window_manager",2.4,3.3,[69,173,581,53,54,322,116],0,1750],["pulsar_lsp",6.5,13.8,[589,633,36,69,603,411,625,649,116,181],0,5282],["plugin_editor_api",6.4,8.5,[173,633,603,565,127,707,584,706,69,55,37,638,213,36,581,625,649],0,5182],["utf8parse",0.3,0.0,[],0,30],["once_cell_polyfill",0.3,0.0,[],0,18],["anstyle_wincon",0.2,0.2,[710,294,32],0,91],["anstyle_parse",0.5,0.1,[709],0,187],["anstyle_query",0.3,0.2,[32],0,30],["is_terminal_polyfill",0.3,0.0,[],0,10],["rawpointer",0.3,0.0,[],0,15],["colorchoice",0.3,0.1,[],0,15],["anstream",0.7,0.4,[294,711,716,709,712,713,714],0,340],["matrixmultiply",0.8,0.4,[27,715],0,393],["simba",14.9,0.2,[28,299,217,453],0,12438],["rstar",1.3,0.0,[28,375,40],0,827],["nebula_core",1.3,0.9,[313,258,243,38,53,21,37,93,573,34],0,858],["helio_pass_sky",12.5,29.5,[258,251,565,243,34,313,641,345,69,230,560,36,105,585],0,10452],["robust",0.8,0.4,[],0,449],["nalgebra_macros",5.9,0,[6,4,24],1,2235],["spade",2.3,0.1,[28,723,13,40],0,3139],["nebula_serialize",0.5,0.2,[36,721,53,645,21,320,37],0,178],["ena",0.6,0.0,[21],0,235],["downcast_rs",0.3,0.0,[],0,38],["nebula_gpu",0.7,1.1,[313,258,243,721,53,21,34],0,364],["nebula_light",0.9,0.7,[313,58,258,243,36,721,726,53,21,729,37,93,573,34],0,483],["nebula_probe",1.2,1.8,[313,258,243,36,721,726,53,21,320,729,37,573,34],0,787],["nalgebra",8.1,1.1,[243,297,65,724,718,28,719,299,217],0,11643],["nebula_visibility",1.1,1.6,[313,58,258,243,38,36,721,726,53,21,320,729,37,573,34],0,683],["nebula",0.3,0.1,[313,721,726,733,731,729,730],0,11],["glamx",1.1,0.1,[732,243,28,719,217],0,698],["color",1.6,1.2,[34],0,1142],["peniko",0.7,0.3,[736,298,309,40,34],0,340],["helio_bake",1.7,2.5,[313,258,243,105,53,3,21,320,37,734,335,650,93,34],0,1219],["guillotiere",0.5,0.5,[284],0,172],["engine_backend",15.1,90.9,[222,258,173,633,603,506,568,639,565,231,589,243,43,697,93,34,313,58,69,114,691,54,320,701,55,37,638,699,36,702,53,655,625,698,649],0,31115],["fearless_simd",1.0,0.0,[],0,9100],["parry3d",6.9,21.2,[720,38,725,719,728,175,70,78,11,41,40,727,735,652,217,13,53,21,185,28],0,10623],["emath",1.0,0.1,[34],0,631],["ecolor",0.4,0.1,[743,34],0,228],["vello_common",1.4,2.2,[739,53,21,741,737,40,34],0,1953],["unicode_general_category",1.0,0.0,[],0,2788],["rapier3d",7.2,19.6,[732,38,78,53,742,21,37,184,175,28,719,735,217,453],0,9553],["epaint_default_fonts",1.0,0.0,[],0,5457],["jiff_core",3.0,1.3,[21],0,2318],["vello_cpu",3.7,7.1,[13,745,34],0,3222],["epaint",5.2,8.9,[748,302,332,305,188,54,21,744,750,434,387,184,40,743,746,34,340],0,4735],["env_filter",0.6,0.9,[21,148],0,216],["generational_arena",0.5,0.0,[1],0,142],["salva3d",1.7,4.1,[134,732,38,742,747,753,28,735,217,317],0,2017],["jiff",9.5,5.9,[21,749,5],0,7843],["env_logger",0.9,0.8,[752,294,21,755,717],0,487],["helio_bake_host",0.5,0.6,[313,243,738,641,258,642,21,646,625,705,639,93,34],0,190],["egui_winit",1.8,3.2,[174,21,506,342,184],0,1280],["scenedb_inspector_agent",1.5,3.6,[258,36,43,21,565,231],0,1005],["helio_controls",0.7,0.9,[243,342],0,381],["microfont",0.4,0.1,[],0,71],["helio_capture",2.8,9.7,[258,251],0,2119],["meshes_examples",1.0,4.8,[760,756,258,642,259,762,646,654,689,627,700,648,639,251,243,747,651,693,761,34,313,641,58,121,690,680,684,687,604,704,705,342,37,656,686,722,738,757,36,754,21,758,79,759,653],0,31703],["tempfile",0.8,0.5,[49,3,32,106,276],0,452],["ntapi",6.3,0.1,[300],0,5113],["egui",7.5,29.5,[188,38,305,344,21,743,434,184,40,751,317],0,12257],["sysinfo",1.2,2.9,[43,765,25,231],0,1681],["ui_avatar",0.7,0.8,[],0,316],["graphy_blueprint",7.5,13.5,[36,37,93,127],0,6182],["pulsar_content",4.7,15.7,[58,69,36,645,53,3,54,625,698,37,116,335,764,187],0,4992],["portable_atomic",1.0,0.1,[],0,1591],["ui_auth",1.5,4.1,[603],0,1060],["deranged",1.0,0.0,[],0,4494],["time_core",0.9,0.1,[],0,479],["ui_shell",4.5,11.8,[589,603,40,296,637,706,251,638,631],0,3613],["powerfmt",0.5,0.1,[],0,201],["num_conv",0.5,0.1,[],0,201],["time",3.3,1.3,[43,777,776,774,773,5],0,6220],["fastbloom",0.7,0.1,[23,771,11,118],0,318],["pulsar_project_trust",0.5,0.9,[],0,177],["rand_pcg",0.4,0.0,[2],0,85],["lru_slab",0.4,0.1,[],0,62],["quinn_proto",4.3,21.4,[70,571,214,613,176,53,3,69,62,781,506,779,782,563,605,76],0,5716],["yasna",1.3,1.5,[202,778],0,820],["httlib_huffman",1.0,0.4,[],0,946],["octets",0.4,0.2,[],0,101],["wtransport_proto",0.7,1.4,[53,169,786,785],0,787],["rcgen",1.5,2.5,[563,784,778],0,1029],["skeletal_assets",14.4,72.9,[121,764,243,36,40,182,625,769,37,116,93,76,565],0,20914],["asset_import",3.9,13.8,[589,243,173,36,69,54,697,625,37,116,335,764,708],0,3030],["helio_pass_instance_sets",2.1,4.6,[313,641,243,658,258,642,21,646,654,230,653,34],0,1558],["pulsar_net",2.7,9.9,[571,54,62,778,788,506,605,783,561,787],0,2082],["helio_impostor_format",0.5,0.5,[243,34],0,137],["helio_impostor_bake",1.4,6.6,[58,243,34,793],0,2211],["asset_export",0.7,1.3,[589,69,625,764,708],0,324],["pulsar_movie",3.3,14.4,[212,173,36,767,237,625,37,764],0,2565],["unic_langid_impl",0.6,1.2,[124],0,250],["unic_langid",0.3,0.1,[797],0,8],["intl_pluralrules",0.9,0.5,[798],0,505],["pulsar_localization",1.3,4.1,[69,36,798,799,625,764],0,817],["helio_pass_impostor",8.1,16.6,[313,243,641,105,258,642,21,585,646,793,230,794,34],0,6638],["pulsar_vr",0.7,0.7,[627,243],0,383],["pulsar_sessions",0.5,0.9,[],0,208],["symlink",0.4,0.1,[],0,46],["ui_common",15.0,100.9,[633,603,775,116,251,565,589,296,772,514,706,69,54,637,691,37,40,764,638,36,581,625,698,649,437,708],0,19995],["signal_hook_registry",0.4,0.3,[265,43],0,125],["tracing_appender",1.1,4.6,[53,804,580,778,699],0,676],["signal_hook",0.4,0.1,[806,43],0,81],["pulsar_script_runtime",4.6,11.7,[58,22,243,36,69,53,625,506,37],0,3648],["pulsar_core",1.0,6.9,[589,69,296,506,272],0,594],["pulsar_std",14.2,27.0,[69,214,3,625,565,807],0,11876],["lights_component",14.8,29.0,[258,251,565,243,695,693,740,34,641,69,690,691,692,37,560,36,805,694],0,12396],["meshes_component",28.0,223.9,[258,633,603,642,646,793,689,675,648,251,565,790,181,685,589,243,801,688,664,697,640,740,76,789,34,313,58,641,345,69,680,684,687,691,54,230,37,560,686,696,794,40,638,764,770,36,628,791,53,585,655,625,335,805,653,708],0,34193],["libssh2_sys",1.5,0.1,[10,43,61,160,52,72],0,1041],["pulsar_game",34.0,224.3,[258,173,633,808,788,506,627,116,565,127,807,589,243,811,697,809,580,93,740,313,58,810,69,645,114,54,691,701,320,342,55,37,252,764,638,770,792,36,326,702,53,585,800,625,698,649,796,335,802],0,48840],["pulsar_mcp",2.1,9.2,[589,36,767,69,182,54,625,37,93,764],0,1537],["symphonia_core",4.2,2.1,[38,78,21,101,34],0,3289],["data_encoding",0.9,3.7,[],0,479],["base64ct",0.7,0.1,[],0,383],["plugin_manager",4.8,14.6,[173,633,603,145,589,707,697,121,69,49,114,54,471,55,764,638,36,625,649,708],0,3878],["pem_rfc7468",0.4,0.8,[819],0,126],["symphonia_metadata",1.0,2.9,[172,21,817,101],0,595],["der",3.7,2.2,[85,60,821],0,2927],["helio_pass_portal_cull",1.7,5.4,[243,585,34],0,1226],["cpubits",0.3,0.1,[],0,20],["helio_pass_foliage_place",6.1,10.9,[313,641,243,36,258,21,585,646,230,661,565,34],0,4977],["helio_pass_portal_instances",1.2,3.0,[258,243,824,230,34],0,807],["helio_pass_foliage_gbuffer",2.5,4.4,[641,258,21,646,230,661,826,34],0,1869],["spki",0.5,0.2,[819,823],0,189],["crypto_bigint",6.8,7.6,[63,825,3,87,80,2,28,60],0,7378],["symphonia_utils_xiph",0.4,0.0,[817,822],0,93],["helio_pass_volumetric_fog",3.0,6.7,[258,642,646,565,243,34,313,641,345,560,36,105,585],0,2326],["helio_pass_water_sim",4.8,8.4,[258,642,646,565,243,34,313,58,641,230,560,36,105,585],0,3852],["dasp_sample",0.9,0.1,[],0,505],["pkcs8",0.7,1.2,[829,823],0,354],["physics_api",1.5,1.4,[243,36,37,565,789],0,988],["tokio_stream",1.4,0.1,[39,64,568],0,952],["hmac",0.4,0.0,[99],0,121],["ff",0.4,0.0,[63,2],0,92],["extended",0.3,0.0,[],0,19],["symphonia_format_riff",0.4,0.5,[21,840,822,817],0,212],["symphonia_bundle_flac",0.7,1.7,[21,831,822,817],0,331],["symphonia_format_ogg",0.9,2.2,[21,831,822,817],0,483],["symphonia_codec_vorbis",1.0,3.0,[21,831,817],0,555],["symphonia_bundle_mp3",1.3,2.7,[822,21,817,101],0,868],["symphonia_codec_pcm",0.6,1.0,[21,817],0,219],["symphonia_codec_adpcm",0.4,0.3,[21,817],0,62],["crc_catalog",0.4,0.1,[],0,106],["crc",0.8,0.2,[848],0,412],["symphonia",0.4,0.7,[842,822,847,844,843,101,845,846,817,841],0,124],["generic_array",1.5,0.0,[65,103],0,1013],["crunchy",0.4,0.0,[],0,83],["group",0.4,0.1,[63,839,2],0,94],["sha1",0.4,0.4,[111,99,1],0,80],["signature",0.4,0.1,[2,99],0,121],["futures_intrusive",1.4,0.2,[54,64,44],0,902],["base16ct",0.4,0.1,[],0,62],["schannel",1.0,1.1,[],0,909],["helio_pass_voxel_planet",9.9,42.6,[222,833,258,642,646,689,639,251,243,832,828,661,76,826,74,34,313,641,345,58,680,704,705,230,37,722,36,21,585],0,12617],["rustls_native_certs",0.5,0.9,[563,858],0,162],["sec1",0.6,0.7,[857,63,823,87,80,60],0,294],["tiny_keccak",0.4,0.9,[852],0,86],["tungstenite",2.6,4.5,[102,214,854,53,21,62,572,818,563,605],0,1949],["prost_derive",6.8,0,[6,4,24,116,317],1,3019],["prost",1.2,0.2,[864,62],0,780],["const_random_macro",3.5,0,[3,862],1,196],["async_tungstenite",1.2,0.5,[141,75,39,21,568,91,563,98,860,618,863,64],0,749],["elliptic_curve",1.0,0.0,[857,60,839,63,853,821,95,80,2,99,861,835,830],0,571],["libgit2_sys",10.7,0.1,[10,43,72,814,52],0,8852],["cpal",2.0,3.0,[834,231,43,153,652,28],0,1416],["git2",3.8,8.0,[43,38,869,21,169],0,7766],["primefield",0.6,0.0,[60,63,839,95,2,830],0,287],["graphy",9.5,20.6,[4,58,36,69,24,40,53,769,37,76],0,7825],["hyper_timeout",0.5,0.0,[39,602,608,568,592],0,177],["package_manager",4.9,37.1,[121,589,36,69,53,871,625,649,160,170,307,37,605,764,469,631],0,7908],["etcetera",0.6,0.2,[32,1],0,241],["atoi",0.4,0.1,[28],0,63],["stringprep",1.3,2.4,[268,266,307],0,870],["hex",0.8,0.1,[],0,424],["sonora_simd",0.8,0.2,[111],0,412],["hkdf",0.4,0.1,[838],0,50],["whoami",0.7,0.6,[43],0,306],["mockaco_core",1.7,3.5,[148,516],0,1182],["wnaf",0.4,0.1,[839,853,80,872],0,73],["const_random",0.3,0.0,[866],0,3],["pulsar_project",8.5,44.0,[121,590,36,69,53,697,871,625,649,170,875,37,764],0,9056],["tonic",6.7,11.6,[102,874,568,609,573,165,88,837,610,69,600,602,597,593,592,591,182,286,62,608],0,5493],["rfc6979",0.4,0.0,[838,830],0,47],["pulsar_timeline",0.4,0.7,[],0,114],["clap_lex",0.4,0.2,[],0,108],["sqlx_core",6.9,6.5,[75,123,169,568,25,605,127,255,1,88,856,93,837,64,121,69,574,37,41,40,22,36,13,182,177,21,53,62,849,98],0,5608],["opentelemetry",2.4,2.9,[69,53,39,77,64],0,1823],["ecdsa",0.9,0.3,[888,855,823,868,829,99,60],0,495],["dlv_list",0.6,0.2,[885],0,280],["primeorder",0.8,0.1,[49,868,872,884],0,423],["sonora_fft",1.0,2.1,[880],0,632],["clap_builder",5.6,11.9,[294,890,278,717],0,4535],["subsecond_types",0.4,0.0,[37],0,75],["scroll",0.7,0.1,[],0,363],["pdb",2.1,3.2,[256,899,93],0,2748],["clap_derive",7.3,0,[242,6,4,24],1,3454],["clap",0.3,0.3,[897,901],0,13],["sqlx_postgres",14.8,37.4,[38,838,879,25,127,891,882,624,93,64,877,89,121,69,110,876,37,40,26,881,36,214,182,53,21,878,849,98],0,12341],["ordered_multimap",0.8,0.1,[13,894],0,431],["pulsar_platforms",6.2,17.3,[770,69,633,36,767,296,625,170,764,638],0,5036],["curve25519_dalek",1.9,2.8,[1,180,63,111,2,99,60],0,1345],["tonic_prost",0.3,0.3,[62,887,865],0,41],["sonora_common_audio",0.5,0.5,[880,311],0,199],["sqlx_macros_core",8.6,28.1,[242,6,4,36,121,891,24,53,169,568,879,903,624,37,41,1],0,7091],["prost_types",3.3,1.8,[865],0,2538],["ed25519",0.5,0.7,[855,835],0,144],["pkcs1",0.8,0.7,[829,823],0,387],["crypto_primes",0.9,0.2,[2,830],0,512],["asset_preparation",1.4,4.3,[589,173,633,36,767,69,54,638],0,968],["audio_api",0.5,0.7,[243],0,181],["opentelemetry_sdk",8.9,17.9,[89,132,214,53,892,771,88,568,837,98],0,7366],["protobuf_support",0.6,1.1,[53],0,286],["hot_patch",2.0,8.1,[69,36,53,625,306,900,116,764],0,1427],["rsa",2.3,5.8,[121,855,85,912,60,838,829,95,2,99,835,830,913],0,1688],["ed25519_dalek",0.5,0.3,[121,855,63,911,906,2,60],0,194],["sqlx_macros",11.3,0,[909,6,4,891,24],1,6792],["tonic_types",1.9,3.0,[910,887,865],0,1353],["protobuf",11.1,32.7,[917,49,53],0,15705],["opentelemetry_proto",3.9,5.1,[907,916,892,887,865],0,3077],["tokio_tungstenite",0.7,0.1,[568,21,98,863],0,301],["quinn_udp",0.5,0.3,[69,43,104,49,32,561],0,169],["ini",0.9,1.5,[],0,517],["p384",1.0,2.2,[121,895,868,872,893],0,580],["p256",1.0,6.4,[121,895,868,872,893],0,622],["opentelemetry_http",0.7,1.4,[102,892,62,573,631],0,351],["mockaco_renderer",1.0,2.8,[883],0,586],["mockaco_language",1.3,3.9,[499,883,490,493],0,870],["yaml_rust2",1.8,3.6,[172,255,314],0,1295],["dasp_frame",1.4,0.1,[834],0,981],["rodio",3.5,4.8,[297,53,850,834,870],0,2754],["nf_core",0.4,0.2,[313,258,34],0,57],["axum_core",3.0,0.8,[102,69,600,39,62,609,592,593,64,165,246],0,2345],["mockaco_diff",2.0,16.1,[588,883],0,1420],["gilrs_core",1.1,2.2,[43,21,93,231],0,725],["serde_untagged",0.7,0.2,[14,5,37,16],0,315],["dtoa",0.4,0.0,[],0,107],["quasar_core",0.8,1.1,[],0,390],["ron",3.4,2.6,[38,14,35,37,0],0,2679],["gpu_test",0.3,0.1,[],0,23],["pathdiff",0.3,0.1,[],0,15],["matchit",0.7,0.4,[],0,342],["vec_map",0.5,0.1,[],0,177],["gilrs",0.7,2.9,[134,21,93,947,939],0,1512],["quasar_dsp",1.6,3.0,[942],0,1084],["dtoa_short",0.3,0.1,[941],0,21],["axum_macros",7.3,0,[6,4,24],1,3376],["config",1.4,8.6,[945,36,287,170,943,573,154,373,933,5,940],0,3762],["nf_solver",1.9,2.5,[258,936,230,251,34],0,1374],["ebur128",1.2,3.3,[934,38,834,40],0,752],["axum",4.4,3.6,[102,854,568,609,946,25,937,620,5,165,88,925,610,246,69,600,39,951,602,593,592,26,36,182,62,608,146,647,98],0,7320],["opentelemetry_otlp",3.4,6.3,[102,601,916,922,53,892,930,568,631,924,887,865],0,2608],["quinn",2.6,4.5,[69,104,76,53,39,926,62,506,568,605,783,561],0,1962],["jsonwebtoken",3.6,9.1,[919,929,121,36,855,182,3,838,37,928,60,920],0,2851],["mockaco_gpui",6.9,21.2,[938,932,883,931],0,5613],["sonora_agc2",1.2,1.1,[69,880,896,311,908,34],0,767],["sqlx",3.7,10.7,[891,921,903],0,2906],["prometheus",4.3,7.6,[134,53,54,923,101,25,1],0,3385],["sonora_ns",0.6,0.9,[896],0,218],["pulsar_vr_overlay",0.9,1.5,[313,258,243,230,802,34],0,549],["sonora_aec3",2.7,6.4,[880,896,908],0,2030],["splines_api",1.1,1.6,[69,243,36,37,565],0,708],["helio_ui_api",0.5,0.1,[230,34],0,140],["npcs_api",0.4,0.2,[243],0,64],["rustls_pemfile",0.4,0.1,[563],0,78],["tool_registry",1.2,2.6,[69,36,173,37,116],0,733],["colored",0.7,0.5,[32],0,318],["ui_helio_viewport",4.2,9.9,[174,258,589,243,740,69,300,638,414],0,3328],["cssparser_macros",6.0,0,[4,24],1,2345],["helio_pass_lens",2.3,4.0,[313,345,243,36,258,585,565,34,560],0,1740],["cssparser",1.2,0.7,[973,304,40,950,26],0,1086],["pulsar_vr_runtime",3.1,6.8,[589,243,633,767,69,258,54,580,627,964,116,740,802,638],0,2387],["sonora",1.6,2.9,[69,880,965,960,908,963],0,1088],["nf_liquid",1.1,2.3,[258,936,230,34,953],0,718],["quasar_audio",2.4,5.8,[942,850,954,949],0,1834],["prettyplease",2.3,7.5,[6,24],0,1733],["widget_asset",6.8,19.8,[69,36,655,625,37,93,565],0,5589],["wgsl_std",1.6,3.0,[69,873,580,37,498],0,1125],["ui_about",4.3,9.4,[603,40,805,251,638,127,706],0,3417],["friends_engine",5.2,14.8,[121,589,127,36,49,69,54,637,568,37,867,638,181,631],0,4139],["ui_build",21.2,64.7,[633,603,816,251,589,296,935,905,514,740,706,69,918,54,820,764,638,770,36,767,655,625,886,805],0,17841],["project_session",4.1,11.9,[589,792,633,36,296,69,54,495,625,37,116,816,764,638],0,3230],["helio_cables_api",0.4,0.1,[34],0,102],["helio_pass_sprite_cull",0.7,1.1,[313,258,642,21,230,34],0,328],["rerecast",1.9,6.2,[69,243,38,53,280],0,1368],["servo_arc",0.5,0.0,[73],0,155],["tool_registry_macros",6.2,0,[6,36,4,24],1,2447],["ui_file_manager",35.6,93.7,[173,633,603,568,267,116,816,251,790,127,231,589,707,296,697,514,914,706,69,54,37,40,764,638,213,316,770,36,581,625,698,649,886,805,795,708],0,30118],["quasar_voice",0.6,0.9,[979,977,880,960,942],0,283],["selectors",2.8,1.0,[38,40,21,311,304,364,76,975,990,323],0,2154],["helio_pass_sprite_batch",1.8,3.8,[258,243,988,36,642,21,585,230,565,34],0,1239],["helio_pass_cables",1.6,3.7,[313,69,243,258,105,642,585,646,230,987,34],0,1093],["opus1",1.0,31.1,[],0,8734],["psgc",1.3,4.2,[69,36,53,873,580,982,37],0,818],["widget_text",3.7,4.4,[69,416,277,800,625,337,981,967,764],0,2927],["helio_pass_neural_fluids",3.7,8.6,[258,642,646,565,243,34,313,641,345,69,978,230,212,936,585,953],0,2889],["helio_pass_flare",1.3,2.5,[313,974,641,243,258,642,646,230,34],0,845],["helio_pass_ui",1.0,2.2,[258,642,230,967,34],0,621],["ui_vr",6.0,16.6,[69,243,173,633,603,802,258,976,964,116,740,805,638],0,4843],["pulsar_studio_client",7.6,13.9,[69,36,568,37,116,93,867,181,631],0,6198],["sprites_api",0.4,0.1,[691],0,48],["helio_pass_corona",2.9,4.8,[313,243,641,258,642,585,646,230,565,34],0,2194],["character_api",0.3,0.1,[],0,42],["helio_pass_ray_fog",2.1,4.3,[313,641,243,258,642,585,646,230,565,34,560],0,1547],["helio_pass_decal",1.1,2.0,[258,642,646,639,565,243,34,313,705,230,560,21,585],0,653],["parry2d",9.9,18.2,[728,70,38,78,11,13,53,21,725,185,28,41,40,727,719,735,652,217],0,8232],["ui_gpu_canvas",0.7,1.4,[258,603,230,34],0,382],["engine_collaboration",2.0,6.4,[36,495],0,1471],["getopts",0.7,1.1,[171],0,342],["pulsar_relay",23.4,59.8,[916,957,788,170,568,322,116,573,605,621,127,920,43,958,892,580,961,93,955,956,962,631,69,574,49,54,37,902,792,214,36,182,62,971,952,98,969],0,19702],["helio_voxel_data",1.3,2.2,[36,37],0,842],["winreg",0.6,0.5,[32,1],0,263],["profiling_store",2.5,10.0,[54,259,764],0,1861],["ego_tree",0.8,0.1,[],0,429],["quasar_space",1.0,7.7,[],0,1421],["atomic_refcell",0.4,0.1,[],0,71],["npcs_behavior",8.1,26.1,[36,53,809,873,37],0,6666],["loose_ground_component",5.9,16.4,[565,243,740,58,69,54,37,638,36,182],0,4742],["fluids_component",13.0,48.5,[565,589,243,697,740,641,69,54,37,764,638,36,182,625,805],0,10840],["scraper",2.6,8.1,[994,1013,1018,364,442,975,478],0,1952],["audio_component",24.2,58.6,[258,173,633,170,565,231,589,243,979,949,1019,697,580,870,34,993,69,836,915,37,560,764,638,36,625,796,889,805],0,20416],["sprite_component",1.5,2.6,[69,36,1005,625,37,805,565,638],0,1059],["npcs_component",27.4,87.3,[1020,1021,565,589,243,697,740,58,69,54,836,915,37,638,36,1007,968,655,625,805],0,23158],["decals_component",3.4,6.7,[69,243,36,258,1009,691,37,560,565,638,34],0,2617],["fog_component",8.2,15.6,[258,1008,565,243,832,740,34,345,69,691,37,560,36],0,6710],["particles_component",9.9,21.7,[258,565,243,740,34,345,69,691,1006,37,560,638,36,625,889,805],0,8163],["rapier2d",10.8,20.3,[732,38,78,53,21,37,184,175,28,1010,719,735,217,453],0,8951],["sequencer_runtime",7.4,20.6,[173,565,589,243,697,740,69,37,560,638,36,655,625,796,889,805],0,6085],["voxel_component",28.8,68.3,[642,565,243,697,859,740,345,69,691,37,638,36,585,625,1015],0,24339],["neural_fluids_component",4.2,8.0,[1000,243,36,69,258,691,625,37,560,565,638,34],0,3303],["widget_component",8.0,24.9,[258,173,633,603,999,420,1002,565,243,740,69,691,981,37,967,188,764,638,36,581,655,800,625,805,708],0,6599],["geometry_component",3.0,7.6,[69,243,36,646,813,740,37,565],0,2332],["lens_component",14.8,30.2,[974,36,69,258,691,37,560,565,1001,34],0,12377],["cables_component",4.8,10.1,[258,646,565,996,243,740,34,69,691,37,560,638,36,625,805,987],0,3874],["materials_component",9.2,41.5,[258,642,251,565,873,982,514,34,313,998,69,691,703,638,36,625,498,795,708],0,7619],["vehicles_component",9.1,24.7,[565,243,789,58,69,54,691,836,915,37,764,638,36,968,655,625,805],0,7473],["splines_component",3.1,7.2,[243,36,966,69,37,740,565],0,2407],["sprites_component",11.0,37.2,[258,251,565,243,34,69,995,691,54,37,560,638,36],0,9109],["camera_rigs_component",5.0,11.1,[966,243,36,69,37,740,565],0,4037],["graphy_render",2.4,7.2,[720,873],0,1796],["water_component",6.8,17.6,[833,258,565,243,740,34,345,69,691,37,560,638,36,625],0,5563],["animation_component",11.5,30.2,[565,243,76,789,58,69,691,37,40,560,764,638,36,625,889],0,9516],["sky_component",16.2,39.9,[258,565,589,243,697,740,34,641,69,54,691,37,560,638,722,36,182,625],0,13571],["portals_component",2.5,6.7,[258,565,243,824,740,34,69,691,827,37,560,36,585],0,1836],["join_codes",0.8,1.5,[],0,436],["post_component",13.8,38.1,[258,565,243,740,34,69,691,37,560,36,655],0,11480],["helio_pass_radiance_cascades_2d",1.2,1.5,[313,258,243,21,230,34],0,737],["fontdue",1.3,0.6,[277,13],0,864],["graphy_render_wgpu",1.0,2.3,[1044,1052,34,258],0,564],["helio_clade_build",13.0,26.2,[58,36,640,251,696,34],0,10862],["foliage_component",19.2,54.5,[258,646,565,243,828,661,740,826,34,69,691,37,560,638,36,655,625],0,16099],["pulsar_docs",2.3,3.7,[4,69,36,24,980,625,170,37,515,145],0,1718],["tool_registry_builtin",0.9,1.8,[590,36,970,1024,37,116,631],0,480],["ui_log_viewer",20.1,41.2,[258,173,633,603,259,568,322,267,816,127,181,231,589,1016,296,514,740,706,69,49,54,691,46,764,638,699,36,214,767,625,805],0,16907],["ui_flamegraph",16.9,39.0,[173,603,259,816,251,589,514,740,1017,706,69,54,37,418,764,638,36,1011,625,805],0,14146],["ui_friends",7.2,14.6,[589,69,603,40,296,637,984,116,805,251,631],0,5882],["ui_loading_screen",16.1,19.8,[633,603,875,251,127,589,707,697,706,69,37,992,40,820,252,764,638,770,36,625,649,805,708],0,13473],["ui_session_sync",10.7,32.1,[589,69,932,296,603,54,625,588,805,251,959,764,127,706],0,8883],["ui_plugin_manager",13.7,44.5,[589,69,603,296,820,625,886,514,875,706,805,764,638,631],0,11447],["ui_settings",16.7,36.3,[770,589,633,36,69,603,701,625,775,514,805,251,764,638,706],0,13984],["ui_multiuser_status",2.2,4.4,[589,69,603,40,251,638,631],0,1624],["ui_problems",9.3,40.8,[589,69,603,655,625,649,514,37,805,588,706],0,7672],["agent_chat_core",1.3,2.5,[36,182,625,37,116,764],0,814],["winresource",0.8,1.3,[103,170],0,392],["installed_plugins",0.4,0.1,[646,627,639,809,769,905,1054,826,34,641,54,836,805,1005,833,258,173,633,603,1008,170,689,832,580,740,789,1017,1000,810,1006,705,820,628,1007,655,698,886,708,966,642,565,790,685,695,707,824,661,313,993,69,1035,701,967,764,770,792,36,649,686,1001,251,589,243,811,697,693,640,998,815,691,704,230,37,638,625],0,57],["ui_level_editor",0.1,239.7,[948,296,985,905,54,972,414,1004,1003,805,258,173,633,603,1069,568,514,740,706,604,820,213,212,655,698,886,708,174,116,605,565,69,701,970,1012,418,764,770,792,36,182,649,816,251,986,181,127,589,243,697,991,121,300,815,691,37,638,495,625,702],0,75083],["ui_multiplayer",9.9,21.1,[1004,69,603,182,54,625,1062,568,805,986,638,181,706],0,8205],["ui_documentation",10.0,18.3,[69,603,148,625,1056,805,638,706],0,8236],["agent_chat_tools",8.5,23.7,[69,36,182,1067,54,871,625,970,875,37,116,816,820,1057,251,638,991],0,7031],["graphy_gpui",9.9,31.0,[258,36,603,1044,873,37,1053],0,8161],["pulsar_dialog_protocol",1.7,3.4,[418,36,37],0,1172],["pulsar_workspace_hack",0.3,0.1,[229,627,231,29,278,197,491,503,545,49,24,54,224,219,312,233,288,480,481,454,250,242,105,68,466,200,202,608,216,276,9,184,406,108,318,38,603,90,170,124,169,630,483,274,440,298,493,239,327,152,499,514,52,403,525,482,235,262,227,120,131,368,339,289,381,560,109,598,212,277,548,437,490,118,396,168,397,283,502,116,113,565,165,448,446,781,557,249,291,351,773,175,469,60,290,313,390,571,69,48,600,342,195,348,46,418,379,156,36,104,400,13,293,53,544,280,516,613,237,158,135,436,244,355,211,314,33,145,127,43,91,618,196,17,64,534,543,263,58,121,220,294,359,150,37,419,442,188,373,326,139,486,240,261,536,333,178,456,3,259,367,439,362,267,776,71,392,449,395,130,555,460,74,34,539,520,87,547,304,779,315,563,433,558,361,40,593,412,459,47,585,190,485,271,154,83,86,75,173,258,142,352,476,32,431,494,420,513,357,56,238,162,308,429,488,487,364,369,246,302,103,284,371,465,321,602,363,2,430,519,305,424,253,444,138,301,28,115,174,210,16,522,413,572,542,353,605,479,728,144,388,416,771,201,535,530,114,458,350,193,523,626,417,80,559,380,338,570,496,163,533,777,311,443,506,527,554,155,546,325,243,391,614,510,595,452,596,860,622,345,110,161,273,455,23,471,72,95,41,402,319,191,282,532,177,344,411,286,62,495,164,375,94,141,567,349,508,609,644,639,166,199,774,234,228,297,296,66,221,377,382,434,112,226,549,538,206,468,203,176,39,225,462,592,73,260,209,541,0,453,957,133,148,568,573,179,620,1,384,151,472,106,569,97,389,540,93,470,50,435,478,10,320,223,8,275,159,316,57,266,346,309,19,79,265,185,35,281,445,98,386,6,102,247,172,317,340,81,204,447,517,521,99,438,245,475,341,20,365,529,252,26,187,44,182,194,146,67,59,969,405,858,101,427,399,322,45,629,426,257,181,117,63,474,88,337,464,136,89,78,11,292,300,230,55,378,7,269,467,299,51,562,407,591,601,409,461,12,360,778,167,157,236,498,183,180,85,149,358,492,147,5,129,310,408,255,383,208,505,61,76,272,606,111,198,594,463,160,422,232,143,414,332,285,394,21,335,531,171,806,222,218,354,256,215,415,123,926,14,343,334,15,425,107,374,189,134,82,77,125,451,421,526,432,610,70,122,645,186,30,330,96,783,328,213,31,205,214,366,566,92,295,331,306,782,537,489,518,264,879,329,370,254,398,153,450,401,268,372,404,128,597,473,564,84,217,423,303,140,515,119,551,132,524,393,270,607,25,376,207,279,100,251,241,356,65,137,428,336,4,441,643,324,27,18,561,385,126,22,42,287,248,387,528,410,552,323],0,3],["render_bps_plugin",14.9,52.8,[258,603,639,589,514,740,69,54,37,820,972,638,36,21,625,805,708],0,12467],["ui_vram_map",3.9,10.4,[173,603,54,740,805,706],0,3070],["ui_scene_inspector",9.5,26.0,[173,36,603,54,37,740,805,565,706],0,7890],["ui_git_manager",18.5,76.2,[173,603,634,775,875,116,251,127,589,296,871,514,631,706,69,932,37,40,959,252,764,638,36,625,805,588],0,15531],["ui_type_debugger",5.8,12.3,[603,514,93,805,708,706],0,4653],["live_edit_link",0.8,0.1,[36,37],0,444],["ui_keybindings",7.2,18.0,[69,36,603,625,514,37,805,764,638,706],0,5898],["pulsar_dialog_embed",0.3,0.1,[121,69,1075],0,20],["linked_plugins",0.3,0.1,[1069,1077,820],0,40],["sysuri",0.5,0.5,[1016,49,53],0,162],["ui_live_edit",2.0,8.8,[589,173,69,603,1082,655,775,514,638],0,3450],["profiling_api",6.6,0,[259,123,151,264,37],1,2834],["reflection_dylib",4.2,0,[1088,565],1,805],["scenedb_api",20.9,0,[258,173,1088,264,565,43,151,313,58,230,37,560,1089,36,305,214],1,15008],["helio_scene_join",1.0,2.5,[258,243,21,34],0,573],["helio_feature_api",1.3,3.4,[258,36,37],0,834],["helio_pass_status_screen",1.9,2.2,[258,34],0,1386],["helio_pass_history",0.9,1.8,[258,243,1092,34],0,512],["helio_frame_api",4.9,6.8,[258,1091,243,1092,21,34],0,3885],["helio_pass_postprocess",1.8,3.6,[1090,258,1092,1095,565,34],0,1322],["helio_pass_hiz",0.6,1.4,[258,1095,34],0,277],["helio_pass_tsr",0.8,1.6,[258,585,1095,34],0,452],["helio_pass_light_tree",1.2,2.9,[258,243,1092,1095,34],0,771],["helio_spine",2.6,3.0,[258,1092,1094,1095,1096,1098,1097,34],0,15725],["helio_pass_ssr",1.0,2.2,[258,1092,21,1095,1097,34],0,560],["helio_pass_debug_overlay",0.8,1.8,[258,34,1092],0,401],["helio_xr",2.9,7.4,[222,258,243,53,114,21,627],0,2257],["helio_pass_wind",0.5,0.9,[258,1092,1095,34],0,180],["helio_pass_air_light",0.6,1.1,[258,1092,1095,34],0,259],["helio_core",8.0,48.2,[313,1090,345,243,258,53,21,1088,230,267,40,34],0,10738],["helio_pass_gtao",0.8,1.5,[258,243,1092,21,585,1095,1106,34],0,446],["helio_pass_shelter",0.7,1.2,[258,243,1092,1095,1106,34],0,302],["helio_pass_media_composite",0.9,1.8,[258,1092,1095,1106,34],0,527],["helio",2.5,14.8,[1090,258,1095,506,627,630,251,565,231,1103,243,1096,34,313,345,78,1092,53,21,585,1093,1106],0,3796],["helio_pass_reference",1.7,3.8,[258,243,1092,21,585,1095,1106,34],0,1186],["helio_pass_selection_outline",0.7,1.4,[1106,258,1095,1092],0,353],["helio_pass_editor_markers",0.8,1.6,[258,1092,1095,1102,1106,34],0,426],["helio_pass_buffer_view",0.6,1.5,[1106,258,1095,1092],0,273],["helio_pass_planar_reflection",0.7,1.5,[258,1092,21,1095,1106,34],0,316],["helio_pass_fxaa",0.6,0.9,[258,1092,1095,1106,34],0,257],["helio_pass_perf_overlay",1.0,1.5,[258,1092,1095,1106,34],0,639],["helio_components",0.3,0.0,[1090,1110,243,36,258,21,1106,565,34,560],0,17],["helio_sampling_gen",0.4,0.6,[],0,113],["helio_scene_derivations",0.6,0.8,[258,1091,21,1106,34],0,297],["helio_pass_denoise",1.5,2.4,[258,243,1092,585,1095,1106,34],0,1026],["helio_graph_asset",5.6,14.4,[1110,36,258,1092,21,37,1106],0,4517]];
+const LINK = GRAPH.length;
+const UNITS = GRAPH.map(([name, front, back, deps, pm, kb]) => ({name, front, back, deps, kind: pm ? 'proc-macro' : 'lib', kb}));
+{ const used = new Set(UNITS.flatMap(u => u.deps));
+  UNITS.push({name:'pulsar_engine', front:46, back:0, deps:UNITS.map((_, i) => i).filter(i => !used.has(i)), kind:'link', kb:90000}); }
+const RDEPS = UNITS.map(() => []); UNITS.forEach((u, i) => u.deps.forEach(d => RDEPS[d].push(i)));
+// The longest chain from a unit to the end of the build: what the scheduler starts first.
+const CHAIN = []; for (let i = UNITS.length - 1; i >= 0; i--) CHAIN[i] = UNITS[i].front + UNITS[i].back + Math.max(0, ...RDEPS[i].map(r => CHAIN[r]));
+const OURS = /^(pulsar|ui_|helio|engine|wgpui|scene|.*_(plugin|component|editor|feature|api)$)/;
+const EDITABLE = UNITS.map((u, i) => i).filter(i => OURS.test(UNITS[i].name) && RDEPS[i].length && RDEPS[i].length < 12);
 const JOBS = [
-  ['Build editor (release)','win','gpui-upgrade'],['Test workspace','win','main'],['Build editor (debug)','win','voxel-biomes'],
-  ['Package game: coin run','win','packaging'],['Clippy, whole workspace','win','main'],['Build plugins as DLLs','win','plugin-abi'],
-  ['Test renderer on the GPU','win','shadow-budget'],['Build editor for macOS','mac','main'],['Mac frame-time tests','mac','metal-tlas']
+  ['Build editor, new toolchain','win','main','cold'],['Pull request build','win','voxel-biomes',3],['Test workspace','win','shadow-budget',5],
+  ['Build editor for macOS','mac','main',4],['Bake lighting: coin run','win','packaging','bake'],['Package game: coin run','win','packaging',2],
+  ['Clippy, whole workspace','win','plugin-abi',8],['Mac pull request build','mac','metal-tlas',2],['Bake probes and AO','win','gi-rework','bake']
 ];
 const BASE = [
-  {name:'TridentDesk',os:'win',cores:32,ram:64,disk:2048,free:732,keep:150,gpu:'RTX 4090',speed:1},
-  {name:'TridentUltra',os:'win',cores:20,ram:64,disk:1022,free:319,keep:100,gpu:'RTX Spark N1X',speed:.86},
-  {name:'Tristans-Mac-mini',os:'mac',cores:10,ram:24,disk:494,free:60.9,keep:60,gpu:'Apple M4',speed:.9}
+  {name:'TridentDesk',os:'win',cores:32,ram:64,disk:2048,free:732,keep:150,gpu:'RTX 4090',speed:1.25,gpuSpeed:1},
+  {name:'TridentUltra',os:'win',cores:20,ram:64,disk:1022,free:319,keep:100,gpu:'RTX Spark N1X',speed:1,gpuSpeed:.6},
+  {name:'Tristans-Mac-mini',os:'mac',cores:10,ram:24,disk:494,free:60.9,keep:60,gpu:'Apple M4',speed:.95,gpuSpeed:.3}
 ];
 let S;
 
@@ -143,15 +145,15 @@ function reset(size) {
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const defs = BASE.slice();
   if (size > 3) {
-    for (let i = 1; i <= 7; i++) defs.push({name:`farm-win-0${i}`,os:'win',cores:16,ram:64,disk:1000,free:200+i*60,keep:100,gpu:i%3?null:'RTX 4070',speed:.8,offline:i===5});
-    for (let i = 1; i <= 2; i++) defs.push({name:`farm-mac-0${i}`,os:'mac',cores:12,ram:32,disk:1000,free:400,keep:60,gpu:'Apple M4 Pro',speed:1});
+    for (let i = 1; i <= 7; i++) defs.push({name:`farm-win-0${i}`,os:'win',cores:16,ram:64,disk:1000,free:200+i*60,keep:100,gpu:i%3?null:'RTX 4070',speed:.9,gpuSpeed:.55,offline:i===5});
+    for (let i = 1; i <= 2; i++) defs.push({name:`farm-mac-0${i}`,os:'mac',cores:12,ram:32,disk:1000,free:400,keep:60,gpu:'Apple M4 Pro',speed:1,gpuSpeed:.45});
   }
   S = {rnd, t:0, size, jobs:[], serial:0, log:[], alerts:[], ticks:[], hits:0, lookups:0, cacheGB:38.2, cacheMax:100,
-    nodes: defs.map(d => ({...d, online:!d.offline, slots:Array(d.cores).fill(null), hist:Array.from({length:d.cores},()=>[]), load:Array(d.cores).fill(3), cpu:0, mem:8, gpuUse:2, busyT:0, upT:0}))};
-  log('info','cluster',`Scheduler started. Shared cache at ${(38.2).toFixed(1)} GB of 100 GB.`);
-  S.nodes.forEach(n => log(n.online?'info':'warn', n.name, n.online ? `Joined with ${n.cores} threads, ${n.ram} GB of memory.` : 'No heartbeat since the scheduler started.'));
-  for (let i = 0; i < (size > 3 ? 8 : 4); i++) addJob();
-  for (let i = 0; i < 520 / DT; i++) step();
+    nodes: defs.map(d => { const lanes = d.cores + (d.gpu ? 1 : 0); return {...d, online:!d.offline, slots:Array(lanes).fill(null), hist:Array.from({length:lanes},()=>[]), load:Array(lanes).fill(3), cgus:[], have:new Set(), cpu:0, mem:8, gpuUse:2, busyT:0, upT:0}; })};
+  log('info','cluster',`Scheduler started. Shared cache at ${S.cacheGB.toFixed(1)} GB of ${S.cacheMax} GB.`);
+  S.nodes.forEach(n => log(n.online?'info':'warn', n.name, n.online ? `Joined with ${n.cores} threads, ${n.ram} GB of memory${n.gpu ? ` and one GPU lane (${n.gpu})` : ''}.` : 'No heartbeat since the scheduler started.'));
+  for (let i = 0; i < (size > 3 ? 8 : 5); i++) addJob();
+  for (let i = 0; i < 600 / DT; i++) step();
 }
 function log(level, src, msg) { S.log.push({t:S.t, level, src, msg}); if (S.log.length > 1500) S.log.splice(0, 300); }
 function alert_(key, level, title, detail) {
@@ -162,112 +164,178 @@ function alert_(key, level, title, detail) {
 }
 function resolve(key) { S.alerts.forEach(a => { if (a.key === key && !a.resolved) a.resolved = S.t; }); }
 
+function bakeUnits() {
+  const {rnd} = S, units = [], add = (name, front, deps, kind, gpu) => units.push({name, front, back:0, deps, kind, gpu, kb:4000 + Math.floor(rnd()*12000)}) - 1;
+  const scene = add('scene geometry', 6, [], 'pack', false);
+  const tiles = Array.from({length:90}, (_, i) => add(`lightmap tile ${i + 1}`, 3 + rnd()*9, [scene], 'lightmap', true));
+  const probes = Array.from({length:24}, (_, i) => add(`probe ${i + 1}`, 2 + rnd()*5, [scene], 'probe', true));
+  const ao = add('ambient occlusion', 22, [scene], 'ao', true), denoise = add('denoise lightmaps', 18, tiles, 'denoise', true);
+  add('write .nebula file', 7, [denoise, ao, ...probes], 'pack', false);
+  return units;
+}
 function addJob() {
   const {rnd} = S, n = S.serial++;
-  const [title, os, branch] = JOBS[n % JOBS.length];
-  const used = new Set(), units = [];
-  const size = .7 + rnd() * .8, hitRate = .25 + rnd() * .6;
-  const layers = [['deps',34,1,7],['deps',46,2,11],['engine',30,4,22],['engine',20,6,28],['plugins',14,5,20],['editor',14,8,42]];
-  let prev = [], all = [];
-  layers.forEach(([group, count, lo, hi], depth) => {
-    const here = [];
-    for (let i = 0; i < Math.round(count * size); i++) {
-      let name = CRATES[group][Math.floor(rnd() * CRATES[group].length)], k = 2;
-      const stem = name; while (used.has(name)) name = `${stem} (v${k++})`; used.add(name);
-      const roll = rnd(), kind = roll < .07 ? 'build script' : roll < .12 ? 'proc-macro' : 'lib';
-      const dur = lo + rnd() * rnd() * (hi - lo);
-      const deps = []; if (prev.length) { const m = 1 + Math.floor(rnd() * 2); for (let d = 0; d < m; d++) deps.push(prev[Math.floor(rnd() * prev.length)]); }
-      here.push(units.length);
-      units.push({name, kind, dur, deps, state:0, cached: kind === 'lib' && rnd() < hitRate * (group === 'deps' ? 1.15 : .8)});
-    }
-    prev = here; all = all.concat(here);
-  });
-  units.push({name:'pulsar_engine', kind:'link', dur:16 + rnd()*18, deps:prev, state:0, cached:false});
-  if (/GPU|frame-time|Test/.test(title)) units.push({name:'render tests', kind:'gpu test', dur:18 + rnd()*20, deps:[units.length-1], state:0, cached:false});
-  const failAt = n % 6 === 4 ? all[Math.floor(all.length * (.5 + rnd()*.4))] : -1;
-  if (failAt >= 0) units[failAt].cached = false;
-  S.jobs.push({id:n, num:1040 + n, title, os, branch, units, failAt, color:JOB_COLORS[n % JOB_COLORS.length], status:'queued', queued:S.t, started:null, ended:null, nodes:new Set(), running:0, done:0, cachedDone:0, eff:null});
+  const [title, os, branch, what] = JOBS[n % JOBS.length];
+  const units = what === 'bake' ? bakeUnits() : UNITS;
+  const rdeps = what === 'bake' ? units.map((_, i) => units.map((u, k) => u.deps.includes(i) ? k : -1).filter(k => k >= 0)) : RDEPS;
+  const chain = what === 'bake' ? [] : CHAIN;
+  if (what === 'bake') for (let i = units.length - 1; i >= 0; i--) chain[i] = units[i].front + Math.max(0, ...rdeps[i].map(r => chain[r]));
+  // A cold build compiles everything. Otherwise only the edited crates and whatever depends on them are rebuilt, and the rest comes from the cache.
+  const dirty = new Set(), changed = [];
+  if (typeof what === 'number') {
+    const stack = [];
+    for (let i = 0; i < what; i++) { const u = EDITABLE[Math.floor(rnd() * EDITABLE.length)]; changed.push(UNITS[u].name); stack.push(u); }
+    while (stack.length) { const u = stack.pop(); if (!dirty.has(u)) { dirty.add(u); stack.push(...RDEPS[u]); } }
+  }
+  const j = {id:n, num:1040 + n, title, os, branch, units, rdeps, chain, changed, color:JOB_COLORS[n % JOB_COLORS.length],
+    hit: units.map((u, i) => what !== 'bake' && u.kind !== 'link' && what !== 'cold' && !dirty.has(i)),
+    left: units.map(u => u.deps.length), state: units.map(() => 0), ready: [], cguLeft: {},
+    status:'queued', queued:S.t, started:null, ended:null, nodes:new Set(), running:0, done:0, cachedDone:0, work:0, eff:null};
+  j.failAt = n % 7 === 5 && dirty.size ? [...dirty].find(i => units[i].kind === 'lib') ?? -1 : -1;
+  units.forEach((u, i) => { if (!u.deps.length) j.ready.push(i); });
+  S.jobs.push(j);
 }
-const unitTime = (u, node) => u.cached ? .6 : u.dur / (node ? node.speed : .9);
+const needsAll = u => u.kind === 'link' || u.kind === 'proc-macro';
+// Dependents of a library start once its metadata is written (pipelining). A link or a proc macro needs the finished file.
+function release(j, i, full) {
+  for (const r of j.rdeps[i]) {
+    const wantsFull = needsAll(j.units[r]) || needsAll(j.units[i]) || j.units[i].gpu !== undefined;
+    if (wantsFull === full && --j.left[r] === 0) j.ready.push(r);
+  }
+}
+const key = (j, i) => j.units === UNITS && j.hit[i] ? UNITS[i].name : `${j.id}:${i}`;
+const missingMB = (j, i, n) => j.units[i].deps.reduce((a, d) => a + (n.have.has(key(j, d)) ? 0 : j.units[d].kb / 1024 * (needsAll(j.units[i]) ? 1 : .3)), 0);
 
 function finishJob(j, ok) {
   j.status = ok ? 'done' : 'failed'; j.ended = S.t;
   if (ok) {
-    // The best any scheduler could do: the longest dependency chain, or all the work spread over every eligible thread.
-    const path = []; j.units.forEach((u, i) => path[i] = unitTime(u) + Math.max(0, ...u.deps.map(d => path[d])));
+    // The best any scheduler could do: the longest chain of units, or all the work spread over every thread.
+    const meta = [], full = [];
+    j.units.forEach((u, i) => {
+      const start = Math.max(0, ...u.deps.map(d => needsAll(u) || needsAll(j.units[d]) || u.gpu !== undefined ? full[d] : meta[d]));
+      meta[i] = start + (j.hit[i] ? DT : u.front / 1.25);
+      full[i] = meta[i] + (j.hit[i] || !u.back ? 0 : (u.back > 3 ? u.back * CGU_PARALLEL / Math.min(16, Math.ceil(u.back / 2)) : u.back) / 1.25);
+    });
     const cores = S.nodes.filter(n => n.online && n.os === j.os).reduce((a, n) => a + n.cores, 0);
-    const bound = Math.max(...path, j.units.reduce((a,u)=>a+unitTime(u),0) / cores);
-    j.eff = Math.min(1, bound / (j.ended - j.started));
+    j.eff = Math.min(1, Math.max(...full, j.work / cores) / (j.ended - j.started));
   }
   log(ok ? 'info' : 'error', `job #${j.num}`, ok ? `${j.title} finished in ${dur(j.ended - j.started)} on ${j.nodes.size} node${j.nodes.size>1?'s':''}.` : `${j.title} failed.`);
+}
+function place(n, lane, task) {
+  const {job:j, i} = task, u = j.units[i];
+  const seg = {s:S.t, e:null, job:j, unit:u, phase:task.phase, cgu:task.cgu, fetch:task.fetch || 0, cached:task.phase === 'cache'};
+  n.slots[lane] = {...task, end:S.t + task.time, seg}; n.hist[lane].push(seg); j.running++; j.nodes.add(n.name);
+}
+function complete(n, j, i) {
+  j.state[i] = 4; j.done++; n.have.add(key(j, i));
+  const u = j.units[i];
+  if (u.kind !== 'link' && j.units === UNITS) { S.lookups++; if (j.hit[i]) { S.hits++; j.cachedDone++; } else S.cacheGB = Math.min(S.cacheMax, S.cacheGB + u.kb / 2e6); }
+  if (!j.hit[i]) n.free = Math.max(20, n.free - u.kb / 4e6);
+  release(j, i, true);
+  if (j.done === j.units.length) finishJob(j, true);
 }
 
 function step() {
   const {rnd} = S; S.t += DT;
-  // finish units
+  // finish what is due
   for (const n of S.nodes) n.slots.forEach((s, c) => {
     if (!s || s.end > S.t) return;
-    const {job:j, unit:u} = s; n.slots[c] = null; j.running--; s.seg.e = S.t;
+    const {job:j, i} = s, u = j.units[i]; n.slots[c] = null; j.running--; s.seg.e = S.t;
     if (j.status !== 'running') return;
-    if (j.units.indexOf(u) === j.failAt) {
-      u.state = 3; s.seg.failed = true;
-      log('error', n.name, `error[E0308]: mismatched types in ${u.name}`);
-      alert_(`job-${j.id}`, 'Error', `Job #${j.num} failed: ${j.title}`, `${u.name} did not compile on ${n.name}. Branch ${j.branch}.`);
-      finishJob(j, false); return;
+    if (s.phase === 'front') {
+      if (i === j.failAt) {
+        s.seg.failed = true;
+        log('error', n.name, `error[E0308]: mismatched types in ${u.name}`);
+        alert_(`job-${j.id}`, 'Error', `Job #${j.num} failed: ${j.title}`, `${u.name} did not compile on ${n.name}. Branch ${j.branch}.`);
+        finishJob(j, false); return;
+      }
+      n.have.add(key(j, i)); release(j, i, false);
+      if (u.back > 3) { // rustc splits code generation into units that run on this machine's other threads
+        const count = Math.min(16, Math.ceil(u.back / 2)), each = u.back * CGU_PARALLEL / count / n.speed;
+        j.cguLeft[i] = count;
+        for (let k = 0; k < count; k++) n.cgus.push({job:j, i, phase:'codegen', cgu:`${k + 1}/${count}`, time:Math.max(DT, each * (.6 + rnd() * .8))});
+      } else if (u.back > 0) { j.cguLeft[i] = 1; place(n, c, {job:j, i, phase:'codegen', cgu:'1/1', time:u.back / n.speed}); }
+      else complete(n, j, i);
+    } else if (s.phase === 'codegen') {
+      if (--j.cguLeft[i] === 0) { if (u.back > 20) log('info', n.name, `Compiled ${u.name} for job #${j.num}.`); complete(n, j, i); }
+    } else {
+      if (s.phase === 'cache') { n.have.add(key(j, i)); release(j, i, false); }
+      if (u.kind === 'link') log('info', n.name, `Linked ${u.name} for job #${j.num} in ${dur(S.t - s.seg.s)}.`);
+      complete(n, j, i);
     }
-    u.state = 2; j.done++; if (u.cached) j.cachedDone++;
-    if (u.kind === 'lib') { S.lookups++; if (u.cached) S.hits++; else S.cacheGB = Math.min(S.cacheMax, S.cacheGB + .012); }
-    if (!u.cached) n.free = Math.max(20, n.free - (u.kind === 'link' ? .2 : .006));
-    if (u.kind === 'link' || u.dur > 30) log('info', n.name, `${u.kind === 'link' ? 'Linked' : 'Compiled'} ${u.name} for job #${j.num} in ${dur(S.t - s.seg.s)}.`);
-    if (j.done === j.units.length) finishJob(j, true);
   });
-  // cancel what is left of failed jobs
-  for (const n of S.nodes) n.slots.forEach((s, c) => { if (s && s.job.status === 'failed') { s.seg.e = S.t; s.job.running--; n.slots[c] = null; } });
+  for (const n of S.nodes) { // cancel what is left of failed jobs
+    n.slots.forEach((s, c) => { if (s && s.job.status === 'failed') { s.seg.e = S.t; s.job.running--; n.slots[c] = null; } });
+    n.cgus = n.cgus.filter(t => t.job.status === 'running');
+  }
   // admit jobs
   for (const os of ['win','mac']) {
-    const limit = S.size > 3 ? (os === 'win' ? 5 : 2) : (os === 'win' ? 2 : 1);
+    const limit = S.size > 3 ? (os === 'win' ? 5 : 2) : (os === 'win' ? 3 : 1);
     let active = S.jobs.filter(j => j.os === os && j.status === 'running').length;
-    for (const j of S.jobs) if (active < limit && j.os === os && j.status === 'queued') { j.status = 'running'; j.started = S.t; active++; log('info', `job #${j.num}`, `${j.title} started, ${j.units.length} units, branch ${j.branch}.`); }
+    for (const j of S.jobs) if (active < limit && j.os === os && j.status === 'queued') {
+      j.status = 'running'; j.started = S.t; active++;
+      log('info', `job #${j.num}`, `${j.title} started, ${j.units.length} units, branch ${j.branch}.${j.changed.length ? ` Edited: ${j.changed.slice(0, 3).join(', ')}.` : ''}`);
+    }
   }
-  // place ready units on free threads, sharing fairly between jobs
-  const ready = new Map(S.jobs.filter(j => j.status === 'running').map(j => [j, j.units.filter(u => u.state === 0 && u.deps.every(d => j.units[d].state === 2))]));
+  // place work: codegen units stay with their crate, then the unit with the longest chain behind it goes first
+  const running = S.jobs.filter(j => j.status === 'running');
+  running.forEach(j => j.ready.sort((a, b) => j.chain[b] - j.chain[a]));
   const order = S.nodes.filter(n => n.online).sort((a, b) => b.speed - a.speed);
-  for (let round = 0; round < 32; round++) for (const n of order) {
-    const c = n.slots.indexOf(null); if (c < 0) continue;
+  for (let round = 0; round < 33; round++) for (const n of order) {
+    const gpuLane = n.gpu ? n.cores : -1;
+    if (gpuLane >= 0 && !n.slots[gpuLane]) for (const j of running) {
+      const k = j.os === n.os ? j.ready.findIndex(i => j.units[i].gpu) : -1;
+      if (k >= 0) { const i = j.ready.splice(k, 1)[0]; j.state[i] = 1; const t = j.units[i].front / n.gpuSpeed; j.work += t; place(n, gpuLane, {job:j, i, phase:'gpu', time:t}); break; }
+    }
+    const c = n.slots.indexOf(null); if (c < 0 || c >= n.cores || n.mem > n.ram * .85) continue;
+    if (n.cgus.length) { const t = n.cgus.shift(); t.job.work += t.time; place(n, c, t); continue; }
     let best = null;
-    for (const [j, list] of ready) if (j.os === n.os && list.length && (!best || j.running < best.running)) best = j;
+    for (const j of running) {
+      if (j.os !== n.os) continue;
+      // Among the most urgent units, take the one whose inputs are already on this machine.
+      const near = j.ready.filter(i => !j.units[i].gpu).slice(0, 6); if (!near.length) continue;
+      const top = j.chain[near[0]];
+      const i = near.filter(i => j.chain[i] >= top * .8).sort((a, b) => missingMB(j, a, n) - missingMB(j, b, n))[0];
+      const score = j.chain[i] / (1 + j.running / 8);
+      if (!best || score > best.score) best = {j, i, score};
+    }
     if (!best) continue;
-    const u = ready.get(best).shift(); u.state = 1; best.running++; best.nodes.add(n.name);
-    const seg = {s:S.t, e:null, job:best, unit:u};
-    n.slots[c] = {job:best, unit:u, end:S.t + unitTime(u, n), seg}; n.hist[c].push(seg);
+    const {j, i} = best, u = j.units[i];
+    j.ready.splice(j.ready.indexOf(i), 1); j.state[i] = 1;
+    if (j.hit[i]) place(n, c, {job:j, i, phase:'cache', time:Math.max(DT, .05 + u.kb / 1024 / NET)});
+    else {
+      const fetch = missingMB(j, i, n) / NET, time = fetch + u.front / n.speed;
+      u.deps.forEach(d => n.have.add(key(j, d))); j.work += time;
+      place(n, c, {job:j, i, phase:u.kind === 'link' || u.kind === 'pack' ? 'link' : 'front', fetch, time});
+    }
   }
   // measurements, and why free threads are free
   const idle = {deps:0, os:0, empty:0}; let busy = 0;
+  const pending = {win:false, mac:false}; running.forEach(j => pending[j.os] = true);
   for (const n of S.nodes) {
     if (!n.online) continue;
-    let cpu = 0, mem = n.os === 'mac' ? 7 : 9, gpu = false;
+    let cpu = 0, mem = n.os === 'mac' ? 6 : 8, on = 0;
     n.slots.forEach((s, c) => {
-      const target = s ? (s.unit.cached ? 25 : s.unit.kind === 'link' ? 99 : 72 + rnd()*28) : 2 + rnd()*9;
-      n.load[c] += (target - n.load[c]) * .45; cpu += n.load[c];
-      if (s) { busy++; mem += s.unit.cached ? .1 : s.unit.kind === 'link' ? 11 : .75 * (s.unit.dur > 20 ? 2.2 : 1); if (s.unit.kind === 'gpu test') gpu = true; }
-      else {
-        const pending = os => S.jobs.some(j => j.status === 'running' && j.os === os && j.done < j.units.length);
-        const other = n.os === 'win' ? 'mac' : 'win';
-        if (pending(n.os)) idle.deps++; else if (pending(other)) idle.os++; else idle.empty++;
-      }
+      const isGpu = c === n.cores;
+      const target = s ? (s.phase === 'cache' ? 30 : s.phase === 'gpu' ? 82 + rnd()*16 : s.phase === 'link' ? 99 : 78 + rnd()*22) : 2 + rnd()*9;
+      n.load[c] += (target - n.load[c]) * .3;
+      if (isGpu) return;
+      cpu += n.load[c];
+      if (s) { busy++; on++; mem += s.phase === 'cache' ? .05 : s.phase === 'link' ? 9 : s.phase === 'codegen' ? .25 : .3 + Math.min(2, s.seg.unit.kb / 30000); }
+      else if (pending[n.os]) idle.deps++; else if (pending[n.os === 'win' ? 'mac' : 'win']) idle.os++; else idle.empty++;
     });
-    n.cpu = cpu / n.cores; n.mem = Math.min(n.ram * .97, mem); n.gpuUse = n.gpu ? (gpu ? 72 + rnd()*24 : 1 + rnd()*5) : 0;
-    n.upT += DT * n.cores; n.busyT += DT * n.slots.filter(Boolean).length;
-    n.hist.forEach(h => { while (h.length && h[0].e !== null && h[0].e < S.t - KEEP) h.shift(); });
+    n.cpu = cpu / n.cores; n.mem = Math.min(n.ram * .97, mem); n.gpuUse = n.gpu ? n.load[n.cores] : 0;
+    n.upT += DT * n.cores; n.busyT += DT * on;
+    if (S.t % 5 === 0) n.hist.forEach(h => { while (h.length && h[0].e !== null && h[0].e < S.t - KEEP) h.shift(); });
     if (n.free < n.keep) alert_(`disk-${n.name}`, 'Warning', `${n.name} is low on disk`, `${n.free.toFixed(1)} GB free, and it should keep ${n.keep} GB. Run just clean-stale there.`);
-    if (n.mem > n.ram * .85) alert_(`mem-${n.name}`, 'Warning', `${n.name} is nearly out of memory`, `${n.mem.toFixed(0)} of ${n.ram} GB in use.`); else if (n.mem < n.ram * .7) resolve(`mem-${n.name}`);
+    if (n.mem > n.ram * .8) alert_(`mem-${n.name}`, 'Warning', `${n.name} is nearly out of memory`, `${n.mem.toFixed(0)} of ${n.ram} GB in use. The scheduler holds work back at 85%.`); else if (n.mem < n.ram * .6) resolve(`mem-${n.name}`);
   }
   for (const n of S.nodes) if (!n.online) alert_(`off-${n.name}`, 'Error', `${n.name} is not answering`, 'No heartbeat. Its work goes to the other nodes.');
-  S.ticks.push({t:S.t, busy, ...idle}); if (S.ticks.length > KEEP / DT) S.ticks.shift();
+  if (S.t % 1 === 0) { S.ticks.push({t:S.t, busy, ...idle}); if (S.ticks.length > KEEP) S.ticks.shift(); }
   const queued = S.jobs.filter(j => j.status === 'queued').length;
-  if (queued < (S.size > 3 ? 5 : 2) && rnd() < DT / (S.size > 3 ? 14 : 34)) { addJob(); const j = S.jobs.at(-1); log('info', `job #${j.num}`, `${j.title} queued.`); }
+  if (queued < (S.size > 3 ? 5 : 2) && rnd() < DT / (S.size > 3 ? 14 : 40)) { addJob(); const j = S.jobs.at(-1); log('info', `job #${j.num}`, `${j.title} queued.`); }
   const over = S.jobs.filter(j => j.ended !== null);
-  if (over.length > 14) S.jobs.splice(S.jobs.indexOf(over[0]), 1);
+  if (over.length > 12) S.jobs.splice(S.jobs.indexOf(over[0]), 1);
   S.alerts.forEach(a => { if (a.key.startsWith('job-') && !a.resolved && S.t - a.t > 240) a.resolved = S.t; });
 }
 
@@ -277,7 +345,8 @@ const clock = t => `${String(Math.floor(t/60)).padStart(2,'0')}:${String(Math.fl
 const pct = x => `${Math.round(x * 100)}%`;
 const liveNodes = () => S.nodes.filter(n => n.online);
 const threads = () => liveNodes().reduce((a, n) => a + n.cores, 0);
-const busyNow = () => liveNodes().reduce((a, n) => a + n.slots.filter(Boolean).length, 0);
+const building = n => n.slots.slice(0, n.cores).filter(Boolean).length;
+const busyNow = () => liveNodes().reduce((a, n) => a + building(n), 0);
 const openAlerts = () => S.alerts.filter(a => !a.resolved && !a.dismissed);
 const empty = (icon, title, next) => `<div class="empty">${ic(icon)}<b>${title}</b><span>${next}</span></div>`;
 const header = (title, extra = '') => `<div class="bar header"><h2>${title}</h2><span class="sp"></span>${extra}</div>`;
@@ -288,10 +357,11 @@ function heat(load) {
   const [a, ca] = HEAT[i-1], [b, cb] = HEAT[i], k = (x - a) / (b - a);
   return `rgb(${ca.map((v, n) => Math.round(v + (cb[n] - v) * k))})`;
 }
+const ink = load => { const [r, g, b] = heat(load).match(/\d+/g).map(v => { v /= 255; return v <= .04 ? v / 12.9 : ((v + .055) / 1.055) ** 2.4; }); return .2126*r + .7152*g + .0722*b > .18 ? '#000' : '#fff'; };
 const heatKey = `<span class="legend">Idle ${[0,25,50,75,100].map(v => `<i style="--c:${heat(v)}"></i>`).join('')} Full</span>`;
 
 let tab = 'overview', picked = null, win = 120, paused = false, logLevel = 'all', logFind = '', hits = [];
-const TABS = [['overview','Overview','grid'],['cpu','CPU cores','cpu'],['lanes','Build lanes','lanes'],['stats','Statistics','chart'],['alerts','Alerts','TriangleAlert'],['log','Log','log']];
+const TABS = [['overview','Overview','grid'],['lanes','Build lanes','lanes'],['stats','Statistics','chart'],['alerts','Alerts','TriangleAlert'],['log','Log','log']];
 const jobChip = () => { const j = S.jobs.find(j => j.id === picked); return j ? `<button class="outline" data-pick="${j.id}" title="Stop highlighting this job" style="--c:${j.color}"><i class="sw"></i>#${j.num} ${esc(j.title)} ${ic('Close')}</button>` : ''; };
 
 /* ---------------- views ---------------- */
@@ -301,9 +371,9 @@ function progress(j) {
   return `<div class="prog" style="--c:${j.color}" title="${cached} from cache, ${built} compiled, ${j.running} running, ${n - j.done - j.running} waiting">${part('c',cached)}${part('d',built)}${part('r',j.running)}${part('f',failed)}</div>`;
 }
 function eta(j) {
-  const rest = j.units.filter(u => u.state < 2); if (!rest.length) return '';
-  const path = []; j.units.forEach((u, i) => path[i] = (u.state === 2 ? 0 : unitTime(u)) + Math.max(0, ...u.deps.map(d => path[d])));
-  return '~' + dur(Math.max(...path, rest.reduce((a, u) => a + unitTime(u), 0) / Math.max(1, j.running, 8)));
+  let longest = 0, work = 0;
+  j.units.forEach((u, i) => { if (j.state[i] === 4) return; const t = j.hit[i] ? DT : u.front + u.back; work += t; if (!j.hit[i]) longest = Math.max(longest, j.chain[i]); });
+  return work ? '~' + dur(Math.max(longest / 1.1, work / Math.max(8, j.running))) : '';
 }
 const STATUS = {running:['inf','lanes','Running'], queued:['mut','Info','Queued'], done:['ok','CircleCheck','Done'], failed:['err','CircleX','Failed']};
 function jobRows() {
@@ -318,8 +388,8 @@ function jobRows() {
     <td><span class="mono">${j.status === 'running' ? onNow.length : j.nodes.size}</span> ${chips}</td>
     <td class="mono nw">${j.started === null ? '' : dur((j.ended ?? S.t) - j.started)}</td><td class="mono nw mut">${j.status === 'running' ? eta(j) : ''}</td></tr>`;
     if (j.id === picked) {
-      const now = []; S.nodes.forEach(n => n.slots.forEach((s, c) => s && s.job === j && now.push(`<span class="chip">${esc(s.unit.name)} · ${esc(n.name)}:${c} · ${dur(S.t - s.seg.s)}</span>`)));
-      row += `<tr class="sel"><td colspan="7"><span class="xs mut">Compiling now (${now.length}). The CPU cores and Build lanes tabs highlight this job.</span><div>${now.slice(0, 40).join('') || '<span class="mut">Nothing right now.</span>'}</div></td></tr>`;
+      const now = []; S.nodes.forEach(n => n.slots.forEach((s, c) => s && s.job === j && now.push(`<span class="chip">${esc(s.seg.unit.name)}${s.seg.cgu && s.seg.cgu !== '1/1' ? ' ' + s.seg.cgu : ''} · ${esc(n.name)}:${c === n.cores ? 'GPU' : c} · ${dur(S.t - s.seg.s)}</span>`)));
+      row += `<tr class="sel"><td colspan="7"><span class="xs mut">Compiling now (${now.length}). The Build lanes tab highlights this job.</span><div>${now.slice(0, 40).join('') || '<span class="mut">Nothing right now.</span>'}</div></td></tr>`;
     }
     return row;
   }).join('');
@@ -328,11 +398,11 @@ function meter(label, value, max, text, hot, mark) {
   return `<div class="meter"><span class="mut">${label}</span><span class="track"><u class="${hot ? 'hot' : ''}" style="width:${Math.min(100, value / max * 100)}%"></u>${mark !== undefined ? `<em style="left:${mark / max * 100}%"></em>` : ''}</span><span>${text}</span></div>`;
 }
 function nodeCard(n) {
-  const on = n.slots.filter(Boolean).length, used = n.disk - n.free, low = n.free < n.keep;
+  const on = building(n), used = n.disk - n.free, low = n.free < n.keep;
   const state = !n.online ? `<span class="st err">${ic('CircleX')}Offline</span>` : low ? `<span class="st warn">${ic('TriangleAlert')}Low disk</span>` : n.mem > n.ram * .85 ? `<span class="st warn">${ic('TriangleAlert')}Low memory</span>` : `<span class="st ok">${ic('CircleCheck')}Healthy</span>`;
   return `<div class="node${n.online ? '' : ' off'}"><h3>${ic('monitor')}${esc(n.name)}${state}</h3><div class="xs mut">${n.os === 'mac' ? 'macOS' : 'Windows'} · ${n.cores} threads · ${n.online ? `${on} building` : 'no heartbeat'}</div>
-  ${meter('CPU', n.cpu, 100, n.online ? `${Math.round(n.cpu)}%` : '—', n.cpu > 95)}
-  ${meter('GPU', n.gpuUse, 100, n.online && n.gpu ? `${Math.round(n.gpuUse)}%` : '—', n.gpuUse > 95)}
+  ${meter('CPU', n.cpu, 100, n.online ? `${Math.round(n.cpu)}%` : '—', false)}
+  ${meter('GPU', n.gpuUse, 100, n.online && n.gpu ? `${Math.round(n.gpuUse)}%` : '—', false)}
   ${meter('RAM', n.online ? n.mem : 0, n.ram, n.online ? `${n.mem.toFixed(0)}/${n.ram} GB` : '—', n.mem > n.ram * .85)}
   ${meter('Disk', used, n.disk, `${n.free.toFixed(0)} GB free`, low, n.disk - n.keep)}</div>`;
 }
@@ -349,15 +419,11 @@ const VIEWS = {
       <div class="scrollx"><table><thead><tr><th>Job</th><th>State</th><th>Progress</th><th>Units</th><th>Nodes</th><th>Time</th><th>Left</th></tr></thead><tbody>${jobRows()}</tbody></table></div></div>
     <div class="panel">${header('Node health')}<div class="nodes">${S.nodes.map(nodeCard).join('')}</div></div></div>`;
   },
-  cpu() {
-    return `<div class="pad"><div class="bar header" style="border:0;padding:0">${heatKey}<span class="sp"></span>${jobChip()}</div><div class="cpu">${S.nodes.map((n, i) => `<div class="panel">${header(esc(n.name), `<span class="xs mono mut">${n.online ? `${n.slots.filter(Boolean).length}/${n.cores} building · ${Math.round(n.cpu)}%` : 'offline'}</span>`)}
-      <div class="squares">${n.load.map((l, c) => { const s = n.slots[c]; return `<button class="sq${picked !== null && (!s || s.job.id !== picked) ? ' dim' : ''}" style="--bg:${n.online ? heat(l) : 'var(--hover)'}" data-core="${i}:${c}" aria-label="${esc(n.name)} thread ${c}">${c}</button>`; }).join('')}</div></div>`).join('')}</div></div>`;
-  },
   lanes() {
     const jobs = S.jobs.filter(j => j.started !== null && (j.ended === null || j.ended > S.t - win));
-    return `<div class="bar toolbar"><span class="mut">Window</span>${[[60,'1 min'],[120,'2 min'],[300,'5 min'],[600,'10 min']].map(([v, l]) => `<button data-win="${v}" aria-pressed="${v === win}">${l}</button>`).join('')}<span class="divider"></span>
-      <span class="legend">${jobs.map(j => `<span><i style="--c:${j.color}"></i>#${j.num} ${esc(j.title)}</span>`).join('')}<span>Faded: from cache</span><span class="err">Red: failed</span></span><span class="sp"></span>${jobChip()}</div>
-      <div class="pad">${S.nodes.map((n, i) => `<div class="panel">${header(esc(n.name), `<span class="xs mut">${n.online ? `one lane per thread · ${n.cores}` : 'offline'}</span>`)}<canvas data-node="${i}" style="height:${n.cores * 15 + 18}px"></canvas></div>`).join('')}</div>`;
+    return `<div class="bar toolbar"><span class="mut">Window</span>${[[30,'30 s'],[120,'2 min'],[300,'5 min'],[600,'10 min']].map(([v, l]) => `<button data-win="${v}" aria-pressed="${v === win}">${l}</button>`).join('')}<span class="divider"></span>${heatKey}<span class="sp"></span>${jobChip()}</div>
+      <div class="bar header"><span class="legend">${jobs.map(j => `<span><i style="--c:${j.color}"></i>#${j.num} ${esc(j.title)}</span>`).join('')}<span>Solid: front-end, link or GPU</span><span>Lighter: codegen units</span><span>Thin: from cache</span><span>Grey: fetching inputs</span><span class="err">Red: failed</span></span></div>
+      <div class="pad">${S.nodes.map((n, i) => `<div class="panel">${header(esc(n.name), `<span class="xs mono mut">${n.online ? `${building(n)}/${n.cores} threads${n.gpu ? ' · 1 GPU lane' : ''}` : 'offline'}</span>`)}<canvas data-node="${i}" style="height:${n.slots.length * ROW + 20}px"></canvas></div>`).join('')}</div>`;
   },
   stats() {
     const sum = S.ticks.reduce((a, t) => ({busy:a.busy+t.busy, deps:a.deps+t.deps, os:a.os+t.os, empty:a.empty+t.empty}), {busy:0,deps:0,os:0,empty:0});
@@ -365,19 +431,19 @@ const VIEWS = {
     const parts = [['Building','busy','#3987e5'],['Waiting on a dependency','deps','#c98500'],['Only the other OS has work','os','#9085e9'],['Nothing queued','empty','#52514e']];
     const done = S.jobs.filter(j => j.status === 'done').slice(-6).reverse();
     const effs = done.map(j => j.eff), eff = effs.length ? effs.reduce((a, b) => a + b, 0) / effs.length : null;
-    const slow = []; S.nodes.forEach(n => n.hist.forEach(h => h.forEach(s => s.e !== null && slow.push({...s, node:n.name}))));
+    const slow = []; S.nodes.forEach(n => n.hist.forEach(h => h.forEach(s => s.e !== null && s.phase !== 'codegen' && slow.push({...s, node:n.name}))));
     slow.sort((a, b) => (b.e - b.s) - (a.e - a.s));
     return `<div class="pad"><div class="tiles">
       ${tile('Cluster utilization', pct(sum.busy / total), 'threads building, last 11 min')}
       ${tile('Scheduling efficiency', eff === null ? '—' : pct(eff), 'best possible time ÷ real time')}
-      ${tile('Work done', `${(sum.busy * DT / 3600).toFixed(1)} h`, 'of single-thread time')}
-      ${tile('Cache hit rate', pct(S.lookups ? S.hits / S.lookups : 0), 'link and proc-macro units are left out')}</div>
+      ${tile('Work done', `${(sum.busy / 3600).toFixed(1)} h`, 'of single-thread time')}
+      ${tile('Cache hit rate', pct(S.lookups ? S.hits / S.lookups : 0), 'link steps are left out')}</div>
     <div class="panel">${header('Cluster utilization over time', '<span class="xs mut">share of online threads building</span>')}<canvas id="util" style="height:160px"></canvas></div>
     <div class="panel">${header('Where thread time went')}<div class="stack">${parts.map(([l, k, c]) => sum[k] ? `<i style="--c:${c};flex:${sum[k]}" title="${l}: ${pct(sum[k] / total)}"></i>` : '').join('')}</div>
       <div class="legend" style="padding:0 12px 10px">${parts.map(([l, k, c]) => `<span><i style="--c:${c}"></i>${l} <b class="mono">${pct(sum[k] / total)}</b></span>`).join('')}</div></div>
     <div class="two"><div class="panel">${header('Utilization by node')}<div style="padding:6px 0">${S.nodes.map(n => { const u = n.upT ? n.busyT / n.upT : 0; return `<div class="hbar"><span>${esc(n.name)}</span><span class="track"><u style="width:${u*100}%"></u></span><span>${pct(u)}</span></div>`; }).join('')}</div></div>
     <div class="panel">${header('Recent jobs')}${done.length ? `<div class="scrollx"><table><thead><tr><th>Job</th><th>Time</th><th>Nodes</th><th>Cached</th><th>Efficiency</th></tr></thead><tbody>${done.map(j => `<tr><td class="nw"><span class="mono mut">#${j.num}</span> ${esc(j.title)}</td><td class="mono nw">${dur(j.ended - j.started)}</td><td class="mono">${j.nodes.size}</td><td class="mono">${pct(j.cachedDone / j.units.length)}</td><td class="mono">${pct(j.eff)}</td></tr>`).join('')}</tbody></table></div>` : empty('chart','No job has finished yet','Figures appear when the first one does.')}</div></div>
-    <div class="panel">${header('Slowest units', '<span class="xs mut">the ones worth splitting up</span>')}<div class="scrollx"><table><thead><tr><th>Unit</th><th>Kind</th><th>Node</th><th>Time</th></tr></thead><tbody>${slow.slice(0, 8).map(s => `<tr><td class="mono">${esc(s.unit.name)}</td><td>${s.unit.kind}</td><td>${esc(s.node)}</td><td class="mono">${dur(s.e - s.s)}</td></tr>`).join('')}</tbody></table></div></div></div>`;
+    <div class="panel">${header('Slowest units', '<span class="xs mut">the ones worth splitting up</span>')}<div class="scrollx"><table><thead><tr><th>Unit</th><th>Step</th><th>Node</th><th>Time</th></tr></thead><tbody>${slow.slice(0, 8).map(s => `<tr><td class="mono">${esc(s.unit.name)}</td><td>${s.phase === 'front' ? 'front-end' : s.phase}</td><td>${esc(s.node)}</td><td class="mono">${dur(s.e - s.s)}</td></tr>`).join('')}</tbody></table></div></div></div>`;
   },
   alerts() {
     const tone = {Error:['var(--danger)','CircleX'], Warning:['var(--warning)','TriangleAlert'], Info:['var(--info)','Info']};
@@ -402,26 +468,36 @@ function fit(cv) {
   cv.width = w * d; cv.height = h * d; const g = cv.getContext('2d'); g.scale(d, d); g.font = '10px "JetBrains Mono",monospace'; g.textBaseline = 'middle';
   return [g, w, h];
 }
+const ROW = 22, LEFT = 46;
 function drawLanes() {
   hits = [];
   document.querySelectorAll('canvas[data-node]').forEach(cv => {
-    const n = S.nodes[cv.dataset.node], [g, w] = fit(cv), left = 34, from = S.t - win, x = t => left + (t - from) / win * (w - left - 8), list = []; hits.push([cv, list]);
-    for (let c = 0; c < n.cores; c++) {
-      const y = c * 15 + 2;
-      g.fillStyle = '#141414'; g.fillRect(left, y, w - left - 8, 13);
-      g.fillStyle = '#737373'; g.fillText(String(c).padStart(2, '0'), 12, y + 7);
+    const n = S.nodes[cv.dataset.node], [g, w] = fit(cv), from = S.t - win, x = t => LEFT + (t - from) / win * (w - LEFT - 8), list = []; hits.push([cv, list]);
+    n.slots.forEach((slot, c) => {
+      const y = c * ROW, isGpu = c === n.cores, load = n.load[c];
+      g.fillStyle = isGpu ? '#1d1830' : c % 2 ? '#1a1f2b' : '#0f1013'; g.fillRect(0, y, w, ROW);
+      // the thread's number sits on a square coloured by how busy it is
+      g.fillStyle = n.online ? heat(load) : '#3a3a3a'; g.beginPath(); g.roundRect(6, y + 2, isGpu ? 34 : 24, ROW - 4, 4); g.fill();
+      g.strokeStyle = '#ffffff55'; g.lineWidth = 1; g.stroke();
+      g.fillStyle = n.online ? ink(load) : '#fff'; g.font = '500 11px "JetBrains Mono",monospace'; g.textAlign = 'center';
+      g.fillText(isGpu ? 'GPU' : String(c).padStart(2, '0'), isGpu ? 23 : 18, y + ROW / 2 + .5);
+      g.textAlign = 'left'; g.font = '10.5px "JetBrains Mono",monospace';
+      list.push({x:0, y, w:LEFT - 4, h:ROW, s:null, c, n});
       for (const s of n.hist[c]) {
         const e = s.e ?? S.t; if (e < from) continue;
         const a = x(Math.max(s.s, from)), b = Math.max(a + 1.5, x(e) - 1);
-        g.globalAlpha = picked !== null && s.job.id !== picked ? .15 : s.unit.cached ? .45 : 1;
-        g.fillStyle = s.failed ? '#ef4444' : s.job.color; g.fillRect(a, y, b - a, 13);
-        if (b - a > 46) { g.save(); g.beginPath(); g.rect(a, y, b - a - 2, 13); g.clip(); g.fillStyle = '#fff'; g.fillText(s.unit.name, a + 4, y + 7); g.restore(); }
+        const cache = s.phase === 'cache', h = cache ? 8 : ROW - 4, top = y + (ROW - h) / 2;
+        g.globalAlpha = picked !== null && s.job.id !== picked ? .15 : s.phase === 'codegen' ? .6 : 1;
+        g.fillStyle = s.failed ? '#ef4444' : s.job.color; g.fillRect(a, top, b - a, h);
+        const fetched = s.fetch ? Math.min(b, x(s.s + s.fetch)) : a;
+        if (fetched > a) { g.fillStyle = '#8a8a8a'; g.fillRect(a, top, fetched - a, h); }
+        if (!cache && b - a > 40) { g.save(); g.beginPath(); g.rect(a, top, b - a - 2, h); g.clip(); g.fillStyle = '#fff'; g.fillText(s.phase === 'codegen' ? `${s.unit.name} ${s.cgu}` : s.unit.name, a + 4, y + ROW / 2 + .5); g.restore(); }
         g.globalAlpha = 1;
-        list.push({x:a, y, w:b - a, h:13, s, c, n});
+        list.push({x:a, y, w:b - a, h:ROW, s, c, n});
       }
-    }
-    g.fillStyle = '#737373';
-    for (let i = 0; i <= 4; i++) { const t = from + win * i / 4; g.textAlign = i === 0 ? 'left' : i === 4 ? 'right' : 'center'; g.fillText(i === 4 ? 'now' : '-' + dur(win - win * i / 4), x(t), n.cores * 15 + 10); }
+    });
+    g.fillStyle = '#a1a1a1';
+    for (let i = 0; i <= 4; i++) { const t = from + win * i / 4; g.textAlign = i === 0 ? 'left' : i === 4 ? 'right' : 'center'; g.fillText(i === 4 ? 'now' : '-' + dur(win - win * i / 4), x(t), n.slots.length * ROW + 11); }
     g.textAlign = 'left';
   });
 }
@@ -432,7 +508,7 @@ function drawUtil() {
   const t0 = S.ticks[0].t, t1 = S.t, x = t => left + (t - t0) / (t1 - t0) * (w - left - right), y = v => top + (1 - v) * (h - top - bottom);
   g.strokeStyle = '#262626'; g.fillStyle = '#737373';
   for (const v of [0, .5, 1]) { g.beginPath(); g.moveTo(left, y(v)); g.lineTo(w - right, y(v)); g.stroke(); g.textAlign = 'right'; g.fillText(pct(v), left - 6, y(v)); }
-  const pts = []; for (let i = 0; i < S.ticks.length; i += 6) { const s = S.ticks.slice(i, i + 6); pts.push([s[s.length - 1].t, s.reduce((a, t) => a + t.busy, 0) / s.length / N]); }
+  const pts = []; for (let i = 0; i < S.ticks.length; i += 4) { const s = S.ticks.slice(i, i + 4); pts.push([s[s.length - 1].t, s.reduce((a, t) => a + t.busy, 0) / s.length / N]); }
   g.beginPath(); g.moveTo(x(pts[0][0]), y(0)); pts.forEach(([t, v]) => g.lineTo(x(t), y(v))); g.lineTo(x(pts.at(-1)[0]), y(0)); g.fillStyle = '#3987e526'; g.fill();
   g.beginPath(); pts.forEach(([t, v], i) => g[i ? 'lineTo' : 'moveTo'](x(t), y(v))); g.strokeStyle = '#3987e5'; g.lineWidth = 2; g.stroke();
   g.fillStyle = '#737373'; g.textAlign = 'left'; g.fillText('-' + dur(t1 - t0), left, h - 8); g.textAlign = 'right'; g.fillText('now', w - right, h - 8);
@@ -449,14 +525,16 @@ let pointer = null;
 function showTip(e, text) { tip.textContent = text; tip.hidden = false; tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 6) + 'px'; tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 6) + 'px'; }
 function hideTip() { tip.hidden = true; }
 function unitTip(n, c, s) {
-  if (!s) return `${n.name} · thread ${c}\n${Math.round(n.load[c])}% · free`;
-  return `${s.unit.name} (${s.unit.kind})\nJob #${s.job.num} ${s.job.title}\n${n.name} · thread ${c}\n${dur((s.e ?? S.t) - s.s)}${s.e === null ? ' so far' : ''}${s.unit.cached ? ' · from cache' : ''}${s.failed ? ' · failed' : ''}`;
+  const lane = c === n.cores ? 'GPU lane' : `thread ${c}`;
+  if (!s) return `${n.name} · ${lane}\n${Math.round(n.load[c])}% busy now`;
+  const step = {front:'front-end', codegen:`codegen unit ${s.cgu}`, cache:'restored from cache', link:'link', gpu:'on the GPU'}[s.phase];
+  return `${s.unit.name} (${s.unit.kind})\n${step}\nJob #${s.job.num} ${s.job.title}\n${n.name} · ${lane}\n${dur((s.e ?? S.t) - s.s)}${s.e === null ? ' so far' : ''}${s.fetch > .1 ? `, ${s.fetch.toFixed(1)}s of it fetching inputs` : ''}${s.failed ? ' · failed' : ''}`;
 }
+const hitAt = (el, X, Y) => (hits.find(h => h[0] === el)?.[1] || []).find(h => X >= h.x && X <= h.x + h.w && Y >= h.y && Y < h.y + h.h);
 function tooltips() {
   if (!pointer) return;
   const el = document.elementFromPoint(pointer.clientX, pointer.clientY); if (!el) return;
-  if (el.dataset.core) { const [i, c] = el.dataset.core.split(':').map(Number), n = S.nodes[i], s = n.slots[c]; showTip(pointer, unitTip(n, c, s && s.seg)); }
-  else if (el.dataset.node !== undefined) { const r = el.getBoundingClientRect(), X = pointer.clientX - r.left, Y = pointer.clientY - r.top, hit = (hits.find(h => h[0] === el)?.[1] || []).find(h => X >= h.x && X <= h.x + h.w && Y >= h.y && Y <= h.y + h.h); hit ? showTip(pointer, unitTip(hit.n, hit.c, hit.s)) : hideTip(); }
+  if (el.dataset.node !== undefined) { const r = el.getBoundingClientRect(), hit = hitAt(el, pointer.clientX - r.left, pointer.clientY - r.top); hit ? showTip(pointer, unitTip(hit.n, hit.c, hit.s)) : hideTip(); }
   else if (el.id !== 'util') hideTip();
 }
 function chrome_() {
@@ -468,7 +546,7 @@ function chrome_() {
 }
 function render() {
   chrome_();
-  const v = $('#view'), focus = document.activeElement, key = focus && v.contains(focus) ? ['pick','core','win','level','dismiss'].map(k => focus.dataset[k] !== undefined ? `[data-${k}="${CSS.escape(focus.dataset[k])}"]` : '').join('') : '';
+  const v = $('#view'), focus = document.activeElement, key = focus && v.contains(focus) ? ['pick','win','level','dismiss'].map(k => focus.dataset[k] !== undefined ? `[data-${k}="${CSS.escape(focus.dataset[k])}"]` : '').join('') : '';
   // The log keeps its filter box while new lines arrive.
   if (tab === 'log' && $('#lines')) { $('#lines').innerHTML = logLines(); return; }
   v.innerHTML = VIEWS[tab]();
@@ -479,13 +557,12 @@ function render() {
 }
 function go(k) { tab = TABS.some(t => t[0] === k) ? k : 'overview'; hideTip(); $('#view').innerHTML = ''; $('#view').scrollTop = 0; render(); }
 addEventListener('click', e => {
-  const b = e.target.closest('[data-tab],[data-pick],[data-core],[data-win],[data-level],[data-dismiss],[data-node],#pause'); if (!b) return;
+  const b = e.target.closest('[data-tab],[data-pick],[data-win],[data-level],[data-dismiss],[data-node],#pause'); if (!b) return;
   const d = b.dataset;
   if (b.id === 'pause') { paused = !paused; pauseButton(); return; }
   if (d.tab) { history.replaceState(null, '', '#' + d.tab); go(d.tab); return; }
   if (d.pick !== undefined) picked = picked === +d.pick ? null : +d.pick;
-  if (d.core) { const [i, c] = d.core.split(':').map(Number), s = S.nodes[i].slots[c]; picked = s && s.job.id !== picked ? s.job.id : null; }
-  if (d.node !== undefined) { const h = (hits.find(x => x[0] === b)?.[1] || []).find(h => e.offsetX >= h.x && e.offsetX <= h.x + h.w && e.offsetY >= h.y && e.offsetY <= h.y + h.h); picked = h && h.s.job.id !== picked ? h.s.job.id : null; }
+  if (d.node !== undefined) { const h = hitAt(b, e.offsetX, e.offsetY); picked = h?.s && h.s.job.id !== picked ? h.s.job.id : null; }
   if (d.win) win = +d.win;
   if (d.level) { logLevel = d.level; $('#view').innerHTML = ''; }
   if (d.dismiss) { const [t, key] = d.dismiss.split('|'); S.alerts.forEach(a => { if (a.key === key && a.t === +t) a.dismissed = true; }); }
@@ -493,7 +570,7 @@ addEventListener('click', e => {
 });
 addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('tr[data-pick]')) e.target.click(); });
 addEventListener('input', e => { if (e.target.id === 'find') { logFind = e.target.value; $('#lines').innerHTML = logLines(); } });
-addEventListener('pointermove', e => { pointer = e; if (tab === 'cpu' || tab === 'lanes') tooltips(); });
+addEventListener('pointermove', e => { pointer = e; if (tab === 'lanes') tooltips(); });
 document.documentElement.addEventListener('pointerleave', () => { pointer = null; hideTip(); });
 addEventListener('resize', render);
 addEventListener('hashchange', () => go(location.hash.slice(1)));
@@ -504,7 +581,7 @@ let last = 0;
 setInterval(() => {
   if (paused || document.hidden) return;
   const speed = +$('#speed').value;
-  for (let i = 0; i < speed; i++) step();
+  for (let i = 0; i < speed * .5 / DT; i++) step();
   // A press that is held must not have its target replaced under it.
   if (!document.querySelector('button:active,tr:active') && document.activeElement?.tagName !== 'SELECT') render(); else chrome_();
 }, 500);
