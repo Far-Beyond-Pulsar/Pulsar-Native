@@ -181,9 +181,13 @@ macro_rules! submit_test_language {
 /// a [`ServerAlternative`] also gets the `server` dropdown, and launch
 /// settings for each alternative.
 fn server_settings_groups() -> Vec<pulsar_settings::plugin::SettingsGroup> {
+    let mut seen = std::collections::HashSet::new();
     pulsar_plugins::all_registered::<Language>()
         .filter_map(|language| {
             let spec = language.server?;
+            if !seen.insert((language.origin, spec.id)) {
+                return None;
+            }
             Some(pulsar_settings::plugin::SettingsGroup {
                 origin: language.origin,
                 id: spec.id,
