@@ -366,3 +366,80 @@ fn open_in_the_menu_of_an_item_opens_it(cx: &mut TestAppContext) {
         assert_eq!(drawer.selected_folder.as_ref(), Some(&folder))
     });
 }
+
+/// The drawer beside a source of asset drags, which stands for a panel such as
+/// the level viewport: 200 px wide, on the left.
+struct BesideAPanel {
+    drawer: Entity<FileManagerDrawer>,
+}
+
+impl gpui::Render for BesideAPanel {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::prelude::*;
+        let payload = plugin_editor_api::AssetPayload::from_path(Path::new("b.txt"));
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_row()
+            .child(
+                gpui::div()
+                    .id("panel")
+                    .w(gpui::px(200.))
+                    .h_full()
+                    .on_drag(payload, |_, _, _, cx| cx.new(|_| gpui::Empty)),
+            )
+            .child(gpui::div().flex_1().h_full().child(self.drawer.clone()))
+    }
+}
+
+#[gpui::test]
+fn a_drag_outside_the_drawer_changes_nothing_in_it(cx: &mut TestAppContext) {
+    let dir = project();
+    let (drawer, cx) = drawer(dir.path(), false, cx);
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|_| BesideAPanel {
+            drawer: drawer.clone(),
+        });
+        ui::Root::new(view.into(), window, cx)
+    });
+    let folder = dir.path().join("z folder");
+    drawer.update(cx, |drawer, cx| {
+        drawer.selected_folder = Some(folder.clone());
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    let at = |x: f32, y: f32| gpui::point(gpui::px(x), gpui::px(y));
+    let hold = |cx: &mut VisualTestContext, to| {
+        cx.simulate_mouse_move(to, gpui::MouseButton::Left, Modifiers::default());
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+    };
+    cx.simulate_mouse_down(at(50., 50.), gpui::MouseButton::Left, Modifiers::default());
+    hold(cx, at(80., 80.));
+    hold(cx, at(100., 300.));
+    assert!(cx.update(|_, cx| cx.has_active_drag()), "the drag started");
+    drawer.update(cx, |drawer, _| {
+        assert!(!drawer.show_drop_hint);
+        assert_eq!(drawer.breadcrumb_hover_path, None);
+        assert_eq!(drawer.selected_folder.as_ref(), Some(&folder));
+    });
+
+    // Over the folder's contents the drawer offers the drop, and takes the
+    // offer back when the drag leaves.
+    let size = cx.update(|window, _| window.viewport_size());
+    hold(
+        cx,
+        at(f32::from(size.width) - 100., f32::from(size.height) / 2.),
+    );
+    drawer.update(cx, |drawer, _| assert!(drawer.show_drop_hint));
+    hold(cx, at(100., 300.));
+    drawer.update(cx, |drawer, _| {
+        assert!(!drawer.show_drop_hint);
+        assert_eq!(drawer.selected_folder.as_ref(), Some(&folder));
+    });
+}

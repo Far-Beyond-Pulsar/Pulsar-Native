@@ -196,21 +196,24 @@ pub fn render_folder_node(
         .w_full()
         .child(
             item.on_drag_move(cx.listener(
-                move |d, _: &DragMoveEvent<gpui::ExternalPaths>, _w, cx| {
+                move |d, e: &DragMoveEvent<gpui::ExternalPaths>, _w, cx| {
+                    d.drag_over_folder(e, &pd, cx);
+                    if !crate::utils::drag_drop::under_pointer(e) {
+                        return;
+                    }
                     d.hovered_drop_folder = Some(pd.clone());
                     d.show_drop_hint = true;
-                    d.start_breadcrumb_hover_timer(&pd, cx);
                     cx.notify();
                 },
             ))
             .on_drag_move(
-                cx.listener(move |d, _: &DragMoveEvent<DraggedFile>, _w, cx| {
-                    d.start_breadcrumb_hover_timer(&pd_for_internal, cx);
+                cx.listener(move |d, e: &DragMoveEvent<DraggedFile>, _w, cx| {
+                    d.drag_over_folder(e, &pd_for_internal, cx);
                 }),
             )
             .on_drag_move(cx.listener(
-                move |d, _: &DragMoveEvent<plugin_editor_api::AssetPayload>, _w, cx| {
-                    d.start_breadcrumb_hover_timer(&pd_for_asset, cx);
+                move |d, e: &DragMoveEvent<plugin_editor_api::AssetPayload>, _w, cx| {
+                    d.drag_over_folder(e, &pd_for_asset, cx);
                 },
             ))
             .drag_over::<DraggedFile>(|s, _, _, cx| {
