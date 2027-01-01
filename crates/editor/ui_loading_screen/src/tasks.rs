@@ -68,6 +68,19 @@ enum TaskRun {
 }
 
 impl LoadingTask {
+    /// [`Self::run`], with a panic as the step's result: the steps after it
+    /// run and the editor still opens.
+    pub(crate) fn run_caught(&self, project: &Path) -> TaskResult {
+        let started = Instant::now();
+        std::panic::catch_unwind(|| self.run(project)).unwrap_or_else(|_| {
+            tracing::error!("the loading step \"{}\" panicked", self.label);
+            TaskResult {
+                elapsed: started.elapsed(),
+                detail: Some("failed, see the log".into()),
+            }
+        })
+    }
+
     /// Do the step's work, timed.
     pub(crate) fn run(&self, project: &Path) -> TaskResult {
         match self.run {
@@ -546,5 +559,23 @@ fn task_preload_plugin_assets(project: &Path) -> TaskResult {
         } else {
             notes.join("; ")
         }),
+    }
+}
+
+#[cfg(test)]
+mod caught_tests {
+    use super::*;
+
+    #[test]
+    fn a_step_that_panics_ends_with_a_result() {
+        fn broken(_: &Path) -> TaskResult {
+            panic!("a broken step")
+        }
+        let task = LoadingTask {
+            label: "Broken".into(),
+            run: TaskRun::Engine(broken),
+        };
+        let result = task.run_caught(Path::new("."));
+        assert_eq!(result.detail.as_deref(), Some("failed, see the log"));
     }
 }
