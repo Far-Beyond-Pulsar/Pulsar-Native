@@ -21,6 +21,8 @@
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 pub use pulsar_core::{EventBuffer, EventReader, EventWriter, GameTime, TaskPool, TickMode};
+/// The engine's events and key codes, for [`class::Cx::listen`].
+pub use pulsar_events as events;
 
 // Generated actors address the live world through `pulsar_world_registry`'s
 // dispatcher.
@@ -42,6 +44,7 @@ pub(crate) mod clock {
 
 // The component lifecycle traits and the native script actors that run
 // through it (`docs/public/docs/engine-dev/scene-data/component-lifecycle.md`).
+pub mod capabilities;
 pub mod class;
 pub mod frame_pacer;
 #[cfg(feature = "client")]
@@ -54,6 +57,7 @@ pub mod latency;
 pub mod lifecycle;
 #[cfg_attr(target_arch = "wasm32", path = "log_web.rs")]
 pub mod log;
+mod log_sinks;
 mod logs;
 pub mod pointer;
 mod stage_times;
@@ -129,6 +133,9 @@ pub mod tick;
 // The Blueprints a level assigns to the engine roles, resolved for the spawn step.
 pub mod roles;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod stop_signal;
+
 // Saved games: what play changed in a level, on disk, and back.
 pub mod save;
 
@@ -150,8 +157,8 @@ pub mod possession;
 // hosts' camera selection).
 pub mod view_target;
 
-// Where a player in a headset looks from.
-pub mod head_view;
+// Where the player looks from, when only the host knows it.
+pub mod host_view;
 
 // The one pulsar_core::GameTime <-> pulsar_scenedb::GameTime seam
 pub mod time;
@@ -177,6 +184,10 @@ pub mod script_refs;
 /// visible on the next frame exactly like editor edits.
 pub mod scene {
     pub use engine_backend::scene::{Name, Transform, TransformValue, Visibility};
+    /// Objects are made with `world.spawn_object(SpawnObject::new("name"))`:
+    /// one a level holds, a save keeps and a script can find, unlike a bare
+    /// `world.spawn()`.
+    pub use engine_backend::scene::{SceneWorldExt, SpawnObject};
     /// Components attach to objects as instance entities:
     /// `attach_value` adds one, `attachments` finds and edits them.
     pub use pulsar_world_registry::pulsar_scene_model::attachments;
@@ -272,13 +283,13 @@ pub(crate) static CONTENT_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::ne
 
 // What game code writes as `pulsar::..` (the generated crate names this one
 // `pulsar`): `#[pulsar::class]`, `#[pulsar::methods]`.
-pub use class::{Class, Cx};
+pub use class::{Class, Cx, Heard};
 pub use pulsar_macros::class;
 pub use pulsar_scenedb::component_methods as methods;
 
 /// Convenience prelude — glob-import this to get the whole public API.
 pub mod prelude {
-    pub use crate::class::{Class, Cx};
+    pub use crate::class::{Class, Cx, Heard};
     pub use crate::lifecycle::Actor;
     #[cfg(feature = "client")]
     pub use crate::{

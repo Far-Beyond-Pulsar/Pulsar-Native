@@ -459,6 +459,32 @@ fn noise_costs_nothing() {
     assert!(server.events.is_empty() && server.host.is_empty());
 }
 
+/// A certificate is renewed while a game goes on.
+#[test]
+fn a_new_certificate_is_shown_to_who_comes_from_then_on() {
+    let mut server = Server::open(None);
+    let mut events = Vec::new();
+    let first = server.page(LinkQuality::default());
+    let mut first = server.client(first, None);
+    let each = |now| turn(&mut first, now, &mut events);
+    server.until(each, |server| server.events.contains(&Event::Connected(1)));
+
+    let (certificate, key) = pem();
+    let identity = Identity::from_pem(&certificate, &key).expect("an identity");
+    let now = server.now();
+    server.host.admit_browsers(&identity, now);
+    // Who trusts the new certificate alone.
+    server.certificate = certificate;
+    let second = server.page(LinkQuality::default());
+    let mut second = server.client(second, None);
+    let each = |now| {
+        turn(&mut first, now, &mut events);
+        turn(&mut second, now, &mut events);
+    };
+    server.until(each, |server| server.events.contains(&Event::Connected(2)));
+    assert!(first.connected() && second.connected(), "the first stays");
+}
+
 #[test]
 fn a_certificate_made_here_is_one_a_browser_takes_by_its_hash() {
     let (one, other) = (Identity::made_here(), Identity::made_here());

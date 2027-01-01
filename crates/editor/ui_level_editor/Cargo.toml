@@ -85,6 +85,7 @@ pulsar_reflection = { workspace = true, features = ["prims-gpui"] }
 helio_component.workspace = true
 helio.workspace = true
 engine_fs.workspace = true
+pulsar_install_layout.workspace = true
 # Roles and the trait index (World Settings' role pickers).
 pulsar_traits = { workspace = true }
 profiling.workspace = true
@@ -137,6 +138,7 @@ wayland-protocols = { workspace = true, features = ["client", "unstable"] }
 winapi = { workspace = true, features = ["winuser", "shellapi"] }
 
 [dev-dependencies]
+pulsar_gravity = { workspace = true }
 # The relay smoke test (`PULSAR_RELAY_URL`): real WebSocket clients.
 pulsar_studio_client = { workspace = true }
 base64 = { workspace = true }

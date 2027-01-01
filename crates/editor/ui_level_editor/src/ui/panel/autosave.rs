@@ -4,7 +4,7 @@
 use super::*;
 use crate::recovery;
 use rust_i18n::t;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use ui::confirm::Confirmation;
 
@@ -43,10 +43,19 @@ pub(super) fn keep_before_play(
 
 /// The copy to ask about now that the level at `path` is loaded: its own, or
 /// else that of a level that was never saved.
-pub(super) fn offer_for(path: Option<&Path>) -> Option<recovery::Offer> {
+pub(super) async fn offer_for(path: Option<PathBuf>) -> Option<recovery::Offer> {
     let root = recovery::folder()?;
-    let before = recovery::session_start();
-    recovery::offer(&root, path, before).or_else(|| recovery::offer(&root, None, before))
+    offer_in(root, path, recovery::session_start()).await
+}
+
+/// [`offer_for`] in the recovery folder `root`, of a copy written before
+/// `before`. It reads and moves files, on a thread of its own whoever asks.
+async fn offer_in(root: PathBuf, path: Option<PathBuf>, before: u64) -> Option<recovery::Offer> {
+    smol::unblock(move || {
+        recovery::offer(&root, path.as_deref(), before)
+            .or_else(|| recovery::offer(&root, None, before))
+    })
+    .await
 }
 
 /// Delete the copy of the level in `state` when the person throws its changes
@@ -154,5 +163,30 @@ impl LevelEditorPanel {
             crate::hand_over::give(level);
             panel.begin_scene_load_from(path, None, cx);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::offer_in;
+    use editor_task_queue::{blocking_snapshots, spawn_named, ThreadRole, ThreadSpec};
+
+    #[test]
+    fn looking_for_a_copy_does_not_block_the_ui_thread() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().to_owned();
+        let level = root.join("town.level");
+        spawn_named(
+            ThreadSpec::new("recovery offer", ThreadRole::Main),
+            move || smol::block_on(offer_in(root, Some(level), u64::MAX)).is_none(),
+        )
+        .join()
+        .map(|nothing| assert!(nothing))
+        .unwrap();
+        let blocked: Vec<_> = blocking_snapshots()
+            .into_iter()
+            .filter(|site| site.location.file().ends_with("recovery.rs"))
+            .collect();
+        assert!(blocked.is_empty(), "{blocked:?}");
     }
 }

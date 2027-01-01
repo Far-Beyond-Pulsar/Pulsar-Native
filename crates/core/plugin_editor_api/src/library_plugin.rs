@@ -121,7 +121,6 @@ macro_rules! export_library_plugin {
             }
         }
 
-        impl $crate::statusbar::EditorPluginStatusbar for LibraryPlugin {}
         impl $crate::ai::EditorPluginAi for LibraryPlugin {}
         impl $crate::components::EditorPluginComponents for LibraryPlugin {
             fn component_definitions(&self) -> Vec<$crate::components::ComponentDefinition> {

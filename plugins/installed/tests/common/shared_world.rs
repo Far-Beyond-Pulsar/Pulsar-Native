@@ -26,7 +26,7 @@ fn new_game() -> TickLoop {
 }
 
 /// The game of the server of `zone`.
-fn server(root: &std::path::Path, map: &Arc<ZoneMap>, zone: &str) -> TickLoop {
+fn server(root: &std::path::Path, map: &Arc<ZoneMap>, zone: &str, level: &str) -> TickLoop {
     let mut game = new_game();
     let store = root.join(format!("{zone}.world"));
     let known = game
@@ -37,7 +37,7 @@ fn server(root: &std::path::Path, map: &Arc<ZoneMap>, zone: &str) -> TickLoop {
         .expect("listens");
     // One that was here before goes on with what its store has.
     if !(known && game.request_kept_world()) {
-        game.request_level("scene/a.level");
+        game.request_level(level);
     }
     game.process_level_requests().expect("the level loads");
     game
@@ -52,6 +52,8 @@ fn free_address() -> String {
 pub struct Shared {
     folder: tempfile::TempDir,
     map: Arc<ZoneMap>,
+    /// The level the servers begin with.
+    level: &'static str,
     /// The project is the process's: one test at a time has one.
     _alone: MutexGuard<'static, ()>,
 }
@@ -67,31 +69,53 @@ impl Shared {
         frames: serde_json::Value,
         write_level: impl FnOnce(&std::path::Path),
     ) -> Self {
-        let alone = session();
-        let folder = tempfile::tempdir().expect("a folder");
-        let root = folder.path();
-        write(&root.join("Pulsar.toml"), "[project]\nname = \"t\"\n");
-        write_level(root);
-        engine_state::EngineContext::new().set_global();
-        engine_state::set_project_path(root.to_string_lossy().into_owned());
-        engine_fs::virtual_fs::mount_project(root);
-        pulsar_content::set_current(Some(ContentRoot::project(root)));
         let map = json!({
             "zones": { "west": free_address(), "east": free_address() },
             "ground": { "x": 0.0, "below": "west", "above": "east" },
             "border": 20.0,
             "frames": frames,
         });
+        Self::open(map, "scene/a.level", |root| {
+            write(&root.join("Pulsar.toml"), "[project]\nname = \"t\"\n");
+            write_level(root);
+        })
+    }
+
+    /// The project `write_project` writes, divided as `map` says, starting
+    /// with `level`. The zones listen on free ports of this machine instead of
+    /// the ones the map names.
+    pub fn open(
+        mut map: serde_json::Value,
+        level: &'static str,
+        write_project: impl FnOnce(&std::path::Path),
+    ) -> Self {
+        // Who was cut off and why, beside a test that fails.
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter("warn,pulsar_game::net=info,pulsar_game::zones=info")
+            .with_test_writer()
+            .try_init();
+        let alone = session();
+        let folder = tempfile::tempdir().expect("a folder");
+        let root = folder.path();
+        write_project(root);
+        engine_state::EngineContext::new().set_global();
+        engine_state::set_project_path(root.to_string_lossy().into_owned());
+        engine_fs::virtual_fs::mount_project(root);
+        pulsar_content::set_current(Some(ContentRoot::project(root)));
+        for address in map["zones"].as_object_mut().expect("zones").values_mut() {
+            *address = json!(free_address());
+        }
         let map = Arc::new(ZoneMap::read(&map.to_string()).expect("a map"));
         Self {
             folder,
             map,
+            level,
             _alone: alone,
         }
     }
 
     pub fn server(&self, zone: &str) -> TickLoop {
-        server(self.folder.path(), &self.map, zone)
+        server(self.folder.path(), &self.map, zone, self.level)
     }
 
     /// What players of the world connect to.

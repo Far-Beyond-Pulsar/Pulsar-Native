@@ -1,0 +1,96 @@
+{
+  "format": 1,
+  "id": "10a6f0ad-0000-4000-8000-0000000000e2",
+  "design_size": [
+    1920,
+    1080
+  ],
+  "description": "Long Road's HUD: one message.",
+  "parameters": [
+    {
+      "id": 2,
+      "name": "Message",
+      "type": "text",
+      "default": "",
+      "targets": [
+        {
+          "node": 3,
+          "prop": "text"
+        }
+      ]
+    }
+  ],
+  "next_node_id": 4,
+  "next_param_id": 3,
+  "root": {
+    "id": 1,
+    "name": "Root",
+    "kind": "canvas",
+    "children": [
+      {
+        "id": 2,
+        "name": "CounterText",
+        "kind": "text",
+        "props": {
+          "text": "",
+          "font_size": 32,
+          "weight": "semibold",
+          "justify": "center",
+          "color": "#f2f4f8"
+        },
+        "slot": {
+          "anchor_min": [
+            0.5,
+            0.05
+          ],
+          "anchor_max": [
+            0.5,
+            0.05
+          ],
+          "offsets": [
+            0,
+            0,
+            1200,
+            60
+          ],
+          "alignment": [
+            0.5,
+            0.5
+          ]
+        }
+      },
+      {
+        "id": 3,
+        "name": "MessageText",
+        "kind": "text",
+        "props": {
+          "text": "",
+          "font_size": 36,
+          "weight": "semibold",
+          "justify": "center",
+          "color": "#f2f4f8"
+        },
+        "slot": {
+          "anchor_min": [
+            0.5,
+            0.22
+          ],
+          "anchor_max": [
+            0.5,
+            0.22
+          ],
+          "offsets": [
+            0,
+            0,
+            1200,
+            60
+          ],
+          "alignment": [
+            0.5,
+            0.5
+          ]
+        }
+      }
+    ]
+  }
+}

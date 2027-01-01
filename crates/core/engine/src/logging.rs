@@ -107,9 +107,8 @@ fn record_run(appdata: &std::path::Path) {
             log: log.into(),
         },
     );
-    #[cfg(windows)]
-    if let Some(dump) = engine_fs::crash_reports::dump_path() {
-        crate::crash_dump::install(dump);
+    if let Some(files) = engine_fs::crash_reports::crash_files() {
+        crate::crash_dump::install(files);
     }
 }
 

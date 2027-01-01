@@ -61,5 +61,5 @@ pub use problems::{
 pub use session::{
     PieSessionEvent, announce_session_started, announce_session_stopping, subscribe_pie_sessions,
 };
-pub use tap::{EventsSnapshot, SnapshotEvent, SnapshotRecord, TapRecord};
+pub use tap::{DebugTable, EventsSnapshot, SnapshotEvent, SnapshotRecord, TapRecord};
 pub use ui_types_common::AssetKind;

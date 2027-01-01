@@ -31,7 +31,7 @@ concurrency:
 permissions:
   contents: read
 
-# jactionlint ignore=cache-poisoning,missing-timeout,superfluous-actions
+# arbitre ignore=cache-poisoning,missing-timeout,superfluous-actions
 jobs:
   check-version:
     runs-on: ubuntu-latest
@@ -130,6 +130,21 @@ jobs:
         shell: bash
         run: scripts/run-tests.sh
 
+      # Only a failed job: what its tests left behind (scripts/collect-failure-artifacts.sh).
+      - name: Gather what the failed run left
+        if: ${{ failure() }}
+        shell: bash
+        run: scripts/collect-failure-artifacts.sh
+
+      - name: Keep what the failed run left
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: failure-artifacts-release-${{ matrix.os }}
+          path: target/failure-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # The plugins that no repository tests (ci.yml, `untested-plugins`).
   plugin-tests:
     needs: check-version
@@ -153,6 +168,21 @@ jobs:
 
       - name: Run tests
         run: scripts/run-tests.sh --untested-plugins
+
+      # Only a failed job: what its tests left behind (scripts/collect-failure-artifacts.sh).
+      - name: Gather what the failed run left
+        if: ${{ failure() }}
+        shell: bash
+        run: scripts/collect-failure-artifacts.sh
+
+      - name: Keep what the failed run left
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: failure-artifacts-release-untested-plugins
+          path: target/failure-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # What it finds goes into the release notes and does not block the release.
   cargo-audit:

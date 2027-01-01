@@ -50,6 +50,28 @@ pub(super) struct Changed {
     pub ended: Vec<u32>,
 }
 
+/// [`Changed`], as it goes from one process to another: an anchor is its origin
+/// and its axes.
+#[derive(Clone, Debug, Default, PartialEq, Encode, Decode)]
+pub(super) struct Moves {
+    pub moved: Vec<(u64, Option<[[f64; 3]; 4]>)>,
+    pub ended: Vec<u32>,
+}
+
+impl From<Changed> for Moves {
+    fn from(Changed { moved, ended }: Changed) -> Self {
+        let lanes = |Anchor {
+                         origin,
+                         axes: [x, y, z],
+                     }| [origin, x, y, z];
+        let moved = moved.into_iter();
+        Self {
+            moved: moved.map(|(key, at)| (key.0, at.map(lanes))).collect(),
+            ended,
+        }
+    }
+}
+
 /// [`ObjectPose`], as it is sent.
 #[derive(Clone, Copy, Debug, PartialEq, Encode, Decode)]
 pub(super) struct Pose {

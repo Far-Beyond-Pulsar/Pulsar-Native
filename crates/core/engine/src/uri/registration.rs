@@ -3,7 +3,7 @@
 //! Registers the pulsar:// URI scheme with the operating system
 
 use anyhow::{Context, Result};
-#[cfg(target_os = "linux")]
+#[cfg(any(windows, target_os = "linux"))]
 use engine_fs::virtual_fs;
 use std::env;
 use sysuri::{is_registered, register, UriScheme};
@@ -13,8 +13,9 @@ const SCHEME_DESCRIPTION: &str = "Pulsar Engine Project Protocol";
 
 /// Ensure the pulsar:// URI scheme is registered with the OS
 ///
-/// An existing registration is left alone, except on Linux when the program it points at is gone
-/// (the engine that registered it was removed or moved): the running engine then takes it over.
+/// An existing registration is left alone, except on Linux and Windows when the program it points
+/// at is gone (the engine that registered it was removed or moved): the running engine then takes
+/// it over.
 ///
 /// # Errors
 /// Returns error if:
@@ -78,15 +79,62 @@ fn handler_program_is_gone() -> bool {
         desktop
             .lines()
             .find_map(|line| line.strip_prefix("Exec=")?.strip_suffix(" %u"))
-            .is_some_and(|program| {
-                matches!(virtual_fs::exists(std::path::Path::new(program)), Ok(false))
-            })
+            .is_some_and(program_is_gone)
     })
 }
 
-#[cfg(not(target_os = "linux"))]
+/// Only the user's own registration is read: it is the one this engine writes, and it wins over a
+/// machine-wide one.
+#[cfg(windows)]
+fn handler_program_is_gone() -> bool {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(format!(
+            "Software\\Classes\\{SCHEME_NAME}\\shell\\open\\command"
+        ))
+        .and_then(|key| key.get_value::<String, _>(""))
+        .is_ok_and(|command| windows_handler_program(&command).is_some_and(program_is_gone))
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn handler_program_is_gone() -> bool {
     false
+}
+
+/// The program of a Windows handler command in the form this engine writes, `"<program>" "%1"`.
+#[cfg(any(windows, test))]
+fn windows_handler_program(command: &str) -> Option<&str> {
+    let program = command.strip_prefix('"')?.strip_suffix(r#"" "%1""#)?;
+    (!program.contains('"')).then_some(program)
+}
+
+/// Whether `program` is certainly not there: a disk that cannot be asked leaves the handler alone.
+#[cfg(any(windows, target_os = "linux"))]
+fn program_is_gone(program: &str) -> bool {
+    matches!(virtual_fs::exists(std::path::Path::new(program)), Ok(false))
+}
+
+#[cfg(test)]
+mod command_tests {
+    use super::windows_handler_program;
+
+    #[test]
+    fn only_a_command_in_the_form_the_engine_writes_names_a_program() {
+        let program = r"C:\Program Files\Pulsar\pulsar_engine.exe";
+        assert_eq!(
+            windows_handler_program(&format!(r#""{program}" "%1""#)),
+            Some(program)
+        );
+        for other in [
+            r#"C:\other.exe %1"#,
+            r#""C:\other.exe" --open "%1""#,
+            r#""C:\other.exe""#,
+            "",
+        ] {
+            assert_eq!(windows_handler_program(other), None, "{other}");
+        }
+    }
 }
 
 #[cfg(all(test, target_os = "linux"))]

@@ -898,7 +898,7 @@ impl Screenshots {
             .as_ref()
             .and_then(|_| gpui::headless::HeadlessWindow::attach(handle, cx));
         if dir.is_some() && window.is_none() {
-            eprintln!("no GPU adapter: no screenshots");
+            eprintln!("no GPU adapter: screenshots skipped");
         }
         Self { window, dir }
     }

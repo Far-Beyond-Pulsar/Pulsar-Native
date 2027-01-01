@@ -671,8 +671,13 @@ pub fn migrated_render_pipeline(saved_version: u32, saved: Option<String>) -> Op
 /// The `world_settings.render_pipeline` of a level file's JSON text, migrated.
 /// A level without world settings migrates as legacy.
 pub fn render_pipeline_of_level(json: &str) -> Option<String> {
-    let level: serde_json::Value = serde_json::from_str(json).ok()?;
-    let settings = level.get("world_settings");
+    // Only this part of it: a level can be 100 MB, nearly all of it objects.
+    #[derive(serde::Deserialize)]
+    struct Level {
+        world_settings: Option<serde_json::Value>,
+    }
+    let level: Level = serde_json::from_str(json).ok()?;
+    let settings = level.world_settings.as_ref();
     let version = settings
         .and_then(|s| s.get("pipeline_version"))
         .and_then(serde_json::Value::as_u64)

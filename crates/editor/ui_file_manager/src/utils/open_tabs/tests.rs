@@ -295,10 +295,10 @@ fn tabs_close_on_a_delete_and_when_it_is_redone(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_new_file_takes_no_name_of_an_open_tab(cx: &mut TestAppContext) {
-    let files = ["untitled.txt", "a.txt", "a.txt_copy"];
+    let files = ["untitled.txt", "a.txt", "a copy.txt"];
     let (project, cx) = Project::open(&files, cx);
     project.orphan("untitled.txt");
-    project.orphan("a.txt_copy");
+    project.orphan("a copy.txt");
     project.act(cx, |drawer, window, cx| {
         drawer.selected_folder = Some(project.root.clone());
         drawer.start_new_file(window, cx);
@@ -308,12 +308,30 @@ fn a_new_file_takes_no_name_of_an_open_tab(cx: &mut TestAppContext) {
     for (file, there) in [
         ("untitled.txt", false),
         ("untitled (1).txt", true),
-        ("a.txt_copy", false),
-        ("a.txt_copy_1", true),
+        ("a copy.txt", false),
+        ("a copy 2.txt", true),
     ] {
         assert_eq!(project.path(file).exists(), there, "{file}");
     }
     project.assert_tabs(&files);
+}
+
+#[gpui::test]
+fn a_duplicate_keeps_its_file_type_and_takes_its_own_class_id(cx: &mut TestAppContext) {
+    let (project, cx) = Project::open(&["rock.mesh", "Hero.class/prefab.json"], cx);
+    let original = pulsar_class::id::assign_fresh_class_id(&project.path("Hero.class")).unwrap();
+    project.act(cx, |drawer, _, cx| {
+        drawer.selected_items = [project.path("rock.mesh"), project.path("Hero.class")]
+            .into_iter()
+            .collect();
+        crate::handlers::handle_duplicate_item(drawer, cx);
+    });
+
+    assert!(project.path("rock copy.mesh").is_file());
+    assert!(project.path("Hero copy.class/prefab.json").is_file());
+    let id = |class: &str| pulsar_class::id::read_class_id(&project.path(class)).unwrap();
+    assert_eq!(id("Hero.class"), original, "the original keeps its id");
+    assert_ne!(id("Hero copy.class"), original);
 }
 
 #[gpui::test]

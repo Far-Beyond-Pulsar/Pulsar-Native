@@ -70,7 +70,7 @@ toml = { workspace = true }
 
 sysuri.workspace = true
 urlencoding.workspace = true
-dotenv = { workspace = true }
+dotenvy = { workspace = true }
 window_manager.workspace = true
 # The installed plugins, with their roots' editor registrations (Blueprints,
 # TypeScript, the trait and render graph editors and every other plugin's
@@ -99,6 +99,7 @@ pulsar_package = { workspace = true, default-features = false, features = ["scri
 ui_git_manager = { workspace = true }
 ui_live_edit = { workspace = true }
 ui_flamegraph = { workspace = true }
+ui_nebula = { workspace = true }
 ui_vram_map = { workspace = true }
 ui_scene_inspector = { workspace = true }
 ui_fab_search = { workspace = true }
@@ -158,6 +159,8 @@ static-bundle = ["link-plugins"]
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Win32_System_Diagnostics_Debug", "Win32_System_LibraryLoader"] }
+# Reads the registered pulsar:// handler (uri/registration.rs).
+winreg = { workspace = true }
 
 # Windows on ARM has no static DXC, so the engine installs and loads Microsoft's (dxc.rs).
 [target.'cfg(all(windows, target_arch = "aarch64"))'.dependencies]

@@ -21,6 +21,10 @@ The dropdown, toolbar, status bar, dock layout, and viewport dispatch use the
 selected trait object. They do not need a mode-specific branch for pointer
 events.
 
+## Tools that work on the selection
+
+A tool that only edits the selected object needs no entry in the mode picker. Return `false` from `listed`, and `true` from `applies_to_selection` while the selection is something the tool can edit. In Level Edit the tool's overlay, toolbar controls, pointer handling and Escape then run on top of Level Edit, so pass through every event it has no use for. It gets no keys, panels or right-click menu entries. A mode that takes every click, like Tile Paint, stays a mode of its own, unlisted, and a second selection tool puts a toolbar button on the object that sets `requested_tool_mode`.
+
 ## Keys and commands
 
 The active mode is offered input before the editor acts on it, and returns

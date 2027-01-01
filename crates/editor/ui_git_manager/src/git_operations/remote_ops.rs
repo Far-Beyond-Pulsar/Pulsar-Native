@@ -93,10 +93,10 @@ pub(super) fn rollback_pull_worktree(
         rollback.force().disable_pathspec_match(true);
         for delta in diff.deltas() {
             if let Some(path) = delta.old_file().path() {
-                rollback.path(path);
+                rollback.path(path)?;
             }
             if let Some(path) = delta.new_file().path() {
-                rollback.path(path);
+                rollback.path(path)?;
             }
         }
         repo.checkout_tree(original.as_object(), Some(&mut rollback))

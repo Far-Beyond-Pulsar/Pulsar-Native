@@ -66,6 +66,16 @@ impl RenderCamera {
         }
     }
 
+    /// Where it stands and looks, as component systems are told
+    /// (`crate::host_view`).
+    pub fn pose(&self) -> pulsar_component_lifecycle::ViewPose {
+        pulsar_component_lifecycle::ViewPose {
+            position: self.position.to_array(),
+            forward: self.forward.to_array(),
+            up: self.up.to_array(),
+        }
+    }
+
     /// The frame this camera sees, `aspect` (width over height) wide.
     #[cfg(feature = "client")]
     pub fn frame_view(&self, aspect: f32) -> engine_backend::subsystems::render::FrameView {

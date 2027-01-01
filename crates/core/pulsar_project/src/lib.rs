@@ -15,6 +15,7 @@
 //!   .pulsar/build/code/      generated: the crate that compiles src/
 //!   .pulsar/build/game/      generated: the game (library and executable)
 //!   .pulsar/build/play/      generated: the Play-In-Editor library
+//!   .pulsar/build/editor/    generated: stand-ins for editor crates that plugins name
 //!   .pulsar/build/generated.json   what was generated, and its hashes (apply)
 //! ```
 //!

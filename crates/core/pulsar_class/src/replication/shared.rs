@@ -5,6 +5,10 @@
 //!
 //! What is newer is for the state itself to say, by an order that is the same
 //! on every server. Then all come to the same, whatever was heard first.
+//!
+//! Players are told of it when it is a
+//! [`ReplicatedStateRegistration`](super::ReplicatedStateRegistration) too, by
+//! the same name.
 
 use pulsar_scenedb::World;
 

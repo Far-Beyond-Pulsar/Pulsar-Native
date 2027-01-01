@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Result;
-use engine_fs::{FsEntry, FsMetadata, FsProvider, LocalFsProvider};
+use engine_fs::{FsAccess, FsEntry, FsMetadata, FsProvider, LocalFsProvider};
 
 use crate::pak::PakSet;
 
@@ -208,6 +208,13 @@ impl FsProvider for ContentFsProvider {
         self.local.metadata(path)
     }
 
+    fn access(&self, path: &Path) -> Result<FsAccess> {
+        if self.pak_file(path).is_some() || self.pak_dir(path).is_some() {
+            return Ok(FsAccess::READ_ONLY);
+        }
+        self.local.access(path)
+    }
+
     fn canonicalize(&self, path: &Path) -> Result<PathBuf> {
         if self.pak_file(path).is_some() || self.pak_dir(path).is_some() {
             return Ok(path.to_path_buf());
@@ -272,6 +279,8 @@ mod tests {
         assert_eq!(std::io::read_to_string(&mut file).unwrap(), "kept");
         let packed = root.join("src/classes/A/prefab.json");
         assert!(fs.open_disk_file(&packed).is_none());
+        assert_eq!(fs.access(&packed).unwrap(), FsAccess::READ_ONLY);
+        assert!(fs.access(&kept).unwrap().writable);
         assert!(fs.exists(&root.join("src/classes")).unwrap());
         assert!(fs.metadata(&root.join("src/classes/A")).unwrap().is_dir);
         assert!(!fs.exists(&root.join("src/nothing")).unwrap());

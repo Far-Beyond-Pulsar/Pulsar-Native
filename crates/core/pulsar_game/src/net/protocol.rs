@@ -12,7 +12,7 @@ use super::states;
 use crate::logs::Piece;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 21;
+pub(super) const PROTOCOL: u32 = 23;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -113,6 +113,7 @@ pub(super) struct Stood {
     stance: Option<[f32; 4]>,
     velocity: [f32; 2],
     vertical: f32,
+    drift: [f32; 2],
     grounded: bool,
     height: f32,
     sinks: f32,
@@ -126,6 +127,7 @@ impl Stood {
             stance,
             velocity,
             vertical,
+            drift,
             grounded,
             height,
             sinks,
@@ -138,6 +140,7 @@ impl Stood {
             stance,
             velocity,
             vertical,
+            drift,
             grounded,
             height,
             sinks,
@@ -151,6 +154,7 @@ impl Stood {
             stance: self.stance,
             velocity: self.velocity,
             vertical: self.vertical,
+            drift: self.drift,
             grounded: self.grounded,
             height: self.height,
             sinks: self.sinks,
@@ -210,6 +214,8 @@ pub(super) enum ServerMessage {
         /// The number the player goes by.
         player: u32,
         level: Option<String>,
+        /// [`TickLoop::level_hash`](crate::tick::TickLoop::level_hash) of it.
+        hash: Option<u64>,
         /// The server's tick when that level began.
         since: u32,
         position_step: f64,
@@ -231,6 +237,8 @@ pub(super) enum ServerMessage {
     Level {
         tick: u32,
         level: Option<String>,
+        /// As in [`Self::Welcome`].
+        hash: Option<u64>,
     },
     /// An object came into range. Its state comes by itself.
     Spawn {
@@ -437,6 +445,58 @@ mod tests {
         // A length no message has asks for no memory.
         let huge = [7, 0xFC, 0xFF, 0xFF, 0xFF, 0xFF];
         assert_eq!(decode::<ServerMessage>(&huge).last(), Some(None));
+    }
+
+    /// Damaged and random datagrams: whatever arrives is read or refused, never a panic.
+    /// `PULSAR_FUZZ_SEED` runs a failed seed again.
+    #[test]
+    fn a_damaged_message_is_read_or_refused() {
+        let seed = std::env::var("PULSAR_FUZZ_SEED")
+            .ok()
+            .and_then(|seed| seed.parse().ok())
+            .filter(|seed| *seed != 0)
+            .unwrap_or(0x9e37_79b9_7f4a_7c15u64);
+        println!("rerun with PULSAR_FUZZ_SEED={seed}");
+        let mut state = seed;
+        let mut next = move |limit: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % limit as u64) as usize
+        };
+        // Every message there is, as it is sent.
+        let sent: Vec<Vec<u8>> = include_str!("protocol/golden.txt")
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .map(|(_, hex)| {
+                (0..hex.len())
+                    .step_by(2)
+                    .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).expect("hex"))
+                    .collect()
+            })
+            .collect();
+        for _ in 0..20_000 {
+            let mut bytes = sent[next(sent.len())].clone();
+            match next(4) {
+                0 => bytes.truncate(next(bytes.len())),
+                1 => {
+                    for _ in 0..=next(4) {
+                        let at = next(bytes.len());
+                        bytes[at] = next(256) as u8;
+                    }
+                }
+                // A length far longer than what follows.
+                2 => {
+                    let at = next(bytes.len());
+                    bytes.splice(at..at, [0xFD, 0, 0, 0, 0, 1, 0, 0, 0]);
+                }
+                _ => bytes = (0..next(64)).map(|_| next(256) as u8).collect(),
+            }
+            decode::<ServerMessage>(&bytes).for_each(drop);
+            decode::<ClientMessage>(&bytes).for_each(drop);
+            decode::<Loose>(&bytes).for_each(drop);
+            let _ = Report::from_bytes(&bytes);
+        }
     }
 
     #[test]

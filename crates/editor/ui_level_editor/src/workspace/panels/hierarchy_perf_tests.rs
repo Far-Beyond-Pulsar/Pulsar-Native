@@ -10,8 +10,8 @@
 
 use super::super::properties::perf_tests::RENDER_LOCK;
 use gpui::{
-    div, px, render_stats, size, Context, IntoElement, ParentElement as _, Render, Styled as _,
-    TestAppContext, VisualTestContext, Window,
+    div, px, render_stats, size, AppContext as _, Context, IntoElement, ParentElement as _, Render,
+    Styled as _, TestAppContext, VisualTestContext, Window,
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -270,7 +270,8 @@ fn level(folders: usize, each: usize) -> (crate::state::LevelEditorState, String
     (state, folder, object)
 }
 
-/// What one edit costs the panel, from the poll to the drawn frame, in a
+/// What one edit, and typing in the search field, costs the panel, from the
+/// poll to the drawn frame, in a
 /// level whose folders are closed but for the first and in one where all are
 /// open.
 ///
@@ -295,10 +296,14 @@ fn hierarchy_edit_report(cx: &mut TestAppContext) {
         state.hierarchy.expanded_objects.extend(open);
         let state = Arc::new(parking_lot::RwLock::new(state));
         let shared = state.clone();
-        let window = cx.open_window(size(px(320.), px(700.)), move |window, cx| {
-            super::HierarchyPanelWrapper::new(shared, None, window, cx)
+        let mut panel = None;
+        // Under a `Root`, as in the editor: the search field reads it.
+        let window = cx.open_window(size(px(320.), px(700.)), |window, cx| {
+            let view = cx.new(|cx| super::HierarchyPanelWrapper::new(shared, None, window, cx));
+            panel = Some(view.clone());
+            ui::Root::new(view.into(), window, cx)
         });
-        let panel = window.root(cx).unwrap();
+        let panel = panel.unwrap();
         let mut vcx = VisualTestContext::from_window(window.into(), cx);
         vcx.run_until_parked();
         let mut other = false;
@@ -339,5 +344,30 @@ fn hierarchy_edit_report(cx: &mut TestAppContext) {
             let folder = world.entity_for(&folder);
             world.reparent(entity, folder.filter(|_| other)).unwrap();
         });
+        // Typing in the search field, by name: the first letter reads every
+        // name, the next narrows what it found.
+        let mut times = Vec::new();
+        for _ in 0..9 {
+            for text in ["obj", "object 4", ""] {
+                let start = Instant::now();
+                panel.update(&mut vcx, |panel, cx| {
+                    panel.hierarchy.set_search(text.into());
+                    panel.hierarchy.poll_changes(&state.read());
+                    cx.notify();
+                });
+                vcx.update(|w, c| w.draw(c).clear());
+                times.push((text, start.elapsed()));
+            }
+        }
+        for text in ["obj", "object 4", ""] {
+            let mut of: Vec<_> = times.iter().filter(|(t, _)| *t == text).collect();
+            of.sort_by_key(|(_, time)| *time);
+            eprintln!(
+                "{:>6} objects{}, search {text:?} {:>7.2} ms",
+                folders * 101,
+                if all_open { ", all open" } else { "" },
+                of[of.len() / 2].1.as_secs_f64() * 1e3
+            );
+        }
     }
 }

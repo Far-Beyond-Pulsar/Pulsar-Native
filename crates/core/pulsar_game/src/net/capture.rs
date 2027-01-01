@@ -4,12 +4,12 @@ use engine_backend::scene::SceneWorldExt;
 use std::collections::{BTreeMap, HashSet};
 
 use engine_backend::scene::lock::SceneLockExt as _;
-use pulsar_class::replication::{self, Copied, CopyOf, Owner, PlayerId};
+use pulsar_class::replication::{self, is_same_everywhere, Copied, CopyOf, Owner, PlayerId};
 use pulsar_class::{ReplicationComponent, SeenBy};
 use pulsar_scene_model::frames::RigidFrame;
 use pulsar_scene_model::helm::Helm;
 use pulsar_scene_model::hierarchy_transform::world_transform_of;
-use pulsar_scene_model::past::{Past, Pose};
+use pulsar_scene_model::past::{Lies, Past};
 use pulsar_scene_model::piloted::Piloted;
 use pulsar_scene_model::talk::Speaker;
 use pulsar_scene_model::{attachments, Parent, Transform};
@@ -24,7 +24,7 @@ use super::across::{Near, Shown};
 use super::fields::{self, Fields};
 use super::frames::Placed;
 use super::on::{Base, Bases, On};
-use super::orders::{Made, News, Order, Passed, Publication, Said, Speaks, To};
+use super::orders::{Made, News, Order, Passed, Publication, Said, Speaks, Spot, To};
 use super::protocol::{Answered, Call, ServerMessage, Stood as Answer};
 use super::server::{away, Object, Seat, Seen, Server, Stood};
 use super::{lanes_of, states, Replicated};
@@ -69,31 +69,36 @@ impl Server {
             self.order(Order::Destroyed { stable_id });
         }
         self.read_owners(world, &mut news);
-        self.read_places(world, game, &mut news);
+        let bases = self.read_places(world, game, &mut news);
         if let Some(driver) = driver.as_deref_mut() {
-            self.remember(world, driver.past());
+            self.remember(world, &bases, driver.past());
         }
         self.read_fields(world, driver.as_deref(), &mut news);
         if !self.zone {
             news.logs = self.logs.news(world);
         }
-        if self.counts().0 > 0 {
+        // The gateway has players this server does not know of: those with no
+        // body, or with one elsewhere.
+        let is_heard = self.has_players;
+        if is_heard || self.zone {
             let anew = !std::mem::replace(&mut self.told_states, true);
-            news.states = states::news(world, anew);
-            if self.zone {
-                // Zones keep no match together: say nothing rather than complain.
-                let match_state = crate::scripting::driver::match_state::STATE;
-                news.states
-                    .pieces
-                    .retain(|piece| piece.state != match_state);
-            }
+            // Zones keep no match together: say nothing rather than complain.
+            let unsaid = self
+                .zone
+                .then_some(crate::scripting::driver::match_state::STATE);
+            news.states = states::news(world, anew, |state| {
+                is_same_everywhere(state) || (is_heard && Some(state) != unsaid)
+            });
+            news.states.pieces.append(&mut self.scenery.news);
         } else {
             self.told_states = false;
         }
-        if self.zone && !news.states.pieces.is_empty() {
-            // The other zones would not have it, nor who comes from them.
-            news.states.pieces.clear();
-            if !std::mem::replace(&mut self.said_no_states, true) {
+        if self.zone {
+            // The other zones would not have the rest, nor who comes from them.
+            let pieces = &mut news.states.pieces;
+            let all = pieces.len();
+            pieces.retain(|(piece, _)| is_same_everywhere(&piece.state));
+            if pieces.len() < all && !std::mem::replace(&mut self.said_no_states, true) {
                 tracing::error!(
                     "Players of a world in zones do not see what is simulated for all of it"
                 );
@@ -226,6 +231,7 @@ impl Server {
             place: None,
             complained: false,
             stood: None,
+            spot: None,
             answered: Vec::new(),
             said_place: Vec::new(),
             on: On::Level,
@@ -300,17 +306,16 @@ impl Server {
         world: &World,
         driver: Option<&ScriptDriver>,
         news: &mut News,
-    ) -> Vec<(u32, [f64; 3])> {
+    ) -> Vec<(u32, Spot)> {
         let mut views = Vec::new();
-        // Segments are measured in the world. Gateways have theirs by the
-        // transforms as they are.
-        let zone = self.zone;
+        let objects = &self.objects;
         let place = |pawn: Entity| {
-            if !zone {
-                return world_transform_of(world, pawn).map(|at| at.position);
-            }
-            let transform = world.get::<Transform>(pawn)?;
-            Some(pulsar_scenedb::SharedCell::load(transform).position)
+            let told = objects.get(&pawn).and_then(|object| object.spot);
+            told.or_else(|| {
+                let at = world_transform_of(world, pawn)?.position;
+                let on = On::Level.key().0;
+                Some(Spot { on, at })
+            })
         };
         if self.someone_plays {
             let pawn = driver.and_then(|driver| driver.character_of(0));
@@ -508,35 +513,29 @@ impl Server {
                 .is_some_and(|level| level.is_of_level(stable_id))
     }
 
-    /// Where every object is.
-    fn read_places(&mut self, world: &World, game: &TickLoop, news: &mut News) {
+    /// Where every object is. Returns what loose ones can be on.
+    fn read_places(&mut self, world: &World, game: &TickLoop, news: &mut News) -> Bases {
         let shared = self.objects.iter();
         let shared = shared.filter(|(_, object)| !matches!(object.seen, Seen::By(_)));
         let shared: HashSet<Entity> = shared.map(|(entity, _)| *entity).collect();
         let mut frames = std::mem::take(&mut self.frames);
         let mut next = self.next_id;
         let has = |entity: Entity| {
-            let id = || world.stable_id_of(entity);
-            shared.contains(&entity) || id().is_some_and(|id| self.is_placed(game, id))
+            let of_level = |id: &str| self.is_placed(game, id) || game.is_frame_of_zones(id);
+            shared.contains(&entity)
+                || world.stable_id_of(entity).is_some_and(of_level)
+                // Another zone has it for them.
+                || world.get::<Copied>(entity).is_some()
         };
         let mut found = Vec::with_capacity(self.objects.len());
-        let bases = if self.zone {
-            Bases::default()
-        } else {
-            frames.begin(world, &has, &mut next, news)
-        };
+        let bases = frames.begin(world, &has, &mut next, news);
         for (entity, object) in &self.objects {
             let Some(transform) = world.get::<Transform>(*entity) else {
                 continue;
             };
             let own = pulsar_scenedb::SharedCell::load(transform);
-            let placed = if self.zone {
-                // Gateways are told of transforms as they are.
-                Placed::in_level(own)
-            } else {
-                let numbers = (&mut next, &mut *news);
-                frames.place(world, (*entity, own), (&bases, object.base), &has, numbers)
-            };
+            let numbers = (&mut next, &mut *news);
+            let placed = frames.place(world, (*entity, own), (&bases, object.base), &has, numbers);
             found.push((*entity, placed));
         }
         (self.frames, self.next_id) = (frames, next);
@@ -546,11 +545,15 @@ impl Server {
             };
             let Placed { on, at, base } = placed;
             object.base = base;
+            object.spot = Some(Spot {
+                on: on.key().0,
+                at: at.position,
+            });
             let lanes = lanes_of(&at);
             if object.seen != Seen::Near {
                 // Its pose says where a frame is.
                 let is_told = !object.said_place.is_empty() && object.on == on;
-                if !self.zone && is_told && world.get::<RigidFrame>(entity).is_some() {
+                if is_told && world.get::<RigidFrame>(entity).is_some() {
                     continue;
                 }
                 object.on = on;
@@ -574,11 +577,12 @@ impl Server {
                 self.complaints.hear(why, &object.stable_id, said);
             }
         }
+        bases
     }
 
     /// Keep where objects are in the world, for the shots of players who see
     /// them there later.
-    fn remember(&mut self, world: &World, past: &mut Past) {
+    fn remember(&mut self, world: &World, bases: &Bases, past: &mut Past) {
         let span = self.settings.look_back;
         if span == 0.0 {
             return;
@@ -596,46 +600,34 @@ impl Server {
             if matches!(object.seen, Seen::By(_)) {
                 continue;
             }
-            let last = object.stood;
-            object.stood = stand(world, *entity, last);
-            let parent = || world.get::<Parent>(*entity).map(|parent| parent.0);
-            past.stands_on(*entity, object.base.map(Base::object).or_else(parent));
-            if let Some((last, now)) = last.zip(object.stood) {
-                if last.pose != now.pose {
-                    past.note(*entity, last.pose, now.pose, 0);
-                }
-            }
+            let base = object.base.map(Base::object);
+            object.stood = keep(world, past, *entity, base, object.stood, 0);
         }
-        if !self.zone {
-            // What is on a frame that the players know without being told of
-            // it is seen against that.
-            let before = std::mem::take(&mut self.stood_frames);
-            for (frame, _) in world.query::<&RigidFrame>() {
-                if self.objects.contains_key(&frame) {
-                    continue;
-                }
+        // Where the ground is counts for what is on it, whoever has it.
+        let before = std::mem::take(&mut self.stood_frames);
+        for (frame, _) in world.query::<&RigidFrame>() {
+            let is_known =
+                self.objects.contains_key(&frame) || world.get::<Copied>(frame).is_some();
+            if !is_known {
                 let last = before.get(&frame).copied();
-                let Some(now) = stand(world, frame, last) else {
-                    continue;
-                };
-                if let Some(last) = last.filter(|last| last.pose != now.pose) {
-                    past.note(frame, last.pose, now.pose, 0);
-                }
-                self.stood_frames.insert(frame, now);
+                let now = keep(world, past, frame, None, last, 0);
+                self.stood_frames.extend(now.map(|now| (frame, now)));
             }
-            return;
         }
         let before = std::mem::take(&mut self.copies);
         for (copy, _) in world.query::<&Copied>() {
             let last = before.get(&copy).copied();
-            let Some(now) = stand(world, copy, last) else {
-                continue;
-            };
-            if let Some(last) = last.filter(|last| last.pose != now.pose) {
-                // Its own zone said that with the send before.
-                past.note(copy, last.pose, now.pose, 1);
-            }
-            self.copies.insert(copy, now);
+            // Its own zone said where it is with the send before. What that is
+            // relative to is where it is now.
+            let base = world_transform_of(world, copy)
+                .filter(|_| !bases.is_empty())
+                .and_then(|at| {
+                    let place = at.position.into();
+                    let last = last.and_then(|last| last.lies.on).map(Base::Ground);
+                    bases.below(world, copy, place, last)
+                });
+            let now = keep(world, past, copy, base.map(Base::object), last, 1);
+            self.copies.extend(now.map(|now| (copy, now)));
         }
     }
 
@@ -698,20 +690,30 @@ impl Server {
     }
 }
 
-/// Where `object` is in the world, which `last` says if it did not move since.
-fn stand(world: &World, object: Entity, last: Option<Stood>) -> Option<Stood> {
+/// Note in `past` where `object` is, `late` moments ago: under its parent, or
+/// loose on `base`. `last` is where it was before.
+fn keep(
+    world: &World,
+    past: &mut Past,
+    object: Entity,
+    base: Option<Entity>,
+    last: Option<Stood>,
+    late: u64,
+) -> Option<Stood> {
     let transform = world.get::<Transform>(object)?;
-    let lanes = lanes_of(&pulsar_scenedb::SharedCell::load(transform));
-    let is_free = world.get::<Parent>(object).is_none();
-    let is_same = |last: &Stood| is_free && last.is_free && last.lanes == lanes;
-    last.filter(is_same).or_else(|| {
-        let pose = Pose::of(world, object)?;
-        Some(Stood {
-            lanes,
-            is_free,
-            pose,
-        })
-    })
+    let ground = world.get::<Parent>(object).map(|parent| parent.0).or(base);
+    let lanes = || lanes_of(&pulsar_scenedb::SharedCell::load(transform));
+    let free = ground.is_none().then(lanes);
+    past.stands_on(object, ground);
+    if let Some(last) = last.filter(|last| free.is_some() && last.free == free) {
+        return Some(last);
+    }
+    let before = last.map(|last| last.lies);
+    let lies = Lies::of(world, object, ground, before)?;
+    if let Some(before) = before.filter(|before| *before != lies) {
+        past.note(object, before, lies, late);
+    }
+    Some(Stood { free, lies })
 }
 
 /// The message that introduces an object to a player.

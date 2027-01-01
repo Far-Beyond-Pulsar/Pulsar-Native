@@ -77,7 +77,7 @@ fn stale_temporaries_are_removed_and_fresh_or_other_files_kept() {
     file(&temp.path().join("derived/.writing.tmp"), 8, Duration::ZERO);
     file(&temp.path().join("derived/kept.pdd"), 8, hours(3));
     let trimmed = remove_stale_temporaries(temp.path(), hours(1));
-    assert_eq!(trimmed.removed_entries, 1);
+    assert_eq!((trimmed.removed_entries, trimmed.removed_bytes), (1, 8));
     assert_eq!(
         names(&temp.path().join("derived")),
         [".writing.tmp", "kept.pdd"]
@@ -120,6 +120,37 @@ fn a_session_sweep_keeps_the_newest_logs() {
     let left = names(&temp.path().join("logs"));
     assert_eq!(left.len(), 30, "{left:?}");
     assert_eq!(left.first().map(String::as_str), Some("10"));
+}
+
+/// Below `.pulsar/` alone, and there each folder within its own limit.
+#[test]
+fn a_project_sweep_trims_what_the_engine_made() {
+    let temp = tempfile::tempdir().unwrap();
+    let at = |path: &str| temp.path().join(path);
+    for number in 0..70u64 {
+        for folder in [".pulsar/cache/level_heads", "level_heads"] {
+            file(
+                &at(&format!("{folder}/{number:02}")),
+                4,
+                hours(100 - number),
+            );
+        }
+    }
+    file(&at(".pulsar/cache/derived/a.tmp"), 4, hours(2));
+    file(
+        &at(".pulsar/cache/derived/b.tmp"),
+        4,
+        Duration::from_secs(600),
+    );
+    file(&at(".pulsar/cache/derived/c"), 4, hours(2));
+    file(&at("a.tmp"), 4, hours(2));
+    sweep_project(temp.path());
+    let left = names(&at(".pulsar/cache/level_heads"));
+    assert_eq!(left.len(), 64, "{left:?}");
+    assert_eq!(left.first().map(String::as_str), Some("06"));
+    assert_eq!(names(&at(".pulsar/cache/derived")), ["b.tmp", "c"]);
+    assert_eq!(names(&at("level_heads")).len(), 70);
+    assert!(at("a.tmp").exists());
 }
 
 #[test]

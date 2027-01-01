@@ -57,6 +57,10 @@ pub struct AppState {
     // Focus management
     pub focus_handle: FocusHandle,
 
+    /// Holds this window's claim on the project (`engine_fs::editor_lock`):
+    /// released with the window.
+    pub _editor_claim: Option<Task<()>>,
+
     // Multiuser status refresh listener, held so it keeps running
     pub _multiuser_refresh_task: Option<Task<()>>,
 

@@ -11,7 +11,7 @@
 //!   `engine_backend::services::memory_owners`.
 //! - **Textures** — every shared GPU texture: resident vs native bytes, levels held,
 //!   demand, slots, with sorting and filters (`utils/texture_view.rs`, data from
-//!   `helio_component::texture_report`, taken only while the view is visible).
+//!   `helio_textures::texture_report`, taken only while the view is visible).
 //! - **Process** — committed address space by type and protection. Write-combined
 //!   regions are GPU-visible memory, which the heap tracker cannot see.
 //!
@@ -28,9 +28,10 @@ use editor_task_queue::{TaskDescription, TaskDuration};
 use engine_backend::services::memory_owners::{self, MemoryTable};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use helio_component::texture_groups::{self, OverrideEntry};
-use helio_component::texture_report::{self, ReportUse, TextureSnapshot};
+use helio_textures::texture_groups::{self, OverrideEntry};
+use helio_textures::texture_report::{self, ReportUse, TextureSnapshot};
 use parking_lot::RwLock;
+use rust_i18n::t;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -39,6 +40,7 @@ use ui::{
     h_flex, v_flex, ActiveTheme,
 };
 use ui_common::chrome;
+use ui_common::format::bytes as fmt_bytes;
 use ui_common::in_task::InTask as _;
 use ui_common::tokens;
 
@@ -143,73 +145,76 @@ pub struct MemoryExplorerPanel {
 impl MemoryExplorerPanel {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let data = Arc::new(RwLock::new(Data::default()));
-        let refresh = cx.spawn(async move |this, cx| loop {
-            // The Textures view's period is a setting (`editor.memory_explorer`,
-            // live: read once a tick, never per frame); the other views tick once
-            // a second.
-            let period = match cx.update(|cx| {
-                this.upgrade()
-                    .map(|this| this.update(cx, |panel, _| panel.view))
-            }) {
-                Some(View::Textures) => texture_view::refresh_period(),
-                _ => Duration::from_secs(1),
-            };
-            smol::Timer::after(period).await;
-            let state = cx.update(|cx| {
-                this.upgrade().map(|this| {
-                    this.update(cx, |panel, _| {
-                        (
-                            panel.view,
-                            panel.data.clone(),
-                            // Drawn within three ticks: a view that is not drawn is hidden.
-                            panel.last_render.elapsed() < Duration::from_secs(3).max(period * 3),
-                        )
+        let refresh = cx.spawn(async move |this, cx| {
+            loop {
+                // The Textures view's period is a setting (`editor.memory_explorer`,
+                // live: read once a tick, never per frame); the other views tick once
+                // a second.
+                let period = match cx.update(|cx| {
+                    this.upgrade()
+                        .map(|this| this.update(cx, |panel, _| panel.view))
+                }) {
+                    Some(View::Textures) => texture_view::refresh_period(),
+                    _ => Duration::from_secs(1),
+                };
+                smol::Timer::after(period).await;
+                let state = cx.update(|cx| {
+                    this.upgrade().map(|this| {
+                        this.update(cx, |panel, _| {
+                            (
+                                panel.view,
+                                panel.data.clone(),
+                                // Drawn within three ticks: a view that is not drawn is hidden.
+                                panel.last_render.elapsed()
+                                    < Duration::from_secs(3).max(period * 3),
+                            )
+                        })
                     })
-                })
-            });
-            let Some((view, data, visible)) = state else {
-                break;
-            };
-            if !visible {
-                continue;
-            }
-            if view == View::Textures {
-                // An editor task takes the snapshot and orders it (see
-                // `refresh_textures`); nothing else runs for this view.
+                });
+                let Some((view, data, visible)) = state else {
+                    break;
+                };
+                if !visible {
+                    continue;
+                }
+                if view == View::Textures {
+                    // An editor task takes the snapshot and orders it (see
+                    // `refresh_textures`); nothing else runs for this view.
+                    cx.update(|cx| {
+                        if let Some(this) = this.upgrade() {
+                            this.update(cx, |panel, cx| panel.refresh_textures(true, cx));
+                        }
+                    });
+                    continue;
+                }
+                cx.background_executor()
+                    .spawn(async move {
+                        match view {
+                            View::Heap => {
+                                let snapshot = large_allocs::build_snapshot();
+                                data.write().large = snapshot;
+                            }
+                            View::Gpu => {
+                                let report = gpu_alloc_report::collect();
+                                data.write().gpu = report;
+                            }
+                            View::Owners => {
+                                data.write().owners = memory_owners::memory_tables();
+                            }
+                            View::Process => {
+                                let memory = process_memory::scan();
+                                data.write().process = memory;
+                            }
+                            View::Textures => {}
+                        }
+                    })
+                    .await;
                 cx.update(|cx| {
                     if let Some(this) = this.upgrade() {
-                        this.update(cx, |panel, cx| panel.refresh_textures(true, cx));
+                        this.update(cx, |_, cx| cx.notify());
                     }
                 });
-                continue;
             }
-            cx.background_executor()
-                .spawn(async move {
-                    match view {
-                        View::Heap => {
-                            let snapshot = large_allocs::build_snapshot();
-                            data.write().large = snapshot;
-                        }
-                        View::Gpu => {
-                            let report = gpu_alloc_report::collect();
-                            data.write().gpu = report;
-                        }
-                        View::Owners => {
-                            data.write().owners = memory_owners::memory_tables();
-                        }
-                        View::Process => {
-                            let memory = process_memory::scan();
-                            data.write().process = memory;
-                        }
-                        View::Textures => {}
-                    }
-                })
-                .await;
-            cx.update(|cx| {
-                if let Some(this) = this.upgrade() {
-                    this.update(cx, |_, cx| cx.notify());
-                }
-            });
         });
         Self {
             focus_handle: cx.focus_handle(),
@@ -564,20 +569,6 @@ impl MemoryExplorerPanel {
     }
 }
 
-fn fmt_bytes(bytes: u64) -> String {
-    const KIB: f64 = 1024.0;
-    let b = bytes as f64;
-    if b >= KIB * KIB * KIB {
-        format!("{:.2} GiB", b / (KIB * KIB * KIB))
-    } else if b >= KIB * KIB {
-        format!("{:.1} MiB", b / (KIB * KIB))
-    } else if b >= KIB {
-        format!("{:.1} KiB", b / KIB)
-    } else {
-        format!("{bytes} B")
-    }
-}
-
 fn fmt_age(secs: f64) -> String {
     if secs >= 3600.0 {
         format!("{:.1} h", secs / 3600.0)
@@ -597,7 +588,9 @@ impl Panel for MemoryExplorerPanel {
         "memory_explorer"
     }
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "Memory Explorer".into_any_element()
+        t!("MemoryExplorer.TabTitle")
+            .into_owned()
+            .into_any_element()
     }
 }
 
@@ -616,11 +609,13 @@ impl Render for MemoryExplorerPanel {
                 cx,
                 |this, cx| this.set_view(View::Heap, cx),
             ))
-            .child(
-                self.chip("view-gpu", "GPU", self.view == View::Gpu, cx, |this, cx| {
-                    this.set_view(View::Gpu, cx)
-                }),
-            )
+            .child(self.chip(
+                "view-gpu",
+                t!("MissionControl.GPU").to_string(),
+                self.view == View::Gpu,
+                cx,
+                |this, cx| this.set_view(View::Gpu, cx),
+            ))
             .child(self.chip(
                 "view-owners",
                 "Owners",
@@ -637,7 +632,7 @@ impl Render for MemoryExplorerPanel {
             ))
             .child(self.chip(
                 "view-process",
-                "Process",
+                t!("SystemInfo.Process").to_string(),
                 self.view == View::Process,
                 cx,
                 |this, cx| this.set_view(View::Process, cx),
@@ -698,10 +693,16 @@ impl Render for MemoryExplorerPanel {
                     },
                 )
             }))
-            .child(self.chip("clear", "Clear", false, cx, |_, cx| {
-                large_allocs::clear();
-                cx.notify();
-            }))
+            .child(self.chip(
+                "clear",
+                t!("LogDrawer.Clear").to_string(),
+                false,
+                cx,
+                |_, cx| {
+                    large_allocs::clear();
+                    cx.notify();
+                },
+            ))
             .child(self.chip("export", "Export report", false, cx, |this, cx| {
                 this.export(cx)
             }))

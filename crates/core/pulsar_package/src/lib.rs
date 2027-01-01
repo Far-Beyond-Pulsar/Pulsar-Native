@@ -42,6 +42,7 @@ pub mod cook;
 pub mod graph;
 mod project_natives;
 mod saved_settings;
+mod secrets;
 mod shipped;
 mod translations;
 
@@ -122,6 +123,11 @@ pub enum PackageError {
     Cook(String),
     #[error("shipped content names machine paths:\n{}", .0.iter().map(|p| format!("  {p}")).collect::<Vec<_>>().join("\n"))]
     AbsolutePaths(Vec<String>),
+    #[error(
+        "the game would give its players secrets; take these out of the project:\n{}",
+        .0.iter().map(|p| format!("  {p}")).collect::<Vec<_>>().join("\n")
+    )]
+    Secrets(Vec<String>),
     #[error("writing content failed: {0}")]
     Write(String),
     /// A file was edited between the cook and the write.
@@ -236,11 +242,21 @@ fn project_settings(
 }
 
 /// `path` without a Windows drive path's verbatim prefix; anything else as is.
-fn without_verbatim_prefix(path: &Path) -> std::path::PathBuf {
+pub(crate) fn without_verbatim_prefix(path: &Path) -> std::path::PathBuf {
     match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
         Some(rest) if !rest.starts_with("UNC\\") => rest.into(),
         _ => path.to_path_buf(),
     }
+}
+
+/// `path` relative to `base`, when it is inside it. On Windows a canonical
+/// disk path is verbatim (`\\?\C:\..`) and a path in a plugin folder, which
+/// is its own canonical form, is not: the two name the same folders.
+pub(crate) fn inside(path: &Path, base: &Path) -> Option<std::path::PathBuf> {
+    without_verbatim_prefix(path)
+        .strip_prefix(without_verbatim_prefix(base))
+        .ok()
+        .map(Path::to_path_buf)
 }
 
 /// Package a project. See the crate doc.
@@ -248,6 +264,8 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
     let project = virtual_fs::canonicalize(&options.project).map_err(|e| {
         PackageError::Project(format!("project {}: {e}", options.project.display()))
     })?;
+    // In the form `cook::canonical` gives, which every path is compared with.
+    let project = without_verbatim_prefix(&project);
     let mut report = PackageReport {
         profile: options.profile.as_str().into(),
         optimization: options.optimization,
@@ -330,12 +348,28 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
             return Err(PackageError::Project(synced.problems.join("\n")));
         }
         report.warnings.extend(synced.problems);
+        let shipping = options.profile == BuildProfile::Shipping;
         report.executable = Some(build_game(
             &build_root,
             &options.out,
             options.target.as_deref(),
             options.server,
+            shipping,
         )?);
+        if shipping {
+            for problem in pulsar_platforms::maker_paths_in(&options.out, &build_root) {
+                tracing::warn!("{problem}");
+                report.warnings.push(problem);
+            }
+        }
+    }
+    // The content was checked as it was cooked. What a library the game links
+    // holds is not the project's to take out, so this only warns.
+    if !options.skip_build {
+        for problem in secrets::secrets_in(&options.out) {
+            tracing::warn!("{problem}");
+            report.warnings.push(problem);
+        }
     }
     Ok(report)
 }
@@ -401,10 +435,11 @@ pub fn pack_content(
     profile: BuildProfile,
     target: Option<&str>,
     on_event: &mut dyn FnMut(&PackEvent),
-    cancelled: &dyn Fn() -> bool,
+    cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<PackContentReport, PackageError> {
     let project = virtual_fs::canonicalize(project)
         .map_err(|e| PackageError::Project(format!("project {}: {e}", project.display())))?;
+    let project = without_verbatim_prefix(&project);
     let mut options = PackageOptions::new(&project, content_dir.parent().unwrap_or(content_dir));
     options.profile = profile;
     options.target = target.map(str::to_owned);
@@ -588,12 +623,22 @@ fn platform_of(target: Option<&str>) -> Option<TargetPlatform> {
     }
 }
 
+/// What makes a release build of the game a Shipping one: the same as the
+/// editor's Build & Run gives it.
+fn shipping_env(target: Option<&str>) -> impl Iterator<Item = (String, String)> {
+    let symbols_beside = target.map_or(cfg!(target_env = "msvc"), |t| t.ends_with("-msvc"));
+    engine_state::build_config::BuildProfile::Shipping
+        .cargo_env_for(symbols_beside)
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+}
+
 /// `cargo build` of the project's game binary.
 fn build_program(
     project: &Path,
     target: Option<&str>,
     release: bool,
     server: bool,
+    shipping: bool,
 ) -> Result<BuiltProgram, PackageError> {
     // The project holds no program: the platform producing it gives the game
     // its entry point.
@@ -625,7 +670,14 @@ fn build_program(
     .map_err(PackageError::Build)?;
     // What the platform has every Cargo command of it told (Linux: where the
     // program looks for its libraries).
-    let settings = pulsar_platforms::build_settings(&context).map_err(PackageError::Build)?;
+    let mut settings = pulsar_platforms::build_settings(&context).map_err(PackageError::Build)?;
+    // A Shipping game is what players get: its program names no folder of this
+    // machine.
+    let mut paths_args = Vec::new();
+    if shipping {
+        paths_args = pulsar_platforms::keep_paths_out(platform, project, &mut settings.env);
+        settings.env.extend(shipping_env(target));
+    }
     let manifest = virtual_fs::read_to_string(&preparation.manifest)
         .map_err(|e| PackageError::Build(format!("{}: {e}", preparation.manifest.display())))?;
     let doc: toml::Table = manifest
@@ -644,6 +696,7 @@ fn build_program(
         .arg("build")
         .args(release.then_some("--release"))
         .args(preparation.cargo_args())
+        .args(paths_args)
         .envs(settings.env)
         .current_dir(project);
     if let Some(target) = target {
@@ -722,6 +775,7 @@ fn build_game(
     out: &Path,
     target: Option<&str>,
     server: bool,
+    shipping: bool,
 ) -> Result<PathBuf, PackageError> {
     let BuiltProgram {
         platform,
@@ -730,7 +784,7 @@ fn build_game(
         exe_name,
         dir: built,
         target_dir: _,
-    } = build_program(project, target, true, server)?;
+    } = build_program(project, target, true, server, shipping)?;
     // What the program loads travels with it, and what the project's plugins
     // ship. Only this machine's naming is known here: other targets are packaged
     // by their platform in the editor.
@@ -778,4 +832,42 @@ fn build_game(
 #[expect(clippy::disallowed_methods)]
 fn copy_executable(built: &Path, dest: &Path) -> std::io::Result<u64> {
     std::fs::copy(built, dest)
+}
+
+#[cfg(test)]
+mod inside_tests {
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_verbatim_prefix_does_not_put_a_file_outside() {
+        let file = Path::new(r"C:\p/plugins/ui/a.widget");
+        let base = Path::new(r"\\?\C:\p");
+        assert_eq!(
+            super::inside(file, base),
+            Some(PathBuf::from("plugins/ui/a.widget"))
+        );
+        assert_eq!(
+            super::inside(Path::new("/p/a"), Path::new("/p")),
+            Some("a".into())
+        );
+        assert_eq!(super::inside(Path::new("/q/a"), Path::new("/p")), None);
+    }
+}
+
+#[cfg(test)]
+mod shipping_tests {
+    use super::shipping_env;
+
+    #[test]
+    fn a_shipping_build_is_optimized_as_the_editors_is() {
+        let env = |target| shipping_env(Some(target)).collect::<std::collections::BTreeMap<_, _>>();
+        let linux = env("x86_64-unknown-linux-gnu");
+        assert_eq!(linux["CARGO_PROFILE_RELEASE_LTO"], "fat");
+        assert_eq!(linux["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"], "1");
+        assert_eq!(linux["CARGO_PROFILE_RELEASE_STRIP"], "symbols");
+        // With MSVC the symbols are a file of their own, and crash reports need it.
+        let windows = env("x86_64-pc-windows-msvc");
+        assert_eq!(windows["CARGO_PROFILE_RELEASE_LTO"], "fat");
+        assert!(!windows.contains_key("CARGO_PROFILE_RELEASE_STRIP"));
+    }
 }

@@ -33,6 +33,8 @@ pub struct OverlayState {
     /// Whether a split-off viewport's camera is kept in step with the other
     /// viewports' (its lock button). The primary viewport is always locked.
     pub camera_sync_locked: bool,
+    /// The resolution this viewport draws at; `None` is the project's.
+    pub resolution: Option<engine_backend::subsystems::render::helio_renderer::ViewResolution>,
     /// Sweep camera movement through linked coordinate-space boundaries.
     pub follow_space_transitions: bool,
     pub performance_overlay_collapsed: bool,
@@ -52,6 +54,7 @@ impl Default for OverlayState {
             camera_mode_selector_collapsed: false,
             viewport_options_collapsed: false,
             camera_sync_locked: true,
+            resolution: None,
             follow_space_transitions: false,
             performance_overlay_collapsed: false,
         }

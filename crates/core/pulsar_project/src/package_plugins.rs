@@ -54,7 +54,7 @@ const PERMISSIONS_LIMIT: usize = 512;
 const REVIEW_DIR: &str = "package_review";
 
 /// The tables of a manifest that list dependencies.
-const DEPENDENCY_TABLES: &[&str] = &[
+pub(crate) const DEPENDENCY_TABLES: &[&str] = &[
     "dependencies",
     "dev-dependencies",
     "dev_dependencies",

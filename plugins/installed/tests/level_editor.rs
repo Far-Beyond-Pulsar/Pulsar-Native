@@ -77,6 +77,7 @@ fn every_create_kind_adds_one_selected_object_with_its_components() {
         ("fluid_spring", &["FluidPortComponent"]),
         ("fluid_drain", &["FluidPortComponent"]),
         ("fluid_fire", &["FluidFireComponent"]),
+        ("decal", &["DecalComponent"]),
         ("sprite2d", &["Sprite2DComponent"]),
         ("tilemap2d", &["Tilemap2DComponent"]),
         ("physics2d.static_collider", &["Collider2DComponent"]),
@@ -193,6 +194,7 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
             // Geometry uses splines when they are there, so it registers after.
             "geometry.model",
             "sprites.tile_paint",
+            "sprites.tile_paint_start",
             "physics.colliders",
             "physics2d.colliders",
             "voxel_sculpt",
@@ -468,7 +470,9 @@ fn a_mesh_and_a_material_that_are_not_there_lead_to_their_objects() {
     let ids: Vec<_> = failed.iter().map(|asset| asset.id).collect();
     let objects = asset_users::objects_using(&world, &ids);
     let objects_of = |file: &str| {
-        let at = failed.iter().position(|asset| asset.source.contains(file));
+        let at = failed
+            .iter()
+            .position(|asset| asset.source.replace('\\', "/").contains(file));
         let at = at.unwrap_or_else(|| panic!("{file} is not among {failed:?}"));
         let objects = objects[at].iter();
         let mut ids: Vec<_> = objects

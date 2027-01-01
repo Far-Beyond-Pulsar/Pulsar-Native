@@ -36,12 +36,33 @@ pub fn set_env(key: String, value: String) {
     std::env::set_var(key, value);
 }
 
-/// List all environment variables (placeholder: returns empty string).
+/// List all environment variables.
+///
+/// # Returns
+/// One line for each variable, in the order of their names: `NAME=value`.
 ///
 /// # Env List
-/// Lists all environment variables (not implemented).
+/// Lists all environment variables, one `NAME=value` to a line.
 #[blueprint(type: crate::NodeTypes::pure, category: "Env")]
 pub fn list_env() -> String {
-    // In a real implementation, return Vec<(String, String)>
-    String::new()
+    // `vars` panics at a variable that is not Unicode.
+    let mut lines: Vec<String> = std::env::vars_os()
+        .map(|(name, value)| format!("{}={}", name.to_string_lossy(), value.to_string_lossy()))
+        .collect();
+    lines.sort_unstable();
+    lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_list_has_the_variables_that_are_set() {
+        let has = |line: &str| list_env().lines().any(|there| there == line);
+        set_env("PULSAR_TEST_LIST_ENV".into(), "one".into());
+        assert!(has("PULSAR_TEST_LIST_ENV=one"));
+        set_env("PULSAR_TEST_LIST_ENV".into(), "two".into());
+        assert!(has("PULSAR_TEST_LIST_ENV=two") && !has("PULSAR_TEST_LIST_ENV=one"));
+    }
 }

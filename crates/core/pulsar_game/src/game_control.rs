@@ -48,6 +48,8 @@ pub enum HostRequest {
     /// Switch to this level (project-relative).
     LoadLevel(String),
     SetInputMode(InputMode),
+    /// Make the player a spectator, or end it ([`GameControl::set_spectating`]).
+    SetSpectating(bool),
     /// Whether a click leaves the cursor free ([`GameControl::set_cursor_free`]).
     SetCursorFree(bool),
     /// Hold the cursor where it is, hidden, or let it go
@@ -70,6 +72,9 @@ pub enum HostRequest {
     LoadGame(String),
     /// Delete the save in this slot.
     DeleteSave(String),
+    /// End the level's match as won (`true`) or lost, for a Rust class;
+    /// scripts do this through their driver.
+    EndMatch(bool),
     /// Forget how the player left this level.
     ForgetLevel(String),
     /// Forget how the player left every level.
@@ -138,14 +143,27 @@ pub(crate) struct Picture {
     pub(crate) is_settling: bool,
 }
 
+/// The view a spectator starts from: where the player looked from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpectatorStart {
+    pub position: DVec3,
+    pub forward: glam::Vec3,
+    pub coordinate_space: Option<u32>,
+}
+
 #[derive(Default)]
 struct State {
     input_mode: AtomicU8,
     cursor_free: AtomicBool,
     cursor_held: AtomicBool,
     quit: AtomicBool,
+    /// Set by a signal to the process, for a game that is a program of its own.
+    told_to_stop: std::sync::OnceLock<Arc<AtomicBool>>,
     in_background: AtomicBool,
     ejected: AtomicBool,
+    spectating: AtomicBool,
+    /// Where the view was when spectating began, until the host takes it.
+    spectator_start: Mutex<Option<SpectatorStart>>,
     input_locked: AtomicBool,
     /// Bits of the game time's factor, `^` 1.0's: zero is undilated.
     time_scale: AtomicU32,
@@ -160,6 +178,8 @@ struct State {
     window: window_options::WindowOptions,
     graphics: Mutex<crate::player_graphics::PlayerGraphics>,
     levels: Mutex<VecDeque<LevelEvent>>,
+    /// What a Rust class asked of the host; scripts ask through their driver.
+    asked: Mutex<Vec<HostRequest>>,
 }
 
 fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -173,6 +193,16 @@ fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct GameControl(Arc<State>);
 
 impl GameControl {
+    /// Have the tick loop do `request` after the script phase, as it does
+    /// what scripts ask.
+    pub(crate) fn ask(&self, request: HostRequest) {
+        lock(&self.0.asked).push(request);
+    }
+
+    pub(crate) fn take_asked(&self) -> Vec<HostRequest> {
+        std::mem::take(&mut *lock(&self.0.asked))
+    }
+
     pub(crate) fn player_graphics(&self) -> MutexGuard<'_, crate::player_graphics::PlayerGraphics> {
         lock(&self.0.graphics)
     }
@@ -312,6 +342,15 @@ impl GameControl {
     /// Whether the game asked to end.
     pub fn quit_requested(&self) -> bool {
         self.0.quit.load(Ordering::SeqCst)
+            || (self.0.told_to_stop.get()).is_some_and(|stop| stop.load(Ordering::SeqCst))
+    }
+
+    /// End the game, as [`request_quit`](Self::request_quit) does, when the
+    /// process is told to stop (Ctrl+C, a terminate signal). Only for a game
+    /// that is the whole program, not one inside an editor.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn quit_on_stop_signals(&self) {
+        self.0.told_to_stop.get_or_init(crate::stop_signal::watch);
     }
 
     pub fn request_quit(&self) {
@@ -333,7 +372,27 @@ impl GameControl {
     /// camera (Play-in-Editor's F8). The character stays where it is and hears
     /// no device.
     pub fn is_ejected(&self) -> bool {
-        self.0.ejected.load(Ordering::SeqCst)
+        self.0.ejected.load(Ordering::SeqCst) || self.is_spectating()
+    }
+
+    /// Whether the game made the player here a spectator
+    /// (`game::set_spectating`): the free camera is the view and the character
+    /// hears no device, as when ejected, and nothing moves the character.
+    pub fn is_spectating(&self) -> bool {
+        self.0.spectating.load(Ordering::SeqCst)
+    }
+
+    /// Start spectating from `start` (`None`: where the free camera is), or,
+    /// with `on` false, look through the character again.
+    pub fn set_spectating(&self, on: bool, start: Option<SpectatorStart>) {
+        if self.0.spectating.swap(on, Ordering::SeqCst) != on {
+            *lock(&self.0.spectator_start) = start.filter(|_| on);
+        }
+    }
+
+    /// Where the free camera goes to start spectating, once.
+    pub fn take_spectator_start(&self) -> Option<SpectatorStart> {
+        lock(&self.0.spectator_start).take()
     }
 
     pub fn set_ejected(&self, ejected: bool) {
@@ -388,6 +447,25 @@ mod tests {
         assert!(control.cursor_free() && control.cursor_held());
         control.set_cursor_held(false);
         assert!(control.cursor_free() && !control.cursor_held());
+    }
+
+    #[test]
+    fn spectating_flies_from_the_view_and_ends_without_moving_the_character() {
+        let control = GameControl::default();
+        let start = SpectatorStart {
+            position: DVec3::Y,
+            forward: glam::Vec3::X,
+            coordinate_space: None,
+        };
+        control.set_spectating(true, Some(start));
+        assert!(control.is_spectating() && control.is_ejected());
+        assert_eq!(control.take_spectator_start(), Some(start));
+        // Asked again, the camera stays where the player flew it.
+        control.set_spectating(true, Some(start));
+        assert_eq!(control.take_spectator_start(), None);
+        control.set_spectating(false, None);
+        assert!(!control.is_spectating() && !control.is_ejected());
+        assert_eq!(control.take_landing(), None);
     }
 
     #[test]

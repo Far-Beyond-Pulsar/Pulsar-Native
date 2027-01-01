@@ -45,7 +45,7 @@ use pulsar_pie_abi::{
 
 use crate::camera_selection::{select_world_camera, view_target_drives_camera};
 use crate::freecam::FreeCam;
-use crate::game_view::{FrameOrders, GameView};
+use crate::game_view::{FlightOrder, FrameOrders, GameView};
 use crate::tick::TickLoop;
 use pulsar_core::TickMode;
 use pulsar_world_registry::SessionKind;
@@ -387,6 +387,7 @@ impl EmbeddedGame {
             log,
             output,
         } = parts;
+        crate::capabilities::drawing_with(&device);
         // Resolve which Blueprints the level assigned to the engine roles
         // (game mode, controller, character, game state). Nothing is spawned
         // here: the script driver spawns them as session entities at its first
@@ -452,7 +453,9 @@ impl EmbeddedGame {
             scene_store.clone(),
             Arc::clone(&orders),
             Arc::clone(&freecam),
+            session.tick_loop.control().clone(),
             (*device).clone(),
+            (*queue).clone(),
             color_format,
             width,
             height,
@@ -668,6 +671,9 @@ impl EmbeddedGame {
     /// to the free camera, and an ejected player flies it.
     fn sync_freecam(&mut self) {
         let control = self.session.tick_loop.control();
+        if let Some(start) = control.take_spectator_start() {
+            self.freecam.lock().start_spectating(start);
+        }
         let suspended = control.input_mode() == crate::game_control::InputMode::Ui
             || (!control.is_ejected() && (control.input_locked() || self.pawn_shows_the_game()));
         self.freecam.lock().set_suspended(suspended);
@@ -688,6 +694,14 @@ impl EmbeddedGame {
     /// character to leave.
     fn toggle_eject(&mut self) -> bool {
         let control = self.session.tick_loop.control().clone();
+        // The game decides how long its spectator flies.
+        if control.is_spectating() {
+            return false;
+        }
+        // A camera flight has the free camera until it ends.
+        if self.orders.lock().flying {
+            return true;
+        }
         if control.is_ejected() {
             control.land(self.freecam.lock().position());
             return true;
@@ -770,6 +784,8 @@ impl EmbeddedGame {
         // the transferred Arc (identical by single-workspace builds); the
         // host's lock callbacks remain the policy/witness surface for
         // guests that don't share that universe.
+        let seen = self.freecam.lock().to_render_camera().pose();
+        self.session.tick_loop.free_view().set(seen);
         let passed = self.session.tick_due(crate::clock::Instant::now());
         self.follow_levels();
         // Meshes that finished loading are bound before the frame's flush, so
@@ -1093,6 +1109,22 @@ impl InEditorGame {
         self.game_mut().input(event);
     }
 
+    /// Fly the game's free camera along `flight` from the next frame drawn,
+    /// the player ejected meanwhile. `paced_hz` is the ticks a second the
+    /// host runs the game at, each drawing a frame.
+    pub fn fly(
+        &mut self,
+        flight: engine_backend::subsystems::render::camera_flight::CameraFlight,
+        paced_hz: f32,
+    ) {
+        let mut orders = self.game().orders.lock();
+        if orders.flight.is_some() {
+            flight.refuse("this game is already making a camera flight".into());
+            return;
+        }
+        orders.flight = Some(FlightOrder { flight, paced_hz });
+    }
+
     /// Draw one frame into the game's own picture at this size, on the
     /// calling thread, for a viewport nobody composites. The caller has turned
     /// drawing off, so the render thread is not drawing the same view.
@@ -1149,7 +1181,7 @@ impl InEditorGame {
     }
 
     pub fn events_snapshot(&self) -> pulsar_events::EventsSnapshot {
-        self.game().session.tick_loop.events.snapshot()
+        self.game().session.tick_loop.debug_snapshot()
     }
 
     /// The session's event hub, for editor plugins (the caller owns the
@@ -1165,7 +1197,7 @@ impl Drop for InEditorGame {
             // No frame reads the world once it is being put back: wait out one
             // in flight and draw no more.
             game.orders.lock().stopped = true;
-            drop(lock_view(&game.view));
+            lock_view(&game.view).end_flight(Err("Play stopped before the flight ended".into()));
             // Scripts get end_play while the world still holds their objects.
             game.session.shutdown();
         }
@@ -1349,7 +1381,7 @@ pub unsafe fn pie_events_snapshot(out: *mut u8, capacity: usize) -> usize {
     let json = GAME.with(|g| {
         g.borrow()
             .as_ref()
-            .and_then(|game| serde_json::to_vec(&game.session.tick_loop.events.snapshot()).ok())
+            .and_then(|game| serde_json::to_vec(&game.session.tick_loop.debug_snapshot()).ok())
     });
     let Some(json) = json else { return 0 };
     if !out.is_null() && json.len() <= capacity {
@@ -1443,5 +1475,75 @@ mod session_kind_tests {
         );
         assert_eq!(session_kind_from_abi(session_kind::EDITOR), None);
         assert_eq!(session_kind_from_abi(99), None);
+    }
+}
+
+#[cfg(test)]
+mod free_view_tests {
+    use engine_backend::services::render_runtimes::{global, OffscreenTarget};
+    use pulsar_component_lifecycle::ViewPose;
+
+    use super::*;
+
+    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
+        // Without ray queries: lavapipe loses the device with them.
+        let features = adapter.features() - wgpu::Features::EXPERIMENTAL_RAY_QUERY;
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_features: helio::required_wgpu_features(features),
+            required_limits: helio::required_wgpu_limits(adapter.limits()),
+            experimental_features: helio::required_experimental_features(features),
+            ..Default::default()
+        }))
+        .ok()
+    }
+
+    /// A level without a camera had storms without clouds, lightning or thunder in
+    /// Play, because nothing said where it is seen from.
+    #[test]
+    fn a_played_level_without_a_camera_is_seen_from_where_the_editor_was() {
+        let Some((device, queue)) = device() else {
+            eprintln!("skipping: no GPU adapter available");
+            return;
+        };
+        pulsar_settings::register_all_settings(engine_state::settings::global_config());
+        engine_state::EngineContext::new().set_global();
+        global().offer_device(device.clone(), queue.clone());
+        // Playing sets the process's content.
+        let _content = crate::CONTENT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let project = tempfile::tempdir().expect("a folder");
+        let position = [3.0e5, 6.0e6, 2.0e5];
+        let mut game = InEditorGame::start(InEditorStart {
+            device,
+            queue,
+            color_format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            width: 32,
+            height: 32,
+            world: Arc::new(parking_lot::RwLock::new(engine_backend::scene::new_scene())),
+            project_root: project.path().to_path_buf(),
+            scene_path: project.path().join("a.level"),
+            level_name: None,
+            view: Some((position, 0.0, 0.0)),
+            content: Default::default(),
+            output: Arc::new(OffscreenTarget::new(32, 32).expect("an output")),
+        })
+        .expect("it plays");
+        // Nothing is due in the first moment.
+        let started = std::time::Instant::now();
+        let seen = loop {
+            game.tick();
+            let session = game.game().session.tick_loop.session();
+            if let Some(seen) = session.scope().resource::<ViewPose>() {
+                break *seen;
+            }
+            assert!(started.elapsed().as_secs() < 20, "nobody looks");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert_eq!(seen.position, position);
+        assert_eq!(seen.forward, [0.0, 0.0, -1.0]);
     }
 }

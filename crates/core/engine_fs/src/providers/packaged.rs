@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use anyhow::{bail, Result};
 
-use super::{FsEntry, FsMetadata, FsProvider, ReadSeek};
+use super::{FsAccess, FsEntry, FsMetadata, FsProvider, ReadSeek};
 
 /// The list of a packaged content folder's files.
 pub const PACKAGED_INDEX_FILE: &str = "content.index";
@@ -235,6 +235,10 @@ impl FsProvider for PackagedFsProvider {
         })
     }
 
+    fn access(&self, path: &Path) -> Result<FsAccess> {
+        self.metadata(path).map(|_| FsAccess::READ_ONLY)
+    }
+
     fn canonicalize(&self, path: &Path) -> Result<PathBuf> {
         if self.exists(path)? {
             Ok(path.to_path_buf())
@@ -298,6 +302,8 @@ mod tests {
         assert_eq!(streamed, b"ab");
         assert!(fs.metadata(&root.join("assets")).unwrap().is_dir);
         assert_eq!(fs.metadata(&root.join("game.toc")).unwrap().size, 3);
+        let access = fs.access(&root.join("game.toc")).unwrap();
+        assert_eq!(access, FsAccess::READ_ONLY);
         assert!(!fs.exists(&root.join("asset")).unwrap());
         assert!(fs.read_file(Path::new("elsewhere/game.toc")).is_err());
         let names: Vec<(String, bool)> = fs
@@ -312,6 +318,18 @@ mod tests {
         );
         assert!(fs.write_file(&root.join("game.toc"), b"x").is_err());
         assert!(fs.delete_path(&root.join("game.toc")).is_err());
+        // Nor by what it says nothing of itself: that must not seem to work.
+        assert!(fs
+            .write_file_atomically(&root.join("game.toc"), b"x")
+            .is_err());
+        assert!(fs.append_file(&root.join("game.toc"), b"x").is_err());
+        assert!(fs.create_executable_file(&root.join("new"), b"x").is_err());
+        assert_eq!(fs.read_file(&root.join("game.toc")).unwrap(), b"toc");
+        assert!(!fs.exists(&root.join("new")).unwrap());
+        assert_eq!(
+            fs.read_file_prefix(&root.join("game.toc"), 2).unwrap(),
+            b"to"
+        );
     }
 
     #[tokio::test]

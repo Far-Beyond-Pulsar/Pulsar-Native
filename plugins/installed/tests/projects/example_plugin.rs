@@ -35,18 +35,12 @@ fn as_a_projects_own(manifest: &str) -> String {
     let mut table: toml::Table = toml::from_str(manifest).unwrap();
     table.remove("lints");
     table.remove("dev-dependencies");
-    let features = table["features"].as_table_mut().unwrap();
-    features.remove("editor");
-    let library = features["dll"].as_array_mut().unwrap();
-    library.retain(|feature| feature.as_str() != Some("editor"));
-    library.push("gpu".into());
-    let dependencies = table["dependencies"].as_table_mut().unwrap();
-    dependencies.remove("ui_level_editor");
     toml::to_string(&table).unwrap()
 }
 
-/// A project that has the example as its own plugin takes it into its game. The compile is not
-/// part of this: `PULSAR_EXAMPLE_PROJECT=<dir>` keeps the project there, for `cargo check`.
+/// A project that has the example as its own plugin takes it into its game, which has nothing of
+/// the example's entry of the editor. The compile is not part of this:
+/// `PULSAR_EXAMPLE_PROJECT=<dir>` keeps the project there, for `cargo check`.
 #[test]
 fn a_project_can_take_a_copy_of_the_example_as_its_own_plugin() {
     let engine = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -66,18 +60,16 @@ fn a_project_can_take_a_copy_of_the_example_as_its_own_plugin() {
     let write = |file: &str, text: &str| std::fs::write(copy.join(file), text).unwrap();
     write("pulsar-plugin.toml", &read("pulsar-plugin.toml"));
     write("Cargo.toml", &as_a_projects_own(&read("Cargo.toml")));
-    for file in ["component.rs", "rendering.rs", "pass.rs", "tint.wgsl"] {
+    for file in [
+        "lib.rs",
+        "component.rs",
+        "editor.rs",
+        "rendering.rs",
+        "pass.rs",
+        "tint.wgsl",
+    ] {
         write(&format!("src/{file}"), &read(&format!("src/{file}")));
     }
-    let root = read("src/lib.rs");
-    let without_editor = root
-        .replace("#[cfg(feature = \"editor\")]\nmod editor;\n", "")
-        .replace(
-            "    #[cfg(feature = \"editor\")]\n    editor::build(p);\n",
-            "",
-        );
-    assert!(!without_editor.contains("editor::"), "{without_editor}");
-    write("src/lib.rs", &without_editor);
 
     let trust = pulsar_project::local_plugins::TrustStore::at(temp.path().join("trust.json"));
     trust.allow(&project).unwrap();
@@ -87,4 +79,9 @@ fn a_project_can_take_a_copy_of_the_example_as_its_own_plugin() {
     assert!(report.problems.is_empty(), "{:?}", report.problems);
     let game = std::fs::read_to_string(project.join(".pulsar/build/game/Cargo.toml")).unwrap();
     assert!(game.contains("tint_example_plugin"), "{game}");
+    let editor = project.join(".pulsar/build/editor/ui_level_editor");
+    assert!(editor.is_dir(), "a stand-in for what only the editor has");
+    assert!(!project
+        .join(".pulsar/sdk/crates/editor/ui_level_editor")
+        .exists());
 }

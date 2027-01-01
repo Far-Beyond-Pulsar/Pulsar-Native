@@ -2,8 +2,7 @@
 //!
 //! The same content gives the same key on every machine and in any order. Where
 //! a square is in the level is not in it: objects are placed from the square's
-//! own corner. The key of a square above size 0 is made of those of the squares
-//! below it.
+//! own corner. The keys of the squares below a square are part of its own.
 
 use std::collections::HashMap;
 
@@ -11,7 +10,7 @@ use glam::{DMat4, DVec3};
 use pulsar_content::pak::content_hash;
 use pulsar_scene::format::SceneObject;
 use pulsar_scene_model::ComponentInstance;
-use pulsar_scenedb::stream::{ChunkId, FrameKey, Tag};
+use pulsar_scenedb::stream::ChunkId;
 use serde_json::{json, Value};
 
 use super::{SquareSettings, Squares};
@@ -27,9 +26,9 @@ pub struct Builder {
 /// One object that a stand-in is made of.
 #[derive(Clone, Debug)]
 pub struct SquareObject {
-    pub frame: FrameKey,
-    pub tag: Tag,
-    /// From its axes to the frame's.
+    /// The square it is in, of its own size ([`SquareSettings::square_of`]).
+    pub square: ChunkId,
+    /// From its axes to those of the square's frame.
     pub at: DMat4,
     /// What it is, apart from its place ([`content_of`]).
     pub content: Value,
@@ -37,13 +36,8 @@ pub struct SquareObject {
     pub assets: Vec<String>,
 }
 
-impl SquareObject {
-    /// The square of size 0 it is in.
-    pub fn leaf(&self, settings: &SquareSettings) -> Option<ChunkId> {
-        let position = self.at.w_axis.truncate().to_array();
-        settings.leaf_of(self.frame, self.tag, position)
-    }
-}
+/// The bytes of the objects of each square, sorted, with their places in the list.
+type Contents = HashMap<ChunkId, Vec<(Vec<u8>, usize)>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SquareKey(pub u128);
@@ -84,46 +78,61 @@ impl Squares {
         builder: &Builder,
         asset: &dyn Fn(&str) -> Option<u128>,
     ) -> HashMap<ChunkId, SquareKey> {
-        let mut contents: HashMap<ChunkId, Vec<Vec<u8>>> = HashMap::new();
-        for object in objects {
-            if let Some(leaf) = object.leaf(&self.settings) {
-                let bytes = object_bytes(object, &self.settings, leaf, asset);
-                contents.entry(leaf).or_default().push(bytes);
-            }
+        self.keys_in_order(objects, builder, asset).0
+    }
+
+    /// [`Self::keys`], and the order of the objects of each square in its key, by
+    /// their places in `objects`: the same wherever the square is and however the
+    /// level lists them. Only objects that are the same may change places.
+    pub(super) fn keys_in_order(
+        &self,
+        objects: &[SquareObject],
+        builder: &Builder,
+        asset: &dyn Fn(&str) -> Option<u128>,
+    ) -> (HashMap<ChunkId, SquareKey>, HashMap<ChunkId, Vec<usize>>) {
+        let mut contents: Contents = HashMap::new();
+        for (at, object) in objects.iter().enumerate() {
+            let bytes = object_bytes(object, &self.settings, asset);
+            let of = contents.entry(object.square).or_default();
+            of.push((bytes, at));
+        }
+        for objects in contents.values_mut() {
+            objects.sort_unstable();
         }
         let mut head = builder.version.to_le_bytes().to_vec();
         write_value(&mut head, &builder.quality);
-        write_bytes(&mut head, &self.settings.side.to_le_bytes());
+        // How large they are, and from where they are seen: how fine they are made.
+        head.extend(self.settings.side.to_le_bytes());
+        head.extend(self.settings.from.to_le_bytes());
         let mut keys = HashMap::with_capacity(self.len());
         for &top in self.tops() {
-            self.key_of(top, &head, &mut contents, &mut keys);
+            self.key_of(top, &head, &contents, &mut keys);
         }
-        keys
+        let place = |(_, at): &(Vec<u8>, usize)| *at;
+        let order = contents.iter();
+        let order = order.map(|(square, objects)| (*square, objects.iter().map(place).collect()));
+        (keys, order.collect())
     }
 
     fn key_of(
         &self,
         square: ChunkId,
         head: &[u8],
-        contents: &mut HashMap<ChunkId, Vec<Vec<u8>>>,
+        contents: &Contents,
         keys: &mut HashMap<ChunkId, SquareKey>,
     ) -> SquareKey {
         let mut bytes = head.to_vec();
-        if square.size == 0 {
-            bytes.push(b'o');
-            let mut objects = contents.remove(&square).unwrap_or_default();
-            objects.sort_unstable();
-            for object in objects {
-                write_bytes(&mut bytes, &object);
-            }
-        } else {
-            bytes.push(b's');
-            for &child in self.children(square) {
-                // Which eighth of this square it is.
-                bytes.extend(child.place.map(|it| (it & 1) as u8));
-                let key = self.key_of(child, head, contents, keys);
-                bytes.extend(key.0.to_le_bytes());
-            }
+        bytes.extend(square.size.to_le_bytes());
+        let objects = contents.get(&square).map_or(&[][..], Vec::as_slice);
+        bytes.extend((objects.len() as u64).to_le_bytes());
+        for (object, _) in objects {
+            write_bytes(&mut bytes, object);
+        }
+        for &child in self.children(square) {
+            // Which eighth of this square it is.
+            bytes.extend(child.place.map(|it| (it & 1) as u8));
+            let key = self.key_of(child, head, contents, keys);
+            bytes.extend(key.0.to_le_bytes());
         }
         let key = SquareKey(content_hash(&bytes));
         keys.insert(square, key);
@@ -134,12 +143,11 @@ impl Squares {
 fn object_bytes(
     object: &SquareObject,
     settings: &SquareSettings,
-    leaf: ChunkId,
     asset: &dyn Fn(&str) -> Option<u128>,
 ) -> Vec<u8> {
     let mut bytes = Vec::new();
     write_value(&mut bytes, &object.content);
-    let corner = DVec3::from_array(settings.cube(leaf).min);
+    let corner = DVec3::from_array(settings.cube(object.square).min);
     let mut at = object.at;
     at.w_axis -= corner.extend(0.0);
     // In single precision, as a stand-in is built: what rounding leaves over of

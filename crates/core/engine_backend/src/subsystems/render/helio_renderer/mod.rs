@@ -56,6 +56,7 @@ pub use renderer::{
     HelioRenderer, PendingPointerEvent, RayAction, StaticDragWarning, ToolRay, ViewKind,
     ViewPayload, ViewportDebugLegend, ViewportDebugView, ViewportEdit, CAMERA_PIVOT_DISTANCE,
 };
+pub use scene_renderer::ViewResolution;
 pub use scene_renderer::{
     DeviceOwner, FrameCrop, FrameProjection, FrameView, HostPartSetup, PipelineBuildMode,
     PlainLens, PreparedFrame, SceneRenderer, SceneRendererOptions, ViewWindow,

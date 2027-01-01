@@ -461,12 +461,30 @@ impl ObjectTypeFieldsSection {
             let oid = object_id.clone();
             let cls = class_name.clone();
             let pn = prop.name.to_string();
+            let display_name = prop.display_name.to_string();
             Arc::new(
-                move |new_val: Box<dyn Any + Send>, _window: &mut Window, _cx: &mut App| {
+                move |new_val: Box<dyn Any + Send>, window: &mut Window, _cx: &mut App| {
                     let mut state = state_arc.write();
                     // A selection that shares one archetype is edited as one:
                     // component `idx` is the same kind on every object.
                     let command = match crate::ui::selection::mass_edit(&state, &oid) {
+                        crate::ui::selection::MassEdit::All(peers) if state.batch_preview.on => {
+                            let targets = std::iter::once(oid.clone())
+                                .chain(peers)
+                                .map(|id| (id, idx))
+                                .collect();
+                            let edit = crate::state::batch_preview::HeldEdit {
+                                targets,
+                                class_name: cls.clone(),
+                                prop_name: pn.clone(),
+                                display_name: display_name.clone(),
+                                value: Arc::new(parking_lot::Mutex::new(new_val)),
+                            };
+                            let selection = state.scene.selected_objects();
+                            state.batch_preview.hold(selection, edit);
+                            window.refresh();
+                            return;
+                        }
                         crate::ui::selection::MassEdit::All(peers) => {
                             SceneCommand::SetComponentPropertyOnMany {
                                 targets: std::iter::once(oid.clone())
@@ -501,6 +519,34 @@ impl ObjectTypeFieldsSection {
             properties: Arc::clone(&properties),
             values: Rc::clone(&values),
         };
+        // A held edit shows in its field, as the value the field would have.
+        let held = {
+            let state = self.state_arc.read();
+            let selection = state.scene.selected_objects();
+            state
+                .batch_preview
+                .held(&selection)
+                .iter()
+                .find(|edit| {
+                    edit.class_name == class_name
+                        && edit.prop_name == prop.name
+                        && edit.targets.contains(&(object_id.clone(), idx))
+                })
+                .map(|edit| Arc::clone(&edit.value))
+        };
+        let held_key = (card_key.clone(), prop_ix);
+        if held.is_some() {
+            self.showing_held.insert(held_key);
+        } else if self.showing_held.remove(&held_key) {
+            // Applied or discarded: the editor has to read the value again.
+            self.property_state.mark_stale(&editor_key);
+        }
+        let held = held.as_ref().map(|value| value.lock());
+        let shown: &dyn Any = match &held {
+            Some(value) => value.as_ref(),
+            None => value.as_ref(),
+        };
+
         let row = card.show(|| {
             ui_common::render_limited_property_row(
                 &mut self.property_state,
@@ -513,33 +559,41 @@ impl ObjectTypeFieldsSection {
                 prop.name,
                 prop.type_info,
                 prop.limits,
-                value.as_ref(),
+                shown,
                 write_back,
                 window,
                 cx,
             )
         });
+        let waits = held.is_some();
+        drop(held);
 
-        let differs = self.mixed.differs(
-            &self.state_arc.read(),
-            &object_id,
-            (&class_name, idx),
-            (prop_ix, prop),
-            value.as_ref(),
-        );
-        let row = if differs {
+        let differs = !waits
+            && self.mixed.differs(
+                &self.state_arc.read(),
+                &object_id,
+                (&class_name, idx),
+                (prop_ix, prop),
+                value.as_ref(),
+            );
+        let row = if differs || waits {
+            let (tag, color) = if waits {
+                (
+                    t!("LevelEditor.Properties.Held").to_string(),
+                    cx.theme().warning,
+                )
+            } else {
+                (
+                    t!("LevelEditor.Properties.Mixed").to_string(),
+                    cx.theme().muted_foreground,
+                )
+            };
             h_flex()
                 .w_full()
                 .items_start()
                 .gap_1()
                 .child(div().flex_1().min_w_0().child(row))
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(t!("LevelEditor.Properties.Mixed").to_string()),
-                )
+                .child(div().flex_shrink_0().text_xs().text_color(color).child(tag))
                 .into_any_element()
         } else {
             row
@@ -565,6 +619,8 @@ impl ObjectTypeFieldsSection {
             let prop_name = prop.name.to_string();
             Arc::new(move |_window: &mut Window, _cx: &mut App| {
                 let mut state = state_arc.write();
+                // A revert is applied at once, so nothing waits for this property.
+                state.batch_preview.forget(&class_name, &prop_name);
                 // As an edit does: on every object of a selection that shares
                 // one archetype, each to its own default.
                 let targets = match crate::ui::selection::mass_edit(&state, &object_id) {

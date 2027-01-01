@@ -15,7 +15,7 @@ mod volume;
 #[cfg(feature = "render")]
 pub use floor::drop_to_floor;
 #[cfg(feature = "render")]
-pub use surface::Surfaces;
+pub use surface::{standing_on, Surfaces};
 
 #[cfg(feature = "render")]
 pub(crate) use proxy::proxy_of;
@@ -322,8 +322,7 @@ impl pulsar_plugins::Contribution for PickRegistration {
 pulsar_plugins::registration!(PickRegistration);
 
 /// The union of every kind's local box around `object`.
-#[cfg(feature = "render")]
-pub(crate) fn local_bounds(world: &World, object: Entity) -> Option<(Vec3, Vec3)> {
+pub fn local_bounds(world: &World, object: Entity) -> Option<(Vec3, Vec3)> {
     pulsar_plugins::registered::<PickRegistration>()
         .filter_map(|registration| (registration.shape)(world, object).map(|shape| shape.bounds()))
         .fold(None, |union, (min, max)| {

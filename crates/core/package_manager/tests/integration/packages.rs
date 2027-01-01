@@ -614,6 +614,57 @@ fn links_where_the_engine_writes_are_refused() {
     }
 }
 
+/// A package being written is written to, so a link must not lead out of the
+/// project: not where one is made or copied to, and not in one that is there.
+#[cfg(unix)]
+#[test]
+fn a_package_of_the_project_is_not_reached_through_a_link() {
+    use std::os::unix::fs::symlink;
+    let world = World::new();
+    let project = world.project();
+    world.package("rocks", "1.0.0", "one", "");
+    world.add("rocks", None).unwrap();
+    let outside = world.temp.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    symlink(&outside, project.join("packages")).unwrap();
+    let before = world.snapshot();
+    for refused in [
+        world.with(|ctx| new_in_project(ctx, &project, "me.kit")),
+        world.with(|ctx| edit_in_project(ctx, &project, "acme.rocks")),
+    ] {
+        assert!(matches!(refused, Err(Error::Refused(_))), "{refused:?}");
+    }
+    assert_eq!(world.snapshot(), before);
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+
+    // One that was made here, and whose content then became a link.
+    std::fs::remove_file(project.join("packages")).unwrap();
+    world
+        .with(|ctx| new_in_project(ctx, &project, "me.kit"))
+        .unwrap();
+    let content = project.join("packages/me.kit/content");
+    std::fs::rename(&content, outside.join("content")).unwrap();
+    symlink(outside.join("content"), &content).unwrap();
+    let refused = world.with(|ctx| restore(ctx, &project, true));
+    assert!(matches!(refused, Err(Error::Refused(_))), "{refused:?}");
+}
+
+#[test]
+fn an_install_trims_the_cache_of_downloads() {
+    let world = World::new();
+    world.package("rocks", "1.0.0", "one", "");
+    std::fs::create_dir_all(world.cache()).unwrap();
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 86400);
+    // More than the 512 downloads that are kept.
+    for number in 0..520 {
+        let file = std::fs::File::create(world.cache().join(format!("old-{number}"))).unwrap();
+        file.set_modified(long_ago).unwrap();
+    }
+    world.add("rocks", None).unwrap();
+    assert_eq!(std::fs::read_dir(world.cache()).unwrap().count(), 512);
+    assert_eq!(world.data("rocks"), "one");
+}
+
 /// What the window lists and previews: the files before anything changes, a
 /// newer release by its tag alone, and a package whose files are gone.
 #[test]

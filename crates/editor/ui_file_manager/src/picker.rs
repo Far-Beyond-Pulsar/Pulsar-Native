@@ -5,6 +5,7 @@ pub(crate) mod places;
 use editor_task_queue::{TaskDescription, TaskDuration};
 use engine_fs::picker::{Browser, Entry, Options, Scope, Selection};
 use gpui::{prelude::*, *};
+use rust_i18n::t;
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -144,7 +145,7 @@ impl FileManagerDrawer {
         let browser = picker.browser.clone();
         let options = picker.options.clone();
         let handle = window.window_handle();
-        picker.task = Some(cx.in_task(
+        picker.task = Some(cx.try_in_task(
             TaskDescription::new("Browse files", "filesystem", TaskDuration::Short),
             move |task| {
                 task.set_phase("Listing folder");
@@ -166,7 +167,7 @@ impl FileManagerDrawer {
                     return;
                 };
                 picker.busy = false;
-                match result {
+                match result.unwrap_or_else(|failed| Err(anyhow::anyhow!(failed.to_string()))) {
                     Ok((browser, folder, entries, sidebar_locations)) => {
                         if let Some(locations) = sidebar_locations {
                             picker.places.locations = locations;
@@ -249,7 +250,7 @@ impl FileManagerDrawer {
         picker.busy = true;
         picker.error = None;
         let handle = window.window_handle();
-        picker.task = Some(cx.in_task(
+        picker.task = Some(cx.try_in_task(
             TaskDescription::new("Confirm file selection", "filesystem", TaskDuration::Short),
             move |task| {
                 task.set_phase("Checking selected paths");
@@ -260,7 +261,7 @@ impl FileManagerDrawer {
                     return;
                 };
                 picker.busy = false;
-                match result {
+                match result.unwrap_or_else(|failed| Err(anyhow::anyhow!(failed.to_string()))) {
                     Ok(paths) => {
                         if let Some(complete) = picker.completion.take() {
                             complete(Some(paths));
@@ -361,7 +362,7 @@ impl FileManagerDrawer {
                     .gap_2()
                     .child(
                         Button::new("cancel")
-                            .label("Cancel")
+                            .label(t!("FileManager.Import.Cancel").to_string())
                             .on_click(|_, window, _| window.remove_window()),
                     )
                     .child(
@@ -406,7 +407,7 @@ fn apply_listing(
             )
         })
         .collect();
-    let items = entries
+    let items: Vec<FileItem> = entries
         .into_iter()
         .map(|entry| FileItem {
             path: entry.path,
@@ -428,7 +429,7 @@ fn apply_listing(
     drawer.selected_items.clear();
     drawer.selection_anchor = None;
     drawer.file_filter_query.clear();
-    drawer.directory_cache = Some((folder, items));
+    drawer.directory_cache = Some((folder, items.into()));
     drawer.grid_scroll_handle = UniformListScrollHandle::new();
     drawer.list_scroll_handle = UniformListScrollHandle::new();
     let address = picker.address.clone();

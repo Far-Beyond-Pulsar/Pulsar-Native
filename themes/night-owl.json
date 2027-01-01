@@ -1,5 +1,5 @@
 {
-  "$schema": "https://github.com/longbridge/gpui-component/raw/refs/heads/main/.theme-schema.json",
+  "$schema": "https://github.com/Far-Beyond-Pulsar/Pulsar-Native/raw/refs/heads/main/.theme-schema.json",
   "name": "Night Owl",
   "author": "Sarah Drasner",
   "url": "https://github.com/sdras/night-owl-vscode-theme",

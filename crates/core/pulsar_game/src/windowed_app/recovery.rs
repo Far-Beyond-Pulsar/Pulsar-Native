@@ -18,6 +18,7 @@ use crate::clock::Instant;
 use crate::freecam::FreeCam;
 use crate::window::WindowHandle;
 use engine_backend::scene::lock::SceneLockExt as _;
+use engine_backend::services::device_loss::{DeviceLoss, OUT_OF_GPU_MEMORY};
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,6 +40,8 @@ const LOSSES_WITHIN: Duration = Duration::from_secs(120);
 pub(super) struct Recovery {
     /// The losses of the last [`LOSSES_WITHIN`].
     losses: Vec<Instant>,
+    /// The last loss came from the graphics card's memory running out.
+    out_of_memory: bool,
     state: State,
 }
 
@@ -125,6 +128,15 @@ impl Recovery {
         self.state != State::Drawing
     }
 
+    /// What the player is told when the game closes for it.
+    fn why_closed(&self) -> &'static str {
+        if self.out_of_memory {
+            OUT_OF_GPU_MEMORY
+        } else {
+            "The graphics driver stopped, and did not come back or stopped again and again."
+        }
+    }
+
     fn has_lost_lately(&self) -> bool {
         !self.losses.is_empty()
     }
@@ -198,6 +210,8 @@ impl PulsarApp {
         let now = Instant::now();
         if self.gpu.is_lost() {
             tracing::warn!("GPU device lost; making another and rebuilding the game's windows");
+            let ran_out = self.gpu.loss().is_some_and(DeviceLoss::ran_out_of_memory);
+            self.recovery.out_of_memory = ran_out;
             self.recovery.lost(now);
             self.leave_lost_device();
         }
@@ -224,6 +238,7 @@ impl PulsarApp {
                     self.recovery.losses.len(),
                     LOSSES_WITHIN.as_secs()
                 );
+                crate::crash_report::cannot_draw(self.recovery.why_closed());
                 event_loop.exit();
                 return false;
             }
@@ -345,6 +360,9 @@ mod tests {
             recovery.step(start + RECOVER_WITHIN + TRY_AGAIN),
             Step::Close
         );
+        assert_ne!(recovery.why_closed(), OUT_OF_GPU_MEMORY);
+        recovery.out_of_memory = true;
+        assert_eq!(recovery.why_closed(), OUT_OF_GPU_MEMORY);
         // For good.
         recovery.lost(start + RECOVER_WITHIN * 2);
         assert_eq!(recovery.step(start + RECOVER_WITHIN * 2), Step::Close);

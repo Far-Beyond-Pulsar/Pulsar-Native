@@ -111,9 +111,11 @@ impl ImportDb {
         let file = path(project_root);
         let mut db = match virtual_fs::exists(&file) {
             Ok(true) => virtual_fs::read_file(&file)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-                .unwrap_or_default(),
+                .and_then(|bytes| Ok(serde_json::from_slice(&bytes)?))
+                .unwrap_or_else(|error| {
+                    tracing::warn!("{} cannot be read: {error:#}", file.display());
+                    Self::default()
+                }),
             _ => Self::default(),
         };
         let migration = migrate_legacy_options(project_root, &mut db);
@@ -209,10 +211,15 @@ impl LegacyMigration {
     /// again if the write fails.
     pub fn commit(self, project_root: &Path) {
         let path = project_root.join(DIR).join("import_options.json");
-        if self.remaining.is_empty() {
-            let _ = virtual_fs::delete_path(&path);
-        } else if let Ok(bytes) = serde_json::to_vec_pretty(&self.remaining) {
-            let _ = virtual_fs::save_file(&path, &bytes);
+        let written = if self.remaining.is_empty() {
+            virtual_fs::delete_path(&path)
+        } else {
+            serde_json::to_vec_pretty(&self.remaining)
+                .map_err(Into::into)
+                .and_then(|bytes| virtual_fs::save_file(&path, &bytes))
+        };
+        if let Err(error) = written {
+            tracing::warn!("{} was not trimmed: {error:#}", path.display());
         }
     }
 }

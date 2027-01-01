@@ -15,6 +15,11 @@
 //! (`ObjectHidden`); a host publishes before it flushes
 //! the mirror.
 //!
+//! [`veil`] keeps objects from being drawn and changes nothing else: everyone
+//! but the renderer goes on as if they were shown. [`set_aside`] is the same
+//! for a view of the editor, which owns its own list: the two never undo each
+//! other.
+//!
 //! A reader that follows change journals watches `Visibility` and `Parent`
 //! (the causes) and asks [`is_shown`] again for what depends on them.
 
@@ -46,7 +51,11 @@ struct Tree {
     own: HashSet<Entity>,
     /// Hidden by their own flag or a parent's.
     hidden: HashSet<Entity>,
-    /// Whose `hidden` changed since the last [`publish`].
+    /// Not drawn, whatever their flags say ([`veil`]).
+    veiled: HashSet<Entity>,
+    /// Not drawn while a view of the editor leaves them out ([`set_aside`]).
+    aside: HashSet<Entity>,
+    /// Whose `hidden`, `veiled` or `aside` changed since the last [`publish`].
     unpublished: HashSet<Entity>,
 }
 
@@ -144,6 +153,8 @@ impl Tree {
     fn rebuild(&mut self, world: &World) {
         let before = std::mem::take(self);
         self.unpublished = before.unpublished;
+        self.veiled = before.veiled;
+        self.aside = before.aside;
         // What was or is marked, to be compared again when publishing.
         self.unpublished.extend(before.hidden);
         self.unpublished
@@ -200,6 +211,37 @@ pub fn is_shown(world: &World, entity: Entity) -> bool {
     with_tree(world, |tree| !tree.hidden.contains(&object))
 }
 
+/// Do not draw `these` objects any more, and `those` again, from the same frame
+/// on: something else stands for them, or they for it. What is under them is
+/// drawn as before. It is no change of the level, so nothing saves, undoes or
+/// sends it. Whoever veils an object that goes away says so with `those`.
+pub fn veil(world: &World, these: &[Entity], those: &[Entity]) {
+    with_tree(world, |tree| {
+        let new = these.iter().filter(|it| tree.veiled.insert(**it));
+        tree.unpublished.extend(new);
+        let gone = those.iter().filter(|it| tree.veiled.remove(it));
+        tree.unpublished.extend(gone);
+    });
+}
+
+/// Leave `these` objects out of the picture from the next frame on, in place
+/// of the ones left out before: none draws them all again. Like [`veil`] it is
+/// no change of the level, and what is under them is drawn as before.
+pub fn set_aside(world: &World, these: &[Entity]) {
+    with_tree(world, |tree| {
+        let these: HashSet<Entity> = these.iter().copied().collect();
+        let changed: Vec<Entity> = tree.aside.symmetric_difference(&these).copied().collect();
+        tree.unpublished.extend(changed);
+        tree.aside = these;
+    });
+}
+
+/// Whether `entity` is left out of the picture ([`set_aside`]), so that a
+/// click in the picture must not find it.
+pub fn is_aside(world: &World, entity: Entity) -> bool {
+    with_tree(world, |tree| tree.aside.contains(&entity))
+}
+
 /// Whether [`publish`] has anything to write. Needs only a shared borrow, so
 /// a host takes the write lock only when something changed.
 pub fn unpublished(world: &World) -> bool {
@@ -210,10 +252,13 @@ pub fn unpublished(world: &World) -> bool {
 /// are again, writing only what changed since the last call.
 pub fn publish(world: &mut World) {
     let changed: Vec<(Entity, bool)> = with_tree(world, |tree| {
-        let hidden = &tree.hidden;
+        let (hidden, veiled, aside) = (&tree.hidden, &tree.veiled, &tree.aside);
+        let is_marked = |entity| {
+            hidden.contains(&entity) || veiled.contains(&entity) || aside.contains(&entity)
+        };
         tree.unpublished
             .drain()
-            .map(|entity| (entity, hidden.contains(&entity)))
+            .map(|entity| (entity, is_marked(entity)))
             .collect()
     });
     for (entity, hidden) in changed {
@@ -253,6 +298,23 @@ mod tests {
             .iter()
             .map(|&e| world.get::<NotShown>(e).is_some())
             .collect()
+    }
+
+    #[test]
+    fn a_veiled_object_is_not_drawn_and_counts_as_shown() {
+        let mut world = World::new();
+        let one = object(&mut world, None);
+        let below = object(&mut world, Some(one));
+        veil(&world, &[one], &[]);
+        assert!(unpublished(&world));
+        assert_eq!(marked(&mut world, &[one, below]), [true, false]);
+        assert_eq!(shown(&world, &[one, below]), [true, true]);
+        // Shown again, but hidden meanwhile.
+        set(&mut world, one, false);
+        veil(&world, &[below], &[one]);
+        assert_eq!(marked(&mut world, &[one, below]), [true, true]);
+        set(&mut world, one, true);
+        assert_eq!(marked(&mut world, &[one, below]), [false, true]);
     }
 
     #[test]
@@ -450,5 +512,23 @@ mod tests {
             set(&mut world, root, true);
         }
         assert!(marked(&mut world, &children).iter().all(|&hidden| !hidden));
+    }
+
+    #[test]
+    fn what_is_left_out_is_not_drawn_and_a_veil_does_not_bring_it_back() {
+        let mut world = World::new();
+        let a = object(&mut world, None);
+        let b = object(&mut world, None);
+        set_aside(&world, &[a, b]);
+        assert_eq!(marked(&mut world, &[a, b]), [true, true]);
+        assert!(is_aside(&world, a) && world.is_shown(a));
+        // Another owner's veil and unveil leave the list alone.
+        veil(&world, &[a], &[]);
+        veil(&world, &[], &[a]);
+        assert_eq!(marked(&mut world, &[a, b]), [true, true]);
+        set_aside(&world, &[b]);
+        assert_eq!(marked(&mut world, &[a, b]), [false, true]);
+        set_aside(&world, &[]);
+        assert_eq!(marked(&mut world, &[a, b]), [false, false]);
     }
 }

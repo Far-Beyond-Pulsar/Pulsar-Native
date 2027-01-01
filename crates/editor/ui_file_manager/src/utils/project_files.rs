@@ -112,7 +112,11 @@ pub fn free_name_in(folder: &Path, name: &str) -> PathBuf {
 }
 
 /// [`free_name_in`], with `taken` saying which paths are not free.
-fn free_name_where(folder: &Path, name: &str, mut taken: impl FnMut(&Path) -> bool) -> PathBuf {
+pub(crate) fn free_name_where(
+    folder: &Path,
+    name: &str,
+    mut taken: impl FnMut(&Path) -> bool,
+) -> PathBuf {
     let first = cloud_join(folder, name);
     if !taken(&first) {
         return first;
@@ -286,6 +290,11 @@ impl FileManagerDrawer {
         if copies.is_empty() {
             return;
         }
+        // A class copied within the project must not keep its class id: the
+        // next scan would give one of the two a new one, maybe the original.
+        let project = (!remove_originals)
+            .then(|| self.project_path.clone())
+            .flatten();
         let targets: Vec<PathBuf> = copies.iter().map(|(_, to)| to.clone()).collect();
         self.copying.extend(targets.iter().cloned());
         let touched = copies
@@ -302,6 +311,12 @@ impl FileManagerDrawer {
                         None => Ok(()),
                     };
                     result = result.and_then(|()| copy_new(&from, &to));
+                    let in_project = project.as_ref().is_some_and(|root| from.starts_with(root));
+                    if result.is_ok() && in_project && pulsar_class::registry::is_class_dir(&to) {
+                        result = pulsar_class::id::assign_fresh_class_id(&to)
+                            .map(|_| ())
+                            .map_err(anyhow::Error::msg);
+                    }
                     if remove_originals && result.is_ok() {
                         let whole = copied_whole(&from, &to).and_then(|()| match &objects {
                             Some(objects) => {

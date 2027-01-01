@@ -39,7 +39,7 @@ starting with `#![cfg(test)]`; inside other files it is the body of a
 | `process_comments` | A comment line with `Phase N`, `P<digit>` (in `//` comments) or a bare issue number (`#1234`, `Pulsar-Native#1234`) | Process belongs in commits and pull requests; source explains the code. Allowed: `TODO(#1234): what and why`. |
 | `println` | `println!`/`eprintln!` in non-test library code | The engine logs through `tracing`, which has levels, spans and the Tasks window. |
 | `unwrap` | `.unwrap()` in non-test code | A panic with no message. Use `?`, or `expect("why this cannot fail")`. |
-| `pub_result_string` | `Result<_, String>` in a `pub fn` signature (non-test) | Stringly errors cannot be matched on or chained. Use a `pulsar_error` type. |
+| `pub_result_string` | `Result<_, String>` in a `pub fn` signature (non-test) | Stringly errors cannot be matched on or chained. Use a `thiserror` type, or `anyhow` in binaries and UI glue. |
 
 `println` also exempts what is not library code: `main.rs`, `build.rs`,
 `src/bin/`, `examples/`, binary-only crates (a `main.rs` and no `lib.rs`) and
@@ -90,8 +90,8 @@ measurement is wrong, by fixing the script.
 - `println`: use `tracing::{info, warn, error, debug}`.
 - `unwrap`: propagate with `?`; where the case really cannot happen, say why
   with `expect("...")`.
-- `pub_result_string`: return a typed error (`pulsar_error`, or a small enum
-  with `thiserror`), convert at the edge.
+- `pub_result_string`: return a typed error (a small enum with `thiserror`,
+  or `anyhow` in binaries and UI glue), convert at the edge.
 
 ## Not gated yet
 

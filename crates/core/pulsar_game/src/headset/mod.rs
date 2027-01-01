@@ -72,7 +72,7 @@ pub struct HeadsetGame {
     events: pulsar_events::EventHub,
     scene: engine_backend::scene::SharedScene,
     view_targets: crate::view_target::ViewTargets,
-    head_view: crate::head_view::HeadView,
+    head_view: crate::host_view::HostView,
     bridge: Arc<WindowBridge>,
     view: WindowHandle,
     running: Arc<std::sync::atomic::AtomicBool>,

@@ -350,7 +350,9 @@ pub fn item_context_menu(
                 .menu_with_icon(
                     t!("FileManager.Open").to_string(),
                     ui::Icon::new(ui::IconName::BookOpen),
-                    Box::new(NewClass::default()),
+                    Box::new(OpenItem {
+                        item_path: path_for_submenu.to_string_lossy().to_string(),
+                    }),
                 )
                 .separator();
         }

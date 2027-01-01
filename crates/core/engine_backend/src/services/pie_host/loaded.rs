@@ -35,7 +35,7 @@ impl Build {
     #[expect(clippy::disallowed_methods)]
     fn of(path: &Path) -> Result<Self, String> {
         let meta = std::fs::metadata(path)
-            .map_err(|_| format!("Game library not found: {}", path.display()))?;
+            .map_err(|error| format!("Cannot read the game library {}: {error}", path.display()))?;
         Ok(Self {
             path: path.to_path_buf(),
             len: meta.len(),
@@ -202,7 +202,9 @@ fn copy_to_load(dylib_path: &Path) -> Result<PathBuf, String> {
         // A full disk leaves part of a file.
         remove(&copy);
         return Err(format!(
-            "Failed to copy the game library to load it: {error}"
+            "Failed to copy the game library {} to {} to load it: {error}",
+            dylib_path.display(),
+            copy.display()
         ));
     }
     Ok(copy)
@@ -290,6 +292,15 @@ mod tests {
         sweep_copies(dir.path(), "game", "dll", NOW);
         assert!(!old.exists());
         assert!(other.exists());
+    }
+
+    #[test]
+    fn a_library_that_cannot_be_copied_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let dylib = dir.path().join("absent_game.dll");
+        let error = copy_to_load(&dylib).unwrap_err();
+        assert!(error.contains(&dylib.display().to_string()), "{error}");
+        assert!(error.contains("os error"), "{error}");
     }
 
     #[test]

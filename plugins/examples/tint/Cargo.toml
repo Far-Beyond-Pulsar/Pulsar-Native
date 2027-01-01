@@ -57,7 +57,7 @@ default_pipelines_plugin = { workspace = true }
 engine_state = { workspace = true }
 glam = { workspace = true }
 parking_lot = { workspace = true }
-pollster = "=0.4.0"
+pollster = { workspace = true }
 tempfile = { workspace = true }
 tint_example_api = { path = "api" }
 

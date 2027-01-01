@@ -1,5 +1,5 @@
 {
-  "$schema": "https://github.com/longbridge/gpui-component/raw/refs/heads/main/.theme-schema.json",
+  "$schema": "https://github.com/Far-Beyond-Pulsar/Pulsar-Native/raw/refs/heads/main/.theme-schema.json",
   "name": "Ayu Light",
   "author": "Zed Industries",
   "url": "https://github.com/zed-industries/zed/blob/e62dd2a0e584154886ff86cc1e9e3e060558b977/assets/themes/ayu",
@@ -22,7 +22,6 @@
         "muted.background": "#F3F4F5",
         "muted.foreground": "#99a0a6",
         "sidebar.background": "#ECECED",
-        "panel.background": "#F3F4F5",
         "popover.background": "#ECECED",
         "popover.foreground": "#5C6773",
         "primary.active.background": "#42accf",
@@ -248,7 +247,6 @@
         "sidebar.background": "#1F2127",
         "muted.background": "#1F2430",
         "muted.foreground": "#52514f",
-        "panel.background": "#1F2126",
         "popover.background": "#1F2127",
         "popover.foreground": "#B3B1AD",
         "primary.active.background": "#36A3D9",

@@ -1,14 +1,98 @@
 //! Discord Rich Presence Integration
 //!
-//! Provides Discord activity status showing:
-//! - Current project being worked on
-//! - Active editor tab and file
-//! - Time spent in the project
+//! What the status says is the person's choice (Editor Settings, Discord):
+//! nothing, only "Pulsar" (the default), or also the project name, the active
+//! editor tab, the file name and the time spent. Names are never logged.
 
 use parking_lot::RwLock;
+use pulsar_settings::editor::discord as setting;
 use rust_discord_activity::*;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// What the person lets Discord show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Sharing {
+    Off,
+    #[default]
+    PulsarOnly,
+    Names,
+}
+
+impl Sharing {
+    /// Anything that is not a known choice is the private default.
+    fn parse(value: &str) -> Self {
+        match value {
+            setting::STATUS_OFF => Self::Off,
+            setting::STATUS_NAMES => Self::Names,
+            _ => Self::PulsarOnly,
+        }
+    }
+
+    fn chosen() -> Self {
+        crate::global_config()
+            .get(setting::NS, setting::OWNER, setting::STATUS)
+            .ok()
+            .and_then(|value| value.as_str().ok().map(Self::parse))
+            .unwrap_or_default()
+    }
+}
+
+/// The words and pictures of one status.
+#[derive(Debug, PartialEq, Eq)]
+struct Message {
+    details: String,
+    state: Option<String>,
+    large_text: &'static str,
+    /// The small image's key and hover text.
+    small: Option<(String, String)>,
+    show_elapsed: bool,
+}
+
+/// The status to send, or `None` when nothing may be sent.
+fn message(
+    sharing: Sharing,
+    project: Option<&str>,
+    tab: Option<&str>,
+    file: Option<&str>,
+    icon_key: Option<&str>,
+) -> Option<Message> {
+    match sharing {
+        Sharing::Off => None,
+        Sharing::PulsarOnly => Some(Message {
+            details: "Pulsar".to_string(),
+            state: None,
+            large_text: "Pulsar",
+            small: None,
+            show_elapsed: false,
+        }),
+        Sharing::Names => {
+            // Only the file's name, never the folders it is in.
+            let filename = file.map(|file| {
+                std::path::Path::new(file)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(file)
+            });
+            let details = match (project, filename) {
+                (Some(project), Some(file)) => format!("Project: {} | {}", project, file),
+                (Some(project), None) => format!("Project: {}", project),
+                (None, Some(file)) => format!("Editing {}", file),
+                (None, None) => "Pulsar Game Engine".to_string(),
+            };
+            Some(Message {
+                details,
+                state: Some(match tab {
+                    Some(tab) => format!("Editing in {}", tab),
+                    None => "Idle".to_string(),
+                }),
+                large_text: "Pulsar Engine",
+                small: icon_key.map(|key| (key.to_string(), tab.unwrap_or("Editor").to_string())),
+                show_elapsed: true,
+            })
+        }
+    }
+}
 
 /// Discord Rich Presence state
 pub struct DiscordPresence {
@@ -89,125 +173,72 @@ impl DiscordPresence {
         file_path: Option<String>,
         icon_key: Option<&'static str>,
     ) {
-        tracing::debug!(
-            "🎮 Discord::update_all_with_icon called: project={:?}, tab={:?}, file={:?}, icon={:?}",
-            project_name,
-            tab_name,
-            file_path,
-            icon_key
-        );
         let mut inner = self.inner.write();
         inner.project_name = project_name;
         inner.active_tab = tab_name;
         inner.active_file = file_path;
         inner.discord_icon_key = icon_key.map(|s| s.to_string());
         drop(inner);
-        self.update_presence();
+        self.refresh();
     }
 
-    /// Update the Discord presence with current state
-    fn update_presence(&self) {
+    /// Send the current state again, under the choice in force: after a tab
+    /// change, and when the setting changes.
+    pub fn refresh(&self) {
         let mut inner = self.inner.write();
 
-        if !inner.enabled || inner.client.is_none() {
-            tracing::debug!(
-                "⚠️  Discord presence update skipped: enabled={}, client={}",
-                inner.enabled,
-                inner.client.is_some()
-            );
+        if !inner.enabled {
             return;
         }
 
-        // Build the state string
-        let state = if let Some(ref tab) = inner.active_tab {
-            format!("Editing in {}", tab)
-        } else {
-            "Idle".to_string()
+        let Some(message) = message(
+            Sharing::chosen(),
+            inner.project_name.as_deref(),
+            inner.active_tab.as_deref(),
+            inner.active_file.as_deref(),
+            inner.discord_icon_key.as_deref(),
+        ) else {
+            // Closing the connection removes the status from the profile.
+            inner.client = None;
+            return;
         };
 
-        // Build the details string
-        let details = match (&inner.project_name, &inner.active_file) {
-            (Some(project), Some(file)) => {
-                // Extract just the filename for brevity
-                let filename = std::path::Path::new(file)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or(file);
-                format!("Project: {} | {}", project, filename)
+        // Turned back on after being off.
+        if inner.client.is_none() {
+            let mut client = DiscordClient::new(&inner.application_id);
+            if let Err(e) = client.connect() {
+                tracing::debug!("Failed to connect to Discord: {:?}", e);
+                return;
             }
-            (Some(project), None) => format!("Project: {}", project),
-            (None, Some(file)) => {
-                let filename = std::path::Path::new(file)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or(file);
-                format!("Editing {}", filename)
-            }
-            (None, None) => "Pulsar Game Engine".to_string(),
-        };
+            inner.client = Some(client);
+        }
 
-        tracing::debug!(
-            "📤 Sending Discord presence: state='{}', details='{}'",
-            state,
-            details
+        // NOTE: the image keys must be uploaded to the Discord application's Rich Presence art
+        // assets (https://discord.com/developers/applications/<app_id>/rich-presence/assets).
+        // Each panel can name its own small image with `discord_icon_key()`.
+        let (small_image, small_text) = message.small.unzip();
+        let asset = Asset::new(
+            Some("pulsar_logo".into()),
+            Some(message.large_text.into()),
+            small_image,
+            small_text,
         );
 
-        // Create timestamp
-        let timestamp = Timestamp::new(Some(inner.start_time), None);
-
-        // Create asset with large image (main Pulsar logo) and small image (editor icon)
-        let asset = if let Some(ref icon_key) = inner.discord_icon_key {
-            // Use the custom icon key provided by the panel
-            let small_image_text = inner.active_tab.as_deref().unwrap_or("Editor");
-
-            tracing::debug!(
-                "🎨 Using panel's Discord icon: large='pulsar_logo', small='{}', text='{}'",
-                icon_key,
-                small_image_text
-            );
-
-            // NOTE: You need to upload these images to your Discord Application's Rich Presence Art Assets
-            // Go to: https://discord.com/developers/applications/<app_id>/rich-presence/assets
-            // Each panel can define its own icon key via the discord_icon_key() method
-
-            Some(Asset::new(
-                Some("pulsar_logo".into()),    // Large image key (main logo)
-                Some("Pulsar Engine".into()),  // Large image hover text
-                Some(icon_key.clone()),        // Small image key (from panel)
-                Some(small_image_text.into()), // Small image hover text
-            ))
-        } else {
-            // No custom icon - just show main logo
-            tracing::debug!("🎨 Using default Discord icon: large='pulsar_logo', small=none");
-            Some(Asset::new(
-                Some("pulsar_logo".into()),
-                Some("Pulsar Engine".into()),
-                None,
-                None,
-            ))
-        };
-
-        // Create activity
         let mut activity = Activity::new();
         activity
-            .set_state(Some(state.clone()))
-            .set_details(Some(details.clone()))
-            .set_timestamps(Some(timestamp))
-            .set_activity_type(Some(ActivityType::GAME));
-
-        // Set the assets!
-        if let Some(asset) = asset {
-            activity.set_assets(Some(asset));
+            .set_state(message.state)
+            .set_details(Some(message.details))
+            .set_activity_type(Some(ActivityType::GAME))
+            .set_assets(Some(asset));
+        if message.show_elapsed {
+            activity.set_timestamps(Some(Timestamp::new(Some(inner.start_time), None)));
         }
 
         let payload = Payload::new(EventName::Activity, EventData::Activity(activity));
 
-        // Send the update
         if let Some(ref mut client) = inner.client {
             if let Err(e) = client.send_payload(payload) {
-                tracing::debug!("❌ Failed to update Discord presence: {:?}", e);
-            } else {
-                tracing::debug!("✅ Discord presence updated successfully!");
+                tracing::debug!("Failed to update Discord presence: {:?}", e);
             }
         }
     }
@@ -225,5 +256,57 @@ impl Drop for DiscordPresenceInner {
     fn drop(&mut self) {
         // Clean disconnect when dropping
         self.client = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn build(sharing: Sharing) -> Option<Message> {
+        message(
+            sharing,
+            Some("SecretGame"),
+            Some("Level Editor"),
+            Some("/home/someone/SecretGame/levels/boss.level"),
+            Some("level_editor"),
+        )
+    }
+
+    #[test]
+    fn the_default_shows_nothing_but_pulsar() {
+        for value in ["", "pulsar", "something else"] {
+            assert_eq!(Sharing::parse(value), Sharing::PulsarOnly);
+        }
+        assert_eq!(Sharing::default(), Sharing::PulsarOnly);
+        assert_eq!(
+            build(Sharing::PulsarOnly),
+            Some(Message {
+                details: "Pulsar".to_string(),
+                state: None,
+                large_text: "Pulsar",
+                small: None,
+                show_elapsed: false,
+            })
+        );
+    }
+
+    #[test]
+    fn off_sends_nothing() {
+        assert_eq!(Sharing::parse(setting::STATUS_OFF), Sharing::Off);
+        assert_eq!(build(Sharing::Off), None);
+    }
+
+    #[test]
+    fn names_are_shown_only_when_chosen_and_never_the_folders() {
+        assert_eq!(Sharing::parse(setting::STATUS_NAMES), Sharing::Names);
+        let shown = build(Sharing::Names).unwrap();
+        assert_eq!(shown.details, "Project: SecretGame | boss.level");
+        assert_eq!(shown.state.as_deref(), Some("Editing in Level Editor"));
+        assert_eq!(
+            shown.small,
+            Some(("level_editor".to_string(), "Level Editor".to_string()))
+        );
+        assert!(shown.show_elapsed);
     }
 }

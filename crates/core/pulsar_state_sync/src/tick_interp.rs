@@ -61,6 +61,8 @@ const QUIET_US: u64 = 500_000;
 struct Track {
     samples: VecDeque<(u32, Box<[f64]>)>,
     shown: Option<Box<[f64]>>,
+    /// The newest sample says nothing of what comes after it.
+    held: bool,
 }
 
 pub struct TickInterp<K: Clone + Eq + Hash> {
@@ -116,6 +118,7 @@ impl<K: Clone + Eq + Hash> TickInterp<K> {
         let tr = self.tracks.entry(key.clone()).or_insert_with(|| Track {
             samples: VecDeque::new(),
             shown: None,
+            held: false,
         });
         let pos = tr.samples.partition_point(|(t, _)| *t < tick);
         if tr.samples.get(pos).is_some_and(|(t, _)| *t == tick) {
@@ -126,9 +129,18 @@ impl<K: Clone + Eq + Hash> TickInterp<K> {
             self.dropped_old += 1;
             return;
         }
+        tr.held &= pos < tr.samples.len();
         tr.samples.insert(pos, (tick, lanes.into()));
         while tr.samples.len() > MAX_TICK_SAMPLES {
             tr.samples.pop_front();
+        }
+    }
+
+    /// Do not go on past the newest sample of an entity until there is a newer
+    /// one: it was put there, and did not get there by its own speed.
+    pub fn hold(&mut self, key: &K) {
+        if let Some(track) = self.tracks.get_mut(key) {
+            track.held = true;
         }
     }
 
@@ -229,7 +241,13 @@ impl<K: Clone + Eq + Hash> TickInterp<K> {
                 } else {
                     // Past t1 this extrapolates along the last pair, up to the cap.
                     let span = (t1 - t0).max(1e-9);
-                    let to = render.min(t1 + cfg.max_extrapolate_ticks);
+                    let is_held = tr.held && tr.samples.len() == 2;
+                    let further = if is_held {
+                        0.0
+                    } else {
+                        cfg.max_extrapolate_ticks
+                    };
+                    let to = render.min(t1 + further);
                     let times = || Some([time_of(key, t0)?, time_of(key, t1)?, time_of(key, to)?]);
                     let f = match times() {
                         Some([from, next, at]) if next > from => (at - from) / (next - from),

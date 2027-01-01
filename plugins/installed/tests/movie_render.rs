@@ -1,6 +1,7 @@
 //! The movie render process over a sample project with every plugin linked:
 //! `--render-movie` writes its frames, what moves in the level moves between
-//! them, and a second run only renders what is missing.
+//! them, a second run only renders what is missing, and the physics debug
+//! lines show over the game when the project asks for them.
 //!
 //! Needs a GPU adapter. Set `PULSAR_MOVIE_OUT=<folder>` to keep the frames
 //! and look at them.
@@ -48,6 +49,23 @@ fn pixels(path: &Path) -> Vec<u8> {
     let image = image::open(path).unwrap().to_rgba8();
     assert_eq!(image.dimensions(), (WIDTH, HEIGHT));
     image.into_raw()
+}
+
+fn debug_job_of<'a>(path: &'a Path, job: &serde_json::Value) -> &'a Path {
+    std::fs::write(path, job.to_string()).unwrap();
+    path
+}
+
+/// The pixels in which channel `channel` stands far over the other two.
+fn marked(pixels: &[u8], channel: usize) -> usize {
+    pixels
+        .chunks(4)
+        .filter(|p| {
+            (0..3)
+                .filter(|&other| other != channel)
+                .all(|other| p[channel] > p[other].saturating_add(60))
+        })
+        .count()
 }
 
 #[test]
@@ -103,6 +121,29 @@ fn a_sample_level_renders_to_frames_and_resumes() {
         .zip(&last)
         .filter(|(a, b)| a.abs_diff(**b) > 24);
     assert!(moved.count() > 200, "nothing moved between first and last");
+
+    // "Show Physics Debug": the same level with the simulation's lines over
+    // it, green around what moves and red at each contact.
+    let settings = project.join(".pulsar/project");
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(settings.join("physics.toml"), "show_physics_debug = true\n").unwrap();
+    let debug = std::env::var_os("PULSAR_MOVIE_OUT").map_or_else(
+        || dir.path().join("debug"),
+        |out| PathBuf::from(out).join("debug"),
+    );
+    let debug_job = dir.path().join("debug.json");
+    let mut described: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&job).unwrap()).unwrap();
+    described["output"] = json!(debug);
+    described["exr"] = json!(false);
+    render(&project, debug_job_of(&debug_job, &described));
+    let shown = pixels(&debug.join(format!("playground.{:06}.png", FRAMES - 1)));
+    let (green, red) = (marked(&shown, 1), marked(&shown, 0));
+    assert!(
+        green > marked(&last, 1) + 100 && red > marked(&last, 0) + 20,
+        "no debug lines: {green} green and {red} red pixels"
+    );
+    std::fs::remove_file(settings.join("physics.toml")).unwrap();
 
     // Resume: one frame gone, the rest left alone.
     if std::env::var_os("PULSAR_MOVIE_OUT").is_some() {

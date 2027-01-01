@@ -575,6 +575,14 @@ fn a_packages_ids_follow_renames_and_removals() {
     assert!(table().contains("id-of-a"), "{}", table());
     std::fs::remove_file(real.join("y.png")).unwrap();
     index.remove_path(&real.join("y.png")).unwrap();
+    // The project's own watcher may still be telling of the renames, and have the
+    // row elsewhere for a moment. It then tells of the removal as well.
+    for _ in 0..500 {
+        if index.paths_for_asset_id("id-of-a").unwrap().is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     assert!(index.paths_for_asset_id("id-of-a").unwrap().is_empty());
     assert!(!table().contains("id-of-a"), "{}", table());
     crate::virtual_fs::unmount_project(&root);
@@ -602,6 +610,25 @@ fn a_late_report_of_a_move_takes_no_ids_away() {
     index.follow_move(&inside, &outside).unwrap();
     assert_eq!(place(), [outside]);
     crate::virtual_fs::unmount_project(&root);
+}
+
+/// The watcher saw the file, and before it reads it, it is renamed: the rename,
+/// told next, takes the ids along.
+#[test]
+fn a_file_renamed_while_the_watcher_looks_at_it_keeps_its_ids() {
+    let temp = tempfile::tempdir().unwrap();
+    let index = ProjectFileIndex::open(temp.path().to_path_buf()).unwrap();
+    let (old, new) = (temp.path().join("old.png"), temp.path().join("new.png"));
+    std::fs::write(&old, "a picture").unwrap();
+    index.refresh_path(&old).unwrap();
+    index
+        .record_typed_asset_id("texture", "id-of-old", &old)
+        .unwrap();
+
+    std::fs::rename(&old, &new).unwrap();
+    index.refresh_if_there(&old).unwrap();
+    index.follow_move(&old, &new).unwrap();
+    assert_eq!(index.paths_for_asset_id("id-of-old").unwrap(), [new]);
 }
 
 /// The watcher listed the file a save writes to, and tells of its rename over
@@ -655,6 +682,54 @@ fn hiding_a_folder_behind_a_package_keeps_the_projects_ids() {
     );
     drop(index);
     virtual_fs::unmount_project(&root);
+}
+
+/// The project's copy of a plugin's file keeps the id, so what names the asset
+/// gets the copy. Two files of the project's own still claim it twice.
+#[test]
+fn a_project_copy_of_a_plugins_asset_stands_in_for_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = normalize_absolute_path(temp.path().canonicalize().unwrap());
+    let shipped = root.join("plugins/me.kit/examples/hero.png");
+    let copy = root.join("Assets/hero.png");
+    for path in [&shipped, &copy] {
+        crate::virtual_fs::write_file(path, b"png").unwrap();
+    }
+    let index = ProjectFileIndex::open(root.clone()).unwrap();
+    index
+        .reconcile(&crate::virtual_fs::manifest(&root).unwrap())
+        .unwrap();
+    let find = || index.path_for_asset_id_kind("texture", "hero").unwrap();
+    let record = |path| {
+        index
+            .record_typed_asset_id("texture", "hero", path)
+            .unwrap()
+    };
+
+    record(&shipped);
+    assert_eq!(find(), Some(shipped.clone()));
+    record(&copy);
+    assert_eq!(find(), Some(copy.clone()));
+    assert_eq!(
+        index.assets_of_kind("texture").unwrap(),
+        [("hero".to_owned(), copy.clone())]
+    );
+    assert_eq!(
+        index.paths_for_asset_ids_kind("texture", ["hero"]).unwrap()["hero"],
+        copy
+    );
+
+    let second = root.join("Assets/hero 2.png");
+    crate::virtual_fs::write_file(&second, b"png").unwrap();
+    index.refresh_path(&second).unwrap();
+    record(&second);
+    assert_eq!(find(), None, "the project's own two still claim it twice");
+
+    for path in [&copy, &second] {
+        crate::virtual_fs::delete_path(path).unwrap();
+        index.remove_path(path).unwrap();
+    }
+    assert_eq!(find(), Some(shipped));
 }
 
 /// A convert-in-place import, the file manager and a session sync keep

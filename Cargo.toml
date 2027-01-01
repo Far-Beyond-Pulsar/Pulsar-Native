@@ -14,6 +14,19 @@ members = [
     "crates/external/pulsar-profiling/crates/profiling_impl",
     # The profiler's recording format: written while recording, read a range at a time.
     "crates/external/pulsar-profiling/crates/profiling_store",
+    # Nebula, the build system and its bakers (its repository: Nebula). Members, so the bakers build with
+    # the engine's wgpu.
+    "crates/external/nebula/crates/nebula",
+    "crates/external/nebula/crates/nebula-proto",
+    "crates/external/nebula/crates/nebula-core",
+    "crates/external/nebula/crates/nebula-gpu",
+    "crates/external/nebula/crates/nebula-serialize",
+    "crates/external/nebula/crates/nebula-light",
+    "crates/external/nebula/crates/nebula-ao",
+    "crates/external/nebula/crates/nebula-probe",
+    "crates/external/nebula/crates/nebula-audio",
+    "crates/external/nebula/crates/nebula-visibility",
+    "crates/external/nebula/crates/nebula-nav",
     # Loads every plugin library of an install (`just load-test`).
     "tools/load_tester",
     # Build & Run with hot reload, without the editor.
@@ -21,14 +34,13 @@ members = [
     # The AI providers (`pulsar.ai`); the chat they serve is built in.
     "plugins/vendor/ai",
     "plugins/vendor/ai/providers/anthropic",
-    "plugins/vendor/ai/providers/aws_bedrock",
     "plugins/vendor/ai/providers/demo_random",
     "plugins/vendor/ai/providers/docker_model_runner",
     "plugins/vendor/ai/providers/gemini",
     "plugins/vendor/ai/providers/github_copilot",
     "plugins/vendor/ai/providers/openai",
+    "plugins/vendor/ai/providers/openai_wire",
     "plugins/vendor/ai/providers/opencode",
-    "plugins/vendor/ai/providers/vertex_ai",
     # The Blueprint plugin's graph -> script module compiler.
     "plugins/vendor/blueprint_editor/api",
     "plugins/vendor/blueprint_editor/compiler",
@@ -271,25 +283,12 @@ members = [
     # probes' contract the voxel terrain traces; no SceneDB component, its
     # component crate holds its registrations) and the sky (atmosphere and
     # clouds; what others read of it is the frame's).
-    # Baked lighting (p24): Nebula bakes and the feature that renders them
-    # through the frame's contracts. Nebula is a Cargo workspace of its own,
-    # but its crates sit under the bake plugin's member path, so Cargo makes
-    # them members here (an `exclude` cannot override a member path); they
-    # are named like every other crate inside a plugin repository.
+    # Baked lighting (p24): the bake and the feature that renders it through
+    # the frame's contracts.
     "plugins/vendor/bake",
     "plugins/vendor/bake/api",
     "plugins/vendor/bake/feature",
     "plugins/vendor/bake/host",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-core",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-gpu",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-serialize",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-light",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-ao",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-probe",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-audio",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-visibility",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-nav",
     "plugins/vendor/gi",
     "plugins/vendor/gi/api",
     "plugins/vendor/gi/feature",
@@ -413,6 +412,8 @@ exclude = [
     # Graphy is its own Cargo workspace (core + graphy-blueprint, tested there);
     # this workspace consumes its crates as path dependencies.
     "crates/third-party/graphy",
+    # A published crate with one fix of ours: its lints and tests are not ours to run.
+    "crates/third-party/symphonia-codec-vorbis",
     "crates/core/plugin_manager/tests/fixtures/plugin_loader_fixture",
     "crates/core/pulsar_script_vm/tests/fixtures/test_library",
     "crates/core/pulsar_events/tests/fixtures/plugin",
@@ -432,10 +433,10 @@ resolver = "2"
 version = "0.1.0"
 edition = "2021"
 license = "MPL-2.0"
-repository = "https://github.com/anomalyco/Pulsar-Native"
+repository = "https://github.com/Far-Beyond-Pulsar/Pulsar-Native"
 rust-version = "1.81"
 authors = ["Tristan J. Poland"]
-homepage = "https://github.com/anomalyco/Pulsar-Native"
+homepage = "https://github.com/Far-Beyond-Pulsar/Pulsar-Native"
 keywords = ["game-engine", "editor"]
 
 ###################################
@@ -794,19 +795,19 @@ pulsar_scene                       = { path = "crates/subsystems/pulsar_scene" }
 # ---------- Agent Providers ----------
 ai_plugin = { path = "plugins/vendor/ai" }
 agent_provider_anthropic = { path = "plugins/vendor/ai/providers/anthropic" }
-agent_provider_aws_bedrock = { path = "plugins/vendor/ai/providers/aws_bedrock" }
 agent_provider_demo_random = { path = "plugins/vendor/ai/providers/demo_random" }
 agent_provider_docker_model_runner = { path = "plugins/vendor/ai/providers/docker_model_runner" }
 agent_provider_gemini = { path = "plugins/vendor/ai/providers/gemini" }
 agent_provider_github_copilot = { path = "plugins/vendor/ai/providers/github_copilot" }
+agent_openai_wire = { path = "plugins/vendor/ai/providers/openai_wire" }
 agent_provider_openai = { path = "plugins/vendor/ai/providers/openai" }
 agent_provider_opencode = { path = "plugins/vendor/ai/providers/opencode" }
-agent_provider_vertex_ai = { path = "plugins/vendor/ai/providers/vertex_ai" }
 agent_chat_core                    = { path = "crates/agent-providers/agent_chat_core" }
 agent_chat_tools                   = { path = "crates/agent-providers/agent_chat_tools" }
 
 # ---------- Subsystem Crates ----------
 helio_component       = { path = "crates/core/helio_component" }
+helio_textures        = { path = "crates/core/helio_textures" }
 helio-mats            = { path = "plugins/vendor/materials/api" }
 helio-pass-materials  = { path = "plugins/vendor/materials/feature" }
 psgc                  = { path = "crates/third-party/psgc/crates/psgc" }
@@ -828,13 +829,16 @@ pulsar_dialog_embed    = { path = "crates/core/pulsar_dialog_embed" }
 pulsar_studio_client  = { path = "crates/core/pulsar_studio_client" }
 ui_problems           = { path = "crates/editor/ui_problems" }
 ui_flamegraph         = { path = "crates/editor/ui_flamegraph" }
+ui_nebula             = { path = "crates/editor/ui_nebula" }
 ui_gpu_canvas         = { path = "crates/editor/ui_gpu_canvas" }
 ui_vram_map           = { path = "crates/editor/ui_vram_map" }
 ui_scene_inspector    = { path = "crates/editor/ui_scene_inspector" }
 ui_file_manager       = { path = "crates/editor/ui_file_manager" }
+ui_asset_editor       = { path = "crates/editor/ui_asset_editor" }
 ui_common             = { path = "crates/editor/ui_common" }
 ui_loading_screen     = { path = "crates/editor/ui_loading_screen" }
 ui_about              = { path = "crates/editor/ui_about" }
+ui_avatar             = { path = "crates/editor/ui_avatar" }
 ui_build              = { path = "crates/editor/ui_build" }
 ui_mcp                = { path = "crates/editor/ui_mcp" }
 ui_documentation      = { path = "crates/editor/ui_documentation" }
@@ -1024,11 +1028,11 @@ dotenvy = "0.15"
 ed25519-dalek = "3.0"
 html5ever = "0.39"
 indoc = "2.0.7"
-instant = "0.1"
 intel_tex_2 = "0.5"
 js-sys = "0.3"
 jsonwebtoken = { version = "12.0", default-features = false }
 libc = "0.2"
+libm = "0.2.16"
 markdown = "1.0.0"
 markup5ever_rcdom = "0.39"
 ndk-context = "0.1"
@@ -1038,12 +1042,12 @@ objc2-foundation = "0.3"
 opentelemetry = "0.33"
 opentelemetry-otlp = "0.33"
 opentelemetry_sdk = "0.33"
+tracing-opentelemetry = { version = "0.34", default-features = false }
 pollster = "1.0"
 prometheus = "0.14"
 quinn-proto = { version = "0.11", default-features = false }
 rcgen = { version = "0.14", default-features = false }
 rodio = { version = "0.23", default-features = false }
-rustls-pemfile = "2.1"
 signal-hook = { version = "0.3", default-features = false }
 time = { version = "0.3", default-features = false }
 unicode-segmentation = "1.12.0"
@@ -1066,9 +1070,11 @@ serde_repr = "0.1.20"
 serde_json = "1.0.149"
 serde_path_to_error = "0.1"
 socket2 = "0.6"
+# Grows the stack of a walk over a graph or a tree from a project file.
+stacker = "0.1.25"
 schemars = "1.2.0"
 smallvec = "1.15.1"
-image = { version = "0.25.9", default-features = false, features = ["png", "jpeg", "bmp", "tga", "gif", "webp"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "tga", "gif", "webp"] }
 image_dds = { version = "0.7.2", default-features = false, features = ["ddsfile", "image"] }
 bevy_mikktspace = "1.0"
 png = "0.18.1"
@@ -1090,6 +1096,7 @@ itertools = "0.15.0"
 rapier3d = { version = "0.35.0", features = ["simd8"] }
 rapier2d = { version = "0.35.0" }
 sysuri = "0.4.0"
+url = "2.5"
 urlencoding = "2.1.3"
 ropey = { version = "=2.0.0-beta.1", features = ["metric_utf16", "metric_lines_lf"] }
 
@@ -1098,13 +1105,13 @@ ropey = { version = "=2.0.0-beta.1", features = ["metric_utf16", "metric_lines_l
 ###################################
 
 windows = {version = "0.62.2", default-features = false}
-open = "5.0"
+open = "5.3.5"
 quote = "1.0"
 rust-embed = { version = "8", features = ["interpolate-folder-path", "include-exclude"] }
 crossbeam-channel = "0.5"
 # `https` is optional since 0.21: without it no `https://` remote can be reached
 # ("there is no TLS stream available"), so fetch and push in the Git panel fail.
-git2 = { version = "0.21", features = ["https"] }
+git2 = { version = "0.22", features = ["https"] }
 walkdir = "2.4"
 globset = "0.4"
 rfd = "0.17"
@@ -1120,7 +1127,7 @@ hashbrown = { version = "0.16.1", default-features = false, features = ["default
 flume = "0.12"
 futures = "0.3"
 axum = { version = "0.8", features = ["ws", "macros"] }
-parking_lot = { version = "0.12", features = ["deadlock_detection"] }
+parking_lot = "0.12"
 syn = { version = "2.0", features = ["full", "extra-traits"] }
 chrono = { version = "0.4", features = ["serde"] }
 tempfile = "3.27.0"
@@ -1133,8 +1140,9 @@ libloading = "0.9"
 # Dioxus's hot patching: the loader of a patch, and its table.
 subsecond = "0.7.10"
 subsecond-types = "0.7.10"
-uuid = { version = "1.4", features = ["v4"] }
+uuid = { version = "1.11", features = ["v4"] }
 tokio = { version = "1", features = ["full"] }
+wiremock = "0.6"
 clap = { version = "4", features = ["derive", "env"] }
 sha2 = "0.11"
 # XXH3-128 content hashing for content-addressed asset identity
@@ -1149,7 +1157,6 @@ pulsar_macros = { path = "crates/core/pulsar_macros" }
 pulsar-multiplayer-core = { path = "crates/core/pulsar-multiplayer-core" }
 once_cell = "1.20"
 tower-http = { version = "0.7", features = ["cors", "trace"] }
-lazy_static = "1.4"
 toml = "1.0"
 # The features `proc-macro-crate` takes it with. Its `default` adds nothing to
 # them but is another set, and a build with it replaces the shared libraries of
@@ -1180,7 +1187,7 @@ similar = "3"
 # Its connections use the TLS provider they are given; Ring is for its own tokens. With `rustls-aws-lc-rs`
 # it calls AWS-LC's C code directly, which the shared libraries do not export, and nothing links.
 quinn = "0.11"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 # Compact binary script modules (#852). Already in the tree through gpui-ce;
 # the VM uses its native derive (not serde), see pulsar_script_module::module.
 bincode = { version = "2", default-features = false, features = ["std", "derive"] }
@@ -1191,7 +1198,6 @@ chacha20 = { version = "0.10", default-features = false }
 collab = { path = "crates/ui/wgpui-component/crates/collab" }
 device_query = "4.0.1"
 dhat = "0.3"
-dotenv = "0.15"
 env_logger = "0.11.11"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.3"
@@ -1202,9 +1208,9 @@ ignore = "0.4"
 indexmap = "2"
 keyring = "4"
 live_edit_link = { path = "crates/core/live_edit_link" }
-mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
-mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
-mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
+mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
+mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
+mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
 naga = "31"
 object = { version = "0.39", default-features = false }
 openxr = "0.21"
@@ -1216,13 +1222,15 @@ plugin_builder = { path = "tools/plugin_builder" }
 plugin_loader_fixture = { path = "crates/core/plugin_manager/tests/fixtures/plugin_loader_fixture" }
 prettyplease = "0.2"
 pulsar_docs = { path = "crates/core/pulsar_docs" }
-pulsar_error = { path = "crates/core/pulsar_error" }
 pulsar_net = { path = "crates/core/pulsar_net" }
+pulsar_nebula = { path = "crates/core/pulsar_nebula" }
+nebula = { path = "crates/external/nebula/crates/nebula", default-features = false }
+nebula-proto = { path = "crates/external/nebula/crates/nebula-proto" }
 pulsar_script_vm_test_library = { path = "crates/core/pulsar_script_vm/tests/fixtures/test_library" }
 pulsar_secrets = { path = "crates/core/pulsar_secrets" }
 pulsar_state_sync = { path = "crates/core/pulsar_state_sync" }
 pulsar_workspace_hack = { path = "tools/workspace_hack" }
-rayon = "1"
+rayon = "1.12"
 reqwest = { version = "0.13", default-features = false }
 ring = "0.17"
 rustc-demangle = "0.1"
@@ -1235,6 +1243,65 @@ tracing-appender = "0.2.4"
 ui_live_edit = { path = "crates/editor/ui_live_edit" }
 winresource = "0.1"
 zstd = "0.13"
+alacritty_terminal = { git = "https://github.com/zed-industries/alacritty.git", rev = "828457c9ff1f7ea0a0469337cc8a37ee3a1b0590" }
+alsa = "0.11"
+arboard = { version = "3.6.1", default-features = false }
+atomic_refcell = "0.1"
+bcdec_rs = "0.2"
+blueprint_compiler = { path = "plugins/vendor/blueprint_editor/compiler" }
+cpal = "0.18"
+crc32fast = "1"
+crossterm = "0.28"
+egui = "0.36.1"
+egui-winit = { version = "0.36.1", default-features = false }
+flate2 = "1"
+futures-channel = "0.3"
+getrandom03 = { version = "0.3", package = "getrandom" }
+gltf = { version = "1", default-features = false }
+gpui = { package = "gpui-ce", path = "crates/ui/wgpui" }
+graphy-render = { path = "crates/third-party/graphy/crates/graphy-render" }
+graphy-render-wgpu = { path = "crates/third-party/graphy/crates/graphy-render-wgpu" }
+jni = "0.22"
+lz4_flex = { version = "0.11", default-features = false }
+meshopt = "=0.7.0"
+microfont = "3.7.8"
+miniz_oxide = "0.8"
+mockaco-diff = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
+mockaco-renderer = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
+nalgebra = { version = "0.35", default-features = false }
+nokhwa = { version = "0.10", default-features = false }
+npcs_api = { path = "plugins/vendor/npcs/api" }
+objc2-avf-audio = { version = "0.3", default-features = false }
+objc2-core-audio = { version = "0.3.1", default-features = false }
+objc2-core-audio-types = { version = "0.3.1", default-features = false }
+ort = { version = "=2.0.0-rc.15", default-features = false }
+oxc_allocator = "=0.152.0"
+oxc_ast = "=0.152.0"
+oxc_parser = "=0.152.0"
+oxc_span = "=0.152.0"
+profiling_impl_web = { path = "crates/external/pulsar-profiling/crates/profiling_impl_web" }
+pulsar_image_format = { git = "https://github.com/Far-Beyond-Pulsar/PIF-rs", rev = "01038358552251f72d9b99ece44d776931a201c3" }
+pulsar_script_conformance = { path = "crates/core/pulsar_script_conformance" }
+ratatui = "0.29"
+rerecast = { version = "=1.0.0", default-features = false }
+resvg = "0.47.0"
+rust-discord-activity = { git = "https://github.com/Far-Beyond-Pulsar/Discord-RPC-RS", rev = "2f07922277bc3632fd124e46d28008fc542367fc" }
+rustc-hash = "2.1"
+rustc_version = "0.4"
+rustix = { version = "0.38", default-features = false }
+salva3d = "0.10"
+solid-fbx = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c7bd16f81ae96094a591ca66ddea7da2468123a3" }
+solid-gltf = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c7bd16f81ae96094a591ca66ddea7da2468123a3" }
+solid-obj = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c7bd16f81ae96094a591ca66ddea7da2468123a3" }
+solid-rs = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c7bd16f81ae96094a591ca66ddea7da2468123a3" }
+solid-unreal = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c7bd16f81ae96094a591ca66ddea7da2468123a3" }
+solid-usd = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c7bd16f81ae96094a591ca66ddea7da2468123a3" }
+spade = "2.15"
+sum-tree = { version = "0.2.2", package = "gpui_sum_tree" }
+tar = "0.4"
+tiny_http = "0.12"
+wgsl_std = { path = "crates/third-party/psgc/crates/wgsl_std" }
+which = "8"
 
 
 
@@ -1253,12 +1320,25 @@ dbg_macro = "deny"
 # File IO goes through `engine_fs` (the root clippy.toml lists the methods;
 # architecture/std-fs-allowed.txt the files allowed to touch the disk).
 disallowed_methods = "deny"
+# How a doc comment's list is indented.
+doc_lazy_continuation = "allow"
+doc_overindented_list_items = "allow"
 # Common in tests, and rarely clearer the other way.
 field_reassign_with_default = "allow"
+# Fires on two `#[category(...)]` with the same colour, which is how our macro reads them.
+duplicated_attributes = "allow"
+# Sizes differ by a few hundred bytes in values held one at a time.
+large_enum_variant = "allow"
 len_without_is_empty = "allow"
+# Maths over several arrays by one index reads better as written.
+needless_range_loop = "allow"
 result_large_err = "allow"
+# `!(x > 0.0)` is also true for NaN, which is why it is written so.
+neg_cmp_op_on_partial_ord = "allow"
 # An error by default, and the voxel plugin has one.
 reversed_empty_ranges = "allow"
+# A list of changed ranges often starts with one.
+single_range_in_vec_init = "allow"
 todo = "deny"
 too_many_arguments = "allow"
 type_complexity = "allow"
@@ -1287,7 +1367,24 @@ sdk-files = [
 ]
 
 [workspace.metadata.typos]
-files.extend-exclude = ["**/fixtures/*"]
+# Translations, data, vendored code and the submodules (each repository checks its own).
+files.extend-exclude = [
+    "**/fixtures/*",
+    "**/locales/*",
+    "*.svg",
+    "crates/third-party/*",
+    "crates/external/*",
+    "crates/renderer/helio",
+    "crates/ui/wgpui",
+    "crates/ui/wgpui-component",
+    "crates/ui/wgpui-base",
+    "plugins/vendor/*",
+    "docs/*",
+]
+# Level of detail, multiple importance sampling and a material's usual name for how metal it is.
+default.extend-words = { lod = "lod", LOD = "LOD", Lod = "Lod", mis = "mis", MIS = "MIS", metalness = "metalness", Metalness = "Metalness", udid = "udid", nd = "nd", Nd = "Nd", ND = "ND", arbitre = "arbitre", Canva = "Canva", caf = "caf", unparseable = "unparseable", unparented = "unparented", PN = "PN" }
+# Names, licence codes, command flags and input that tests misspell on purpose.
+default.extend-identifiers = { ba = "ba", pn = "pn", abd = "abd", flase = "flase", fasle = "fasle", gam = "gam", FO = "FO", befores = "befores", an_attached_copys_repeat_of_a_registration_is_not_a_second_one = "an_attached_copys_repeat_of_a_registration_is_not_a_second_one", top_speed_is_the_benchs = "top_speed_is_the_benchs" }
 
 ###################################
 # Patch: redirect external git deps
@@ -1314,6 +1411,9 @@ wgpui_dylib = { path = "crates/ui/wgpui/dylib" }
 [patch.crates-io]
 # Pulsar's parking_lot_core: one parked-thread table for the host and every plugin library.
 parking_lot_core = { path = "crates/third-party/parking_lot_core" }
+# Symphonia 0.5.5 undoes Vorbis channel coupling in the wrong order, which mixes up the
+# channels of a surround .ogg (crates/third-party/README.md).
+symphonia-codec-vorbis = { path = "crates/third-party/symphonia-codec-vorbis" }
 naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
 wgpu = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
 wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }

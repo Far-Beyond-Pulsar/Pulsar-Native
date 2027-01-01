@@ -844,9 +844,9 @@ status = "out-of-scope"
 
 [[site]]
 pattern = "asset-kind"
-file = "crates/core/helio_component/src/texture_assets.rs"
+file = "crates/core/helio_textures/src/texture_assets.rs"
 count = 1
-owner = "helio_component::texture_assets (register_texture_assets)"
+owner = "helio_textures::texture_assets (register_texture_assets)"
 disposition = "keep: the texture kind (sprite texture, decal albedo). Its loader reads and decodes the image on a SceneDB worker; a missing or corrupt file fails the asset and its components show the tint alone. A component's handle-ledger collector derives the AssetId from its path, so a typed insert, a decoded level, a reflected write and a script all reference it the same way; the GPU dispatch uploads the bound image and never reads the file"
 target_contract = "SceneDB#84; 07-assets-and-runtime-lifecycle.md"
 test = "plugins/vendor/sprites/tests/texture_assets.rs (texture_assets_load_rebind_reload_and_survive_bad_input), plugins/installed/tests/render_acceptance.rs (sprites_draw_in_2d_over_the_3d_scene)"
@@ -867,7 +867,7 @@ pattern = "asset-reload"
 file = "crates/core/engine_backend/src/scene/texture_resize.rs"
 count = 1
 owner = "engine_backend::scene::texture_resize (reload)"
-disposition = "keep: the host half of a texture whose size changed. A texture's size is part of its cook; when the groups that claim it ask for another size than it was loaded at (a late claim, a released claim, a preset or overrides change) helio_component::texture_groups::StaleCursor lists the source, and each world reads its own cursor in pump_assets and queues the reload, under the frame's asset budget, so the texture upgrades or shrinks without a restart"
+disposition = "keep: the host half of a texture whose size changed. A texture's size is part of its cook; when the groups that claim it ask for another size than it was loaded at (a late claim, a released claim, a preset or overrides change) helio_textures::texture_groups::StaleCursor lists the source, and each world reads its own cursor in pump_assets and queues the reload, under the frame's asset budget, so the texture upgrades or shrinks without a restart"
 target_contract = "SceneDB#84; 07-assets-and-runtime-lifecycle.md"
 test = "crates/core/engine_backend/tests/texture_resize.rs (a_late_claim_upgrades_the_loaded_texture_and_a_released_one_shrinks_it)"
 status = "verified"
@@ -1372,4 +1372,14 @@ owner = "ui_level_editor::ui::world_settings::watch (WorldSettingsWatch)"
 disposition = "keep: the World Settings panel's cursors over which objects there are, their names and attachments, and the classes it shows; it draws again only when one of those changes, and an overflowed journal counts as a change"
 target_contract = "Phase 5; 04-state-notifications.md"
 test = "crates/editor/ui_level_editor/src/ui/world_settings/watch_tests.rs (only_what_world_settings_shows_draws_it_again)"
+status = "verified"
+
+[[site]]
+pattern = "change-cursor"
+file = "crates/core/engine_backend/src/scene/level_streaming/written.rs"
+count = 7
+owner = "core::engine_backend::scene::level_streaming::written"
+disposition = "keep: independent StableId, Transform, Visibility, Name, RenderProps, ComponentAttachments, ComponentOwner and per-component-class cursors that follow what play writes on streamed objects, so it stays when the object is unloaded and loaded again"
+target_contract = "Phase 5; 04-state-notifications.md"
+test = "crates/core/engine_backend/tests/integration/level_streaming/scenery.rs (scenery_that_play_changed_comes_and_goes_as_far_as_the_rest, scenery_that_play_changed_before_is_seen_from_as_far); crates/core/engine_backend/tests/integration/level_streaming/shared.rs (players_have_what_play_changed_on_the_server, what_is_there_is_changed_where_it_stands)"
 status = "verified"

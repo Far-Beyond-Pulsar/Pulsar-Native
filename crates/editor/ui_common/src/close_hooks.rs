@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gpui::{App, Global, SharedString, Window, WindowId};
+use gpui::{AnyWindowHandle, App, Global, SharedString, Task, Window, WindowId};
 
 type Hook = Rc<dyn Fn(&mut Window, &mut App)>;
 type Guard = Rc<dyn Fn(&mut Window, &mut App) -> bool>;
@@ -27,8 +27,11 @@ impl Global for CloseGuards {}
 
 type Unsaved = Rc<dyn Fn(&App) -> Option<SharedString>>;
 
+/// Writes what a window would lose, and says how it went.
+pub type SaveWindow = Rc<dyn Fn(&mut Window, &mut App) -> Task<Result<(), String>>>;
+
 #[derive(Default)]
-struct UnsavedWindows(HashMap<WindowId, Unsaved>);
+struct UnsavedWindows(HashMap<WindowId, (Unsaved, Option<(AnyWindowHandle, SaveWindow)>)>);
 
 impl Global for UnsavedWindows {}
 
@@ -40,28 +43,50 @@ pub fn report_unsaved(
     unsaved: impl Fn(&App) -> Option<SharedString> + 'static,
     cx: &mut App,
 ) {
-    if !cx.has_global::<UnsavedWindows>() {
-        cx.set_global(UnsavedWindows::default());
-    }
-    cx.global_mut::<UnsavedWindows>()
+    let id = window.window_handle().window_id();
+    cx.default_global::<UnsavedWindows>()
         .0
-        .insert(window.window_handle().window_id(), Rc::new(unsaved));
+        .insert(id, (Rc::new(unsaved), None));
+}
+
+/// [`report_unsaved`], for a window that can save: quitting then offers to.
+pub fn report_savable(
+    window: &Window,
+    unsaved: impl Fn(&App) -> Option<SharedString> + 'static,
+    save: impl Fn(&mut Window, &mut App) -> Task<Result<(), String>> + 'static,
+    cx: &mut App,
+) {
+    let handle = window.window_handle();
+    cx.default_global::<UnsavedWindows>().0.insert(
+        handle.window_id(),
+        (Rc::new(unsaved), Some((handle, Rc::new(save)))),
+    );
 }
 
 /// What the windows that [`report_unsaved`] would lose.
 pub fn unsaved_windows(cx: &App) -> Vec<SharedString> {
-    let mut names: Vec<SharedString> = cx
+    unsaved_windows_to_save(cx)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// [`unsaved_windows`], each with its window and save where it has one.
+pub fn unsaved_windows_to_save(
+    cx: &App,
+) -> Vec<(SharedString, Option<(AnyWindowHandle, SaveWindow)>)> {
+    let mut windows: Vec<_> = cx
         .try_global::<UnsavedWindows>()
         .map(|windows| {
             windows
                 .0
                 .values()
-                .filter_map(|unsaved| unsaved(cx))
+                .filter_map(|(unsaved, save)| Some((unsaved(cx)?, save.clone())))
                 .collect()
         })
         .unwrap_or_default();
-    names.sort();
-    names
+    windows.sort_by(|a, b| a.0.cmp(&b.0));
+    windows
 }
 
 /// Let `guard` refuse to close `window` from its title bar, by returning

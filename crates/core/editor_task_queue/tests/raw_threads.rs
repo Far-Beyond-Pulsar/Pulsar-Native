@@ -119,6 +119,43 @@ fn without_test_items(text: &str) -> String {
     kept
 }
 
+/// The files of the modules `file` declares for test builds only
+/// (`#[cfg(test)] mod tests;`): each module's `.rs` file and its directory.
+fn test_modules_of(file: &Path, text: &str) -> Vec<PathBuf> {
+    let parent = file.parent().expect("a file is in a directory");
+    let stem = file
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("");
+    let children = if matches!(stem, "lib" | "main" | "mod") {
+        parent.to_path_buf()
+    } else {
+        parent.join(stem)
+    };
+    let mut found = Vec::new();
+    let mut test_only = false;
+    for line in text.lines().map(str::trim) {
+        let item = match after_test_attribute(line) {
+            Some(rest) => {
+                test_only = true;
+                rest.trim()
+            }
+            None => line,
+        };
+        if !test_only || item.is_empty() || item.starts_with("//") || item.starts_with("#[") {
+            continue;
+        }
+        test_only = false;
+        let declared = item.strip_suffix(';');
+        let name = declared.and_then(|item| item.rsplit_once("mod "));
+        if let Some((_, name)) = name {
+            found.push(children.join(format!("{name}.rs")));
+            found.push(children.join(name));
+        }
+    }
+    found
+}
+
 /// Whether `line` calls `pattern` as written, not as the tail of a longer
 /// name (`ScriptRuntime::new(` is not `Runtime::new(`).
 fn calls(line: &str, pattern: &str) -> bool {
@@ -136,11 +173,22 @@ fn offenders(root: &Path) -> BTreeMap<String, Vec<&'static str>> {
     for dir in ROOTS {
         walk(&root.join(dir), &mut files);
     }
+    let sources: Vec<(PathBuf, String)> = files
+        .into_iter()
+        .filter_map(|file| {
+            let text = std::fs::read_to_string(&file).ok()?;
+            Some((file, text))
+        })
+        .collect();
+    let test_only: Vec<PathBuf> = sources
+        .iter()
+        .flat_map(|(file, text)| test_modules_of(file, text))
+        .collect();
     let mut found = BTreeMap::new();
-    for file in files {
-        let Ok(text) = std::fs::read_to_string(&file) else {
+    for (file, text) in sources {
+        if test_only.iter().any(|module| file.starts_with(module)) {
             continue;
-        };
+        }
         let code = without_test_items(&text);
         let mut hits: Vec<&'static str> = Vec::new();
         for line in code.lines() {
@@ -208,6 +256,17 @@ fn raw_thread_creation_only_shrinks() {
         "these files no longer create threads by hand; remove them from \
          architecture/raw-threads-allowed.txt (it only shrinks):\n{stale:#?}"
     );
+}
+
+#[test]
+fn a_test_modules_own_file_is_test_code() {
+    let text = "#[cfg(test)]\nmod http_tests;\nmod chat;\n#[cfg(test)] pub(crate) mod support;\n";
+    let found = test_modules_of(Path::new("a/src/lib.rs"), text);
+    assert!(found.contains(&PathBuf::from("a/src/http_tests.rs")));
+    assert!(found.contains(&PathBuf::from("a/src/support")));
+    assert!(!found.contains(&PathBuf::from("a/src/chat.rs")));
+    let nested = test_modules_of(Path::new("a/src/chat.rs"), "#[cfg(test)]\nmod tests;\n");
+    assert!(nested.contains(&PathBuf::from("a/src/chat/tests.rs")));
 }
 
 #[test]

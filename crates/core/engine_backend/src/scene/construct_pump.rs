@@ -85,7 +85,13 @@ impl EditorConstructPump {
         let now = Instant::now();
         let went = now.duration_since(std::mem::replace(&mut inner.last_ran, now));
         let moved = std::mem::replace(&mut inner.last_view, view) != view;
-        if !(is_written || moved || waits) {
+        // Time that was asked to run runs on every frame that is drawn.
+        let previews = inner
+            .session
+            .scope()
+            .resource::<pulsar_world_registry::PreviewClock>()
+            .is_some();
+        if !(is_written || moved || waits || previews) {
             return 0;
         }
         let Inner {
@@ -105,6 +111,24 @@ impl EditorConstructPump {
         // After the pump: its own constructs' and systems' writes are not new work.
         *last_revision = Some(store.world.revision());
         delivered
+    }
+
+    /// Lets the level's time run `speed` times as fast as real time while it
+    /// is edited, or stops it. It runs with the frames that are drawn, so not
+    /// while no viewport shows the level.
+    pub fn set_preview(&self, speed: Option<f32>) {
+        let mut inner = self.0.lock();
+        let scope = inner.session.scope_mut();
+        match speed {
+            Some(speed) => {
+                scope.insert_resource(pulsar_world_registry::PreviewClock { speed });
+            }
+            None => {
+                scope.remove_resource::<pulsar_world_registry::PreviewClock>();
+                // The systems put back what they changed.
+                inner.last_revision = None;
+            }
+        }
     }
 
     /// A play session now owns the world: deliver nothing until

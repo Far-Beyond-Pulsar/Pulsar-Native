@@ -2,7 +2,7 @@
 //! tree, jump to a section, follow the scroll, reset a setting, save.
 
 use engine_state::{GlobalSettings, ProjectSettings, SettingInfo};
-use gpui::{px, Context, ListOffset, Window};
+use gpui::{px, Context, ListOffset, Task, Window};
 use rust_i18n::t;
 use ui::{confirm::Confirmation, notification::Notification, ContextModal as _};
 
@@ -20,6 +20,7 @@ pub fn rebuild(screen: &mut SettingsScreen) {
     screen.plugin_generation = pulsar_plugins::generation();
     screen.all_pages = screen.build_pages();
     screen.fields.clear();
+    screen.forget_typing();
     // The pickers list what the project holds now.
     screen.game_pickers.clear();
     refilter(screen);
@@ -288,6 +289,8 @@ pub fn reset_setting(
         Err(error) => tracing::error!("reset {}: {error}", id.key_string()),
     }
     screen.fields.remove(id);
+    screen.typed_numbers.remove(id);
+    screen.waiting.remove(id);
 }
 
 /// The settings the pages show that differ from their default: what "Reset all"
@@ -400,6 +403,18 @@ pub fn save_pending_changes(
     window: &mut Window,
     cx: &mut Context<SettingsScreen>,
 ) {
+    // How it went is in the notifications.
+    drop(save_then(screen, window, cx));
+}
+
+/// [`save_pending_changes`], for a caller that waits to hear whether all of it
+/// was written.
+pub fn save_then(
+    screen: &mut SettingsScreen,
+    window: &mut Window,
+    cx: &mut Context<SettingsScreen>,
+) -> Task<Result<(), String>> {
+    screen.finish_typing(window, cx);
     let kind = screen.kind;
     let project_path = screen.project_path.clone();
     let mut multiuser = screen.multiuser.clone();
@@ -412,9 +427,14 @@ pub fn save_pending_changes(
     cx.spawn_in(window, async move |screen, cx| {
         // Cancelled: the save panicked, and the changes stay unsaved.
         let Ok((errors, multiuser, game)) = saved.await else {
-            return;
+            return Err("the save did not finish".to_owned());
         };
-        let _ = screen.update_in(cx, |screen, window, cx| {
+        let outcome = if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("; "))
+        };
+        let shown = screen.update_in(cx, |screen, window, cx| {
             if let (Some(held), Some(written)) = (screen.multiuser.as_mut(), &multiuser) {
                 held.accept_saved(written);
             }
@@ -423,8 +443,8 @@ pub fn save_pending_changes(
             }
             settings_saved(screen, edits, errors, window, cx);
         });
+        outcome.and(shown.map_err(|error| error.to_string()))
     })
-    .detach();
 }
 
 /// The writing half of [`save_pending_changes`]: what could not be written.

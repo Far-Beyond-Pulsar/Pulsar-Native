@@ -16,6 +16,7 @@ use npcs_plugin::npcs_component::{
     NavAgentComponent, NavAreaComponent, NavmeshComponent, NoticeableComponent, SensesComponent,
 };
 use pulsar_events::{EventHub, FlushPoint};
+use pulsar_liquids::Liquids;
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
 use pulsar_world_registry::{
@@ -621,6 +622,49 @@ fn people_swim_a_river_on_a_planet_that_goes_and_turns() {
         assert!(at.normalize().angle_between(to.normalize()) * RADIUS < 2.5);
         assert!(swum[who] > 200, "{who} swam {} frames", swum[who]);
     }
+}
+
+/// What reads the water off the game's thread, as the navmesh's builder does,
+/// has it with the planet where it was when it asked: not where it is by now.
+#[test]
+fn water_asked_for_stays_where_the_planet_was() {
+    let _session = session();
+    let mut level = Level::new();
+    let sea = serde_json::json!({
+        "bounded": false, "surface_height_offset": -0.3, "wave_amplitude": 0.0,
+    });
+    let new = NewInstance::new("WaterVolumeComponent");
+    place_component(
+        &mut level.world,
+        level.planet,
+        new,
+        ComponentPayload::Json(sea),
+    )
+    .unwrap();
+    let mut play = Play::new();
+    // Two metres under the sea, on the planet.
+    let under = spot(0.0, 0.0) * ((RADIUS - 2.3) / RADIUS);
+    let limit = Instant::now() + Duration::from_secs(60);
+    let (liquids, then, depth) = loop {
+        assert!(Instant::now() < limit, "there is no sea");
+        play.frame(&mut level);
+        let (liquids, then) = (Liquids::of(&level.world), level.to_world(under));
+        if let Some(wet) = liquids.at(then).filter(|_| !liquids.live.is_empty()) {
+            break (liquids, then, wet.depth);
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    };
+    assert!((depth - 2.0).abs() < 0.2, "{depth} m under");
+
+    for seconds in 1..=3 {
+        level.turn(f64::from(seconds));
+        play.frame(&mut level);
+    }
+    let old = liquids.at(then).expect("still in it").depth;
+    assert!((old - depth).abs() < 0.01, "{old} for {depth}");
+    let now = Liquids::of(&level.world).at(level.to_world(under));
+    let now = now.expect("the sea went with its planet").depth;
+    assert!((now - depth).abs() < 0.01, "{now} for {depth}");
 }
 
 const BALL: f64 = 40.0;

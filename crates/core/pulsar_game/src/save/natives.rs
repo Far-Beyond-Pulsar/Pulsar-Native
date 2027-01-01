@@ -248,6 +248,25 @@ inventory::submit! {
 inventory::submit! {
     NativeRegistration {
         build: || {
+            NativeFn::builder("save::is_newer")
+                .doc(
+                    "Whether a newer version of the game made the save in a slot. This version \
+                     can neither load it nor save over it; Delete Save frees the slot.",
+                )
+                .side_effect_free()
+                .attr("category", "Save Game")
+                .attr("display_name", "Is Save Newer")
+                .params(["slot"])
+                .build(|host: &mut Host<'_>, slot: String| {
+                    slot_info(host, &slot, |info| info.newer)
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
             NativeFn::builder("save::play_time")
                 .doc("The seconds played so far, over every session since the first save.")
                 .side_effect_free()

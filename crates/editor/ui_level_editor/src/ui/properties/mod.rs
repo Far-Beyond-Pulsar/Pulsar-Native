@@ -1,6 +1,7 @@
 //! The properties panel (`PropertiesPanel`): object header, transform and the component
 //! hierarchy.
 
+pub(crate) mod batch_preview;
 pub mod bindings;
 pub mod component_hierarchy;
 pub mod object_header_section;
@@ -32,7 +33,7 @@ impl PropertiesPanel {
     pub fn render(
         &self,
         state: &LevelEditorState,
-        _state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
+        state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
         _object_header_section: &Option<Entity<super::ObjectHeaderSection>>,
         _transform_section: &Option<Entity<super::TransformSection>>,
         object_type_fields_section: &Option<Entity<super::ObjectTypeFieldsSection>>,
@@ -47,12 +48,15 @@ impl PropertiesPanel {
             .as_deref()
             .map(|primary| crate::ui::selection::mass_edit(state, primary));
         drop(_header_scope);
+        let preview = matches!(mass_edit, Some(crate::ui::selection::MassEdit::All(_)))
+            .then(|| batch_preview::render(state, state_arc, cx));
         v_flex()
             .size_full()
             .bg(cx.theme().background)
             // Professional header
             .child(self.render_header(has_selection, cx))
             .children(mass_edit.and_then(|mode| Self::render_mass_edit_banner(&mode, cx)))
+            .children(preview)
             // Main content area
             .child(
                 div().flex_1().overflow_hidden().w_full().child(
@@ -101,7 +105,6 @@ impl PropertiesPanel {
             t!("LevelEditor.Properties.Title").to_string(),
             has_selection,
             t!("LevelEditor.Properties.Selected").to_string(),
-            "level-editor-properties-more",
             cx,
         )
     }

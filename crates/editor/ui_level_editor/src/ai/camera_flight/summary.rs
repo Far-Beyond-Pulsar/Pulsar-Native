@@ -1,13 +1,17 @@
 //! A flight's numbers: the whole of them for `flight.json`, and the few an
 //! answer carries.
 
-use engine_backend::subsystems::render::camera_flight::{FlightFrame, FlightPlan, FlightReport};
+use engine_backend::subsystems::render::camera_flight::{
+    over_limit, FlightFrame, FlightPlan, FlightReport, FrameScopes,
+};
 use engine_backend::subsystems::render::EditorCameraState;
 use serde_json::{json, Value};
 
 /// A pass whose mean is under this is left out of an answer, in
 /// milliseconds; `flight.json` has every one.
 const SHOWN_PASS_MS: f64 = 0.05;
+/// The CPU phases and GPU passes a spike names, the dearest.
+const SPIKE_PARTS: usize = 5;
 
 fn round(value: f64) -> f64 {
     (value * 1000.0).round() / 1000.0
@@ -75,6 +79,48 @@ fn passes(frames: &[FlightFrame]) -> Vec<Value> {
         .collect()
 }
 
+/// The least and largest render scale of `frames`; null of none.
+fn render_scale(frames: &[FlightFrame]) -> Value {
+    let scales = frames.iter().map(|f| f64::from(f.render_scale));
+    scales
+        .clone()
+        .reduce(f64::min)
+        .zip(scales.reduce(f64::max))
+        .map_or(
+            Value::Null,
+            |(min, max)| json!({ "min": round(min), "max": round(max) }),
+        )
+}
+
+fn compiling_frames(frames: &[FlightFrame]) -> usize {
+    frames.iter().filter(|f| f.compiling).count()
+}
+
+/// Why the flight's times are not a measure of the build alone; empty when
+/// nothing known got in their way.
+fn suspect(report: &FlightReport) -> Vec<String> {
+    let mut reasons = Vec::new();
+    if let Some(limit) = report.fps_limit {
+        reasons.push(format!(
+            "capped: the viewport is limited to {limit} frames a second (viewport.max_fps)"
+        ));
+    }
+    if let Some(hz) = report.paced_hz {
+        reasons.push(format!(
+            "paced: a game in Play draws one frame a tick, at most {hz:.0} a second (the \
+             display's refresh), so no interval is shorter than that"
+        ));
+    }
+    let compiling = compiling_frames(&report.frames);
+    if compiling > 0 {
+        reasons.push(format!(
+            "compiling: shaders or pipelines were compiling in {compiling} of {} frames",
+            report.frames.len()
+        ));
+    }
+    reasons
+}
+
 /// The frames from `from` to `to` seconds as numbers.
 fn leg(frames: &[FlightFrame], from: f64, to: f64) -> Value {
     let total: f64 = frames.iter().map(|f| f64::from(f.interval_ms)).sum();
@@ -87,6 +133,8 @@ fn leg(frames: &[FlightFrame], from: f64, to: f64) -> Value {
         "cpu_ms": spread(frames.iter().map(|f| f.cpu_ms)),
         "gpu_ms": spread(frames.iter().filter_map(|f| f.gpu_ms)),
         "gpu_passes": passes(frames),
+        "render_scale": render_scale(frames),
+        "compiling_frames": compiling_frames(frames),
     })
 }
 
@@ -132,13 +180,89 @@ fn captures(report: &FlightReport) -> Vec<Value> {
         .collect()
 }
 
+/// The dearest of `list`.
+fn dearest(list: &[(&'static str, f32)]) -> Vec<Value> {
+    let mut list = list.to_vec();
+    list.sort_by(|a, b| b.1.total_cmp(&a.1));
+    list.iter()
+        .take(SPIKE_PARTS)
+        .map(|(name, ms)| json!({ "name": name, "ms": round(f64::from(*ms)) }))
+        .collect()
+}
+
+fn scopes(scopes: &FrameScopes) -> Value {
+    scopes
+        .threads
+        .iter()
+        .map(|thread| {
+            let scopes: Vec<Value> = thread
+                .scopes
+                .iter()
+                .map(|scope| {
+                    json!({
+                        "name": scope.name,
+                        "self_ms": round(f64::from(scope.self_ms)),
+                        "total_ms": round(f64::from(scope.total_ms)),
+                        "count": scope.count,
+                    })
+                })
+                .collect();
+            json!({ "thread": thread.thread, "scopes": scopes })
+        })
+        .collect()
+}
+
+/// Every frame over the plan's limit, and what was going on in it.
+fn spikes(plan: &FlightPlan, report: &FlightReport) -> Value {
+    let longest = report
+        .frames
+        .iter()
+        .map(|f| f64::from(f.interval_ms))
+        .fold(0.0, f64::max);
+    let frames: Vec<Value> = over_limit(report.frames.iter().map(|f| f.interval_ms), plan.limit_ms)
+        .into_iter()
+        .map(|at| {
+            let frame = &report.frames[at];
+            let seen = report.scopes.iter().find(|s| s.frame == at);
+            json!({
+                "frame": at,
+                "seconds": round(frame.seconds),
+                "altitude": frame.altitude.map(round),
+                "interval_ms": round(f64::from(frame.interval_ms)),
+                "cpu_ms": round(f64::from(frame.cpu_ms)),
+                "gpu_ms": frame.gpu_ms.map(|ms| round(f64::from(ms))),
+                "render_scale": round(f64::from(frame.render_scale)),
+                "compiling": frame.compiling,
+                "picture": frame.picture,
+                "cpu_phases": dearest(&frame.phases),
+                "gpu_passes": dearest(&frame.passes),
+                "threads": seen.map(scopes),
+                "scopes_dropped": seen.map(|s| s.dropped),
+            })
+        })
+        .collect();
+    json!({
+        "limit_ms": round(f64::from(plan.limit_ms)),
+        "longest_ms": round(longest),
+        "count": frames.len(),
+        "of_frames": report.frames.len(),
+        "scopes_missing": report.scopes_missing,
+        "frames": frames,
+    })
+}
+
 /// The answer to the call.
 pub(super) fn summary(plan: &FlightPlan, report: &FlightReport) -> Value {
     json!({
         "resolution": resolution(report),
+        "fps_limit": report.fps_limit,
+        "paced_hz": report.paced_hz,
+        "present_mode": report.present_mode,
+        "suspect": suspect(report),
         "start": { "settled": report.start_settled, "ms": round(f64::from(report.start_ms)) },
         "legs": legs(plan, report),
         "captures": captures(report),
+        "spikes": spikes(plan, report),
     })
 }
 
@@ -177,6 +301,9 @@ pub(super) fn document(plan: &FlightPlan, report: &FlightReport) -> Value {
                 "gpu_ms": frame.gpu_ms.map(|ms| round(f64::from(ms))),
                 "cpu_phases": row(&frame.phases, &cpu_phases),
                 "gpu_passes": row(&frame.passes, &gpu_passes),
+                "render_scale": round(f64::from(frame.render_scale)),
+                "compiling": frame.compiling,
+                "picture": frame.picture,
             })
         })
         .collect();
@@ -198,6 +325,9 @@ mod tests {
             phases: vec![("render", 1.0)],
             gpu_ms: (!passes.is_empty()).then(|| passes.iter().map(|p| p.1).sum()),
             passes: passes.to_vec(),
+            render_scale: 1.0,
+            compiling: false,
+            picture: false,
         }
     }
 
@@ -212,6 +342,7 @@ mod tests {
             step: None,
             animate: false,
             settle_limit: std::time::Duration::ZERO,
+            limit_ms: 16.7,
         };
         let report = FlightReport {
             frames: vec![
@@ -245,6 +376,61 @@ mod tests {
         // not counted as a fast one.
         assert_eq!(legs[1]["frames"], 2);
         assert_eq!(legs[1]["gpu_ms"]["mean"], 1.0);
+    }
+
+    #[test]
+    fn a_capped_or_compiling_flight_is_suspect() {
+        let (plan, mut report) = flown();
+        assert_eq!(summary(&plan, &report)["suspect"], json!([]));
+        report.fps_limit = Some(60.0);
+        report.present_mode = Some("fifo".into());
+        report.frames[1].compiling = true;
+        report.frames[1].render_scale = 0.5;
+        let document = document(&plan, &report);
+        assert_eq!(document["fps_limit"], 60.0);
+        assert_eq!(document["present_mode"], "fifo");
+        let suspect = document["suspect"].as_array().unwrap();
+        assert_eq!(suspect.len(), 2, "{suspect:?}");
+        assert!(suspect[0].as_str().unwrap().starts_with("capped:"));
+        assert!(suspect[1].as_str().unwrap().contains("in 1 of 4 frames"));
+        assert_eq!(
+            document["legs"][0]["render_scale"],
+            json!({ "min": 0.5, "max": 1.0 })
+        );
+        assert_eq!(document["legs"][0]["compiling_frames"], 1);
+        assert_eq!(document["legs"][1]["compiling_frames"], 0);
+        assert_eq!(document["frames"][1]["render_scale"], 0.5);
+        assert_eq!(document["frames"][1]["compiling"], true);
+    }
+
+    #[test]
+    fn every_frame_over_the_limit_is_a_spike_with_what_it_did() {
+        use engine_backend::subsystems::render::camera_flight::{ScopeTime, ThreadScopes};
+        let (plan, mut report) = flown();
+        report.frames[3].picture = true;
+        report.scopes = vec![FrameScopes {
+            frame: 1,
+            threads: vec![ThreadScopes {
+                thread: "render".into(),
+                scopes: vec![ScopeTime {
+                    name: "upload".into(),
+                    self_ms: 20.0,
+                    total_ms: 21.0,
+                    count: 2,
+                }],
+            }],
+            dropped: 0,
+        }];
+        let spikes = &summary(&plan, &report)["spikes"];
+        assert_eq!(spikes["limit_ms"], 16.7);
+        assert_eq!(spikes["longest_ms"], 30.0);
+        assert_eq!(spikes["count"], 3);
+        let frames = spikes["frames"].as_array().unwrap();
+        assert_eq!(frames[0]["frame"], 1);
+        assert_eq!(frames[0]["gpu_passes"][0]["name"], "shadow");
+        assert_eq!(frames[0]["threads"][0]["scopes"][0]["name"], "upload");
+        assert_eq!(frames[1]["threads"], Value::Null);
+        assert_eq!(frames[2]["picture"], true);
     }
 
     #[test]

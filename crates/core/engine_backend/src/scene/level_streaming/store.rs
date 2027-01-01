@@ -54,26 +54,66 @@ struct CellIn {
     components: Value,
 }
 
+impl<'a> CellOut<'a> {
+    fn of(cell: &'a SceneFile) -> Self {
+        let locked = cell.objects.iter().enumerate();
+        Self {
+            objects: &cell.objects,
+            locked: locked
+                .filter_map(|(at, object)| object.locked.then_some(at))
+                .collect(),
+            components: &cell.components,
+        }
+    }
+}
+
+impl CellIn {
+    fn into_objects(mut self) -> (Vec<SceneObject>, Value) {
+        for at in self.locked {
+            if let Some(object) = self.objects.get_mut(at) {
+                object.locked = true;
+            }
+        }
+        (self.objects, self.components)
+    }
+}
+
 pub(super) fn encode(cell: &SceneFile) -> serde_json::Result<Vec<u8>> {
-    let locked = cell.objects.iter().enumerate();
-    serde_json::to_vec(&CellOut {
-        objects: &cell.objects,
-        locked: locked
-            .filter_map(|(at, object)| object.locked.then_some(at))
-            .collect(),
-        components: &cell.components,
-    })
+    serde_json::to_vec(&CellOut::of(cell))
+}
+
+/// The objects and components of a part of a level, for a field of something that
+/// is sent.
+pub(super) mod part {
+    use serde::{Deserialize as _, Deserializer, Serialize as _, Serializer};
+
+    use super::{CellIn, CellOut, SceneFile};
+
+    pub(in super::super) fn serialize<S: Serializer>(
+        part: &SceneFile,
+        to: S,
+    ) -> Result<S::Ok, S::Error> {
+        CellOut::of(part).serialize(to)
+    }
+
+    /// Without the level's format, which the reader has.
+    pub(in super::super) fn deserialize<'de, D: Deserializer<'de>>(
+        from: D,
+    ) -> Result<SceneFile, D::Error> {
+        let (objects, components) = CellIn::deserialize(from)?.into_objects();
+        Ok(SceneFile {
+            objects,
+            components,
+            ..SceneFile::default()
+        })
+    }
 }
 
 /// `level`: an empty part of the level, for its format.
 pub(super) fn decode(level: &SceneFile, bytes: &[u8]) -> Result<SceneFile, String> {
-    let mut cell: CellIn = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    for at in cell.locked {
-        if let Some(object) = cell.objects.get_mut(at) {
-            object.locked = true;
-        }
-    }
-    Ok(part_of(level, cell.objects, cell.components))
+    let cell: CellIn = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let (objects, components) = cell.into_objects();
+    Ok(part_of(level, objects, components))
 }
 
 /// A cell's number and its objects, or why they could not be read.
@@ -256,7 +296,12 @@ fn read_assets_of(cell: &SceneFile) {
     let records = records
         .iter()
         .map(|record| (record.class_name.as_str(), &record.data));
-    game_hooks::read_assets_ahead(&Default::default(), records);
+    // Off the global pool: the game plays on while cells are read, and its
+    // tick would wait behind these file reads. Nor on the background pool: a
+    // tick that waits for this cell holds the scene, which jobs there take.
+    editor_task_queue::pools::in_loading(|| {
+        game_hooks::read_assets_ahead(&Default::default(), records)
+    });
 }
 
 pub(super) fn serve(mut source: Source, level: SceneFile) -> std::io::Result<CellStore> {
@@ -372,6 +417,8 @@ mod tests {
             kept: Vec::new(),
             gone: HashSet::new(),
             cells: (0..count).map(cell).collect(),
+            far: None,
+            missing: None,
             units: (0..all)
                 .map(|n| Unit {
                     trees: std::iter::once(n..n + 1).collect(),
@@ -418,6 +465,32 @@ mod tests {
         (streaming, world, reads, let_through)
     }
 
+    /// Jobs of the background pool take the scene's lock, and a tick may wait
+    /// for a cell while it holds that lock: the cell is read without them.
+    #[test]
+    fn a_cell_is_read_while_every_background_job_waits() {
+        let (let_go, wait) = std::sync::mpsc::channel::<()>();
+        let wait = Arc::new(std::sync::Mutex::new(wait));
+        // At least as many as the pool has threads.
+        for _ in 0..std::thread::available_parallelism().map_or(1, usize::from) {
+            let wait = wait.clone();
+            editor_task_queue::pools::spawn_background(move || {
+                let _ = wait.lock().unwrap().recv();
+            });
+        }
+        let (done, read) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut streaming, mut world, _, let_through) = left_of_a_layer();
+            let_through.send(()).unwrap();
+            until_settled(&mut streaming, &mut world, &HERE);
+            done.send(()).unwrap();
+        });
+        // A deadline of its own: a tick that waits for the cell never returns.
+        let read = read.recv_timeout(Duration::from_secs(30));
+        drop(let_go);
+        assert_eq!(read, Ok(()), "the cell was not read");
+    }
+
     /// The disk is slow: the tick goes on, and the objects leave once it has
     /// read what the level says of them.
     #[test]
@@ -434,6 +507,47 @@ mod tests {
         assert_eq!(reads.load(Ordering::Relaxed), 1, "once for all");
         assert_eq!(streaming.cells_in_memory(), 0);
         assert!(streaming.is_settled(&HERE));
+    }
+
+    /// What another machine needs to know of a unit that is out, and what is
+    /// heard of one, both need its cell: neither waits for the disk for it.
+    #[test]
+    fn scenery_is_told_and_heard_without_a_tick_that_waits() {
+        let (cells, reads, let_through) = on_disk(1);
+        let world = World::new();
+        let mut server = LevelStreaming::new(cells);
+        server.destroy(&world, "o0");
+        let started = Instant::now();
+        assert!(server.share(&world, false, 8, &|_| false).is_empty());
+        assert!(server.share(&world, false, 8, &|_| false).is_empty());
+        assert!(server.has_more_to_share());
+        assert!(started.elapsed() < Duration::from_secs(5), "it waited");
+        assert_eq!(reads.load(Ordering::Relaxed), 0);
+
+        let_through.send(()).unwrap();
+        let mut shared = Vec::new();
+        while server.has_more_to_share() {
+            assert!(started.elapsed() < Duration::from_secs(20), "it goes on");
+            std::thread::yield_now();
+            shared.extend(server.share(&world, false, 8, &|_| false));
+        }
+        assert_eq!(shared.len(), 1);
+        assert_eq!(shared[0].unit, "o0");
+        assert_eq!(reads.load(Ordering::Relaxed), 1, "asked for once");
+
+        let (cells, reads, let_through) = on_disk(1);
+        let mut player = LevelStreaming::new(cells);
+        let mut world = World::new();
+        let now = shared[0].now.as_ref();
+        assert_eq!(player.hear_shared(&mut world, "o0", now), Ok(false));
+        assert_eq!(reads.load(Ordering::Relaxed), 0);
+        let_through.send(()).unwrap();
+        while player.hear_shared(&mut world, "o0", now) != Ok(true) {
+            assert!(started.elapsed() < Duration::from_secs(20), "it goes on");
+            std::thread::yield_now();
+        }
+        assert_eq!(reads.load(Ordering::Relaxed), 1, "asked for once");
+        assert!(player.destroyed.contains("o0"), "it is gone here too");
     }
 
     /// The layer is on again before the disk has answered: its cell comes in

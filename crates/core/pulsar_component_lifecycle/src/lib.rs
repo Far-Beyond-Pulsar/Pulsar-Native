@@ -79,8 +79,8 @@
 mod session;
 
 pub use session::{
-    GameplayInputSuppressed, GameplayKeyboardTaken, PlayerFolder, SessionKind, SessionScope,
-    ViewPose,
+    GameplayInputSuppressed, GameplayKeyboardTaken, PlayerFolder, PreviewClock, SessionKind,
+    SessionScope, ViewPose,
 };
 
 use pulsar_events::EventHub;

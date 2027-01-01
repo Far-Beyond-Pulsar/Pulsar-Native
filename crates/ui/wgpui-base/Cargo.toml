@@ -28,8 +28,7 @@ aho-corasick = { workspace = true }
 chrono = { workspace = true }
 data-url = { workspace = true }
 futures = { workspace = true }
-gpui = { package = "gpui-ce", path = "../wgpui", features = ["inspector", "flamegraph"] }
-instant = { workspace = true, features = ["wasm-bindgen"] }
+gpui = { workspace = true, features = ["inspector", "flamegraph"] }
 lsp-types = { workspace = true }
 markdown = { workspace = true, features = ["serde"] }
 html5ever = { workspace = true }
@@ -40,7 +39,7 @@ schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 smallvec = { workspace = true }
-sum-tree = { package = "gpui_sum_tree", version = "0.2.2" }
+sum-tree = { workspace = true }
 tracing = { workspace = true }
 unicode-segmentation = { workspace = true }
 web-time = { workspace = true }
@@ -67,7 +66,7 @@ windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_WindowsA
 ashpd = { workspace = true, features = ["async-io", "settings"] }
 
 [dev-dependencies]
-gpui = { package = "gpui-ce", path = "../wgpui", features = ["test-support", "inspector", "flamegraph"] }
+gpui = { workspace = true, features = ["test-support", "inspector", "flamegraph"] }
 indoc = { workspace = true }
 
 [lints]

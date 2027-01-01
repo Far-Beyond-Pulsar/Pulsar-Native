@@ -81,6 +81,10 @@ pub const PROJECT_REBUILDABLE: &[(&str, &str)] = &[
         "cache/level_heads",
         "Headers of split levels, read from the levels again.",
     ),
+    (
+        "cache/derived/squares",
+        "What stands for far places of streaming levels, made again when a game is packaged.",
+    ),
     ("thumbnails", "Pictures of assets, drawn again when shown."),
     (
         "tab_previews",
@@ -118,7 +122,7 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
         "cache",
         Policy::LimitedByOwner(
             "files.db: its write-ahead log is capped (`journal_size_limit`); derived/: \
-             streaming.derived_cache_mb, pruned when the project opens; impostor/: trimmed by the meshes' \
+             streaming.derived_cache_mb, pruned when the project opens, but for squares/ (below); impostor/: trimmed by the meshes' \
              impostor store after a bake; clade/: trimmed by the meshes' clade store after a cook; clade_preview/: trimmed by the \
              Clade editor when it opens a view; sync/: the sync hash cache (rewritten in place) and partial \
              transfers (removed when unused for a week); pipeline_cache.<api>.bin: Helio's driver \
@@ -130,6 +134,13 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
     // What the files of split levels start with, one file a level: made again
     // when it is not there.
     at("cache/level_heads", capped(256 * MIB, 64, 1, HOUR)),
+    // The far squares of streaming levels (`level_streaming::squares::bake`), a
+    // folder each. A bake and a game played in the project write to those they
+    // use, so the unused ones go first.
+    at(
+        "cache/derived/squares",
+        capped(8 * GIB, 100_000, 0, DAY),
+    ),
     at(
         "sync",
         Policy::LimitedByOwner(
@@ -153,6 +164,9 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
     at("tab_previews", capped(64 * MIB, 1_000, 0, HOUR)),
     // Nothing starts the memory tracker's database today; it only adds rows.
     at("memory", capped(256 * MIB, 10, 0, HOUR)),
+    // The editor's recorded builds (`ui_nebula::library`), one file for each
+    // session.
+    at("nebula", capped(GIB, 64, 3, HOUR)),
     at(
         "profiling",
         Policy::UserData {
@@ -274,7 +288,14 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
     settings("agent_permissions.json"),
     // Per-texture quality overrides (`helio_component::texture_groups`): rules and entries a person or the Memory Explorer writes, one entry per texture; larger than `streaming.texture_overrides_max_kb` (default 1 MiB) is ignored.
     settings("texture_groups.json"),
+    at(
+        "editor.lock",
+        Policy::DoesNotAccumulate(
+            "an empty file that an editor process locks while it has the project open",
+        ),
+    ),
     settings("layout.json"),
+    settings("layout.json.bak"),
     settings("flamegraph_layout.json"),
     settings("content.key"),
     record("asset_ids.json"),

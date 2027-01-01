@@ -12,6 +12,9 @@
 //!    everything once and not from every other.
 //! 4. A copy takes entries of an author only if they go on from what it has. It
 //!    drops others, and knows then that whoever sent them has more.
+//! 5. What moves to a server that was away waits until that has what those it
+//!    meets have ([`Rules::is_behind`]), and a server closes its store for good
+//!    only when that of another has what it has ([`Rules::is_stored_by`]).
 //!
 //! A gateway follows the same rules, but writes nothing and is asked nothing
 //! ([`Rules::listener`]). It can be the only one left that has what a server
@@ -34,6 +37,10 @@ pub(crate) const APART_US: u64 = 1_000_000;
 
 /// How long who was asked may say nothing before another one is.
 const PATIENCE_US: u64 = 5_000_000;
+
+/// How long after a meeting a server may count as behind: one that cannot catch
+/// up goes on without.
+pub(crate) const CATCH_UP_US: u64 = 5_000_000;
 
 /// What servers say to each other of logs. `base`: which log it is of that name
 /// ([`Here::base`]).
@@ -77,9 +84,27 @@ pub(crate) trait Shelf {
 }
 
 /// What another server said it has of a log.
+#[derive(Default)]
 struct Claim {
     base: u64,
     heads: Heads,
+    /// What its store has for sure.
+    stored: Heads,
+}
+
+/// Another server.
+#[derive(Default)]
+struct Other {
+    claims: BTreeMap<Name, Claim>,
+    /// When it was met last.
+    met_at: Option<u64>,
+}
+
+impl Other {
+    /// What it said of the log `name`, if that is the one of `base`.
+    fn claim(&self, name: &Name, base: u64) -> Option<&Claim> {
+        self.claims.get(name).filter(|claim| claim.base == base)
+    }
 }
 
 struct Asked<P> {
@@ -116,7 +141,7 @@ struct Log<P> {
 
 /// See the module doc. `P` is who the others are.
 pub(crate) struct Rules<P> {
-    others: BTreeMap<P, BTreeMap<Name, Claim>>,
+    others: BTreeMap<P, Other>,
     logs: BTreeMap<Name, Log<P>>,
     listens: bool,
 }
@@ -142,8 +167,12 @@ impl<P: Copy + Ord + std::fmt::Debug> Rules<P> {
     }
 
     /// `other` is there and knows nothing of this server.
-    pub fn met(&mut self, other: P, shelf: &impl Shelf, mut say: impl FnMut(P, Says)) {
-        self.others.insert(other, BTreeMap::new());
+    pub fn met(&mut self, other: P, shelf: &impl Shelf, now: u64, mut say: impl FnMut(P, Says)) {
+        let anew = Other {
+            met_at: Some(now),
+            ..Other::default()
+        };
+        self.others.insert(other, anew);
         self.forget_question_to(other);
         if self.listens {
             return;
@@ -232,10 +261,7 @@ impl<P: Copy + Ord + std::fmt::Debug> Rules<P> {
             }
             let others = self.others.iter();
             let have: Vec<_> = others
-                .filter_map(|(other, claims)| {
-                    let claim = claims.get(name).filter(|claim| claim.base == log.base)?;
-                    Some((*other, &claim.heads))
-                })
+                .filter_map(|(other, it)| Some((*other, &it.claim(name, log.base)?.heads)))
                 .collect();
             for entries in &log.kept {
                 let author = entries.author;
@@ -269,8 +295,8 @@ impl<P: Copy + Ord + std::fmt::Debug> Rules<P> {
                 continue;
             }
             let others = self.others.iter();
-            let have = others.filter_map(|(other, claims)| {
-                let claim = claims.get(name).filter(|claim| claim.base == log.base)?;
+            let have = others.filter_map(|(other, it)| {
+                let claim = it.claim(name, log.base)?;
                 let more = log.heads.lacks(&claim.heads);
                 (more > 0).then_some((*other, more, claim))
             });
@@ -304,7 +330,7 @@ impl<P: Copy + Ord + std::fmt::Debug> Rules<P> {
         mut say: impl FnMut(P, Says),
     ) {
         match says {
-            Says::Hello => self.met(other, shelf, say),
+            Says::Hello => self.met(other, shelf, now, say),
             Says::Heads {
                 log: name,
                 base,
@@ -334,8 +360,16 @@ impl<P: Copy + Ord + std::fmt::Debug> Rules<P> {
                         log.kept.retain(|it| it.last() > stored.of(it.author));
                     }
                 }
-                let claims = self.others.entry(other).or_default();
-                claims.insert(name, Claim { base, heads });
+                let claim = Claim {
+                    base,
+                    heads,
+                    stored,
+                };
+                self.others
+                    .entry(other)
+                    .or_default()
+                    .claims
+                    .insert(name, claim);
             }
             Says::Want {
                 log: name,
@@ -354,13 +388,13 @@ impl<P: Copy + Ord + std::fmt::Debug> Rules<P> {
                 base,
                 entries,
             } => {
-                let claims = self.others.entry(other).or_default();
-                let claim = claims.entry(name.clone()).or_insert_with(|| Claim {
-                    base,
-                    heads: Heads::default(),
-                });
+                let claims = &mut self.others.entry(other).or_default().claims;
+                let claim = claims.entry(name.clone()).or_default();
                 if claim.base != base {
-                    (claim.base, claim.heads) = (base, Heads::default());
+                    *claim = Claim {
+                        base,
+                        ..Claim::default()
+                    };
                 }
                 if claim.heads.of(entries.author) < entries.last() {
                     claim.heads.set(entries.author, entries.last());
@@ -415,6 +449,30 @@ impl<P: Copy + Ord + std::fmt::Debug> Rules<P> {
             log.kept.extend(new.cloned());
         }
         log.is_news = true;
+    }
+
+    /// Whether a server that was met just now has something that is not here yet.
+    /// What such a server says of its logs comes before all that moves from it.
+    pub fn is_behind(&self, now: u64) -> bool {
+        let lately = |at: u64| now < at + CATCH_UP_US;
+        let others = self.others.values();
+        let mut others = others.filter(|other| other.met_at.is_some_and(lately));
+        others.any(|other| {
+            let mut logs = self.logs.iter();
+            logs.any(|(name, log)| {
+                let claim = other.claim(name, log.base);
+                claim.is_some_and(|claim| !log.heads.covers(&claim.heads))
+            })
+        })
+    }
+
+    /// Whether the store of `other` is known to have `heads` of the log `name`.
+    pub fn is_stored_by(&self, other: P, name: &Name, heads: &Heads) -> bool {
+        let claim = || {
+            let base = self.logs.get(name)?.base;
+            self.others.get(&other)?.claim(name, base)
+        };
+        heads.is_empty() || claim().is_some_and(|claim| claim.stored.covers(heads))
     }
 
     /// The world as it is now goes to the store.

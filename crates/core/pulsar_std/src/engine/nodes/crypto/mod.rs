@@ -3,51 +3,50 @@
 //! Cryptographic and hashing utility nodes for the Pulsar visual programming system.
 //!
 //! This module provides nodes for:
-//! - Hash generation (simplified implementations)
+//! - Hash generation (XXH3, the same on every computer; not for passwords)
 //! - String encoding/decoding
 //! - Checksum calculations
 //! - UUID generation
 
 use crate::blueprint;
-use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher, Hash, Hasher};
+use base64::prelude::{Engine as _, BASE64_STANDARD};
+use twox_hash::XxHash3_64;
 
 // =============================================================================
-// Hash Functions (Simplified Implementations)
+// Hash Functions
 // =============================================================================
 
-/// Generate a simple hash of a string.
+/// Generate a hash of a string.
 ///
 /// # Inputs
 /// - `text`: The text to hash
 ///
 /// # Returns
-/// A hash value as a hexadecimal string
+/// The XXH3 hash as 16 hexadecimal digits. The same text gives the same hash
+/// on every computer and in every version, so it can be saved and compared.
+/// It is not safe for passwords.
 ///
 /// # Crypto Hash String
-/// Generates a hash of the input string.
+/// Generates a hash of the input string, the same on every computer. Not for passwords.
 #[blueprint(type: crate::NodeTypes::pure, category: "Crypto", color: "#8E44AD")]
 pub fn hash_string(text: String) -> String {
-    let state = RandomState::new();
-
-    format!("{:x}", state.hash_one(&text))
+    format!("{:016x}", XxHash3_64::oneshot(text.as_bytes()))
 }
 
-/// Generate a simple hash of an integer.
+/// Generate a hash of an integer.
 ///
 /// # Inputs
 /// - `value`: The integer to hash
 ///
 /// # Returns
-/// A hash value as a hexadecimal string
+/// The XXH3 hash of its eight bytes as 16 hexadecimal digits, the same on
+/// every computer. It is not safe for passwords.
 ///
 /// # Crypto Hash Int
-/// Generates a hash of an integer value.
+/// Generates a hash of an integer value, the same on every computer. Not for passwords.
 #[blueprint(type: crate::NodeTypes::pure, category: "Crypto", color: "#8E44AD")]
 pub fn hash_int(value: i64) -> String {
-    let state = RandomState::new();
-
-    format!("{:x}", state.hash_one(value))
+    format!("{:016x}", XxHash3_64::oneshot(&value.to_le_bytes()))
 }
 
 /// Generate a hash with a seed.
@@ -57,48 +56,38 @@ pub fn hash_int(value: i64) -> String {
 /// - `seed`: Seed value for the hash
 ///
 /// # Returns
-/// A seeded hash value
+/// The XXH3 hash as 16 hexadecimal digits: the same text and seed give the
+/// same hash on every computer. It is not safe for passwords.
 ///
 /// # Crypto Hash Seeded
-/// Generates a seeded hash of the input.
+/// Generates a hash of the input that depends on a seed, the same on every computer. Not for passwords.
 #[blueprint(type: crate::NodeTypes::pure, category: "Crypto", color: "#8E44AD")]
 pub fn hash_seeded(text: String, seed: i64) -> String {
-    let state = RandomState::new();
-    let mut hasher = state.build_hasher();
-    seed.hash(&mut hasher);
-    text.hash(&mut hasher);
-    format!("{:x}", hasher.finish())
+    // The bits of the seed, so that a negative one is a seed too.
+    let seed = seed as u64;
+    format!(
+        "{:016x}",
+        XxHash3_64::oneshot_with_seed(seed, text.as_bytes())
+    )
 }
 
 // =============================================================================
 // UUID Generation
 // =============================================================================
 
-/// Generate a simple UUID (v4-like, simplified).
+/// Generate a random UUID (version 4).
 ///
 /// # Returns
-/// A UUID-like string
+/// The UUID as text, such as `936da01f-9abd-4d9d-80c7-02af85c822a8`
 ///
 /// # Crypto UUID
-/// Generates a UUID-like identifier.
+/// Generates a random UUID (version 4).
 #[blueprint(type: crate::NodeTypes::pure, category: "Crypto", color: "#8E44AD")]
 pub fn generate_uuid() -> String {
-    let state = RandomState::new();
-    let mut hasher = state.build_hasher();
-    std::time::SystemTime::now().hash(&mut hasher);
-    let h1 = hasher.finish();
-
-    std::time::SystemTime::now().hash(&mut hasher);
-    let h2 = hasher.finish();
-
-    format!(
-        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
-        (h1 >> 32) as u32,
-        (h1 >> 16) as u16,
-        h1 as u16,
-        (h2 >> 48) as u16,
-        h2 & 0xFFFFFFFFFFFF
-    )
+    // The bytes come from `rand`, which also has a source in a browser.
+    uuid::Builder::from_random_bytes(rand::random())
+        .into_uuid()
+        .to_string()
 }
 
 /// Generate a short unique ID.
@@ -110,12 +99,7 @@ pub fn generate_uuid() -> String {
 /// Generates a short unique identifier.
 #[blueprint(type: crate::NodeTypes::pure, category: "Crypto", color: "#8E44AD")]
 pub fn generate_short_id() -> String {
-    let state = RandomState::new();
-
-    format!(
-        "{:08x}",
-        (state.hash_one(std::time::SystemTime::now()) as u32)
-    )
+    format!("{:08x}", rand::random::<u32>())
 }
 
 /// Generate a numeric ID from timestamp.
@@ -161,41 +145,39 @@ pub fn hex_encode(text: String) -> String {
 /// - `hex`: The hexadecimal string to decode
 ///
 /// # Returns
-/// Decoded string (or error message if invalid)
+/// The decoded text. `[Invalid hex]` if a character is not a hexadecimal digit
+/// or one is missing, `[Invalid UTF-8]` if the bytes are not text
 ///
 /// # Crypto Hex Decode
 /// Decodes a hexadecimal string.
 #[blueprint(type: crate::NodeTypes::pure, category: "Crypto", color: "#8E44AD")]
 pub fn hex_decode(hex: String) -> String {
-    let chars: Vec<char> = hex.chars().collect();
-    let mut result = Vec::new();
-
-    for i in (0..chars.len()).step_by(2) {
-        if i + 1 < chars.len() {
-            let byte_str = format!("{}{}", chars[i], chars[i + 1]);
-            if let Ok(byte) = u8::from_str_radix(&byte_str, 16) {
-                result.push(byte);
-            }
+    let digits: Option<Vec<u8>> = hex
+        .chars()
+        .map(|c| c.to_digit(16).map(|digit| digit as u8))
+        .collect();
+    match digits {
+        Some(digits) if digits.len() % 2 == 0 => {
+            let bytes = digits.chunks(2).map(|pair| pair[0] << 4 | pair[1]);
+            String::from_utf8(bytes.collect()).unwrap_or_else(|_| "[Invalid UTF-8]".to_string())
         }
+        _ => "[Invalid hex]".to_string(),
     }
-
-    String::from_utf8(result).unwrap_or_else(|_| "[Invalid UTF-8]".to_string())
 }
 
-/// Encode a string to Base64 (simplified).
+/// Encode a string to Base64.
 ///
 /// # Inputs
 /// - `text`: The text to encode
 ///
 /// # Returns
-/// Base64-like encoded string (simplified)
+/// The text in standard Base64, with padding
 ///
 /// # Crypto Base64 Encode
-/// Encodes text to Base64 format (simplified).
+/// Encodes text to Base64 format.
 #[blueprint(type: crate::NodeTypes::pure, category: "Crypto", color: "#8E44AD")]
 pub fn base64_encode(text: String) -> String {
-    // Simplified - just use hex for now
-    hex_encode(text)
+    BASE64_STANDARD.encode(text)
 }
 
 /// Encode text as URL-safe string.
@@ -207,18 +189,10 @@ pub fn base64_encode(text: String) -> String {
 /// URL-safe encoded string
 ///
 /// # Crypto URL Encode Simple
-/// Encodes text for safe use in URLs (simple implementation).
+/// Encodes text for safe use in URLs, as URL Encode does.
 #[blueprint(type: crate::NodeTypes::pure, category: "Crypto", color: "#8E44AD")]
 pub fn crypto_url_encode(text: String) -> String {
-    text.chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '-' || c == '_' || c == '.' || c == '~' {
-                c.to_string()
-            } else {
-                format!("%{:02X}", c as u8)
-            }
-        })
-        .collect()
+    crate::engine::nodes::url::url_encode(text)
 }
 
 // =============================================================================
@@ -240,21 +214,19 @@ pub fn checksum(text: String) -> i64 {
     text.bytes().map(|b| b as i64).sum()
 }
 
-/// Calculate CRC-like checksum.
+/// Calculate the CRC-32 checksum of a string.
 ///
 /// # Inputs
 /// - `text`: The text to checksum
 ///
 /// # Returns
-/// A CRC-like checksum value
+/// The CRC-32 checksum, as zip files and PNG pictures use it
 ///
 /// # Crypto CRC
-/// Calculates a CRC-like checksum.
+/// Calculates the CRC-32 checksum of the input.
 #[blueprint(type: crate::NodeTypes::pure, category: "Crypto", color: "#8E44AD")]
 pub fn crc_checksum(text: String) -> i64 {
-    let state = RandomState::new();
-
-    (state.hash_one(&text) & 0xFFFFFFFF) as i64
+    i64::from(crc32fast::hash(text.as_bytes()))
 }
 
 /// Verify a checksum.
@@ -385,4 +357,53 @@ pub fn compare_hashes(hash1: String, hash2: String) -> bool {
 #[blueprint(type: crate::NodeTypes::pure, category: "Crypto", color: "#8E44AD")]
 pub fn validate_hash(hash: String) -> bool {
     hash.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(text: &str) -> String {
+        text.to_owned()
+    }
+
+    /// Saved games and other players hold these values: they never change.
+    #[test]
+    fn a_hash_is_the_same_every_time() {
+        assert_eq!(hash_string(s("")), "2d06800538d394c2");
+        assert_eq!(hash_string(s("pulsar")), hash_string(s("pulsar")));
+        assert_ne!(hash_string(s("pulsar")), hash_string(s("Pulsar")));
+        assert_eq!(hash_int(7), hash_int(7));
+        assert_ne!(hash_int(7), hash_int(-7));
+        assert_eq!(hash_seeded(s("pulsar"), 0), hash_string(s("pulsar")));
+        assert_eq!(hash_seeded(s("pulsar"), -1), hash_seeded(s("pulsar"), -1));
+        assert_ne!(hash_seeded(s("pulsar"), 1), hash_seeded(s("pulsar"), 2));
+    }
+
+    #[test]
+    fn a_checksum_is_the_known_one() {
+        // The check value of CRC-32.
+        assert_eq!(crc_checksum(s("123456789")), 0xCBF4_3926);
+        assert_eq!(crc_checksum(s("")), 0);
+    }
+
+    #[test]
+    fn a_uuid_is_version_four() {
+        let id = uuid::Uuid::parse_str(&generate_uuid()).unwrap();
+        assert_eq!(id.get_version(), Some(uuid::Version::Random));
+        assert_eq!(id.get_variant(), uuid::Variant::RFC4122);
+        assert_ne!(generate_uuid(), generate_uuid());
+        assert_eq!(generate_short_id().len(), 8);
+    }
+
+    #[test]
+    fn text_is_encoded_and_decoded() {
+        assert_eq!(base64_encode(s("Many hands")), "TWFueSBoYW5kcw==");
+        assert_eq!(hex_decode(hex_encode(s("Grüße"))), "Grüße");
+        assert_eq!(hex_decode(s("48Ab")), "[Invalid UTF-8]");
+        for wrong in ["486", "48zz", "4 86", "+1"] {
+            assert_eq!(hex_decode(s(wrong)), "[Invalid hex]", "{wrong}");
+        }
+        assert_eq!(crypto_url_encode(s("ü/a b")), "%C3%BC%2Fa%20b");
+    }
 }
