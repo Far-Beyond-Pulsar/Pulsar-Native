@@ -872,6 +872,15 @@ pub fn restrict_to_project(id: &str, project_root: &Path) {
         .insert(id.to_owned(), project_root.to_path_buf());
 }
 
+/// Whether plugin `id` was said to belong to a project
+/// ([`restrict_to_project`]): one of its own, or of its packages.
+pub fn belongs_to_a_project(id: &str) -> bool {
+    RESTRICTED
+        .read()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .contains_key(id)
+}
+
 /// `project`, with every plugin that belongs to a project other than the one
 /// at `project_root` turned off.
 fn without_other_projects_plugins(

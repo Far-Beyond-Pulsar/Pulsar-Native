@@ -328,6 +328,9 @@ pub const USER_LOCATIONS: &[Location] = &[
     // What the user allowed of the packages' native code, at most 512 entries
     // (`pulsar_project::package_plugins`).
     settings("package_code_trust.json"),
+    // What the user answered about suggested plugins, per project
+    // (`ui_plugin_manager::recommend`).
+    settings("plugin_recommendations.json"),
     at(
         "themes",
         Policy::DoesNotAccumulate("themes the user installs, one folder or file each"),
