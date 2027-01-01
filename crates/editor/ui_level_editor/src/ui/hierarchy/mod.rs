@@ -11,6 +11,7 @@ use rust_i18n::t;
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use ui::{
     button::{Button, ButtonVariants as _},
     h_flex,
@@ -853,6 +854,9 @@ impl HierarchyItem for SceneObjectItem {
     }
 }
 
+/// How often the tree shows what a playing game changed.
+const GAME_REFRESH: Duration = Duration::from_millis(250);
+
 /// Hierarchy Panel - Scene outliner showing all objects in a tree structure
 pub struct HierarchyPanel {
     /// The world's journals for what the rows are built from
@@ -861,6 +865,8 @@ pub struct HierarchyPanel {
     watch: Option<crate::scene_edit::objects::HierarchyWatch>,
     /// Changes polled but not yet applied to the rows.
     pending: HierarchyChanges,
+    /// When a render was last asked for while a game played.
+    asked_in_play: Option<Instant>,
     /// The undo history's revision last polled: edits to a component's
     /// fields (a mesh's movability) reach a row only this way.
     history_revision: Option<u64>,
@@ -894,6 +900,7 @@ impl HierarchyPanel {
         Self {
             watch: None,
             pending: Default::default(),
+            asked_in_play: None,
             history_revision: None,
             regions_revision: None,
             remote_seen: Vec::new(),
@@ -948,6 +955,27 @@ impl HierarchyPanel {
         // scene. The changes stay pending and show when the load ends.
         let loading = state.editor_loading.snapshot().is_some();
         !loading && !self.pending.is_empty()
+    }
+
+    /// Whether to render now for what [`Self::poll_changes`] found. A playing
+    /// game may spawn or remove objects every frame, and each render of the
+    /// panel rebuilds every view above it, so its changes show four times a
+    /// second. A change of yours (a selection or an edit) shows at once.
+    pub fn render_due(&mut self, playing: bool, now: Instant) -> bool {
+        if !playing {
+            self.asked_in_play = None;
+            return true;
+        }
+        let yours = self.pending.selection || self.pending.fields;
+        let waited = self
+            .asked_in_play
+            .is_none_or(|asked| now.saturating_duration_since(asked) >= GAME_REFRESH);
+        if !yours && !waited {
+            // The changes stay pending, so a later poll asks again.
+            return false;
+        }
+        self.asked_in_play = Some(now);
+        true
     }
 
     /// Bring the rows up to date with `state`.
@@ -1300,4 +1328,41 @@ fn remote_colors(remote: &[(u32, Vec<collab::ObjectId>)], id: &str) -> Vec<u32> 
         .filter(|(_, sel)| sel.contains(&key))
         .map(|(color, _)| *color)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_game_changes_shows_four_times_a_second() {
+        let mut panel = HierarchyPanel::new();
+        panel.pending.all = true;
+        let start = Instant::now();
+        assert!(panel.render_due(true, start));
+        assert!(!panel.render_due(true, start + Duration::from_millis(16)));
+        assert!(panel.render_due(true, start + GAME_REFRESH));
+    }
+
+    #[test]
+    fn your_own_change_during_play_shows_at_once() {
+        let mut panel = HierarchyPanel::new();
+        let start = Instant::now();
+        assert!(panel.render_due(true, start));
+        panel.pending.selection = true;
+        assert!(panel.render_due(true, start + Duration::from_millis(16)));
+        panel.pending.selection = false;
+        panel.pending.fields = true;
+        assert!(panel.render_due(true, start + Duration::from_millis(32)));
+    }
+
+    #[test]
+    fn outside_play_every_change_shows_at_once() {
+        let mut panel = HierarchyPanel::new();
+        let start = Instant::now();
+        assert!(panel.render_due(true, start));
+        assert!(panel.render_due(false, start + Duration::from_millis(16)));
+        // The next Play starts with a render of its first change.
+        assert!(panel.render_due(true, start + Duration::from_millis(32)));
+    }
 }
