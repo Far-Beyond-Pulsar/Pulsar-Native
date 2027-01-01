@@ -16,7 +16,7 @@ use tool_registry_macros::tool;
 /// * `z` - Eye position, metres.
 /// * `yaw` - Heading in radians.
 /// * `pitch` - Elevation in radians.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_set_camera(
     ctx: &ToolContext,
     x: f64,
@@ -40,7 +40,7 @@ pub fn level_editor_set_camera(
 /// The viewport camera's pose as `level_editor_set_camera` takes it: eye
 /// position in metres, yaw and pitch in radians. The viewport answers on its
 /// next frame.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "read_only")]
 pub fn level_editor_get_camera(ctx: &ToolContext) -> Result<Value> {
     let state = open_scene(ctx)?;
     let camera = query_camera(&state, std::time::Duration::from_secs(10))?;
@@ -93,7 +93,7 @@ pub(crate) fn query_camera(
 ///
 /// # Arguments
 /// * `mode` - The debug mode.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_set_debug_view(ctx: &ToolContext, mode: u32) -> Result<Value> {
     let state_arc = open_scene(ctx)?;
     let mut state = state_arc.write();
@@ -108,7 +108,7 @@ pub fn level_editor_set_debug_view(ctx: &ToolContext, mode: u32) -> Result<Value
 ///
 /// # Arguments
 /// * `keep` - Whether to draw every frame.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_set_keep_rendering(ctx: &ToolContext, keep: bool) -> Result<Value> {
     let state = open_scene(ctx)?;
     state.write().build.pending_keep_rendering = Some(keep);
@@ -125,7 +125,7 @@ pub fn level_editor_set_keep_rendering(ctx: &ToolContext, keep: bool) -> Result<
 /// * `owner` - The settings page's key, e.g. `gi` or `rendering`.
 /// * `key` - The setting's key on that page.
 /// * `value` - The new value as text: `true`, `2.5`, or a choice's name.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_set_session_setting(
     ctx: &ToolContext,
     owner: String,

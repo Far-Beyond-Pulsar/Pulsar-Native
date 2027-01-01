@@ -20,7 +20,7 @@ use tool_registry_macros::tool;
 ///   level_editor_describe_component_class.
 /// - Every edit is undoable (level_editor_undo) and stays in memory until
 ///   level_editor_save_scene writes the level file.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "read_only")]
 pub fn level_editor_query_scene(ctx: &ToolContext) -> Result<Value> {
     let state_arc = open_scene(ctx)?;
     let state = state_arc.read();
@@ -55,7 +55,7 @@ pub fn level_editor_query_scene(ctx: &ToolContext) -> Result<Value> {
 /// Save the level to its file on disk (the editor's Save).
 ///
 /// Edits made by any tool live only in the editor until this is called.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "destructive")]
 pub fn level_editor_save_scene(ctx: &ToolContext) -> Result<Value> {
     let state_arc = edit_scene(ctx)?;
     let path = state_arc
@@ -102,7 +102,7 @@ fn step_history(ctx: &ToolContext, steps: Option<u32>, redo: bool) -> Result<Val
 ///
 /// # Arguments
 /// * `steps` - How many edits to undo. Default 1.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "destructive")]
 pub fn level_editor_undo(ctx: &ToolContext, steps: Option<u32>) -> Result<Value> {
     step_history(ctx, steps, false)
 }
@@ -111,7 +111,7 @@ pub fn level_editor_undo(ctx: &ToolContext, steps: Option<u32>) -> Result<Value>
 ///
 /// # Arguments
 /// * `steps` - How many edits to redo. Default 1.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "destructive")]
 pub fn level_editor_redo(ctx: &ToolContext, steps: Option<u32>) -> Result<Value> {
     step_history(ctx, steps, true)
 }
@@ -126,7 +126,7 @@ pub fn level_editor_redo(ctx: &ToolContext, steps: Option<u32>) -> Result<Value>
 /// # Arguments
 /// * `action` - One of: play, stop, pause, resume, step.
 /// * `frames` - For `step`: how many frames to advance while paused. Default 1.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "destructive")]
 pub fn level_editor_play_control(
     ctx: &ToolContext,
     action: String,

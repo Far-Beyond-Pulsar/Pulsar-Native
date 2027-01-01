@@ -10,6 +10,8 @@ ignored = ["inventory", "pulsar_script_vm", "window_manager"]
 # The plugin gate and the engine's file layer.
 engine_fs = { workspace = true }
 pulsar_plugins = { workspace = true }
+# What an AI tool declares about itself (`ToolEffect`).
+tool_registry = { workspace = true }
 # Registrations (`pub use inventory` for plugin authors).
 inventory = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

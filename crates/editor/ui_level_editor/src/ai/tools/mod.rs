@@ -83,6 +83,9 @@ pub fn ai_tools() -> Vec<AiToolDefinition> {
             if let Some(category) = def.category {
                 ai_def = ai_def.with_category(category);
             }
+            if let Some(effect) = def.effect {
+                ai_def = ai_def.with_effect(effect);
+            }
             ai_def
         })
         .collect()

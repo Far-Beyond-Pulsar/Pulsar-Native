@@ -1,4 +1,6 @@
 use serde::{Deserialize, Serialize};
+/// What calling a tool does, as the tool declares it (`#[tool(effect = "..")]`).
+pub use tool_registry::ToolEffect;
 
 use crate::error::PluginError;
 use crate::JsonValue;
@@ -27,6 +29,10 @@ pub struct AiToolDefinition {
 
     /// Tool category for organization (e.g., "refactoring", "validation")
     pub category: Option<String>,
+
+    /// What calling the tool does. `None` when the tool does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<ToolEffect>,
 }
 
 impl AiToolDefinition {
@@ -41,12 +47,19 @@ impl AiToolDefinition {
             description: description.into(),
             parameters_json_schema,
             category: None,
+            effect: None,
         }
     }
 
     /// Add a category to this tool definition
     pub fn with_category(mut self, category: impl Into<String>) -> Self {
         self.category = Some(category.into());
+        self
+    }
+
+    /// Declare what calling this tool does
+    pub fn with_effect(mut self, effect: ToolEffect) -> Self {
+        self.effect = Some(effect);
         self
     }
 }

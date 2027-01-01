@@ -122,6 +122,7 @@ mod tests {
                 description: String::new(),
                 parameters_json_schema: serde_json::json!({}),
                 category: None,
+                effect: None,
             }]
         }
         fn can_handle(&self, _: &EditorId) -> bool {

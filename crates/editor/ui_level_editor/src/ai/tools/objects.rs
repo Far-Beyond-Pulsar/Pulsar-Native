@@ -125,7 +125,7 @@ fn spawn(state: &mut LevelEditorState, spec: SpawnSpec) -> Result<String> {
 ///   come from level_editor_describe_component_class (call it first). A red
 ///   point light: `[{"class_name": "LightComponent", "properties":
 ///   {"color.color": [1.0, 0.1, 0.1, 1.0], "intensity.intensity": 2000.0}}]`.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_spawn_object(
     ctx: &ToolContext,
     name: String,
@@ -173,7 +173,7 @@ pub fn level_editor_spawn_object(
 /// # Arguments
 /// * `objects` - List of `{name, kind?, parent_id?, position?, rotation?,
 ///   scale?, visible?, locked?, components?}`.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_spawn_objects(ctx: &ToolContext, objects: Vec<Value>) -> Result<Value> {
     let state_arc = edit_scene(ctx)?;
     let mut state = state_arc.write();
@@ -220,7 +220,7 @@ pub fn level_editor_spawn_objects(ctx: &ToolContext, objects: Vec<Value>) -> Res
 ///   (id; whole subtree), visible, locked.
 /// * `offset` - Skip this many matches. Default 0.
 /// * `limit` - Maximum results. Default 100, max 1000.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "read_only")]
 pub fn level_editor_list_objects(
     ctx: &ToolContext,
     filter: Option<Value>,
@@ -248,7 +248,7 @@ pub fn level_editor_list_objects(
 ///
 /// # Arguments
 /// * `id` - Object id.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "read_only")]
 pub fn level_editor_get_object(ctx: &ToolContext, id: String) -> Result<Value> {
     let state_arc = open_scene(ctx)?;
     let state = state_arc.read();
@@ -302,7 +302,7 @@ fn hierarchy_node(world: &World, id: &str, depth: usize, max_depth: usize) -> Va
 /// # Arguments
 /// * `root_id` - Start from this object; omit for the whole level.
 /// * `max_depth` - Levels to expand. Default 4.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "read_only")]
 pub fn level_editor_get_hierarchy(
     ctx: &ToolContext,
     root_id: Option<String>,
@@ -335,7 +335,7 @@ pub fn level_editor_get_hierarchy(
 /// * `position` - `[x, y, z]` in metres.
 /// * `rotation` - Euler angles `[pitch, yaw, roll]` in degrees.
 /// * `scale` - `[x, y, z]` scale factors.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_set_transform(
     ctx: &ToolContext,
     id: String,
@@ -367,7 +367,7 @@ pub fn level_editor_set_transform(
 /// * `translate` - `[x, y, z]` metres added to the position.
 /// * `rotate` - `[pitch, yaw, roll]` degrees added to the rotation.
 /// * `scale_by` - `[x, y, z]` factors multiplied into the scale.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_move_objects(
     ctx: &ToolContext,
     ids: Option<Vec<String>>,
@@ -410,7 +410,7 @@ pub fn level_editor_move_objects(
 /// # Arguments
 /// * `id` - Object id.
 /// * `name` - New display name.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_rename_object(ctx: &ToolContext, id: String, name: String) -> Result<Value> {
     let state_arc = edit_scene(ctx)?;
     let mut state = state_arc.write();
@@ -428,7 +428,7 @@ pub fn level_editor_rename_object(ctx: &ToolContext, id: String, name: String) -
 /// * `filter` - Select objects instead (same keys as level_editor_list_objects).
 /// * `visible` - Show (true) or hide (false).
 /// * `locked` - Lock (true) prevents picking in the viewport.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_set_object_flags(
     ctx: &ToolContext,
     ids: Option<Vec<String>>,
@@ -467,7 +467,7 @@ pub fn level_editor_set_object_flags(
 /// * `count` - Number of copies. Default 1, max 500.
 /// * `offset` - `[x, y, z]` metres between successive copies: copy n is
 ///   placed at the original position + n × offset. Great for rows and stacks.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_duplicate_object(
     ctx: &ToolContext,
     id: String,
@@ -493,7 +493,7 @@ pub fn level_editor_duplicate_object(
 /// # Arguments
 /// * `ids` - Objects to delete. Give this or `filter`.
 /// * `filter` - Select objects instead (same keys as level_editor_list_objects).
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "destructive")]
 pub fn level_editor_delete_objects(
     ctx: &ToolContext,
     ids: Option<Vec<String>>,
@@ -522,7 +522,7 @@ pub fn level_editor_delete_objects(
 ///
 /// # Arguments
 /// * `id` - Object to select; omit or null to clear the selection.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_select_object(ctx: &ToolContext, id: Option<String>) -> Result<Value> {
     let state_arc = open_scene(ctx)?;
     let mut state = state_arc.write();
@@ -541,7 +541,7 @@ pub fn level_editor_select_object(ctx: &ToolContext, id: Option<String>) -> Resu
 /// # Arguments
 /// * `id` - Object to move.
 /// * `new_parent_id` - New parent's id; omit or null for the root.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_reparent_object(
     ctx: &ToolContext,
     id: String,
@@ -571,7 +571,7 @@ pub fn level_editor_reparent_object(
 /// * `id` - Object to move.
 /// * `direction` - `up` or `down` one step, or `swap` with `target_id`.
 /// * `target_id` - Sibling to swap places with (for `swap`).
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_reorder_object(
     ctx: &ToolContext,
     id: String,

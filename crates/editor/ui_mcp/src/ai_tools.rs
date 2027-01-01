@@ -17,14 +17,29 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use plugin_editor_api::{AiToolDefinition, ToolEffect};
 use pulsar_mcp::{Annotations, ToolInfo, ToolProvider, ToolResult};
 use serde_json::{Value, json};
 
 struct AiTools;
 
-/// What a tool name says about its effects. The tools carry no annotations of
-/// their own, so this is a conservative reading of the verb: an unknown verb is
-/// treated as a write.
+/// The MCP label of a tool: what it declares it does, and for a tool that
+/// declares nothing what its name says.
+fn annotations_of(tool: &AiToolDefinition) -> Annotations {
+    match tool.effect {
+        Some(ToolEffect::ReadOnly) => Annotations::READ_ONLY,
+        Some(ToolEffect::Writes) => Annotations::WRITES,
+        Some(ToolEffect::WritesIdempotent) => Annotations {
+            idempotent: true,
+            ..Annotations::WRITES
+        },
+        Some(ToolEffect::Destructive) => Annotations::DESTRUCTIVE,
+        None => annotations_for(&tool.name),
+    }
+}
+
+/// What a tool name says about its effects, for a tool that declares none: a
+/// conservative reading of the verb, where an unknown verb is a write.
 fn annotations_for(name: &str) -> Annotations {
     let words: Vec<&str> = name.split('_').collect();
     let has = |verbs: &[&str]| words.iter().any(|word| verbs.contains(word));
@@ -106,7 +121,7 @@ impl ToolProvider for AiTools {
                     });
                 }
                 ToolInfo {
-                    annotations: annotations_for(&tool.definition.name),
+                    annotations: annotations_of(&tool.definition),
                     title: tool.definition.name.clone(),
                     description: tool.definition.description.clone(),
                     input_schema: schema,
@@ -193,6 +208,32 @@ mod tests {
     }
 
     #[test]
+    fn a_declared_effect_is_the_label_whatever_the_name_says() {
+        let tool = |effect| {
+            let tool = AiToolDefinition::new("level_editor_delete_objects", "", json!({}));
+            annotations_of(&match effect {
+                Some(effect) => tool.with_effect(effect),
+                None => tool,
+            })
+        };
+        assert_eq!(tool(Some(ToolEffect::ReadOnly)), Annotations::READ_ONLY);
+        assert_eq!(tool(Some(ToolEffect::Writes)), Annotations::WRITES);
+        assert_eq!(
+            tool(Some(ToolEffect::WritesIdempotent)),
+            Annotations {
+                idempotent: true,
+                ..Annotations::WRITES
+            }
+        );
+        assert_eq!(
+            tool(Some(ToolEffect::Destructive)),
+            Annotations::DESTRUCTIVE
+        );
+        // Nothing declared: the name decides, as before.
+        assert_eq!(tool(None), Annotations::DESTRUCTIVE);
+    }
+
+    #[test]
     fn effects_are_read_from_the_verb() {
         assert_eq!(
             annotations_for("level_editor_list_objects"),
@@ -216,3 +257,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod level_tool_tests;

@@ -7,6 +7,8 @@ use tool_registry_macros::tool;
 
 /// Whether a shared session is open, whether it has caught up, who is in it
 /// and whether undo/redo are available.
+// It only reads, and declares no effect all the same: the chat panel's policy
+// does not list it, so a declared read would let it run there without asking.
 #[tool(category = "level_editor")]
 pub fn level_editor_collab_status(ctx: &ToolContext) -> Result<Value> {
     let state_arc = open_scene(ctx)?;

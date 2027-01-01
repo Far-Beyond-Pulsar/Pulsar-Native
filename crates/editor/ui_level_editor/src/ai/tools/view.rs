@@ -13,7 +13,7 @@ use tool_registry_macros::tool;
 /// * `camera_mode` - perspective, orthographic, top, front, side.
 /// * `show_grid` - Show the ground grid.
 /// * `camera_move_speed` - Fly-camera speed, at least 1 with no fixed upper limit.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_set_view_options(
     ctx: &ToolContext,
     transform_tool: Option<String>,
