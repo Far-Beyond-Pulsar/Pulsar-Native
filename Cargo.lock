@@ -16234,6 +16234,7 @@ dependencies = [
  "profiling",
  "profiling-procmacros",
  "psm",
+ "pulldown-cmark",
  "pulsar_boundary",
  "pulsar_reflection",
  "pulsar_reflection_codegen",
