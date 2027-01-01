@@ -397,6 +397,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      # Only a failed job: what its tests left behind (scripts/collect-failure-artifacts.sh).
+      - name: Gather what the failed run left
+        if: ${{ failure() }}
+        shell: bash
+        run: scripts/collect-failure-artifacts.sh
+
+      - name: Keep what the failed run left
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: failure-artifacts-linux
+          path: target/failure-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Windows and macOS: compile only, no tests. Runs on staging and by
   # hand, never per pull request: a Windows or macOS minute costs 2x or 10x a
   # Linux minute.
@@ -571,6 +586,21 @@ jobs:
           path: |
             target/nextest/ci/junit.xml
             target/nextest/ci/run-info.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Only a failed job: what its tests left behind (scripts/collect-failure-artifacts.sh).
+      - name: Gather what the failed run left
+        if: ${{ failure() }}
+        shell: bash
+        run: scripts/collect-failure-artifacts.sh
+
+      - name: Keep what the failed run left
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: failure-artifacts-untested-plugins
+          path: target/failure-artifacts/
           if-no-files-found: ignore
           retention-days: 14
 
