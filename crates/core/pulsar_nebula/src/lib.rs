@@ -39,7 +39,7 @@ pub use config::{ClusterConfig, cargo_env, cluster_available, cluster_config, se
 /// For [`Builder`] registrations.
 pub use inventory;
 pub use job::{call, decode, encode, run_job};
-pub use local::{Lanes, Local, Observer, Report, local};
+pub use local::{Lanes, Live, Local, Observer, Report, local};
 pub use machines::machine_name;
 #[cfg(feature = "disk")]
 pub use store::DirStore;

@@ -268,6 +268,7 @@ fn a_cook_and_a_pack_run_on_the_cluster() {
     // The same content packed here reads the same.
     let local = tempfile::tempdir().unwrap();
     assert!(pack_job::here(
+        &crate::units::open(),
         local.path(),
         &content,
         key,

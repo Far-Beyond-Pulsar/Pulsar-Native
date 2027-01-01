@@ -50,6 +50,10 @@ impl Lanes {
 /// It must be quick and must not call back into the executor.
 pub trait Observer: Send + Sync {
     fn event(&self, build: BuildId, graph: &Graph, event: &Event);
+
+    /// `build` has ended: no more events of it follow. A build opened with
+    /// [`Local::open`] gains jobs, and is not over when all it has have ended.
+    fn finished(&self, _build: BuildId) {}
 }
 
 /// How a build ended: each job's [`Outcome`], by [`JobId`].
@@ -174,6 +178,90 @@ impl<'a> Remote<'_, 'a> {
 
 /// The work of one job run on the calling thread.
 pub(crate) type HereWork<'a> = Box<dyn FnOnce(&JobContext<'_>) -> Result<Status, String> + 'a>;
+
+/// A build that grows while it runs ([`Local::open`]), for work that finds its
+/// own parts as it goes. Every part is a job of its own, with its state, time
+/// and log.
+pub struct Live<'e> {
+    executor: &'e Local,
+    id: BuildId,
+}
+
+impl Live<'_> {
+    pub fn id(&self) -> BuildId {
+        self.id
+    }
+
+    /// Add a job and run it on the calling thread, once a lane of its kind is
+    /// free. What `spec` needs is ignored: the caller has done it already.
+    ///
+    /// A job must not call this: it holds a lane while it waits for another.
+    pub fn run(
+        &self,
+        mut spec: JobSpec,
+        work: impl FnOnce(&JobContext<'_>) -> Result<Status, String>,
+    ) -> Outcome {
+        let executor = self.executor;
+        let lane = spec.lane;
+        spec.needs.clear();
+        let (job, index) = {
+            let mut state = executor.state.lock();
+            let added = state
+                .builds
+                .get_mut(&self.id)
+                .and_then(|record| Arc::make_mut(&mut record.graph).add(spec).ok());
+            let Some(job) = added else {
+                return Outcome::Failed("the job could not be added".to_owned());
+            };
+            let index = loop {
+                match state.take(lane, executor.lanes.count(lane)) {
+                    Some(index) => break index,
+                    None => executor.changed.wait(&mut state),
+                }
+            };
+            let started = EventKind::Started {
+                machine: THIS_MACHINE,
+                lane,
+                index,
+            };
+            executor.emit(&mut state, self.id, job, started);
+            (job, index)
+        };
+        let outcome = executor.perform(self.id, job, &[], work);
+        {
+            let mut state = executor.state.lock();
+            executor.emit(
+                &mut state,
+                self.id,
+                job,
+                EventKind::Finished(outcome.clone()),
+            );
+            state.free(lane, index);
+        }
+        executor.changed.notify_all();
+        outcome
+    }
+}
+
+impl Drop for Live<'_> {
+    fn drop(&mut self) {
+        let outcomes = self
+            .executor
+            .events(self.id, 0)
+            .into_iter()
+            .filter_map(|event| match event.kind {
+                EventKind::Finished(outcome) => Some((event.job, outcome)),
+                _ => None,
+            })
+            .collect::<std::collections::BTreeMap<_, _>>();
+        self.executor.end(
+            self.id,
+            Report {
+                outcomes: outcomes.into_values().collect(),
+            },
+        );
+    }
+}
 
 /// Runs builds on this machine.
 pub struct Local {
@@ -306,6 +394,15 @@ impl Local {
         outcome
     }
 
+    /// Start a build whose jobs are not known yet: each is added when it is
+    /// found, and runs on the thread that adds it. The build ends when the
+    /// [`Live`] is dropped. `id` must be new.
+    pub fn open(&self, id: BuildId) -> Live<'_> {
+        let existing = self.begin(id, &Arc::new(Graph::new()));
+        debug_assert!(existing.is_none(), "an open build needs an id of its own");
+        Live { executor: self, id }
+    }
+
     /// Record a new build, or wait for the one already named `id`.
     fn begin(&self, id: BuildId, graph: &Arc<Graph>) -> Option<Report> {
         let mut state = self.state.lock();
@@ -348,6 +445,9 @@ impl Local {
             if let Some(old) = state.finished.pop_front() {
                 state.builds.remove(&old);
             }
+        }
+        for observer in self.observers.lock().iter() {
+            observer.finished(id);
         }
         drop(state);
         self.changed.notify_all();
