@@ -48,6 +48,8 @@ pub struct LocalPlugin {
     pub descriptor: PluginDescriptor,
     /// What its root crate's `Cargo.toml` says about it.
     pub package: pulsar_plugins::Package,
+    /// Its README, read from its files.
+    pub readme: Option<pulsar_plugins::Document>,
     /// Its root crate and the crates it depends on by path.
     pub crates: Vec<LocalCrate>,
 }
@@ -223,11 +225,43 @@ pub(crate) fn read_plugin(path: &Path, dir: &str) -> Result<LocalPlugin, String>
         krate.built_with_the_workspace = built.contains(&krate.name);
         krate.engine_dependencies = named.remove(&krate.name).unwrap_or_default();
     }
+    let manifest = read_manifest(path)?;
     Ok(LocalPlugin {
         dir: dir.to_owned(),
+        readme: read_readme(path, &descriptor, &manifest),
+        package: pulsar_plugins::Package::of_manifest(&manifest),
         descriptor,
-        package: pulsar_plugins::Package::of_manifest(&read_manifest(path)?),
         crates,
+    })
+}
+
+/// The README in `path`: the one the descriptor names, else the one Cargo
+/// would find. None when it is outside the folder, over
+/// [`pulsar_plugins::DOCUMENT_LIMIT`] or unreadable: the page does without.
+fn read_readme(
+    path: &Path,
+    descriptor: &PluginDescriptor,
+    manifest: &toml::Table,
+) -> Option<pulsar_plugins::Document> {
+    let stated = manifest.get("package").and_then(|p| p.get("readme"));
+    let name = match (&descriptor.readme, stated) {
+        (Some(name), _) => name.as_str(),
+        (None, Some(value)) => value.as_str()?,
+        (None, None) => "README.md",
+    };
+    let inside = Path::new(name).components().all(|part| {
+        matches!(
+            part,
+            std::path::Component::Normal(_) | std::path::Component::CurDir
+        )
+    });
+    let text = inside
+        .then(|| virtual_fs::read_to_string(&path.join(name)).ok())
+        .flatten()
+        .filter(|text| text.len() <= pulsar_plugins::DOCUMENT_LIMIT)?;
+    Some(pulsar_plugins::Document {
+        path: name.to_owned(),
+        text,
     })
 }
 

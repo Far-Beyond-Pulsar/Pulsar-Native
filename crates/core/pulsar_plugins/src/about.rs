@@ -94,6 +94,60 @@ pub fn package_of(plugin_id: &str) -> Option<Package> {
     })
 }
 
+/// The largest text of a plugin a program carries: its README.
+pub const DOCUMENT_LIMIT: usize = 64 * 1024;
+
+/// A text of a plugin, shown on its page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Document {
+    /// Where it is, relative to the plugin's folder: what its relative links
+    /// start from.
+    pub path: String,
+    pub text: String,
+}
+
+/// A plugin's [`Document`] built into a program or a library:
+/// [`installed!`](crate::installed) compiles it in.
+pub struct PluginDocument {
+    /// The plugin's root crate (`pulsar_plugins::origin!()`).
+    pub origin: &'static str,
+    /// Which document: [`PluginDocument::README`].
+    pub kind: &'static str,
+    pub path: &'static str,
+    pub text: &'static str,
+}
+
+impl PluginDocument {
+    pub const README: &'static str = "readme";
+}
+
+impl Contribution for PluginDocument {
+    const CATEGORY: &'static str = "plugin.document";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.kind.to_string()
+    }
+}
+
+crate::registration!(PluginDocument);
+
+/// The document `kind` that plugin `plugin_id` registered, whether or not the
+/// plugin is enabled.
+pub fn document_of(plugin_id: &str, kind: &str) -> Option<Document> {
+    let found = crate::all_registered::<PluginDocument>().find(|document| {
+        document.kind == kind
+            && matches!(crate::owner_of(document.origin), Owner::Plugin(plugin) if plugin.id == plugin_id)
+    })?;
+    Some(Document {
+        path: found.path.to_owned(),
+        text: found.text.to_owned(),
+    })
+}
+
 /// What a plugin's page says about it. What neither file states is absent.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Facts {
@@ -106,6 +160,9 @@ pub struct Facts {
 }
 
 impl Facts {
+    /// The label of the link to the code.
+    pub const REPOSITORY: &'static str = "Repository";
+
     /// The facts of the plugin `descriptor` describes, whose root crate's
     /// manifest says `package` (`None`: not known).
     pub fn new(descriptor: &PluginDescriptor, package: Option<&Package>) -> Self {
@@ -132,7 +189,7 @@ impl Facts {
         let links = [
             ("Documentation", descriptor.documentation.clone()),
             ("Homepage", homepage),
-            ("Repository", repository),
+            (Self::REPOSITORY, repository),
             ("Report a problem", issues),
         ]
         .into_iter()

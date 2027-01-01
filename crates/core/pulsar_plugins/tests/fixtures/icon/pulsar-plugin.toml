@@ -1,4 +1,5 @@
 id = "p.test.icon"
 name = "Icon test"
 icon = "icon.svg"
+readme = "page.md"
 root = "pulsar_plugins"

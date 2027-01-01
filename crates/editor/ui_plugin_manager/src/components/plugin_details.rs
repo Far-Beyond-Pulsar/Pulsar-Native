@@ -9,7 +9,9 @@ use gpui::*;
 use pulsar_project::external::State;
 use ui::{
     button::{Button, ButtonVariants as _},
-    h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt,
+    h_flex,
+    text::TextView,
+    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt,
 };
 use ui_common::tokens;
 
@@ -28,6 +30,8 @@ pub enum DetailRow {
     Header,
     Description,
     Links,
+    /// A block of the README.
+    Readme(usize),
     Problems,
     External,
     Requires,
@@ -52,6 +56,7 @@ pub fn detail_rows(entry: &Entry) -> Vec<DetailRow> {
     if !entry.external.is_empty() {
         rows.push(DetailRow::External);
     }
+    rows.extend((0..entry.readme.len()).map(DetailRow::Readme));
     rows.push(DetailRow::Requires);
     if !entry.provides.is_empty() {
         rows.push(DetailRow::Provides);
@@ -71,6 +76,7 @@ pub fn render_detail_row(
     entry: &Entry,
     model: &Extensions,
     row: DetailRow,
+    window: &mut Window,
     cx: &mut Context<PluginManagerWindow>,
 ) -> AnyElement {
     let body = match row {
@@ -94,6 +100,17 @@ pub fn render_detail_row(
                     .on_click(move |_, _, cx| cx.open_url(&url))
             }))
             .into_any_element(),
+        DetailRow::Readme(ix) => match entry.readme.get(ix) {
+            Some(block) => TextView::markdown(
+                SharedString::from(format!("plugin-readme-{}-{ix}", entry.id)),
+                block.clone(),
+                window,
+                cx,
+            )
+            .selectable()
+            .into_any_element(),
+            None => div().into_any_element(),
+        },
         DetailRow::Problems => {
             let color = cx.theme().danger;
             let lines: Vec<AnyElement> = entry
