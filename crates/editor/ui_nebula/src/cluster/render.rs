@@ -8,15 +8,18 @@ use gpui::*;
 use pulsar_nebula::proto::wire::{AgentStatus, Verdict};
 use ui::button::{Button, ButtonVariants as _};
 use ui::scroll::Scrollbar;
-use ui::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _};
+use ui::tooltip::Tooltip;
+use ui::{
+    h_flex, v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, StyledExt as _,
+};
 use ui_common::chrome::{self, Severity};
 use ui_common::tokens;
 
 use super::model::{alerts, lanes_of, left_out, synced, tree, Row};
-use super::watch::Snapshot;
+use super::watch::{LaneJob, Snapshot, HISTORY_NS};
 use super::{ClusterView, Tab, TABS};
 use crate::view::panels::{fact, figure, heading, meter, SIDE};
-use crate::view::style::Palette;
+use crate::view::style::{ink_on, series_of, unit_of, Palette};
 use crate::view::tables::{list, row};
 use crate::view::time::{bytes, count, duration};
 use crate::view::{now_ns, tab_button, SessionEvent};
@@ -59,6 +62,78 @@ fn chevron(open: bool) -> Icon {
     };
     Icon::new(icon).size(tokens::ICON_ROW)
 }
+
+/// A job on a lane that shows the `shown` nanoseconds from `from`: a bar with
+/// its name, cut short where the bar is narrow and told in full on hover.
+fn bar(
+    (row, n): (usize, usize),
+    job: &LaneJob,
+    from: u64,
+    shown: u64,
+    now: u64,
+    cx: &App,
+) -> Stateful<Div> {
+    let theme = cx.theme();
+    let palette = Palette::new(theme);
+    let end = job.end_ns.unwrap_or(now).min(now);
+    let start = job.since_ns.clamp(from, end.max(from));
+    let at = |t: u64| (t.saturating_sub(from) as f64 / shown.max(1) as f64) as f32;
+    let fill = if job.failed {
+        palette.bad
+    } else {
+        series_of(&job.title)
+    };
+    let step = job.step.map(|s| format!(" · {}", s.name()));
+    // A build of one job is often named after it.
+    let build = (job.build != job.title).then(|| format!(" · {}", job.build));
+    let said = format!(
+        "{}{} · {}{}{}",
+        job.title,
+        build.unwrap_or_default(),
+        duration(end.saturating_sub(job.since_ns)),
+        step.unwrap_or_default(),
+        if job.failed {
+            " · failed"
+        } else if job.end_ns.is_none() {
+            " · running"
+        } else {
+            ""
+        },
+    );
+    div()
+        .id(("nebula-lane-job", (row << 16) | n))
+        .absolute()
+        .top_1()
+        .bottom_1()
+        .left(relative(at(start)))
+        .w(relative(at(end.max(start)) - at(start)))
+        // A job too short to see still shows that it was there.
+        .min_w_0p5()
+        .rounded_sm()
+        .overflow_hidden()
+        .bg(fill)
+        .text_xs()
+        .text_color(ink_on(fill))
+        // Bars that follow one another stay apart; a running one is outlined.
+        .map(|bar| match job.end_ns {
+            Some(_) => bar.border_r_1().border_color(theme.background),
+            None => bar.border_1().border_color(theme.foreground),
+        })
+        .child(
+            div()
+                .px_1()
+                .truncate()
+                .child(unit_of(&job.title).to_owned()),
+        )
+        .tooltip(move |window, cx| Tooltip::new(said.clone()).build(window, cx))
+}
+
+/// The spans the lanes can show.
+const SPANS: [(&str, u64); 3] = [
+    ("1 min", 60 * 1_000_000_000),
+    ("5 min", 5 * 60 * 1_000_000_000),
+    ("30 min", HISTORY_NS),
+];
 
 /// A scrolling page of sections.
 fn page(id: &'static str, content: Div) -> AnyElement {
@@ -217,24 +292,42 @@ impl ClusterView {
                         .into_any_element()
                 }
             }
-            Row::Lane { label, job, unsure } => {
-                let base = base.pl_16().child(column(label.clone()).w_20());
-                match job {
-                    Some(job) => {
-                        let step = job.step.map_or("", |s| s.name());
-                        base.child(cell_of(format!("{} · {}", job.build, job.title)).flex_1())
-                            .child(column(step.to_owned()).w_16().text_color(muted))
-                            .child(column(duration(now_ns().saturating_sub(job.since_ns))).w_24())
-                            .into_any_element()
-                    }
-                    None => base
-                        .child(
-                            cell_of(if *unsure { "not told" } else { "idle" })
-                                .flex_1()
-                                .text_color(muted),
-                        )
-                        .into_any_element(),
+            Row::Lane {
+                label,
+                job,
+                past,
+                unsure,
+            } => {
+                let now = now_ns();
+                let shown = self.shown_ns;
+                let from = now.saturating_sub(shown);
+                let mut track = div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .relative()
+                    .overflow_hidden();
+                let bars = past
+                    .iter()
+                    .chain(job.as_ref())
+                    .filter(|j| j.end_ns.unwrap_or(now) >= from);
+                for (n, job) in bars.enumerate() {
+                    track = track.child(bar((at, n), job, from, shown, now, cx));
                 }
+                let idle = job.is_none();
+                base.pl_16()
+                    .child(column(label.clone()).w_20())
+                    .child(track)
+                    .child(
+                        column(match (idle, *unsure) {
+                            (false, _) => "busy",
+                            (true, true) => "not told",
+                            (true, false) => "idle",
+                        })
+                        .w_20()
+                        .text_color(muted),
+                    )
+                    .into_any_element()
             }
             Row::Note(text) => base
                 .pl_16()
@@ -269,6 +362,39 @@ impl ClusterView {
             items,
             Scrollbar::vertical(&self.tree_scrollbar, &self.tree_scroll),
         )
+    }
+
+    /// The lanes, under the choice of how far back they look and the times
+    /// their left and right edges stand for.
+    fn lanes(&self, snapshot: &Snapshot, cx: &mut Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let spans = SPANS.map(|(title, ns)| {
+            Button::new(title)
+                .small()
+                .ghost()
+                .selected(self.shown_ns == ns)
+                .label(title)
+                .on_click(cx.listener(move |v, _, _, cx| v.show_span(ns, cx)))
+        });
+        let shown = SPANS.iter().find(|s| s.1 == self.shown_ns);
+        let header = chrome::header(cx)
+            .child(div().text_sm().child("Last"))
+            .children(spans)
+            .child(div().flex_1())
+            .child(div().text_xs().text_color(muted).child(format!(
+                "Lanes run from {} ago, at the left, to now",
+                shown.map_or("30 min", |s| s.0)
+            )));
+        v_flex()
+            .size_full()
+            .child(header)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.tree(snapshot, true, cx)),
+            )
+            .into_any_element()
     }
 
     fn overview(&self, snapshot: &Snapshot, cx: &mut Context<Self>) -> AnyElement {
@@ -661,7 +787,7 @@ impl Render for ClusterView {
                 chrome::empty_state(IconName::Server, title, next, cx).into_any_element()
             }
             (Tab::Overview, Some(s)) => self.overview(s, cx),
-            (Tab::Lanes, Some(s)) => self.tree(s, true, cx),
+            (Tab::Lanes, Some(s)) => self.lanes(s, cx),
             (Tab::Statistics, Some(s)) => self.statistics(s, cx),
             (Tab::Plugins, Some(s)) => self.plugins(s, cx),
             (Tab::Log, Some(s)) => self.log(s, cx),

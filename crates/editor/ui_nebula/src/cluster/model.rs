@@ -22,6 +22,8 @@ pub enum Row {
     Lane {
         label: String,
         job: Option<LaneJob>,
+        /// The jobs that ended on it, oldest first.
+        past: Vec<LaneJob>,
         /// The machine runs jobs that no lane is known for, so an empty lane
         /// may not be idle.
         unsure: bool,
@@ -58,6 +60,7 @@ fn machines(snapshot: &Snapshot, cell: &str, wants: &Wants, lanes: bool, rows: &
             continue;
         }
         let jobs = snapshot.jobs.get(&key);
+        let past = snapshot.past.get(&key);
         // A cluster does not tell the events of a job borrowed from another
         // cell until it ends.
         let unknown = jobs.map_or(0, |jobs| {
@@ -70,6 +73,12 @@ fn machines(snapshot: &Snapshot, cell: &str, wants: &Wants, lanes: bool, rows: &
                     .find(|j| j.kind == kind && j.index == index)
                     .cloned()
             }),
+            past: past
+                .into_iter()
+                .flatten()
+                .filter(|j| j.kind == kind && j.index == index)
+                .cloned()
+                .collect(),
             unsure: unknown > 0,
         };
         rows.extend((0..agent.cpu_lanes).map(|i| lane(LaneKind::Cpu, i)));

@@ -25,7 +25,8 @@ impl SessionView {
 
     pub(super) fn zoom(&mut self, factor: f64, at: f64) {
         let (a, b) = self.extent();
-        let limit = (b - a).max(1_000_000) as f64 * 1.2;
+        // The window the lanes open with must not be shortened by a zoom.
+        let limit = ((b - a) as f64 * 1.2).max(RECENT_NS as f64);
         self.set_time(self.time.zoom(factor, at, limit));
     }
 
@@ -229,10 +230,7 @@ impl SessionView {
             return;
         }
         match event.keystroke.key.as_str() {
-            "f" => {
-                self.following = true;
-                self.fit();
-            }
+            "f" => self.show_all(cx),
             "escape" => {
                 self.selected = None;
                 self.refresh_queries(cx);
