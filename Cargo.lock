@@ -3944,6 +3944,7 @@ dependencies = [
  "futures",
  "helio-tasks",
  "parking_lot",
+ "pulsar_plugins",
  "rayon",
  "tokio",
  "tracing",
@@ -15780,6 +15781,7 @@ version = "0.1.0"
 dependencies = [
  "engine_fs",
  "pulsar_install_layout",
+ "pulsar_plugins",
  "serde",
  "serde_json",
  "tempfile",
@@ -22256,6 +22258,7 @@ dependencies = [
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_project",
+ "pulsar_project_trust",
  "pulsar_secrets",
  "pulsar_settings",
  "pulsar_world_registry",

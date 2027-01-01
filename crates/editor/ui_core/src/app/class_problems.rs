@@ -132,7 +132,7 @@ fn is_project_file(event: &engine_fs::events::FsEvent, project: &std::path::Path
 
 /// Waits for a change to a project file. A lagged receiver dropped events,
 /// which counts as a change; a closed one never wakes.
-async fn project_file_change(files: &mut FileEvents, project: &std::path::Path) {
+pub(super) async fn project_file_change(files: &mut FileEvents, project: &std::path::Path) {
     use tokio::sync::broadcast::error::RecvError;
     loop {
         match files.recv().await {

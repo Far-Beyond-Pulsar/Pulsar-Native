@@ -443,6 +443,17 @@ pub fn start(appdata: &Path, run: Run) {
         started.set_gpu(gpu);
     }
     *slot = Some(started);
+    drop(slot);
+    CHANGED.announce();
+}
+
+static CHANGED: pulsar_plugins::Listeners = pulsar_plugins::Listeners::new();
+
+/// Call `listener` after every change of [`reports`], until the returned
+/// subscription drops.
+#[must_use = "the listener is removed when the subscription drops"]
+pub fn subscribe_changes(listener: impl Fn() + Send + 'static) -> pulsar_plugins::Subscription {
+    CHANGED.subscribe(listener)
 }
 
 fn current_gpu() -> MutexGuard<'static, Option<Gpu>> {
@@ -517,6 +528,7 @@ fn record(what: &str, kind: ReportKind) {
                     recorder.reports.push(report);
                     recorder.unannounced_panic |= kind == ReportKind::SurvivedPanic;
                 }
+                CHANGED.announce();
             }
             Err(error) => tracing::warn!("crash reports: could not write a report: {error}"),
         },
@@ -557,6 +569,23 @@ mod tests {
             version: "1.2.3".to_owned(),
             log: path,
         }
+    }
+
+    #[test]
+    fn the_start_of_a_record_and_a_new_report_are_announced() {
+        let appdata = tempfile::tempdir().expect("a temporary folder");
+        let (told, hears) = std::sync::mpsc::channel();
+        let _subscription = subscribe_changes(move || {
+            let _ = told.send(());
+        });
+        start(appdata.path(), run(appdata.path(), "announced", ""));
+        assert!(hears.try_recv().is_ok(), "the reports of earlier runs");
+        record_incident("something was lost");
+        hears
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the report is written on its own thread");
+        assert_eq!(reports().len(), 1);
+        finish();
     }
 
     #[test]
