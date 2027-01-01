@@ -409,10 +409,11 @@ impl Remote {
             tracing::debug!(?error, "A state datagram could not be read");
         }
         if newest >= self.next_sweep {
-            self.next_sweep = newest + EARLY_TICKS;
+            self.next_sweep = newest.saturating_add(EARLY_TICKS);
             let states = &self.states;
             self.values.retain(|net, values| {
-                let stays = |held: &Held| held.lasting || held.tick + EARLY_TICKS >= newest;
+                let stays =
+                    |held: &Held| held.lasting || held.tick.saturating_add(EARLY_TICKS) >= newest;
                 states.contains_key(net) || values.values().any(stays)
             });
         }
