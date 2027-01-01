@@ -86,9 +86,18 @@ pub struct PluginDescriptor {
     /// [`installed!`].
     #[serde(default)]
     pub icon: Option<String>,
-    /// Web pages about it, shown with it ([`Link`]).
+    /// Its web pages, shown with it ([`Facts`]). Each is an `https://`
+    /// address. `homepage` and `repository` replace what its `Cargo.toml`
+    /// says, and `issues` replaces the GitHub issues of the repository.
     #[serde(default)]
-    pub links: Vec<Link>,
+    pub homepage: Option<String>,
+    #[serde(default)]
+    pub repository: Option<String>,
+    #[serde(default)]
+    pub documentation: Option<String>,
+    /// Where its known problems are listed and new ones reported.
+    #[serde(default)]
+    pub issues: Option<String>,
     /// Whether a project that does not name it has it.
     #[serde(default = "enabled_by_default")]
     pub enabled_by_default: bool,
@@ -168,9 +177,18 @@ impl PluginDescriptor {
                 descriptor.id, own.id
             ));
         }
-        for link in &descriptor.links {
-            link.check()
-                .map_err(|why| format!("plugin `{}`: {why}", descriptor.id))?;
+        for (key, url) in [
+            ("homepage", &descriptor.homepage),
+            ("repository", &descriptor.repository),
+            ("documentation", &descriptor.documentation),
+            ("issues", &descriptor.issues),
+        ] {
+            if url.as_deref().is_some_and(|url| !is_web_address(url)) {
+                return Err(format!(
+                    "plugin `{}`: `{key}` is not an https:// address",
+                    descriptor.id
+                ));
+            }
         }
         for credit in &descriptor.credits {
             credit
@@ -250,8 +268,9 @@ inventory::collect!(InstalledPlugin);
 /// the plugin is then installed there, and its build runs the first time a
 /// registry is read. The plugin's root crate calls it once, at its root;
 /// the crate then has `PLUGIN_DESCRIPTOR` (the source) and
-/// `plugin_descriptor()` (parsed). A descriptor's `icon` is compiled in and
-/// registered by the plugin's build.
+/// `plugin_descriptor()` (parsed). The plugin's build also registers the
+/// crate's version, authors, license and web pages ([`PluginPackage`]), and a
+/// descriptor's `icon`, compiled in.
 #[macro_export]
 macro_rules! installed {
     ($path:literal, $build:path) => {
@@ -279,6 +298,14 @@ macro_rules! installed {
             if let ::core::option::Option::Some(build) = build {
                 build(p);
             }
+            p.add($crate::PluginPackage {
+                origin: p.origin(),
+                version: env!("CARGO_PKG_VERSION"),
+                authors: env!("CARGO_PKG_AUTHORS"),
+                license: env!("CARGO_PKG_LICENSE"),
+                homepage: env!("CARGO_PKG_HOMEPAGE"),
+                repository: env!("CARGO_PKG_REPOSITORY"),
+            });
             if let ::core::option::Option::Some((format, bytes)) = __PLUGIN_ICON {
                 p.add($crate::PluginIcon {
                     origin: p.origin(),
@@ -361,13 +388,15 @@ pub use listeners::{Listeners, Subscription};
 
 mod credit;
 pub use credit::{credit_logo, Credit, CreditLogo};
+mod about;
+pub use about::{github_repository, package_of, Facts, Package, PluginPackage};
 mod external;
 pub use external::{External, ExternalFile};
 mod icon;
 mod link;
 mod unreadable;
 pub use icon::{icon_of, IconFormat, PluginIcon};
-pub use link::Link;
+pub use link::{is_web_address, Link};
 pub use unreadable::UnreadableList;
 mod translation;
 pub use translation::{translated, translated_by, Translations};

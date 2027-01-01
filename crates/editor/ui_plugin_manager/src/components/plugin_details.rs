@@ -43,7 +43,7 @@ pub fn detail_rows(entry: &Entry) -> Vec<DetailRow> {
     if !entry.description.is_empty() {
         rows.push(DetailRow::Description);
     }
-    if !entry.links.is_empty() {
+    if !entry.facts.links.is_empty() {
         rows.push(DetailRow::Links);
     }
     if !entry.problems.is_empty() {
@@ -84,12 +84,12 @@ pub fn render_detail_row(
         DetailRow::Links => h_flex()
             .flex_wrap()
             .gap_2()
-            .children(entry.links.iter().enumerate().map(|(ix, link)| {
+            .children(entry.facts.links.iter().enumerate().map(|(ix, link)| {
                 let url = link.url.clone();
                 Button::new(("plugin-link", ix))
                     .small()
                     .icon(IconName::ExternalLink)
-                    .label(link.label.clone())
+                    .label(link.label)
                     .tooltip(link.url.clone())
                     .on_click(move |_, _, cx| cx.open_url(&url))
             }))
@@ -199,6 +199,12 @@ fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl I
                                 .text_color(cx.theme().foreground)
                                 .child(pulsar_plugins::translated(&entry.name)),
                         )
+                        .children(byline(&entry.facts).map(|byline| {
+                            div()
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(byline)
+                        }))
                         .child(tag(&entry.kind.label(), cx))
                         .child(tag(state, cx)),
                 )
@@ -207,9 +213,23 @@ fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl I
                         .text_xs()
                         .font_family(tokens::MONO)
                         .text_color(cx.theme().muted_foreground)
-                        .child(format!("{} · {}", entry.id, entry.source)),
+                        .child(
+                            [Some(entry.id.as_str()), Some(entry.source.as_str())]
+                                .into_iter()
+                                .chain([entry.facts.license.as_deref()])
+                                .flatten()
+                                .collect::<Vec<_>>()
+                                .join(" · "),
+                        ),
                 ),
         )
+}
+
+/// The version and who made it, as shown after the name.
+fn byline(facts: &pulsar_plugins::Facts) -> Option<String> {
+    let authors = (!facts.authors.is_empty()).then(|| format!("by {}", facts.authors.join(", ")));
+    let parts: Vec<String> = facts.version.clone().into_iter().chain(authors).collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// Each set of a vendor's files that `entry` needs, with the way to its license.

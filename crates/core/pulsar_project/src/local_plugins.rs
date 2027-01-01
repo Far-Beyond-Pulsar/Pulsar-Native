@@ -46,6 +46,8 @@ pub struct LocalPlugin {
     /// Its folder, project-relative (`extensions/<folder>`).
     pub dir: String,
     pub descriptor: PluginDescriptor,
+    /// What its root crate's `Cargo.toml` says about it.
+    pub package: pulsar_plugins::Package,
     /// Its root crate and the crates it depends on by path.
     pub crates: Vec<LocalCrate>,
 }
@@ -224,6 +226,7 @@ pub(crate) fn read_plugin(path: &Path, dir: &str) -> Result<LocalPlugin, String>
     Ok(LocalPlugin {
         dir: dir.to_owned(),
         descriptor,
+        package: pulsar_plugins::Package::of_manifest(&read_manifest(path)?),
         crates,
     })
 }

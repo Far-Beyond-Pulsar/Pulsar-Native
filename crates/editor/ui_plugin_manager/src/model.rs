@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use package_manager::{Overview, PackageInfo};
 use plugin_manager::{CatalogPlugin, CatalogSnapshot, PluginDetails, Provider, RequirementState};
-use pulsar_plugins::{PluginDescriptor, ProjectPlugins, Summary};
+use pulsar_plugins::{Contribution as _, PluginDescriptor, PluginPackage, ProjectPlugins, Summary};
 use pulsar_project::external::{ExternalStore, State};
 use pulsar_project::local_plugins::editor::{LoadState, Status};
 use pulsar_project::local_plugins::LocalPlugins;
@@ -59,8 +59,8 @@ pub struct Entry {
     pub id: String,
     pub name: String,
     pub description: String,
-    /// Web pages about it.
-    pub links: Vec<pulsar_plugins::Link>,
+    /// Its version, authors, license and web pages.
+    pub facts: pulsar_plugins::Facts,
     pub kind: EntryKind,
     /// Whether the open project has it (the engine and loaded libraries
     /// always do).
@@ -250,7 +250,7 @@ impl Extensions {
             description: "What the engine itself registers: its own editors, roles, \
                           settings and scene seams."
                 .into(),
-            links: Vec::new(),
+            facts: Default::default(),
             kind: EntryKind::Engine,
             enabled: true,
             source: "engine crates".into(),
@@ -339,7 +339,7 @@ impl Extensions {
                 },
                 name: descriptor.name.clone(),
                 description: descriptor.description.clone(),
-                links: descriptor.links.clone(),
+                facts: pulsar_plugins::Facts::new(descriptor, Some(&plugin.package)),
                 kind: EntryKind::Project,
                 enabled: wanted && allowed && !taken,
                 source: plugin.dir.clone(),
@@ -357,7 +357,7 @@ impl Extensions {
                 id: broken.dir.clone(),
                 name: broken.dir.clone(),
                 description: "A plugin of this project that cannot be built.".into(),
-                links: Vec::new(),
+                facts: Default::default(),
                 kind: EntryKind::Project,
                 enabled: false,
                 source: broken.dir.clone(),
@@ -452,7 +452,7 @@ impl Extensions {
                 id: format!("package:{}", info.id),
                 name: info.name.clone(),
                 description: info.description.clone(),
-                links: Vec::new(),
+                facts: Default::default(),
                 kind: EntryKind::Package,
                 enabled: info.downloaded,
                 source,
@@ -590,7 +590,10 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
         id: descriptor.id.clone(),
         name: descriptor.name.clone(),
         description: descriptor.description.clone(),
-        links: descriptor.links.clone(),
+        facts: pulsar_plugins::Facts::new(
+            descriptor,
+            pulsar_plugins::package_of(&descriptor.id).as_ref(),
+        ),
         kind: if descriptor.editor_only {
             EntryKind::EditorTool
         } else {
@@ -699,7 +702,14 @@ fn library_entry(library: &PluginDetails) -> Entry {
         id: metadata.id.to_string(),
         name: metadata.name.clone(),
         description: metadata.description.clone(),
-        links: Vec::new(),
+        facts: pulsar_plugins::Facts {
+            version: Some(metadata.version.clone()).filter(|version| !version.is_empty()),
+            authors: Some(metadata.author.clone())
+                .filter(|author| !author.is_empty())
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        },
         kind: EntryKind::Library,
         enabled: true,
         source: library.library_path.display().to_string(),
@@ -728,6 +738,10 @@ fn groups(summaries: &[Summary]) -> Vec<Group> {
             }),
         };
     for summary in summaries {
+        // Shown in the page's header and links, not as something it adds.
+        if summary.category == PluginPackage::CATEGORY {
+            continue;
+        }
         if summary.category == "render.features" {
             for feature in &summary.children {
                 push(
@@ -810,6 +824,7 @@ mod project_plugin_tests {
                     "id = \"game.spinner\"\nname = \"Spinner\"\nroot = \"spinner_plugin\"\n",
                 )
                 .unwrap(),
+                package: Default::default(),
                 crates: Vec::new(),
             }],
             broken: vec![BrokenPlugin {
@@ -1029,7 +1044,7 @@ mod tests {
             id: id.into(),
             name: "lib".into(),
             description: String::new(),
-            links: Vec::new(),
+            facts: Default::default(),
             kind: EntryKind::Library,
             enabled: true,
             source: format!("plugins/editor/{id}.dll"),
