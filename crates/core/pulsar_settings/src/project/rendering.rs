@@ -314,6 +314,18 @@ impl Held {
         }
     }
 
+    /// The held owners and keys whose stored value in `cfg` is no longer the
+    /// held one.
+    pub fn moved<'a>(
+        &'a self,
+        cfg: &'a ConfigManager,
+    ) -> impl Iterator<Item = (&'static str, &'static str)> + 'a {
+        self.0
+            .iter()
+            .filter(|(owner, key, value)| stored(cfg, owner, key).is_some_and(|now| now != *value))
+            .map(|(owner, key, _)| (*owner, *key))
+    }
+
     /// The held owners and keys.
     pub fn places(&self) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
         self.0.iter().map(|(owner, key, _)| (*owner, *key))
@@ -353,6 +365,15 @@ pub fn upgrade(
         })
         .map(|(place, value)| (place, config_value(&value)))
         .collect()
+}
+
+/// The key that `owner.key` replaced, which a save of it removes.
+pub fn replaced_key(owner: &str, key: &str) -> Option<&'static str> {
+    groups()
+        .into_iter()
+        .find(|group| group.key == owner)
+        .and_then(|group| group.setting(key))
+        .and_then(|setting| setting.was.map(|was| was.key))
 }
 
 /// The keys `owner`'s settings replaced: a save removes them.
@@ -420,7 +441,8 @@ fn entry(values: &HostValues<'_>, place: Place) -> SchemaEntry {
     }
     let mut entry = SchemaEntry::new(description, config_value(&setting.default))
         .label(setting.label)
-        .page(setting.page);
+        .page(setting.page)
+        .tag(super::TAG_TOOL_WRITABLE);
     if setting.advanced {
         entry = entry.tag(super::TAG_ADVANCED);
     }

@@ -9,6 +9,7 @@ rust_i18n::i18n!("locales", fallback = "en");
 mod components;
 mod handlers;
 mod screen;
+mod tools;
 pub mod utils;
 
 pub use screen::KeybindingsWindow;
