@@ -256,11 +256,16 @@ impl Far {
 
     /// Take what the worker made, once it is done. What it could not make does
     /// not come.
-    fn take_made(&mut self) {
+    /// `wait`: until it is done.
+    fn take_made(&mut self, wait: bool) {
         let Some(making) = &self.making else {
             return;
         };
-        let made = match making.made.try_recv() {
+        let read = match wait {
+            true => making.made.recv().map_err(|_| TryRecvError::Disconnected),
+            false => making.made.try_recv(),
+        };
+        let made = match read {
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => Err("their worker failed".to_owned()),
             Ok(made) => made,
@@ -396,6 +401,15 @@ impl Far {
 }
 
 impl LevelStreaming {
+    /// Wait for the stand-ins that are being made: for a loop that blocks on
+    /// its loads, which steps without pausing. The cells that are to leave are
+    /// held until theirs is there. Hold no lock on the world.
+    pub fn wait_for_far(&mut self) {
+        if let Some(far) = &mut self.far {
+            far.take_made(true);
+        }
+    }
+
     /// Decide what stands for the far places of the level, after
     /// [`Self::is_settled`] was told who sees it. `false` when the world has to
     /// change for it: [`Self::step`] does that.
@@ -410,7 +424,7 @@ impl LevelStreaming {
 
     fn look_far(&self, world: &World, far: &mut Far) -> bool {
         profiling::profile_scope!("level_streaming::look_far");
-        far.take_made();
+        far.take_made(false);
         let viewers = self.grid.viewers();
         if viewers.is_empty() {
             return true;
