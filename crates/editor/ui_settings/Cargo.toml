@@ -28,6 +28,7 @@ editor_task_queue.workspace = true
 # The tools `settings_list` and `settings_set`.
 pulsar_mcp = { workspace = true }
 serde_json = { workspace = true }
+anyhow = { workspace = true }
 # Logging
 tracing.workspace = true
 

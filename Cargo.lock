@@ -22928,6 +22928,7 @@ dependencies = [
 name = "ui_settings"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "editor_task_queue",
  "engine_fs",
  "engine_state",
