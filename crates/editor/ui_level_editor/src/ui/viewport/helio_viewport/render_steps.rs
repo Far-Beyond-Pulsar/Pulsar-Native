@@ -38,6 +38,17 @@ impl HelioViewport {
                 cx,
             ));
         }
+        // A view can move to another window; the subscription follows it.
+        let window_id = window.window_handle().window_id();
+        if self.window_activation.as_ref().map(|(id, _)| *id) != Some(window_id) {
+            if let Some(pointer) = self.pointer.clone() {
+                pointer.set_window_active(window.is_window_active());
+                let subscription = cx.observe_window_activation(window, move |_, window, _| {
+                    pointer.set_window_active(window.is_window_active())
+                });
+                self.window_activation = Some((window_id, subscription));
+            }
+        }
         if self.surface.is_some() {
             return;
         }

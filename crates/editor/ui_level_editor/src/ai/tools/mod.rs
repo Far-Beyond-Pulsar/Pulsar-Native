@@ -127,7 +127,9 @@ pub fn open_scene(ctx: &ToolContext) -> Result<StateArc> {
 /// Like [`open_scene`], for tools that change the level. Refused while
 /// Play-In-Editor runs: stopping Play restores the pre-Play level, so an edit
 /// made now would silently vanish, and a save would write the game's
-/// runtime state into the level file.
+/// runtime state into the level file. Refused too in a copy that may only be
+/// looked at or is out of sync, and while a person is moving something
+/// ([`refuse_while_moving`]).
 pub fn edit_scene(ctx: &ToolContext) -> Result<StateArc> {
     let state = open_scene(ctx)?;
     if !state.read().scene.is_edit_mode() {
@@ -150,7 +152,23 @@ pub fn edit_scene(ctx: &ToolContext) -> Result<StateArc> {
              can't be edited or saved. Ask the user to connect to the session again."
         );
     }
+    refuse_while_moving(&state)?;
     Ok(state)
+}
+
+/// Refused while a person is moving something in a viewport or making a brush
+/// stroke: their release records the move as one undo step from where it
+/// started. Asked once, before the call reads the level, so a move that begins
+/// while the call runs is not seen.
+fn refuse_while_moving(state: &StateArc) -> Result<()> {
+    let moving = crate::state::moving::person_moving(&state.read());
+    if let Some(moving) = moving {
+        bail!(
+            "The user is {}, so nothing was changed. Try again in a moment.",
+            moving.describe()
+        );
+    }
+    Ok(())
 }
 
 pub fn command_json(result: &CommandResult) -> Value {
@@ -472,6 +490,8 @@ fn apply_at(target: &mut Value, value: &Value, key: &str, parent: &str) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::moving::ViewportPointer;
+    use engine_backend::subsystems::render::SelectionMove;
 
     #[test]
     fn every_tool_is_collected_with_an_object_schema() {
@@ -788,6 +808,162 @@ mod tests {
             .to_string()
             .contains("No level is open"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    thread_local! {
+        /// Whether the test's brush stroke, on this thread, is in progress.
+        static STROKE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    pulsar_plugins::inventory::submit! {
+        crate::extend::Interaction {
+            origin: pulsar_plugins::engine_origin!(),
+            id: "test.stroke",
+            in_progress: |_| STROKE.get(),
+            finish: |_, _| {},
+        }
+    }
+
+    /// A viewport of `state` that is on screen in the active window, and what
+    /// its renderer says it is moving.
+    fn viewport(state: &StateArc) -> (Arc<ViewportPointer>, SelectionMove) {
+        let moving = SelectionMove::default();
+        let viewport = ViewportPointer::new(moving.clone());
+        viewport.set_window_active(true);
+        state.write().pointers.add_viewport(&viewport);
+        (viewport, moving)
+    }
+
+    /// Spawning is refused as the person is `doing` something.
+    fn assert_refused(level: &Path, doing: &str) {
+        let error = execute_ai_tool(level, "level_editor_spawn_object", json!({ "name": "No" }))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(doing), "{error}");
+        assert!(error.contains("nothing was changed"), "{error}");
+    }
+
+    fn assert_allowed(level: &Path) {
+        execute_ai_tool(level, "level_editor_spawn_object", json!({ "name": "Yes" })).unwrap();
+    }
+
+    fn object_count(state: &StateArc) -> usize {
+        scene_edit::objects::get_all_objects(&state.read().scene.world()).len()
+    }
+
+    #[test]
+    fn nothing_is_edited_while_a_gizmo_is_dragged_in_any_viewport() {
+        let _registry = sessions::registry_lock();
+        let level = Path::new("untitled.level");
+        let state = open_editor(None);
+        let (_first, first_move) = viewport(&state);
+        let (second, second_move) = viewport(&state);
+        assert_allowed(level);
+
+        for moving in [&first_move, &second_move] {
+            moving.publish(true);
+            assert_refused(level, "moving the selection");
+            for tool in [
+                "level_editor_undo",
+                "level_editor_redo",
+                "level_editor_save_scene",
+            ] {
+                let error = execute_ai_tool(level, tool, json!({})).unwrap_err();
+                assert!(
+                    error.to_string().contains("moving the selection"),
+                    "{error}"
+                );
+            }
+            // What would end the drag is refused; reading and the camera are not.
+            for (tool, args) in [
+                ("level_editor_select_object", json!({})),
+                (
+                    "level_editor_set_view_options",
+                    json!({ "transform_tool": "rotate" }),
+                ),
+            ] {
+                assert!(execute_ai_tool(level, tool, args).is_err(), "{tool}");
+            }
+            execute_ai_tool(level, "level_editor_query_scene", json!({})).unwrap();
+            execute_ai_tool(
+                level,
+                "level_editor_set_view_options",
+                json!({ "show_grid": false }),
+            )
+            .unwrap();
+            moving.publish(false);
+        }
+        assert_eq!(object_count(&state), 1);
+        assert_allowed(level);
+
+        // A release that is lost leaves the renderer holding the drag. Nobody
+        // holds the pointer in a hidden viewport, a window in the background
+        // or a closed viewport.
+        second_move.publish(true);
+        second.set_shown(false);
+        assert_allowed(level);
+        second.set_shown(true);
+        second.set_window_active(false);
+        assert_allowed(level);
+        second.set_window_active(true);
+        assert_refused(level, "moving the selection");
+        drop(second);
+        assert_allowed(level);
+
+        sessions::unregister_editor(&state);
+    }
+
+    #[test]
+    fn nothing_is_edited_while_a_tool_holds_the_press() {
+        let _registry = sessions::registry_lock();
+        let level = Path::new("untitled.level");
+        let state = open_editor(None);
+        let (viewport, _) = viewport(&state);
+
+        viewport.set_tool_held(true);
+        assert_refused(level, "using a tool");
+        viewport.set_tool_held(false);
+        assert_allowed(level);
+
+        // A release lost to another program, or to a hidden tab.
+        viewport.set_tool_held(true);
+        viewport.set_window_active(false);
+        viewport.set_window_active(true);
+        assert_allowed(level);
+        viewport.set_tool_held(true);
+        viewport.set_shown(false);
+        viewport.set_shown(true);
+        assert_allowed(level);
+
+        sessions::unregister_editor(&state);
+    }
+
+    #[test]
+    fn nothing_is_edited_during_a_brush_stroke() {
+        let _registry = sessions::registry_lock();
+        let level = Path::new("untitled.level");
+        let state = open_editor(None);
+        let (viewport, _) = viewport(&state);
+
+        viewport.set_tool_held(true);
+        STROKE.set(true);
+        assert_refused(level, "making a brush stroke");
+        assert!(execute_ai_tool(level, "level_editor_undo", json!({})).is_err());
+        // Released, with the last samples still to land.
+        viewport.set_tool_held(false);
+        assert_refused(level, "making a brush stroke");
+        STROKE.set(false);
+        assert_allowed(level);
+
+        // A release lost to another program, with the plugin's stroke left open.
+        viewport.set_tool_held(true);
+        STROKE.set(true);
+        viewport.set_window_active(false);
+        viewport.set_window_active(true);
+        assert_allowed(level);
+        STROKE.set(false);
+
+        sessions::unregister_editor(&state);
     }
 
     #[test]

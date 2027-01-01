@@ -94,6 +94,7 @@ impl SceneInteraction {
             pivot: DVec3::from_array(targets.pivot.position),
             travel: DVec3::ZERO,
         });
+        self.publish_moving();
         true
     }
 
@@ -122,9 +123,10 @@ impl SceneInteraction {
     /// End the move in progress: each object with the (parent-relative)
     /// transform it started from, as [`Self::finish_drag`] reports one.
     pub fn finish_nudge(&mut self) -> Option<Vec<(Entity, TransformValue)>> {
+        let nudge = self.nudge.take()?;
+        self.publish_moving();
         Some(
-            self.nudge
-                .take()?
+            nudge
                 .targets
                 .into_iter()
                 .map(|target| (target.entity, target.initial_local))

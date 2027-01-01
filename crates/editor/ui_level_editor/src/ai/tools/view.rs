@@ -42,6 +42,10 @@ pub fn level_editor_set_view_options(
         .transpose()?;
 
     let state_arc = open_scene(ctx)?;
+    // Another transform tool ends the drag the user holds.
+    if tool.is_some() {
+        super::refuse_while_moving(&state_arc)?;
+    }
     let mut state = state_arc.write();
     let editor = &mut state.editor;
     if let Some(tool) = tool {

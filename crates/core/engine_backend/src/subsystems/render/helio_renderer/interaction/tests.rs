@@ -1501,3 +1501,50 @@ fn a_drag_at_planetary_distance_moves_as_far_as_one_at_the_origin() {
     assert!((far[0] - near[0]).abs() < 1e-3, "{near:?} {far:?}");
     assert_eq!([far[1], far[2]], [0.0, 0.0]);
 }
+
+#[test]
+fn a_held_handle_is_reported_until_released_cancelled_or_closed() {
+    let moving = SelectionMove::default();
+    let (world, mut interaction, _) = setup(GizmoType::Translate);
+    interaction.moving = moving.clone();
+    let pivot = Vec3::new(0.0, 0.0, -10.0);
+    let length = interaction.view.length(pivot).unwrap();
+    let start = (pivot + Vec3::X * length * 0.7).normalize();
+    let grab = |interaction: &mut SceneInteraction| {
+        assert!(!moving.in_progress());
+        assert!(interaction.try_start_drag(&world, DVec3::ZERO, start));
+        assert!(moving.in_progress());
+    };
+
+    grab(&mut interaction);
+    interaction.finish_drag().unwrap();
+    assert!(!moving.in_progress(), "released");
+
+    grab(&mut interaction);
+    interaction.cancel_drag();
+    assert!(!moving.in_progress(), "cancelled");
+
+    grab(&mut interaction);
+    interaction.set_mode(GizmoType::Rotate);
+    assert!(!moving.in_progress(), "the tool was changed");
+    interaction.set_mode(GizmoType::Translate);
+
+    grab(&mut interaction);
+    drop(interaction);
+    assert!(!moving.in_progress(), "the renderer closed");
+}
+
+#[test]
+fn a_controller_move_is_reported_until_it_ends() {
+    let (world, mut interaction, _) = setup(GizmoType::Translate);
+    let moving = interaction.moving.clone();
+
+    assert!(interaction.begin_nudge(&world));
+    assert!(moving.in_progress());
+    interaction.finish_nudge().unwrap();
+    assert!(!moving.in_progress(), "ended");
+
+    assert!(interaction.begin_nudge(&world));
+    interaction.cancel_nudge(&world);
+    assert!(!moving.in_progress(), "cancelled");
+}

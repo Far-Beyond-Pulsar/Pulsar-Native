@@ -29,6 +29,8 @@ pub(super) struct MouseHandles {
     pub(super) gpu_engine: Arc<Mutex<engine_backend::services::gpu_renderer::GpuRenderer>>,
     pub(super) owner_view: EntityId,
     pub(super) camera_frame: Rc<CameraFrameCache>,
+    /// Where the editor reads whether a tool holds the press.
+    pub(super) pointer: Option<Arc<crate::state::moving::ViewportPointer>>,
 }
 
 /// The Shift + drag selection box, drawn over the viewport while it is held.
@@ -102,6 +104,12 @@ pub(super) fn bind_mouse_move(el: gpui::Div, m: &MouseHandles) -> gpui::Div {
     el.on_mouse_move({
         let m = m.clone();
         move |event: &gpui::MouseMoveEvent, _window, cx| {
+            // No button is down: a release was missed.
+            if event.pressed_button.is_none() {
+                if let Some(pointer) = &m.pointer {
+                    pointer.set_tool_held(false);
+                }
+            }
             let mut drawing_box = m.box_select.borrow_mut();
             if let Some((_, end)) = drawing_box.as_mut() {
                 if event.pressed_button == Some(gpui::MouseButton::Left) {
@@ -292,6 +300,10 @@ pub(super) fn left_release_handler(
             m.element_bounds.clone(),
             m.camera_frame.clone(),
         );
+        // After the tool has had the release: its edit is made.
+        if let Some(pointer) = &m.pointer {
+            pointer.set_tool_held(false);
+        }
     }
 }
 
@@ -312,6 +324,7 @@ pub(super) fn bind_left_button(el: gpui::Div, m: &MouseHandles) -> gpui::Div {
                 m.gpu_engine.clone(),
                 m.box_select.clone(),
                 m.camera_frame.clone(),
+                m.pointer.as_deref(),
             );
         }
     })

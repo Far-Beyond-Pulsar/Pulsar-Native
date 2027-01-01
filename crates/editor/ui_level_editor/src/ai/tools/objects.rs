@@ -525,6 +525,8 @@ pub fn level_editor_delete_objects(
 #[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_select_object(ctx: &ToolContext, id: Option<String>) -> Result<Value> {
     let state_arc = open_scene(ctx)?;
+    // Another selection ends the drag the user holds.
+    super::refuse_while_moving(&state_arc)?;
     let mut state = state_arc.write();
     if let Some(id) = &id {
         require_object(&state, id)?;

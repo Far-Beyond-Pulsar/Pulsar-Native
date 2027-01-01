@@ -27,6 +27,24 @@ use math::{
 };
 use pulsar_scenedb::{Entity, World};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+use std::sync::Arc;
+
+/// Whether one viewport's renderer is moving the selection for a person: a
+/// gizmo handle is held, or a controller is carrying it. The renderer writes
+/// it, and the editor reads it without waiting for the renderer, which is
+/// locked while a frame is drawn.
+#[derive(Clone, Debug, Default)]
+pub struct SelectionMove(Arc<AtomicBool>);
+
+impl SelectionMove {
+    pub fn in_progress(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+
+    pub fn publish(&self, moving: bool) {
+        self.0.store(moving, Ordering::Release);
+    }
+}
 
 static LOCATION_SNAP: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
 static ROTATION_SNAP: AtomicU32 = AtomicU32::new(15.0f32.to_bits());
@@ -370,6 +388,8 @@ pub struct SceneInteraction {
     snapping: snap::SnapState,
     /// A move of the selection without a cursor (`nudge`).
     nudge: Option<nudge::Nudge>,
+    /// Whether `drag` or `nudge` is held, for the editor.
+    moving: SelectionMove,
     view: View,
     /// What bends the picture of `view` (`None`: nothing does).
     lens: Option<super::DrawnLens>,
@@ -384,12 +404,29 @@ impl Default for SceneInteraction {
             drag_targets: Vec::new(),
             snapping: snap::SnapState::default(),
             nudge: None,
+            moving: SelectionMove::default(),
             view: View::default(),
             lens: None,
         }
     }
 }
+impl Drop for SceneInteraction {
+    fn drop(&mut self) {
+        self.moving.publish(false);
+    }
+}
 impl SceneInteraction {
+    /// A viewport's interaction, which says in `moving` whether it holds a move.
+    pub fn reporting_to(moving: SelectionMove) -> Self {
+        let mut interaction = Self::default();
+        interaction.moving = moving;
+        interaction
+    }
+    /// Say whether a move is held, after one began or ended.
+    fn publish_moving(&self) {
+        self.moving
+            .publish(self.drag.is_some() || self.nudge.is_some());
+    }
     pub fn set_mode(&mut self, mode: GizmoType) {
         if self.mode != mode {
             self.cancel_drag();
@@ -438,6 +475,7 @@ impl SceneInteraction {
     }
     pub fn cancel_drag(&mut self) {
         self.drag = None;
+        self.publish_moving();
         self.drag_targets.clear();
         self.hovered = None;
         HANDLE_UNDER_POINTER.store(false, Ordering::Relaxed);
@@ -446,6 +484,7 @@ impl SceneInteraction {
     /// (parent-relative) transform it started from, for one undo step.
     pub fn finish_drag(&mut self) -> Option<Vec<(Entity, TransformValue)>> {
         self.drag.take()?;
+        self.publish_moving();
         self.hovered = None;
         Some(
             std::mem::take(&mut self.drag_targets)
@@ -703,6 +742,7 @@ impl SceneInteraction {
             previous_angle,
             angle: 0.0,
         });
+        self.publish_moving();
         self.hovered = Some(handle);
         true
     }

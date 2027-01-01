@@ -216,7 +216,7 @@ impl HelioRenderer {
             scene,
             device: device.clone(),
             queue: Arc::new(queue.clone()),
-            interaction: SceneInteraction::default(),
+            interaction: SceneInteraction::reporting_to(self.selection_move.clone()),
             last_scene_revision: 0,
             has_rendered_frame: false,
             applied_debug_mode: 0,
