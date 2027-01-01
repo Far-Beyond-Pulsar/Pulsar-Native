@@ -14,7 +14,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
     dropdown::{Dropdown, DropdownState},
-    h_flex, v_flex, ActiveTheme as _, IndexPath,
+    h_flex, v_flex, ActiveTheme as _, Disableable as _, IndexPath,
 };
 use ui_common::PulsarWindowExt as _;
 use window_manager::{PulsarWindow, WindowConfig};
@@ -90,7 +90,7 @@ pub fn open_before_loading(
         skip_notice,
     );
     if issues.is_empty() {
-        crate::open_checked(path, on_complete, skip_notice, cx);
+        crate::open_checked(path, on_complete, skip_notice, cx).detach();
     } else {
         let backend_specific = issues
             .iter()
@@ -112,6 +112,29 @@ struct CompatibilityNotice {
     backend_dropdown: Entity<DropdownState<Vec<gpui::SharedString>>>,
     switch_error: Option<String>,
     dont_show_again: bool,
+    /// Continue was pressed: the next window is on its way.
+    continuing: bool,
+}
+
+impl CompatibilityNotice {
+    fn continue_loading(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.continuing = true;
+        cx.notify();
+        if self.dont_show_again {
+            if let Err(error) = dismiss(&GlobalSettings::new(), &self.issues) {
+                tracing::warn!("Could not save the dismissed compatibility notice: {error}");
+            }
+        }
+        let path = self.project_path.clone();
+        let opened = crate::open_checked(path, self.on_complete.clone(), false, cx);
+        // This is the only window: closing it before the next one is open
+        // quits the app.
+        cx.spawn_in(window, async move |_, cx| {
+            opened.await;
+            cx.update(|window, _| window.remove_window()).ok();
+        })
+        .detach();
+    }
 }
 
 #[window_manager::register_window]
@@ -149,6 +172,7 @@ impl PulsarWindow for CompatibilityNotice {
             backend_dropdown,
             switch_error: None,
             dont_show_again: false,
+            continuing: false,
         })
     }
 }
@@ -162,6 +186,7 @@ impl Render for CompatibilityNotice {
         let switch_backend = Button::new("compatibility-switch-backend")
             .primary()
             .label("Switch and restart")
+            .disabled(self.continuing)
             .on_click(move |_, _, cx| {
                 let selected = backend_dropdown
                     .read(cx)
@@ -242,22 +267,11 @@ impl Render for CompatibilityNotice {
                         Button::new("compatibility-continue")
                             .primary()
                             .label("Continue to loading screen")
-                            .on_click(move |_, window, cx| {
-                                let (path, callback) = entity.update(cx, |this, _| {
-                                    if this.dont_show_again {
-                                        if let Err(error) =
-                                            dismiss(&GlobalSettings::new(), &this.issues)
-                                        {
-                                            tracing::warn!(
-                                                "Could not save the dismissed compatibility notice: {error}"
-                                            );
-                                        }
-                                    }
-                                    (this.project_path.clone(), this.on_complete.clone())
-                                });
-                                crate::open_checked(path, callback, false, cx);
-                                window.remove_window();
-                            }),
+                            .loading(self.continuing)
+                            .disabled(self.continuing)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.continue_loading(window, cx)),
+                            ),
                     ),
             )
     }
@@ -290,9 +304,11 @@ fn switch_backend_and_restart(preference: &str) -> Result<(), String> {
 mod tests {
     // Named imports: `super::*` would bring in gpui's `test` attribute.
     use super::{
-        dismiss, dismissed_issues, issues_to_show, matching_issues, setting, ConfigValue,
-        GlobalSettings, HardwareProfile, KnownIssue,
+        dismiss, dismissed_issues, issues_to_show, matching_issues, setting, CompatibilityNotice,
+        ConfigValue, GlobalSettings, HardwareProfile, KnownIssue,
     };
+    use gpui::{AppContext as _, TestAppContext};
+    use std::sync::Arc;
 
     fn vulkan() -> HardwareProfile {
         HardwareProfile {
@@ -379,5 +395,57 @@ mod tests {
         settings.load_all();
 
         assert_eq!(dismissed_issues(&settings), "a,b");
+    }
+
+    /// The notice is the only window at startup, and closing the last window
+    /// quits: it stays until the one Continue leads to is open.
+    #[gpui::test]
+    fn continue_keeps_a_window_open_until_the_next_one(cx: &mut TestAppContext) {
+        let project = tempfile::tempdir().expect("temporary directory");
+        std::fs::write(
+            project.path().join("Pulsar.toml"),
+            "[project]\nname = \"p\"\n",
+        )
+        .expect("project file");
+        // Another engine opened it last, so the backup question comes next.
+        pulsar_project::engine_record::record(project.path(), &"0.0.1".parse().unwrap())
+            .expect("engine record");
+        cx.update(|cx| {
+            ui::init(cx);
+            cx.set_global(window_manager::WindowManager::new());
+        });
+        let params = (
+            project.path().to_path_buf(),
+            Arc::new(|_, _: &mut gpui::App| {}) as _,
+            vec![issue("a")],
+            Vec::new(),
+        );
+        let (notice, cx) = cx.add_window_view(|window, cx| {
+            let notice =
+                <CompatibilityNotice as window_manager::PulsarWindow>::build(params, window, cx);
+            Held(notice)
+        });
+        let notice = cx.read_entity(&notice, |held, _| held.0.clone());
+        let first = cx.update(|window, _| window.window_handle());
+        let open = |cx: &mut gpui::VisualTestContext| cx.cx.update(|cx| cx.windows());
+
+        cx.update(|window, cx| notice.update(cx, |notice, cx| notice.continue_loading(window, cx)));
+        assert_eq!(open(cx), [first], "the next window is not open yet");
+        cx.run_until_parked();
+        let after = open(cx);
+        assert_eq!(after.len(), 1, "one window: {after:?}");
+        assert_ne!(after[0], first, "the notice gave way to it");
+    }
+
+    struct Held(gpui::Entity<CompatibilityNotice>);
+
+    impl gpui::Render for Held {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            gpui::Empty
+        }
     }
 }
