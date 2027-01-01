@@ -1,0 +1,721 @@
+{
+  "format_version": 2,
+  "main_graph": {
+    "nodes": {
+      "used": {
+        "id": "used",
+        "node_type": "event::on::Interacted",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "properties": {
+          "scope": "global"
+        },
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "Body",
+            "name": "Body",
+            "pin_type": "Output",
+            "data_type": "Execution",
+            "connected_to": [
+              "c2"
+            ]
+          }
+        ]
+      },
+      "thrown_up_get": {
+        "id": "thrown_up_get",
+        "node_type": "get_thrown",
+        "position": {
+          "x": 0,
+          "y": 140
+        },
+        "properties": {},
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "value",
+            "name": "value",
+            "pin_type": "Output",
+            "data_type": {
+              "Data": {
+                "base_type": "i64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c0"
+            ]
+          }
+        ]
+      },
+      "thrown_up_add": {
+        "id": "thrown_up_add",
+        "node_type": "add",
+        "position": {
+          "x": 260,
+          "y": 140
+        },
+        "properties": {
+          "b": 1
+        },
+        "inputs": [
+          {
+            "id": "a",
+            "name": "a",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "i64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c0"
+            ]
+          },
+          {
+            "id": "b",
+            "name": "b",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "i64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": []
+          }
+        ],
+        "outputs": [
+          {
+            "id": "result",
+            "name": "result",
+            "pin_type": "Output",
+            "data_type": {
+              "Data": {
+                "base_type": "i64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c1"
+            ]
+          }
+        ]
+      },
+      "thrown_up": {
+        "id": "thrown_up",
+        "node_type": "set_thrown",
+        "position": {
+          "x": 520,
+          "y": 0
+        },
+        "properties": {},
+        "inputs": [
+          {
+            "id": "exec",
+            "name": "exec",
+            "pin_type": "Input",
+            "data_type": "Execution",
+            "connected_to": [
+              "c2"
+            ]
+          },
+          {
+            "id": "value",
+            "name": "value",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "i64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c1"
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "id": "exec_out",
+            "name": "exec_out",
+            "pin_type": "Output",
+            "data_type": "Execution",
+            "connected_to": []
+          }
+        ]
+      },
+      "tick": {
+        "id": "tick",
+        "node_type": "on_tick",
+        "position": {
+          "x": 0,
+          "y": 400
+        },
+        "properties": {
+          "scope": "self"
+        },
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "Body",
+            "name": "Body",
+            "pin_type": "Output",
+            "data_type": "Execution",
+            "connected_to": [
+              "c10"
+            ]
+          },
+          {
+            "id": "delta_time",
+            "name": "delta_time",
+            "pin_type": "Output",
+            "data_type": {
+              "Data": {
+                "base_type": "f64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c8"
+            ]
+          }
+        ]
+      },
+      "got": {
+        "id": "got",
+        "node_type": "get_thrown",
+        "position": {
+          "x": 0,
+          "y": 580
+        },
+        "properties": {},
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "value",
+            "name": "value",
+            "pin_type": "Output",
+            "data_type": {
+              "Data": {
+                "base_type": "i64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c3"
+            ]
+          }
+        ]
+      },
+      "want": {
+        "id": "want",
+        "node_type": "get_needed",
+        "position": {
+          "x": 0,
+          "y": 700
+        },
+        "properties": {},
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "value",
+            "name": "value",
+            "pin_type": "Output",
+            "data_type": {
+              "Data": {
+                "base_type": "i64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c4"
+            ]
+          }
+        ]
+      },
+      "enough": {
+        "id": "enough",
+        "node_type": "greater_equal",
+        "position": {
+          "x": 260,
+          "y": 580
+        },
+        "properties": {},
+        "inputs": [
+          {
+            "id": "a",
+            "name": "a",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "i64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c3"
+            ]
+          },
+          {
+            "id": "b",
+            "name": "b",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "i64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c4"
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "id": "result",
+            "name": "result",
+            "pin_type": "Output",
+            "data_type": {
+              "Data": {
+                "base_type": "bool",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c5"
+            ]
+          }
+        ]
+      },
+      "open": {
+        "id": "open",
+        "node_type": "branch",
+        "position": {
+          "x": 520,
+          "y": 400
+        },
+        "properties": {},
+        "inputs": [
+          {
+            "id": "exec",
+            "name": "exec",
+            "pin_type": "Input",
+            "data_type": "Execution",
+            "connected_to": [
+              "c10"
+            ]
+          },
+          {
+            "id": "condition",
+            "name": "condition",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "bool",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c5"
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "id": "True",
+            "name": "True",
+            "pin_type": "Output",
+            "data_type": "Execution",
+            "connected_to": [
+              "c11"
+            ]
+          },
+          {
+            "id": "False",
+            "name": "False",
+            "pin_type": "Output",
+            "data_type": "Execution",
+            "connected_to": []
+          }
+        ]
+      },
+      "at": {
+        "id": "at",
+        "node_type": "native::Transform::position",
+        "position": {
+          "x": 520,
+          "y": 640
+        },
+        "properties": {},
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "result",
+            "name": "result",
+            "pin_type": "Output",
+            "data_type": {
+              "Data": {
+                "base_type": "Vec3",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c6"
+            ]
+          }
+        ]
+      },
+      "top": {
+        "id": "top",
+        "node_type": "native::Vec3::new",
+        "position": {
+          "x": 520,
+          "y": 760
+        },
+        "properties": {
+          "x": 0.0,
+          "y": 4.7,
+          "z": -8.0
+        },
+        "inputs": [
+          {
+            "id": "x",
+            "name": "x",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "f64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": []
+          },
+          {
+            "id": "y",
+            "name": "y",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "f64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": []
+          },
+          {
+            "id": "z",
+            "name": "z",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "f64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": []
+          }
+        ],
+        "outputs": [
+          {
+            "id": "result",
+            "name": "result",
+            "pin_type": "Output",
+            "data_type": {
+              "Data": {
+                "base_type": "Vec3",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c7"
+            ]
+          }
+        ]
+      },
+      "next": {
+        "id": "next",
+        "node_type": "native::Vec3::lerp",
+        "position": {
+          "x": 780,
+          "y": 640
+        },
+        "properties": {},
+        "inputs": [
+          {
+            "id": "a",
+            "name": "a",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "Vec3",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c6"
+            ]
+          },
+          {
+            "id": "b",
+            "name": "b",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "Vec3",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c7"
+            ]
+          },
+          {
+            "id": "t",
+            "name": "t",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "f64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c8"
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "id": "result",
+            "name": "result",
+            "pin_type": "Output",
+            "data_type": {
+              "Data": {
+                "base_type": "Vec3",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c9"
+            ]
+          }
+        ]
+      },
+      "slide": {
+        "id": "slide",
+        "node_type": "native::Transform::set_position",
+        "position": {
+          "x": 1040,
+          "y": 400
+        },
+        "properties": {},
+        "inputs": [
+          {
+            "id": "exec",
+            "name": "exec",
+            "pin_type": "Input",
+            "data_type": "Execution",
+            "connected_to": [
+              "c11"
+            ]
+          },
+          {
+            "id": "position",
+            "name": "position",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "Vec3",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c9"
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "id": "exec_out",
+            "name": "exec_out",
+            "pin_type": "Output",
+            "data_type": "Execution",
+            "connected_to": []
+          }
+        ]
+      }
+    },
+    "connections": [
+      {
+        "id": "c0",
+        "source_node": "thrown_up_get",
+        "source_pin": "value",
+        "target_node": "thrown_up_add",
+        "target_pin": "a",
+        "connection_type": "Data"
+      },
+      {
+        "id": "c1",
+        "source_node": "thrown_up_add",
+        "source_pin": "result",
+        "target_node": "thrown_up",
+        "target_pin": "value",
+        "connection_type": "Data"
+      },
+      {
+        "id": "c2",
+        "source_node": "used",
+        "source_pin": "Body",
+        "target_node": "thrown_up",
+        "target_pin": "exec",
+        "connection_type": "Execution"
+      },
+      {
+        "id": "c3",
+        "source_node": "got",
+        "source_pin": "value",
+        "target_node": "enough",
+        "target_pin": "a",
+        "connection_type": "Data"
+      },
+      {
+        "id": "c4",
+        "source_node": "want",
+        "source_pin": "value",
+        "target_node": "enough",
+        "target_pin": "b",
+        "connection_type": "Data"
+      },
+      {
+        "id": "c5",
+        "source_node": "enough",
+        "source_pin": "result",
+        "target_node": "open",
+        "target_pin": "condition",
+        "connection_type": "Data"
+      },
+      {
+        "id": "c6",
+        "source_node": "at",
+        "source_pin": "result",
+        "target_node": "next",
+        "target_pin": "a",
+        "connection_type": "Data"
+      },
+      {
+        "id": "c7",
+        "source_node": "top",
+        "source_pin": "result",
+        "target_node": "next",
+        "target_pin": "b",
+        "connection_type": "Data"
+      },
+      {
+        "id": "c8",
+        "source_node": "tick",
+        "source_pin": "delta_time",
+        "target_node": "next",
+        "target_pin": "t",
+        "connection_type": "Data"
+      },
+      {
+        "id": "c9",
+        "source_node": "next",
+        "source_pin": "result",
+        "target_node": "slide",
+        "target_pin": "position",
+        "connection_type": "Data"
+      },
+      {
+        "id": "c10",
+        "source_node": "tick",
+        "source_pin": "Body",
+        "target_node": "open",
+        "target_pin": "exec",
+        "connection_type": "Execution"
+      },
+      {
+        "id": "c11",
+        "source_node": "open",
+        "source_pin": "True",
+        "target_node": "slide",
+        "target_pin": "exec",
+        "connection_type": "Execution"
+      }
+    ],
+    "metadata": {
+      "name": "EventGraph",
+      "description": "",
+      "version": "1.0.0",
+      "created_at": "2027-01-01T00:00:00Z",
+      "modified_at": "2027-01-01T00:00:00Z"
+    },
+    "comments": [],
+    "custom_event_defs": {}
+  },
+  "subgraphs": [],
+  "local_events": [],
+  "variables": [
+    {
+      "id": "var_needed",
+      "name": "needed",
+      "data_type": {
+        "Data": {
+          "base_type": "i64",
+          "wrappers": [],
+          "is_wildcard": false
+        }
+      },
+      "default_value": "3",
+      "description": ""
+    },
+    {
+      "id": "var_thrown",
+      "name": "thrown",
+      "data_type": {
+        "Data": {
+          "base_type": "i64",
+          "wrappers": [],
+          "is_wildcard": false
+        }
+      },
+      "default_value": "0",
+      "description": ""
+    }
+  ],
+  "blueprint_metadata": {
+    "blueprint_type": "Generic",
+    "description": "The door counts the thrown switches and slides up when it has enough. Its body is kinematic, so its collider goes with it.",
+    "category": "Sample",
+    "tags": [],
+    "implemented_trait_ids": []
+  }
+}

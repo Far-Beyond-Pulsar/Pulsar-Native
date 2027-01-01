@@ -88,7 +88,10 @@ pub fn report() -> Capabilities {
 /// [`report`] for a tool, which starts no game: the graphics card is the one
 /// the system offers by itself, with everything that card can do.
 pub(crate) fn probe() -> Capabilities {
-    #[allow(unused_mut)]
+    #[cfg_attr(
+        not(all(feature = "client", not(target_arch = "wasm32"))),
+        expect(unused_mut)
+    )]
     let mut report = report();
     #[cfg(all(feature = "client", not(target_arch = "wasm32")))]
     {
