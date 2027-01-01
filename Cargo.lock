@@ -15339,6 +15339,7 @@ version = "0.1.0"
 dependencies = [
  "engine_fs",
  "engine_state",
+ "flate2",
  "pulsar_content",
  "pulsar_download",
  "pulsar_plugins",
@@ -15346,6 +15347,7 @@ dependencies = [
  "serde_json",
  "smol",
  "sysinfo",
+ "tar",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
