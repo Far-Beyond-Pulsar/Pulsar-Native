@@ -3457,18 +3457,12 @@ dependencies = [
  "anyhow",
  "engine_backend",
  "engine_fs",
- "helio",
- "helio-core",
  "helio-frame-api",
  "helio-graph-asset",
  "helio-presets",
  "parking_lot",
  "plugin_editor_api",
- "pollster 0.4.0",
  "pulsar_plugins",
- "tempfile",
- "tracing",
- "wgpu",
 ]
 
 [[package]]
