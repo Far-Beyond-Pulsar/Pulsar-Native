@@ -16,7 +16,6 @@ ai_plugin = { workspace = true, optional = true }
 skeletal_animation_plugin = { workspace = true }
 asset_viewer_plugin = { workspace = true, optional = true }
 audio_plugin = { workspace = true }
-bake_plugin = { workspace = true }
 blueprint_editor_plugin = { workspace = true, optional = true }
 cables_plugin = { workspace = true }
 camera_rigs_plugin = { workspace = true }
@@ -84,7 +83,6 @@ editor = [
     "skeletal_animation_plugin/editor",
     "dep:asset_viewer_plugin",
     "audio_plugin/editor",
-    "bake_plugin/editor",
     "dep:blueprint_editor_plugin",
     "cables_plugin/editor",
     "camera_rigs_plugin/editor",
@@ -159,6 +157,10 @@ fluids_sim = { workspace = true }
 toml = { workspace = true }
 # What a microphone sends (tests/integration/multiplayer.rs).
 quasar-voice = { workspace = true }
+# What a sound is played with (tests/import_to_render.rs).
+quasar-audio = { workspace = true }
+# The decoder under it, for each channel of a file (tests/integration/sounds.rs).
+symphonia = { version = "0.5.5", default-features = false, features = ["ogg", "vorbis"] }
 # A project's dedicated server, built and run (tests/integration/server_build.rs).
 pulsar_project = { workspace = true }
 pulsar_platforms = { workspace = true }
@@ -180,6 +182,8 @@ pulsar_treads = { workspace = true }
 helio = { workspace = true }
 helio-core = { workspace = true }
 helio-presets = { workspace = true }
+# The pipelines Helio says it compiles (tests/steady_pipelines.rs).
+log = { workspace = true }
 # The UI plugin presence test (tests/projects/ui_widgets.rs).
 helio-feature-api = { workspace = true }
 helio-ui-api = { workspace = true }
@@ -200,10 +204,13 @@ helio-light-host = { workspace = true }
 helio-mesh-host = { workspace = true }
 bytemuck = { workspace = true, features = ["derive"] }
 helio_component = { workspace = true }
+helio_textures = { workspace = true }
 plugin_editor_api = { workspace = true, features = ["editor"] }
 # The absent meshes: no model importer, no skinned access.
 asset_import = { workspace = true }
-wgpu = { workspace = true }
+# `noop`: the shipped pipelines are validated on a machine with no usable driver
+# (tests/pipelines_on_device.rs).
+wgpu = { workspace = true, features = ["noop"] }
 pollster = { workspace = true }
 glam = { workspace = true }
 serde_json = { workspace = true }
@@ -295,7 +302,7 @@ helio-vg-format = { workspace = true }
 helio-pass-buffer-view = { workspace = true }
 # The editor markers pass: its shader and row layout (tests/editor_markers.rs) and its render (tests/render_acceptance.rs).
 helio-pass-editor-markers = { workspace = true }
-naga = { workspace = true, features = ["wgsl-in"] }
+naga = { workspace = true, features = ["wgsl-in", "hlsl-out", "msl-out"] }
 helio-pass-water-sim = { workspace = true }
 helio-water-api = { workspace = true }
 # The simulated gas test (tests/render_acceptance.rs) reads the simulation's

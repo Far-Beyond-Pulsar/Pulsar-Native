@@ -82,6 +82,10 @@ pub struct PluginDescriptor {
     /// What it brings.
     #[serde(default)]
     pub description: String,
+    /// Its icon image, relative to this file (`icon.png`). Compiled in by
+    /// [`installed!`].
+    #[serde(default)]
+    pub icon: Option<String>,
     /// Whether a project that does not name it has it.
     #[serde(default = "enabled_by_default")]
     pub enabled_by_default: bool,
@@ -239,7 +243,8 @@ inventory::collect!(InstalledPlugin);
 /// the plugin is then installed there, and its build runs the first time a
 /// registry is read. The plugin's root crate calls it once, at its root;
 /// the crate then has `PLUGIN_DESCRIPTOR` (the source) and
-/// `plugin_descriptor()` (parsed).
+/// `plugin_descriptor()` (parsed). A descriptor's `icon` is compiled in and
+/// registered by the plugin's build.
 #[macro_export]
 macro_rules! installed {
     ($path:literal, $build:path) => {
@@ -259,15 +264,35 @@ macro_rules! installed {
                 .expect("the plugin's pulsar-plugin.toml parses")
         }
 
+        const __PLUGIN_ICON: ::core::option::Option<($crate::IconFormat, &'static [u8])> =
+            $crate::plugin_icon!($path);
+
+        fn __plugin_build(p: &mut $crate::PluginBuilder) {
+            let build: ::core::option::Option<fn(&mut $crate::PluginBuilder)> = $build;
+            if let ::core::option::Option::Some(build) = build {
+                build(p);
+            }
+            if let ::core::option::Option::Some((format, bytes)) = __PLUGIN_ICON {
+                p.add($crate::PluginIcon {
+                    origin: p.origin(),
+                    format,
+                    bytes,
+                });
+            }
+        }
+
         $crate::inventory::submit! {
             $crate::InstalledPlugin {
                 descriptor: PLUGIN_DESCRIPTOR,
                 root: env!("CARGO_PKG_NAME"),
-                build: $build,
+                build: ::core::option::Option::Some(__plugin_build),
             }
         }
     };
 }
+
+#[doc(hidden)]
+pub use pulsar_macros::plugin_icon;
 
 /// The origin of a registration: the package that submits it, a plugin's
 /// root crate. Every registration names it, so the registries can skip a
@@ -321,9 +346,11 @@ pub fn owner_of(origin: &'static str) -> Owner {
 mod builder;
 mod handled;
 pub mod library;
+mod listeners;
 pub mod shared;
 pub use builder::{add_foreign, builds, built, import_library, PluginBuilder};
 pub use handled::Handled;
+pub use listeners::{Listeners, Subscription};
 
 mod credit;
 pub use credit::{credit_logo, Credit, CreditLogo};
@@ -838,6 +865,14 @@ fn without_other_projects_plugins(
     }
     project
 }
+
+/// What opening the project at `project_root` with the list `project` would
+/// activate ([`activate_project`]), without activating it.
+pub fn resolve_for_project(project_root: &Path, project: ProjectPlugins) -> Resolution {
+    let project = without_other_projects_plugins(project_root, project);
+    resolve(installed(), &project)
+}
+
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 fn normalized(package: &str) -> String {
@@ -860,7 +895,7 @@ fn activate_with(resolution: &Resolution, project: Option<ProjectPlugins>) {
         root_plugin,
         project,
     });
-    GENERATION.fetch_add(1, Ordering::AcqRel);
+    bump_generation();
 }
 
 /// A plugin library joined the installed set after a project's plugins were
@@ -909,6 +944,17 @@ pub fn deactivate() {
 /// A new [`generation`]: the registrations that count changed.
 pub(crate) fn bump_generation() {
     GENERATION.fetch_add(1, Ordering::AcqRel);
+    CHANGED.announce();
+}
+
+static CHANGED: Listeners = Listeners::new();
+
+/// Call `listener` after every new [`generation`] until the returned
+/// [`Subscription`] drops ([`Listeners::subscribe`]). For the host: a plugin
+/// library's copy of this crate is not told of the host's changes.
+#[must_use = "the listener is removed when the subscription drops"]
+pub fn subscribe_changes(listener: impl Fn() + Send + 'static) -> Subscription {
+    CHANGED.subscribe(listener)
 }
 
 /// Resolve the project at `project_root`'s list (`project`, as its caller

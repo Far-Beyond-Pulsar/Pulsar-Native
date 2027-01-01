@@ -233,55 +233,50 @@ impl SignIn {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Read;
-    use std::net::TcpListener;
     use std::sync::atomic::AtomicBool;
 
     use engine_fs::virtual_fs;
+    use wiremock::matchers::{header, method};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
     use crate::{Context, Error, Remotes};
 
     const TAG: &str = "0123456789012345678901234567890123456789";
     /// `me:right`, as a request says it.
-    const RIGHT: &str = "Authorization: Basic bWU6cmlnaHQ=";
+    const RIGHT: &str = "Basic bWU6cmlnaHQ=";
 
-    /// A git server that shows its one tag only to the login [`RIGHT`].
-    fn private_server() -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let server = format!("http://{}", listener.local_addr().unwrap());
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { return };
-                let mut request = Vec::new();
-                let mut part = [0; 1024];
-                while !request.ends_with(b"\r\n\r\n") {
-                    match stream.read(&mut part) {
-                        Ok(read) if read > 0 => request.extend_from_slice(&part[..read]),
-                        _ => break,
-                    }
-                }
-                let packet = |text: String| format!("{:04x}{text}", text.len() + 4);
-                let answer = if String::from_utf8_lossy(&request).contains(RIGHT) {
-                    let body = packet("# service=git-upload-pack\n".to_owned())
-                        + "0000"
-                        + &packet(format!("{TAG} refs/tags/v1.0.0\0agent=test\n"))
-                        + "0000";
-                    format!(
-                        "HTTP/1.1 200 OK\r\n\
-                         Content-Type: application/x-git-upload-pack-advertisement\r\n\
-                         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                        body.len()
-                    )
-                } else {
-                    "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"test\"\r\n\
-                     Content-Length: 0\r\nConnection: close\r\n\r\n"
-                        .to_owned()
-                };
-                let _ = stream.write_all(answer.as_bytes());
-            }
+    /// A git server that shows its one tag only to the login [`RIGHT`]. Its
+    /// runtime answers while the test thread runs git.
+    fn private_server() -> (tokio::runtime::Runtime, MockServer) {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let server = runtime.block_on(async {
+            let server = MockServer::start().await;
+            let packet = |text: String| format!("{:04x}{text}", text.len() + 4);
+            let refs = packet("# service=git-upload-pack\n".to_owned())
+                + "0000"
+                + &packet(format!("{TAG} refs/tags/v1.0.0\0agent=test\n"))
+                + "0000";
+            Mock::given(header("Authorization", RIGHT))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .set_body_raw(refs, "application/x-git-upload-pack-advertisement"),
+                )
+                .with_priority(1)
+                .expect(1..)
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .respond_with(
+                    ResponseTemplate::new(401)
+                        .insert_header("WWW-Authenticate", "Basic realm=\"test\""),
+                )
+                .expect(1..)
+                .mount(&server)
+                .await;
+            server
         });
-        server
+        (runtime, server)
     }
 
     /// A helper of git that gives `me` and `password`, and writes down what it
@@ -303,7 +298,8 @@ mod tests {
     fn a_private_repository_opens_with_the_sign_in_of_git() {
         let temp = tempfile::tempdir().unwrap();
         let repo = GitHubRepo::parse("acme/pack").unwrap();
-        let server = private_server();
+        let (_runtime, mock) = private_server();
+        let server = mock.uri();
         let remotes = |helper: &str| {
             let sign_in = SignIn::of_test(&server, temp.path(), helper);
             Remotes::of_server(temp.path(), &server, sign_in)

@@ -4,8 +4,8 @@
 //!
 //! The values are made from the properties themselves, so a new class or
 //! property is covered without a change here. A property whose value cannot be
-//! made this way (a type with no JSON form, an empty list, an unset option) is
-//! printed, not failed: `--nocapture` shows them.
+//! made this way (a type with no JSON form, a list or option of a shape none of
+//! the offered values has) is printed, not failed: `--nocapture` shows them.
 //!
 //! `cargo test -p installed_plugins --test component_round_trip -- --nocapture`
 
@@ -144,7 +144,39 @@ fn changed(property: &PropertyMetadata, current: &Value) -> Option<Value> {
             }
         }
     }
-    (result != *current).then_some(result)
+    if result != *current {
+        return Some(result);
+    }
+    // An empty list, an unset value or a name out of a fixed set has no leaf
+    // to change: offer values until the type takes one.
+    filled(current)
+        .into_iter()
+        .find(|candidate| decodes(candidate))
+}
+
+/// Values to try where `current` is empty, unset or a name.
+fn filled(current: &Value) -> Vec<Value> {
+    let one = || {
+        [
+            json!({}),
+            json!("Stone"),
+            json!(1),
+            json!(1.5),
+            json!([1.0, 2.0]),
+            json!([1.0, 2.0, 3.0]),
+            json!([1.0, 2.0, 3.0, 1.0]),
+        ]
+    };
+    match current {
+        Value::Array(list) if list.is_empty() => one().map(|item| json!([item])).to_vec(),
+        Value::Null => one().to_vec(),
+        Value::String(text) => ["Stone", "Grass", "Sand"]
+            .iter()
+            .filter(|name| **name != text.as_str())
+            .map(|name| json!(name))
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// Every property of the component instance at `index`, as JSON.

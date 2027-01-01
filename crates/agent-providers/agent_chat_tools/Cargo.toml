@@ -10,6 +10,9 @@ agent_chat_core.workspace = true
 base64.workspace = true
 image.workspace = true
 parking_lot = { workspace = true }
+# New files are made on the writer thread, in order with the file manager's.
+editor_task_queue = { workspace = true }
+futures = { workspace = true }
 engine_state = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
@@ -19,12 +22,16 @@ git2 = { workspace = true }
 # The engine's MCP tool catalog, wrapped as chat tools (`mcp_bridge`).
 pulsar_mcp = { workspace = true }
 plugin_manager = { workspace = true }
+plugin_editor_api = { workspace = true, features = ["editor"] }
 # The chat agent's package tools (`package_tools`).
 package_manager = { workspace = true }
 tracing.workspace = true
 tool_registry = { workspace = true }
 tool_registry_builtin = { workspace = true }
 tool_registry_macros = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

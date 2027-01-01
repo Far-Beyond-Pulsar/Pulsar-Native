@@ -273,7 +273,8 @@ impl HelioRenderer {
                     || input.pan_delta_y != 0.0
                     || input.zoom_delta != 0.0
                     || input.pad.is_active()
-                    || self.travel.is_some(),
+                    || self.travel.is_some()
+                    || self.cam_pending_turn != glam::Vec2::ZERO,
                 input.needs_resize,
             )
         };
@@ -393,7 +394,7 @@ impl HelioRenderer {
         }
         phases.mark("publish");
         self.draw_editor_debug(inner);
-        self.apply_history_resets(inner, crop.is_some());
+        self.apply_history_resets(inner, crop);
 
         let prepare_ms = t_prepare.elapsed().as_secs_f64() * 1000.0;
         self.log_voxel_stats(inner, width, height);

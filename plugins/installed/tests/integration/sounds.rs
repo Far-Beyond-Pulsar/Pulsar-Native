@@ -1083,3 +1083,63 @@ fn a_level_that_streams_lets_go_of_sounds_out_of_earshot() {
     let there: Vec<&str> = all.into_iter().filter(here).collect();
     assert_eq!(there, ["near", "loud", "once", "waits", "wind", "music"]);
 }
+
+/// The six channels of `surround.ogg`, decoded, each on its own.
+fn surround_channels() -> Vec<Vec<f32>> {
+    use symphonia::core::audio::SampleBuffer;
+    use symphonia::core::io::MediaSourceStream;
+
+    let file = std::io::Cursor::new(include_bytes!("../fixtures/sounds/surround.ogg").to_vec());
+    let stream = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut format = symphonia::default::get_probe()
+        .format(
+            &Default::default(),
+            stream,
+            &Default::default(),
+            &Default::default(),
+        )
+        .unwrap()
+        .format;
+    let track = format.default_track().unwrap().codec_params.clone();
+    let mut decoder = symphonia::default::get_codecs()
+        .make(&track, &Default::default())
+        .unwrap();
+    let mut channels = vec![Vec::new(); 6];
+    while let Ok(packet) = format.next_packet() {
+        let decoded = decoder.decode(&packet).unwrap();
+        let mut samples = SampleBuffer::<f32>::new(decoded.capacity() as u64, *decoded.spec());
+        samples.copy_interleaved_ref(decoded);
+        for frame in samples.samples().chunks_exact(6) {
+            for (channel, &sample) in channels.iter_mut().zip(frame) {
+                channel.push(sample);
+            }
+        }
+    }
+    channels
+}
+
+/// A surround Vorbis stream couples channels in steps, and a decoder that undoes
+/// them in the wrong order leaks one channel into another.
+#[test]
+fn a_surround_ogg_keeps_each_channel_to_itself() {
+    // Front left and right, centre, low frequencies, back left and right: a
+    // tone of its own in each, at 48 kHz.
+    let tones = [300.0, 500.0, 700.0, 60.0, 1100.0, 1300.0f32];
+    for (channel, (wave, hertz)) in surround_channels().iter().zip(tones).enumerate() {
+        // The middle half, where the tone is steady.
+        let wave = &wave[wave.len() / 4..wave.len() * 3 / 4];
+        let (mut sine, mut cosine, mut power) = (0.0f64, 0.0f64, 0.0f64);
+        for (at, &sample) in wave.iter().enumerate() {
+            let turn = at as f64 * f64::from(hertz) / 48_000.0 * std::f64::consts::TAU;
+            sine += f64::from(sample) * turn.sin();
+            cosine += f64::from(sample) * turn.cos();
+            power += f64::from(sample * sample);
+        }
+        // How much of the channel is its own tone.
+        let own = 2.0 * (sine * sine + cosine * cosine) / (wave.len() as f64 * power);
+        assert!(
+            own > 0.98,
+            "channel {channel}: {own:.3} of it is {hertz} Hz"
+        );
+    }
+}

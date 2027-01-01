@@ -51,7 +51,7 @@ impl FsProvider for P2pFsProvider {
     fn read_file(&self, path: &Path) -> Result<Vec<u8>> {
         let rel = self.to_rel(path);
         self.block_on(self.channel.send(SessionMessage::RequestFile(RequestFile {
-            path: rel.clone(),
+            path: rel,
             offset: None,
         })))
         .context("Failed to send RequestFile")?;

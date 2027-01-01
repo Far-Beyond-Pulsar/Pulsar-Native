@@ -49,18 +49,92 @@ fn layer_file(root: &Path, owner: &str) -> PathBuf {
     for segment in &segments[..segments.len().saturating_sub(1)] {
         path.push(segment);
     }
-    path.push(format!(
-        "{}.toml",
-        segments.last().copied().unwrap_or("_root")
-    ));
+    let name = segments.last().copied().unwrap_or("_root");
+    let suffixed = pulsar_settings::plugin::suffixed_owners();
+    match suffixed.iter().find(|(suffixed, _)| suffixed == owner) {
+        Some((_, suffix)) => path.push(format!("{name}.{suffix}.toml")),
+        None => path.push(format!("{name}.toml")),
+    }
     path
+}
+
+/// `<group>.toml` for `owner`, whatever file its group is saved in now.
+fn plain_layer_file(root: &Path, owner: &str) -> PathBuf {
+    let mut path = root.join(NS);
+    path.extend(owner.split('/').filter(|s| !s.is_empty()));
+    let name = path
+        .file_name()
+        .map_or("_root".into(), |name| name.to_owned());
+    path.set_file_name(format!("{}.toml", name.to_string_lossy()));
+    path
+}
+
+/// Where overrides of a suffixed group may still be under a name its tool
+/// reads: the group's own plain file first, then those it was moved from.
+fn claimed_files(root: &Path, owner: &str) -> Vec<PathBuf> {
+    let mut files = vec![plain_layer_file(root, owner)];
+    for moved in pulsar_plugins::registered::<pulsar_settings::plugin::SettingsMove>() {
+        if pulsar_settings::plugin::owner_of(moved.origin, moved.id) == owner {
+            files.push(plain_layer_file(root, moved.from));
+        }
+    }
+    files
+}
+
+/// Rename the saved overrides of suffixed groups away from the names their
+/// tools read. Nothing is lost: where the new file already holds something
+/// else, the old one is kept beside it as `<group>.toml.bak`.
+fn release_claimed_names(root: &Path) {
+    let Ok(provider) = LocalFsProvider::with_root(root.to_path_buf()) else {
+        return;
+    };
+    for (owner, _) in pulsar_settings::plugin::suffixed_owners() {
+        let to = layer_file(root, &owner);
+        for old in claimed_files(root, &owner) {
+            if !provider.exists(&old).unwrap_or(false) {
+                continue;
+            }
+            let renamed = (|| {
+                let bytes = provider.read_file(&old)?;
+                let kept = if !provider.exists(&to).unwrap_or(false) {
+                    Some(to.clone())
+                } else if provider.read_file(&to)? != bytes {
+                    Some(old.with_extension("toml.bak"))
+                } else {
+                    None
+                };
+                if let Some(kept) = &kept {
+                    if let Some(dir) = kept.parent() {
+                        engine_fs::virtual_fs::create_dir_all(dir)?;
+                    }
+                    provider.write_file_atomically(kept, &bytes)?;
+                }
+                provider.delete_path(&old)?;
+                anyhow::Ok(kept)
+            })();
+            match renamed {
+                Ok(Some(kept)) => tracing::info!(
+                    "plugin settings: moved {} to {}",
+                    old.display(),
+                    kept.display()
+                ),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::error!("plugin settings: cannot move {}: {error:#}", old.display())
+                }
+            }
+        }
+    }
 }
 
 /// Read one owner's file into raw TOML values (missing: empty).
 fn read_table(root: &Path, owner: &str) -> anyhow::Result<toml::Table> {
+    read_table_at(root, layer_file(root, owner))
+}
+
+fn read_table_at(root: &Path, path: PathBuf) -> anyhow::Result<toml::Table> {
     let provider = LocalFsProvider::with_root(root.to_path_buf())
         .with_context(|| format!("cannot access {}", root.display()))?;
-    let path = layer_file(root, owner);
     let bytes = match provider.read_file(&path) {
         Ok(bytes) => bytes,
         Err(error)
@@ -88,6 +162,15 @@ pub fn read_project_layer(project_root: &Path, owner: &str) -> anyhow::Result<to
     }
     // A project the editor has not opened since a group moved still has the
     // values under the old owner path (the editor copies them on open).
+    let suffixed = pulsar_settings::plugin::suffixed_owners();
+    if suffixed.iter().any(|(suffixed, _)| suffixed == owner) {
+        for file in claimed_files(&root, owner) {
+            let old = read_table_at(&root, file)?;
+            if !old.is_empty() {
+                return Ok(old);
+            }
+        }
+    }
     for moved in pulsar_plugins::registered::<pulsar_settings::plugin::SettingsMove>() {
         if pulsar_settings::plugin::owner_of(moved.origin, moved.id) == owner {
             let old = read_table(&root, moved.from)?;
@@ -230,6 +313,7 @@ pub fn activate(project: Option<&Path>) {
     let project_dir = project.map(project_root_of);
     let watched = project.map(reload::watch_root);
     if let Some(root) = &project_dir {
+        release_claimed_names(root);
         apply_moves(
             root,
             pulsar_plugins::registered::<pulsar_settings::plugin::SettingsMove>(),
@@ -630,5 +714,78 @@ mod tests {
             Some(5)
         );
         let _ = std::fs::remove_dir_all(project);
+    }
+
+    fn server_group() -> Vec<pulsar_settings::plugin::SettingsGroup> {
+        vec![pulsar_settings::plugin::SettingsGroup {
+            origin: pulsar_plugins::engine_origin!(),
+            id: "demo-analyzer",
+            schema: std::sync::Arc::new(schema),
+            file_suffix: Some("server"),
+        }]
+    }
+
+    pulsar_plugins::inventory::submit! {
+        pulsar_settings::plugin::SettingsGroups {
+            origin: pulsar_plugins::engine_origin!(),
+            id: "engine_state.test_servers",
+            groups: server_group,
+        }
+    }
+
+    pulsar_plugins::inventory::submit! {
+        pulsar_settings::plugin::SettingsMove {
+            origin: pulsar_plugins::engine_origin!(),
+            id: "demo-analyzer",
+            from: "engine.demo_old/demo-analyzer",
+        }
+    }
+
+    /// A server reads `<its name>.toml` anywhere in the project as its own
+    /// configuration, so its group is saved under another name, and what was
+    /// saved under that one is carried over.
+    #[test]
+    fn a_servers_overrides_leave_the_name_it_reads() {
+        let root = temp("claimed");
+        let owner =
+            pulsar_settings::plugin::owner_of(pulsar_plugins::engine_origin!(), "demo-analyzer");
+        let new = layer_file(&root, &owner);
+        assert!(
+            new.ends_with("demo-analyzer.server.toml"),
+            "{}",
+            new.display()
+        );
+        let plain = plain_layer_file(&root, &owner);
+        let moved = plain_layer_file(&root, "engine.demo_old/demo-analyzer");
+        std::fs::create_dir_all(plain.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+        let read = |path: &Path| std::fs::read_to_string(path).unwrap();
+
+        // A headless read of a project the editor has not opened since.
+        std::fs::write(&plain, "level = 3\n").unwrap();
+        let project = root.join("project");
+        let old = plain_layer_file(&project.join(".pulsar"), &owner);
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "level = 4\n").unwrap();
+        let headless = read_project_layer(&project, &owner).unwrap();
+        assert_eq!(headless["level"].as_integer(), Some(4));
+
+        release_claimed_names(&root);
+        assert!(!plain.exists());
+        assert_eq!(read(&new), "level = 3\n");
+
+        // An older editor writes the old names again: the new file wins, and
+        // what differs from it is kept.
+        std::fs::write(&plain, "level = 3\n").unwrap();
+        std::fs::write(&moved, "level = 9\n").unwrap();
+        release_claimed_names(&root);
+        assert!(!plain.exists() && !moved.exists());
+        assert!(
+            !plain.with_extension("toml.bak").exists(),
+            "nothing differed"
+        );
+        assert_eq!(read(&moved.with_extension("toml.bak")), "level = 9\n");
+        assert_eq!(read(&new), "level = 3\n");
+        let _ = std::fs::remove_dir_all(root);
     }
 }

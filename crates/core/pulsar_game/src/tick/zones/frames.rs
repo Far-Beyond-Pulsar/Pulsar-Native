@@ -1,10 +1,11 @@
 //! The frames of the map (`crate::zones::map`) are at the same place on every
 //! server: one moves each and tells the others, and all have one clock.
 //!
-//! The clock is the first zone's. The others ask it for the time and go a little
+//! The clock is that of the first zone there is. The others ask it for the time and go a little
 //! faster or slower until theirs is the same. One that is far behind, because it was
 //! away, goes on at the right time at once, and so does the first one when it was
-//! away itself. What is loose on a frame goes along then.
+//! away itself. What is loose on a frame goes along then. A server where nothing
+//! is a frame has the time that it has: nobody asks for it.
 //!
 //! A server that moves a frame and begins again has the pose that its store has.
 //! The others may have heard a later one, so they tell it what they know.
@@ -14,7 +15,7 @@ use std::time::Duration;
 
 use engine_backend::scene::frames::{
     self, frame_of, frame_records, frame_time, set_led_pose, set_pose_in_frame, FrameError,
-    FrameKey, FramePose, FrameRecord, FrameTime, ObjectPose, PoseOrder,
+    FrameKey, FramePose, FrameRecord, FrameTime, ObjectPose, PoseOrder, RigidFrame,
 };
 use engine_backend::scene::hierarchy_transform::{world_transform_of, write_transforms};
 use engine_backend::scene::lock::SceneLockExt as _;
@@ -27,7 +28,7 @@ use super::Zoned;
 use crate::clock::Instant;
 use crate::tick::TickLoop;
 use crate::zones::grounds::{put_on, world_place, Grounds};
-use crate::zones::map::{Ground, FIRST};
+use crate::zones::map::Ground;
 use crate::zones::moves::{OfFrames, SaidPose, Word};
 use crate::zones::Zone;
 
@@ -65,6 +66,8 @@ pub(super) struct Frames {
     /// What was loose on frames that are elsewhere since this tick began.
     loose: Vec<Loose>,
     clock: Clock,
+    /// There are frames here: the time counts.
+    is_timed: bool,
 }
 
 /// Something that goes along with a frame.
@@ -232,7 +235,13 @@ impl Frames {
             changes: Vec::new(),
             loose: Vec::new(),
             clock: Clock::default(),
+            is_timed: false,
         }
+    }
+
+    /// Whose clock is that of all; `None`: this one's.
+    fn first(&self, me: Zone) -> Option<Zone> {
+        self.met.first().copied().filter(|first| *first < me)
     }
 
     /// The frames of the level are others, or there again.
@@ -247,22 +256,30 @@ impl Frames {
     /// The server of `zone` is there, and knows who this one is.
     pub fn met(&mut self, zone: Zone) {
         self.lost(zone);
+        let before = self.met.first().copied();
         self.met.insert(zone);
+        self.first_was(before);
         self.unsaid.insert(zone);
     }
 
     pub fn lost(&mut self, zone: Zone) {
+        let before = self.met.first().copied();
         self.met.remove(&zone);
+        self.first_was(before);
         self.unsaid.remove(&zone);
         for led in self.led.values_mut() {
             led.told.remove(&zone);
         }
-        if zone == FIRST {
-            // It may have another time when it is back.
+        self.said.retain(|(from, _)| *from != zone);
+    }
+
+    /// The first of the others was `before`. The next may have another time, and
+    /// so may this one when it is back.
+    fn first_was(&mut self, before: Option<Zone>) {
+        if self.met.first().copied() != before {
             self.clock.answers.clear();
             self.clock.asked = None;
         }
-        self.said.retain(|(from, _)| *from != zone);
     }
 
     pub fn hear(&mut self, zone: Zone, said: OfFrames) {
@@ -288,6 +305,12 @@ impl Frames {
         }
     }
 
+    /// How far to set the clock ahead now.
+    fn next_jump(&mut self, me: Zone) -> Option<i64> {
+        self.first(me).filter(|_| self.is_timed)?;
+        self.clock.jump()
+    }
+
     /// Take what was said. `leads` are who moves the frames with these keys.
     fn listen(
         &mut self,
@@ -297,10 +320,11 @@ impl Frames {
         mut say: impl FnMut(Zone, OfFrames),
     ) -> Vec<Change> {
         let now = frame_time(world);
+        let first = self.first(me);
         let mut changes = Vec::new();
         for (from, said) in std::mem::take(&mut self.said) {
             match said {
-                OfFrames::Ask { asked, time } if me == FIRST => {
+                OfFrames::Ask { asked, time } if first.is_none() => {
                     let mut now = now;
                     if time.saturating_sub(now.0) > FAR {
                         // This server was away, and the others went on.
@@ -309,7 +333,7 @@ impl Frames {
                     }
                     say(from, OfFrames::Time { asked, time: now.0 });
                 }
-                OfFrames::Time { asked, time } if from == FIRST => {
+                OfFrames::Time { asked, time } if Some(from) == first => {
                     self.clock.hear(asked, time, now);
                 }
                 OfFrames::Pose(said) => match leads.get(&FrameKey(said.key)) {
@@ -394,9 +418,9 @@ impl Frames {
                 }
             }
         }
-        if me != FIRST && self.met.contains(&FIRST) {
+        if let Some(first) = self.first(me).filter(|_| self.is_timed) {
             if let Some(ask) = self.clock.ask(now) {
-                say(FIRST, ask);
+                say(first, ask);
             }
         }
     }
@@ -445,8 +469,9 @@ impl TickLoop {
         let Some(zoned) = &mut self.zoned else {
             return step;
         };
-        let has_frames = !zoned.map.frames().is_empty();
-        if !has_frames || zoned.me == FIRST || self.frame_time.is_some() || step.is_zero() {
+        let frames = &zoned.frames;
+        let is_first = frames.first(zoned.me).is_none();
+        if !frames.is_timed || is_first || self.frame_time.is_some() || step.is_zero() {
             return step;
         }
         let by = zoned.frames.clock.steer(step);
@@ -458,15 +483,11 @@ impl TickLoop {
         }
     }
 
-    /// Take what others said of the frames of the map, and tell them.
+    /// Take what others said of the time and the frames of the map, and tell them.
     pub(super) fn advance_frames(&mut self) {
         let Some(zoned) = &mut self.zoned else {
             return;
         };
-        if zoned.map.frames().is_empty() {
-            zoned.frames.said.clear();
-            return;
-        }
         profiling::profile_scope!("TickLoop::advance_frames");
         let keys = zoned.map.frames().iter().map(|frame| frame.key());
         let leads: BTreeMap<FrameKey, Zone> = keys.zip(zoned.leads.iter().copied()).collect();
@@ -475,10 +496,12 @@ impl TickLoop {
             let Zoned {
                 frames, wire, me, ..
             } = &mut *zoned;
+            let has_frames = store.world.query::<&RigidFrame>().next().is_some();
+            frames.is_timed = !leads.is_empty() || has_frames;
             let say = |zone, word| wire.say(zone, Word::Frames(word));
             frames.lead(*me, &leads, &store.world);
             let mut changes = frames.listen(*me, &leads, &store.world, say);
-            if let Some(ahead) = frames.clock.jump().filter(|_| *me != FIRST) {
+            if let Some(ahead) = frames.next_jump(*me) {
                 frames.clock.steered += ahead;
                 let now = frame_time(&store.world);
                 changes.insert(0, Change::Time(FrameTime(now.0 + ahead)));
@@ -533,7 +556,12 @@ impl TickLoop {
             },
             Change::Time(time) => {
                 let before = frame_records(world);
-                frames::set_time(world, time);
+                let map = &zoned.map;
+                // The others are where they went, on whichever server.
+                frames::set_time_for(world, time, |world, frame| {
+                    let key = frames::frame_key_of(world, frame);
+                    map.frames().iter().any(|it| Some(it.key()) == key)
+                });
                 zoned.frames.clock_was_set(world, &before);
                 Ok(())
             }
@@ -547,3 +575,29 @@ impl TickLoop {
 /// A frame that is as near as this to where it was said to be goes on there without
 /// anything on it noticing, in metres.
 const NEAR: f64 = 1.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The first zone rests, or its server is not there: the next one's clock
+    /// counts until it is back.
+    #[test]
+    fn the_first_zone_there_is_has_the_clock() {
+        let [a, b, c] = [0, 1, 2].map(Zone);
+        let mut frames = Frames::new(1);
+        assert_eq!(frames.first(b), None, "it is alone");
+        frames.met(c);
+        assert_eq!(frames.first(b), None);
+        frames.clock.answers.push_back((1, 1));
+        frames.met(a);
+        assert_eq!(frames.first(b), Some(a));
+        assert!(frames.clock.answers.is_empty(), "another's answers");
+        frames.clock.answers.push_back((1, 1));
+        frames.lost(c);
+        assert_eq!(frames.clock.answers.len(), 1, "that says no time");
+        frames.lost(a);
+        assert!(frames.clock.answers.is_empty());
+        assert_eq!((frames.first(a), frames.first(b)), (None, None));
+    }
+}

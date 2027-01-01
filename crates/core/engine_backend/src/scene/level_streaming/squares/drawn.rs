@@ -15,7 +15,8 @@
 //! shown yet waits for it.
 //!
 //! In the project, stand-ins that are missing are made while the level plays, and
-//! shown once all of them are done.
+//! shown once all of them are done. Until then no cell is held for one that is
+//! missing: making them may take minutes, and the level streams meanwhile.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -23,6 +24,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
+
+use editor_task_queue::{spawn_thread, ThreadRole, ThreadSpec};
 
 use glam::DMat4;
 use helio_component::asset_component::{component_for_asset, AssetKind};
@@ -88,9 +91,15 @@ impl Making {
         let is_over = Arc::new(AtomicBool::new(false));
         let (tell, made) = channel();
         let over = Arc::clone(&is_over);
-        editor_task_queue::pools::spawn_background(move || {
+        // A thread of its own, not a pool's: the bake holds a lock while
+        // the pool works for it.
+        let spec = ThreadSpec::new("far squares bake", ThreadRole::Io).owner("engine_backend");
+        let started = spawn_thread(spec, move || {
             let _ = tell.send(missing.bake(&|| over.load(Ordering::Relaxed)));
         });
+        if let Err(error) = started {
+            tracing::warn!("The far squares are not made: {error}");
+        }
         Self { made, is_over }
     }
 }
@@ -715,9 +724,14 @@ impl LevelStreaming {
     }
 
     /// `cell` is to leave the world. `true`: it stays until its square is there.
+    /// It does not for one that is still to be made.
     pub(in super::super) fn hold(&mut self, cell: usize) -> bool {
         let is_on = self.is_on(cell);
-        let shown = self.far.as_mut().filter(|far| is_on && far.shows(cell));
+        let shown = self.far.as_mut().filter(|far| {
+            let square = far.square_of.get(&cell);
+            let is_missing = square.is_some_and(|it| far.missing.contains(it));
+            is_on && !is_missing && far.shows(cell)
+        });
         shown.is_some_and(|far| far.held.insert(cell))
     }
 

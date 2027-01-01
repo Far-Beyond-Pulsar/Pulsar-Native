@@ -498,3 +498,33 @@ fn fuzz_seed() -> u64 {
     println!("rerun with PULSAR_FUZZ_SEED={seed}");
     seed
 }
+
+#[test]
+fn damaged_copies_of_a_table_of_contents_are_refused_not_crashed_on() {
+    let key = key();
+    let mut toc = format::Toc {
+        block_size: 4096,
+        containers: BTreeMap::from([(0, 9000)]),
+        entries: BTreeMap::new(),
+    };
+    for path in ["a/b.mesh", "c.level"] {
+        let block = format::Block {
+            offset: 16,
+            stored: 100,
+            raw: 200,
+            codec: format::Codec::Zstd,
+        };
+        let entry = format::TocEntry {
+            len: 200,
+            hash: 7,
+            container: 0,
+            blocks: vec![block],
+        };
+        toc.entries.insert(path.to_owned(), entry);
+    }
+    let valid = toc.encode(&key.0).unwrap();
+    assert_eq!(format::Toc::decode(&valid, &key.0).unwrap(), toc);
+    pulsar_fuzz::survives(&pulsar_fuzz::bytes(&valid, 500), |file| {
+        let _ = format::Toc::decode(file, &key.0);
+    });
+}

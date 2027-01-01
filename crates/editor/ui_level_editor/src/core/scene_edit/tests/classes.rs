@@ -489,7 +489,7 @@ fn class_asset_updates_rebuild_placed_instances() {
 
     // The Blueprint editor saves the class with a new default, then publishes.
     write_lamp_prefab(&dir, 3.0);
-    let event = AssetUpdated::new(AssetKind::Blueprint).with_path(dir.clone());
+    let event = AssetUpdated::new(AssetKind::Blueprint).with_path(dir);
     publish_asset_updated(event.clone());
 
     let st = state.read();
@@ -553,7 +553,7 @@ fn class_color_edit_reaches_live_lights_and_their_render_rows() {
     std::fs::write(dir.join("prefab.json"), prefab.to_string()).unwrap();
     let touched = asset_updates::handle_asset_update(
         &state,
-        &AssetUpdated::new(AssetKind::Blueprint).with_path(dir.clone()),
+        &AssetUpdated::new(AssetKind::Blueprint).with_path(dir),
     );
     assert!(!touched.is_empty());
     assert_ne!(
@@ -802,7 +802,7 @@ fn undoing_a_delete_after_a_class_update_builds_the_updated_class() {
     assert!(result.changed, "{}", result.no_op_reason);
 
     write_lamp_prefab(&dir, 3.0);
-    let update = AssetUpdated::new(AssetKind::Blueprint).with_path(dir.clone());
+    let update = AssetUpdated::new(AssetKind::Blueprint).with_path(dir);
     classes::apply_class_asset_update(&mut state.scene.world_mut(), &update);
 
     assert!(state.scene.undo());
@@ -832,7 +832,7 @@ fn undo_past_a_class_rebuild_keeps_the_current_class() {
 
     // The class is saved with a new default; placed instances rebuild.
     write_lamp_prefab(&dir, 3.0);
-    let update = AssetUpdated::new(AssetKind::Blueprint).with_path(dir.clone());
+    let update = AssetUpdated::new(AssetKind::Blueprint).with_path(dir);
     assert!(!classes::apply_class_asset_update(&mut state.scene.world_mut(), &update).is_empty());
     assert_eq!(light(&state.scene.world(), &a).intensity.intensity, 3.0);
 
@@ -1393,7 +1393,7 @@ fn values_that_no_longer_fit_the_class_are_kept_shown_and_resolved() {
         SceneCommand::MoveClassOverride {
             id: id.clone(),
             place: lost.place.clone(),
-            target: second.clone(),
+            target: second,
         },
     );
     assert!(moved.changed);
@@ -1410,7 +1410,7 @@ fn values_that_no_longer_fit_the_class_are_kept_shown_and_resolved() {
 
     for place in [
         OverridePlace::Slot {
-            slot_id: first.clone(),
+            slot_id: first,
             path: Some("wattage".into()),
         },
         lost.place.clone(),
@@ -1482,4 +1482,70 @@ fn the_class_card_draws_values_that_no_longer_fit(cx: &mut gpui::TestAppContext)
         },
     );
     draw_until(0);
+}
+
+// An instance that was never built has its class only on disk. Selecting it
+// looked the class up on the UI thread, which scans the project.
+#[gpui::test]
+fn selecting_an_instance_that_was_never_built_reads_no_file_on_the_ui_thread(
+    cx: &mut gpui::TestAppContext,
+) {
+    select_an_instance_without_reading_on_the_ui_thread(cx, false);
+}
+
+#[gpui::test]
+fn selecting_a_built_instance_reads_no_file_on_the_ui_thread(cx: &mut gpui::TestAppContext) {
+    select_an_instance_without_reading_on_the_ui_thread(cx, true);
+}
+
+/// Open the details of a placed instance on a thread registered as the UI
+/// thread, and wait for the class's card.
+fn select_an_instance_without_reading_on_the_ui_thread(cx: &mut gpui::TestAppContext, built: bool) {
+    use crate::state::LevelEditorState;
+    use crate::ui::ObjectTypeFieldsSection;
+    use editor_task_queue::{register_current_thread, ThreadRole, ThreadSpec};
+    use engine_backend::scene::SceneWorldExt;
+
+    let (project, dir) = project_with_lamp(1.0);
+    let _root = FallbackProjectRoot::set(project.path());
+    let mut state = LevelEditorState::new();
+    let id = {
+        let mut world = state.scene.world_mut();
+        let id = place(&mut world, &dir, 0.0);
+        if !built {
+            let root = world.entity_for(&id).unwrap();
+            world.remove::<pulsar_class::world::BuiltFrom>(root);
+        }
+        id
+    };
+    state.scene.select_object(Some(id.clone()));
+    let scene = state.scene.scene.clone();
+    let state = std::sync::Arc::new(parking_lot::RwLock::new(state));
+    cx.update(ui::init);
+    cx.executor().allow_parking();
+    let reads_before = blocking_reads();
+    let _ui = register_current_thread(ThreadSpec::new("ui", ThreadRole::Main));
+    let (section, cx) = cx.add_window_view(|window, cx| {
+        ObjectTypeFieldsSection::new(id.clone(), scene, state.clone(), window, cx)
+    });
+    cx.update(|window, cx| window.draw(cx).clear());
+    assert_eq!(blocking_reads(), reads_before, "read on the UI thread");
+
+    let started = std::time::Instant::now();
+    while !section.read_with(cx, |section, _| section.class_view.is_some()) {
+        assert!(started.elapsed().as_secs() < 20, "the card never arrives");
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear());
+    }
+    assert_eq!(blocking_reads(), reads_before, "read on the UI thread");
+}
+
+/// Where this process has blocked its UI thread, and how often.
+fn blocking_reads() -> Vec<(String, u64)> {
+    let mut reads: Vec<_> = editor_task_queue::blocking_snapshots()
+        .into_iter()
+        .map(|read| (format!("{} at {}", read.what, read.location), read.count))
+        .collect();
+    reads.sort();
+    reads
 }

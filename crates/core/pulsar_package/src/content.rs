@@ -15,7 +15,7 @@ use pulsar_content::{
 };
 
 mod cooked;
-mod textures;
+pub(crate) mod textures;
 
 use cooked::{CookedAsset, CookedAssets, CookedFile};
 
@@ -81,7 +81,8 @@ pub(crate) fn cook_content(
             .with_ids(ids)
             .with_file_types(extensions.clone(), packages_whole)
             .with_path_files(pulsar_plugins::registered())
-            .with_references(pulsar_plugins::registered()),
+            .with_references(pulsar_plugins::registered())
+            .with_script_named(pulsar_plugins::registered()),
         assets: cook::AssetSet::default(),
         files: BTreeMap::new(),
         package_files: Content::new(),
@@ -433,6 +434,11 @@ impl Cook<'_> {
     /// on where a plugin got its files in the editor.
     fn add_plugin_snapshot(&mut self) {
         for (rel, bytes) in virtual_fs::plugin_snapshot(self.project) {
+            // A plugin's samples ship only when the game names them, as the
+            // project's own files do ([`cook::AssetResolver::ships_whole`]).
+            if virtual_fs::is_plugin_examples_path(self.project, &self.project.join(&rel)) {
+                continue;
+            }
             if self.options.server && client_only::is_plugin_file(&rel) {
                 continue;
             }
@@ -1176,7 +1182,7 @@ impl Cook<'_> {
         registry_out: AssetRegistry,
         asset_files: Content,
     ) -> Result<Content, PackageError> {
-        let prepared = helio_component::shipped_textures::SHIPPED_TEXTURES_DIR;
+        let prepared = helio_textures::shipped_textures::SHIPPED_TEXTURES_DIR;
         let assets = asset_files.keys().filter(|id| !id.starts_with(prepared));
         self.report.assets = assets.count();
         self.files.insert(

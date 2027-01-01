@@ -16,6 +16,7 @@
 #![expect(clippy::disallowed_methods)]
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use engine_backend::scene::{set_asset_focus, SceneWorldExt, SharedScene, Visibility};
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
@@ -47,6 +48,10 @@ const TILE: u32 = 20;
 /// same, of 255. What is there in one of them only is off by more: the test
 /// checks that for each system, and for one tree of the wood.
 const SAME: f64 = 8.0;
+/// The ticks in a row without a load after which a game has settled.
+const QUIET_TICKS: u32 = 8;
+/// The most that the loads of one place may take.
+const LOADS_WITHIN: Duration = Duration::from_secs(120);
 
 /// The wall that hides a part of the cable and a decal, its middle and size.
 const WALL: ([f64; 3], [f64; 3]) = ([-5.0, 3.75, -14.0], [5.0, 9.5, 0.5]);
@@ -285,10 +290,31 @@ impl Played {
         let camera = camera(far);
         self.renderer.set_editor_camera_state(camera);
         set_asset_focus(&self.scene, camera.position);
-        for _ in 0..8 {
-            self.game.tick_once();
-        }
+        self.stream(name);
         self.picture(screen, name)
+    }
+
+    /// Ticks until streaming has followed the viewer. A cell that is left stays
+    /// until its stand-in for far away has loaded, which takes however long it
+    /// takes, not a number of ticks: so until nothing has loaded for
+    /// [`QUIET_TICKS`] ticks.
+    fn stream(&mut self, name: &str) {
+        let begun = Instant::now();
+        let mut quiet = 0;
+        while quiet < QUIET_TICKS {
+            self.game.tick_once();
+            if self.scene.read().world.asset_work_pending() {
+                quiet = 0;
+                let waited = begun.elapsed();
+                assert!(
+                    waited < LOADS_WITHIN,
+                    "{name}: still loading after {waited:?}"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            } else {
+                quiet += 1;
+            }
+        }
     }
 
     /// To the far wood and back: the picture there, and the one after.

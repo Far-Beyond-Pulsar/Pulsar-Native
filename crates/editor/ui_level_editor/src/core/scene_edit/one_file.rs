@@ -71,7 +71,7 @@ pub(super) fn save(
     text: &[u8],
     in_place: bool,
 ) -> Result<(), String> {
-    let failed = |error| format!("Failed to write file: {error}");
+    let failed = |error| format!("Failed to write {}: {error:#}", path.display());
     let version = if in_place {
         let known = file.and_then(|file| known(file, path));
         match level_files::save_one_file(path, text, known.as_ref()).map_err(failed)? {
@@ -109,4 +109,20 @@ pub(crate) fn keep_editors(file: &Handle, path: &Path) -> Result<(), String> {
         know(file, path, now);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder where the file goes: the write fails as the file is put in place.
+    #[test]
+    fn a_write_that_fails_says_which_file_and_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("taken.level");
+        std::fs::create_dir(&path).unwrap();
+        let error = save(None, &path, b"{}", false).unwrap_err();
+        assert!(error.contains("taken.level"), "{error}");
+        assert!(error.contains("os error"), "{error}");
+    }
 }

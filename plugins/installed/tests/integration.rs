@@ -43,14 +43,17 @@ mod integration {
     mod outpost;
     mod overlap_events;
     mod planets_players;
+    mod planets_walk_zones;
     mod planets_zones;
     mod plugin_locales;
     mod random_world_blueprint;
     mod raycast_blueprint;
     mod sample_games;
+    mod sample_scenes;
     mod sample_zones;
     mod save_game;
     mod scripting_plugins;
+    mod seams_zones;
     mod server_build;
     mod ships_zones;
     mod sounds;

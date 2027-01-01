@@ -5,12 +5,32 @@
 #
 #   scripts/smoke-release.sh <archive>
 #
+# It also says how large the package is and how long the editor took to open the level, on a line of its
+# own, in the job's summary and, with PULSAR_MEASURE_DIR set, in a file there. An archive over
+# PULSAR_MAX_ARCHIVE_MB (250) fails.
+#
+# With PULSAR_FAILURE_DIR set, a failure leaves the editor's log and what the editor's data folder has of
+# logs and crash reports there.
 # It needs a graphics driver, for which a software one will do, and on Linux without a display xvfb-run.
 set -euo pipefail
 if [ "$(uname)" = Linux ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
   exec xvfb-run -a -s "-screen 0 1280x720x24" "$0" "$@"
 fi
 archive="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+# Absolute, as the script changes folder.
+keep=${PULSAR_FAILURE_DIR:-}
+command -v cygpath > /dev/null && [ -n "$keep" ] && keep=$(cygpath -u "$keep")
+[[ -z "$keep" || "$keep" = /* ]] || keep="$PWD/$keep"
+measure=${PULSAR_MEASURE_DIR:-}
+command -v cygpath > /dev/null && [ -n "$measure" ] && measure=$(cygpath -u "$measure")
+[[ -z "$measure" || "$measure" = /* ]] || measure="$PWD/$measure"
+archive_bytes=$(wc -c < "$archive" | tr -d ' ')
+largest_mb=${PULSAR_MAX_ARCHIVE_MB:-250}
+if [ "$archive_bytes" -gt $((largest_mb * 1000000)) ]; then
+  echo "the package is $((archive_bytes / 1000000)) MB, over the limit of $largest_mb MB: find what grew," \
+    "or raise PULSAR_MAX_ARCHIVE_MB in scripts/smoke-release.sh" >&2
+  exit 1
+fi
 dir=$(mktemp -d)
 editor=""
 finish() {
@@ -74,6 +94,9 @@ if [ "$(uname)" = Darwin ]; then
   fi
 fi
 
+# Before the editor writes anything into it.
+unpacked_kb=$(du -sk . | cut -f1)
+
 # A copy, because the editor writes into the project it has open.
 cp -R "$project" "$dir/project"
 opened="$dir/project"
@@ -91,7 +114,26 @@ cd "$root"
 "${start[@]}" "./$entry" --verbose --skip-compatibility-notice --project-path "$opened" > "$log" 2>&1 &
 editor=$!
 
+# The editor's data folder (`ProjectDirs::from("com", "Pulsar", "Pulsar_Engine")`).
+data_folder() {
+  case "$(uname)" in
+    Darwin) echo "$HOME/Library/Application Support/com.Pulsar.Pulsar_Engine" ;;
+    Linux) echo "${XDG_DATA_HOME:-$HOME/.local/share}/pulsar_engine" ;;
+    *) command -v cygpath > /dev/null && echo "$(cygpath -u "${APPDATA:-}")/Pulsar/Pulsar_Engine/data" ;;
+  esac
+}
+keep_what_it_wrote() {
+  [ -n "$keep" ] || return 0
+  mkdir -p "$keep"
+  cp -- "$log" "$keep/editor-run.log" || true
+  data=$(data_folder) || return 0
+  for folder in logs sessions crash-reports; do
+    if [ -d "$data/$folder" ]; then cp -R -- "$data/$folder" "$keep/" || true; fi
+  done
+}
+
 fail() {
+  keep_what_it_wrote
   # The lines that say what happened, then the end of the log.
   # A panic's message is on the line after its place.
   grep -aE -A1 "ERROR|panicked at" "$log" | grep -av "Slow UI work\|UI thread" | head -40 | cut -c1-400 >&2 || true
@@ -103,8 +145,9 @@ fail() {
 
 # The level opens within seconds. A machine without a graphics card is slow, so it gets minutes. Then the
 # editor has to live for a while with it, drawing.
-level_wait=300
-alive_after=30
+# The test of this script shortens both.
+level_wait=${PULSAR_SMOKE_LEVEL_WAIT:-300}
+alive_after=${PULSAR_SMOKE_ALIVE_AFTER:-30}
 opened_at=""
 SECONDS=0
 while :; do
@@ -127,3 +170,12 @@ while :; do
 done
 grep -a "Engine device: " "$log" | head -1 | cut -c1-300 || true
 echo "the packaged editor opened a project and still runs"
+
+measured="${archive##*/}: archive $((archive_bytes / 1000000)) MB, unpacked $((unpacked_kb / 1000)) MB, level open after $opened_at s"
+echo "$measured"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "- $measured" >> "$GITHUB_STEP_SUMMARY"; fi
+if [ -n "$measure" ]; then
+  mkdir -p "$measure"
+  printf '{"archive": "%s", "archive_bytes": %s, "unpacked_bytes": %s, "level_open_seconds": %s}\n' \
+    "${archive##*/}" "$archive_bytes" "$((unpacked_kb * 1024))" "$opened_at" > "$measure/${archive##*/}.json"
+fi

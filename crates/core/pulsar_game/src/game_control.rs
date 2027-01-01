@@ -72,6 +72,9 @@ pub enum HostRequest {
     LoadGame(String),
     /// Delete the save in this slot.
     DeleteSave(String),
+    /// End the level's match as won (`true`) or lost, for a Rust class;
+    /// scripts do this through their driver.
+    EndMatch(bool),
     /// Forget how the player left this level.
     ForgetLevel(String),
     /// Forget how the player left every level.
@@ -154,6 +157,8 @@ struct State {
     cursor_free: AtomicBool,
     cursor_held: AtomicBool,
     quit: AtomicBool,
+    /// Set by a signal to the process, for a game that is a program of its own.
+    told_to_stop: std::sync::OnceLock<Arc<AtomicBool>>,
     in_background: AtomicBool,
     ejected: AtomicBool,
     spectating: AtomicBool,
@@ -337,6 +342,15 @@ impl GameControl {
     /// Whether the game asked to end.
     pub fn quit_requested(&self) -> bool {
         self.0.quit.load(Ordering::SeqCst)
+            || (self.0.told_to_stop.get()).is_some_and(|stop| stop.load(Ordering::SeqCst))
+    }
+
+    /// End the game, as [`request_quit`](Self::request_quit) does, when the
+    /// process is told to stop (Ctrl+C, a terminate signal). Only for a game
+    /// that is the whole program, not one inside an editor.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn quit_on_stop_signals(&self) {
+        self.0.told_to_stop.get_or_init(crate::stop_signal::watch);
     }
 
     pub fn request_quit(&self) {
@@ -428,8 +442,8 @@ mod tests {
     fn the_cursor_is_captured_and_not_held_until_the_game_says_otherwise() {
         let control = GameControl::default();
         assert!(!control.cursor_free() && !control.cursor_held());
-        control.clone().set_cursor_free(true);
-        control.clone().set_cursor_held(true);
+        control.set_cursor_free(true);
+        control.set_cursor_held(true);
         assert!(control.cursor_free() && control.cursor_held());
         control.set_cursor_held(false);
         assert!(control.cursor_free() && !control.cursor_held());
@@ -460,7 +474,7 @@ mod tests {
         assert_eq!(control.frame_rate_cap(), None);
         control.set_frame_rate_cap(0);
         assert_eq!(control.frame_rate_cap(), Some(0));
-        control.clone().set_frame_rate_cap(60);
+        control.set_frame_rate_cap(60);
         assert_eq!(control.frame_rate_cap(), Some(60));
     }
 

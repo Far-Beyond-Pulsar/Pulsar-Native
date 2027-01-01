@@ -16,7 +16,7 @@ pub use transform_section::TransformSection;
 use gpui::{prelude::*, *};
 use rust_i18n::t;
 use std::sync::Arc;
-use ui::{input::InputState, v_flex, ActiveTheme, IconName};
+use ui::{v_flex, ActiveTheme, IconName};
 use ui_common::properties_inspector;
 
 use crate::state::LevelEditorState;
@@ -34,8 +34,6 @@ impl PropertiesPanel {
         &self,
         state: &LevelEditorState,
         state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
-        _editing_property: &Option<String>,
-        _property_input: &Entity<InputState>,
         _object_header_section: &Option<Entity<super::ObjectHeaderSection>>,
         _transform_section: &Option<Entity<super::TransformSection>>,
         object_type_fields_section: &Option<Entity<super::ObjectTypeFieldsSection>>,
@@ -107,7 +105,6 @@ impl PropertiesPanel {
             t!("LevelEditor.Properties.Title").to_string(),
             has_selection,
             t!("LevelEditor.Properties.Selected").to_string(),
-            "level-editor-properties-more",
             cx,
         )
     }

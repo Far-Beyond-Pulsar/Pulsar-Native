@@ -159,6 +159,10 @@ pub type Solid = Vec<SolidPart>;
 
 /// A liquid that moves as a simulation has it. It is shared with the reader's
 /// thread and answers there.
+///
+/// One is also read on other threads, later than it was asked for, with points
+/// placed in the world as it was then. What places them on something that
+/// moves, such as a planet, keeps where that was.
 pub trait LiveLiquid: Send + Sync {
     /// Whether any of it may be within `reach` of `p`. Asked for every body.
     fn is_near(&self, p: DVec3, reach: f64) -> bool;

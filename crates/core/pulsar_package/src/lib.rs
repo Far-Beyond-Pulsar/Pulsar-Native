@@ -36,10 +36,13 @@
 mod always;
 mod asset_ids;
 mod client_only;
+#[cfg(all(test, feature = "cluster"))]
+mod cluster_tests;
 pub mod compile;
 mod content;
 pub mod cook;
 pub mod graph;
+mod pack_job;
 mod project_natives;
 mod saved_settings;
 mod secrets;
@@ -62,8 +65,8 @@ use std::process::{Command, Stdio};
 use engine_fs::virtual_fs;
 use engine_state::build_config::TargetPlatform;
 use pulsar_content::{
-    write_pak_set_from, BuildProfile, ContentKey, PackSettings, PakError, ProjectSettings,
-    CONTENT_DIR_NAME, PROJECT_SETTINGS_FILE, TOC_FILE_NAME,
+    BuildProfile, ContentKey, PackSettings, ProjectSettings, CONTENT_DIR_NAME,
+    PROJECT_SETTINGS_FILE, TOC_FILE_NAME,
 };
 pub use pulsar_content::{PackEvent, PackReport};
 use serde::Serialize;
@@ -242,11 +245,21 @@ fn project_settings(
 }
 
 /// `path` without a Windows drive path's verbatim prefix; anything else as is.
-fn without_verbatim_prefix(path: &Path) -> std::path::PathBuf {
+pub(crate) fn without_verbatim_prefix(path: &Path) -> std::path::PathBuf {
     match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
         Some(rest) if !rest.starts_with("UNC\\") => rest.into(),
         _ => path.to_path_buf(),
     }
+}
+
+/// `path` relative to `base`, when it is inside it. On Windows a canonical
+/// disk path is verbatim (`\\?\C:\..`) and a path in a plugin folder, which
+/// is its own canonical form, is not: the two name the same folders.
+pub(crate) fn inside(path: &Path, base: &Path) -> Option<std::path::PathBuf> {
+    without_verbatim_prefix(path)
+        .strip_prefix(without_verbatim_prefix(base))
+        .ok()
+        .map(Path::to_path_buf)
 }
 
 /// Package a project. See the crate doc.
@@ -254,6 +267,8 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
     let project = virtual_fs::canonicalize(&options.project).map_err(|e| {
         PackageError::Project(format!("project {}: {e}", options.project.display()))
     })?;
+    // In the form `cook::canonical` gives, which every path is compared with.
+    let project = without_verbatim_prefix(&project);
     let mut report = PackageReport {
         profile: options.profile.as_str().into(),
         optimization: options.optimization,
@@ -369,32 +384,41 @@ fn write_pack(
     content: &Content,
     profile: BuildProfile,
     on_event: &mut dyn FnMut(&PackEvent),
-    cancelled: &dyn Fn() -> bool,
+    cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<PackReport, PackageError> {
     let key =
         ContentKey::load_or_create(project).map_err(|e| PackageError::Write(e.to_string()))?;
-    let inputs = content
-        .iter()
-        .map(|(rel, file)| (rel.as_str(), file.pak_input()))
-        .collect();
-    let pack = write_pak_set_from(
-        content_dir,
-        &inputs,
-        key,
-        pack_settings(profile),
-        &mut |event| {
-            log_pack_event(&event);
-            on_event(&event);
-        },
-        cancelled,
-    )
-    .map_err(|error| match error {
-        PakError::Changed(rel) => {
+    let settings = pack_settings(profile);
+    let mut on_event = |event: PackEvent| {
+        log_pack_event(&event);
+        on_event(&event);
+    };
+    let written = if pulsar_nebula::cluster_available() {
+        pack_job::on_cluster(
+            content_dir,
+            content,
+            key,
+            profile == BuildProfile::Shipping,
+            cancelled,
+        )
+    } else {
+        pack_job::here(
+            content_dir,
+            content,
+            key,
+            settings,
+            &mut on_event,
+            cancelled,
+        )
+    };
+    let pack = written.map_err(|error| match error {
+        pack_job::Failed::Changed(rel) => {
             // The record may be what is wrong: the next cook reads every file.
             AssetHashes::forget(project);
             PackageError::Changed(rel)
         }
-        error => PackageError::Write(error.to_string()),
+        pack_job::Failed::Cancelled => PackageError::Cancelled,
+        pack_job::Failed::Write(why) => PackageError::Write(why),
     })?;
     log_pack_report(&pack);
     Ok(pack)
@@ -427,6 +451,7 @@ pub fn pack_content(
 ) -> Result<PackContentReport, PackageError> {
     let project = virtual_fs::canonicalize(project)
         .map_err(|e| PackageError::Project(format!("project {}: {e}", project.display())))?;
+    let project = without_verbatim_prefix(&project);
     let mut options = PackageOptions::new(&project, content_dir.parent().unwrap_or(content_dir));
     options.profile = profile;
     options.target = target.map(str::to_owned);
@@ -566,6 +591,29 @@ fn log_pack_report(pack: &PackReport) {
     );
 }
 
+/// Put a pak set made elsewhere in place of what `content_dir` holds, the
+/// table of contents last.
+// std::fs allowed: see the module's entry in architecture/std-fs-allowed.txt
+#[expect(clippy::disallowed_methods)]
+fn write_pak_files(content_dir: &Path, files: &[(String, Vec<u8>)]) -> std::io::Result<()> {
+    // The names come from another machine: each must stay in the folder.
+    let plain = |name: &str| {
+        let mut parts = Path::new(name).components();
+        matches!(parts.next(), Some(std::path::Component::Normal(part)) if part == name)
+            && parts.next().is_none()
+    };
+    if !files.iter().all(|(name, _)| plain(name)) {
+        return Err(std::io::Error::other("the pak set names a file outside it"));
+    }
+    reset_output_dir(content_dir)?;
+    let mut files: Vec<_> = files.iter().collect();
+    files.sort_by_key(|(name, _)| name == pulsar_content::TOC_FILE_NAME);
+    for (name, bytes) in files {
+        std::fs::write(content_dir.join(name), bytes)?;
+    }
+    Ok(())
+}
+
 // std::fs allowed: the packaged game's output folder is the user's chosen real machine path,
 // not a project file (and not under the project's provider)
 #[expect(clippy::disallowed_methods)]
@@ -608,6 +656,15 @@ fn platform_of(target: Option<&str>) -> Option<TargetPlatform> {
             .find(|platform| platform.triple() == Some(triple)),
         None => TargetPlatform::host(),
     }
+}
+
+/// What makes a release build of the game a Shipping one: the same as the
+/// editor's Build & Run gives it.
+fn shipping_env(target: Option<&str>) -> impl Iterator<Item = (String, String)> {
+    let msvc = target.map_or(cfg!(target_env = "msvc"), |t| t.ends_with("-msvc"));
+    engine_state::build_config::BuildProfile::Shipping
+        .cargo_env_for(msvc)
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
 }
 
 /// `cargo build` of the project's game binary.
@@ -654,13 +711,7 @@ fn build_program(
     let mut paths_args = Vec::new();
     if shipping {
         paths_args = pulsar_platforms::keep_paths_out(platform, project, &mut settings.env);
-        // Elsewhere the symbols are in the program and name its object files;
-        // with MSVC they are in a `.pdb` file beside it, which crash reports need.
-        if !target.map_or(cfg!(target_env = "msvc"), |t| t.ends_with("-msvc")) {
-            settings
-                .env
-                .push(("CARGO_PROFILE_RELEASE_STRIP".into(), "symbols".into()));
-        }
+        settings.env.extend(shipping_env(target));
     }
     let manifest = virtual_fs::read_to_string(&preparation.manifest)
         .map_err(|e| PackageError::Build(format!("{}: {e}", preparation.manifest.display())))?;
@@ -678,6 +729,8 @@ fn build_program(
     let mut command = Command::new(cargo);
     command
         .arg("build")
+        // With a cluster configured, the game compiles on it.
+        .envs(pulsar_nebula::cargo_env())
         .args(release.then_some("--release"))
         .args(preparation.cargo_args())
         .args(paths_args)
@@ -778,8 +831,8 @@ fn build_game(
             project_root: project.to_path_buf(),
             profile: engine_state::build_config::BuildProfile::Release,
             cargo_args: Vec::new(),
-            manifest: Some(preparation.manifest.clone()),
-            build_dir: built.clone(),
+            manifest: Some(preparation.manifest),
+            build_dir: built,
             game: pulsar_platforms::GamePackage {
                 binaries: vec![bin],
                 // A dedicated server has no plugin's client side.
@@ -816,4 +869,44 @@ fn build_game(
 #[expect(clippy::disallowed_methods)]
 fn copy_executable(built: &Path, dest: &Path) -> std::io::Result<u64> {
     std::fs::copy(built, dest)
+}
+
+#[cfg(test)]
+mod inside_tests {
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_verbatim_prefix_does_not_put_a_file_outside() {
+        let file = Path::new(r"C:\p/plugins/ui/a.widget");
+        let base = Path::new(r"\\?\C:\p");
+        assert_eq!(
+            super::inside(file, base),
+            Some(PathBuf::from("plugins/ui/a.widget"))
+        );
+        assert_eq!(
+            super::inside(Path::new("/p/a"), Path::new("/p")),
+            Some("a".into())
+        );
+        assert_eq!(super::inside(Path::new("/q/a"), Path::new("/p")), None);
+    }
+}
+
+#[cfg(test)]
+mod shipping_tests {
+    use super::shipping_env;
+
+    #[test]
+    fn a_shipping_build_is_optimized_as_the_editors_is() {
+        let env = |target| shipping_env(Some(target)).collect::<std::collections::BTreeMap<_, _>>();
+        let linux = env("x86_64-unknown-linux-gnu");
+        assert_eq!(linux["CARGO_PROFILE_RELEASE_LTO"], "fat");
+        assert_eq!(linux["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"], "1");
+        assert_eq!(linux["CARGO_PROFILE_RELEASE_STRIP"], "symbols");
+        // With MSVC the symbols are a file of their own, and crash reports need
+        // it. A game built with link-time optimisation does not link there.
+        let windows = env("x86_64-pc-windows-msvc");
+        assert_eq!(windows["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"], "1");
+        assert!(!windows.contains_key("CARGO_PROFILE_RELEASE_LTO"));
+        assert!(!windows.contains_key("CARGO_PROFILE_RELEASE_STRIP"));
+    }
 }

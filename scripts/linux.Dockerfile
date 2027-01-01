@@ -26,3 +26,10 @@ RUN /opt/python/cp312-cp312/bin/pip install -q --root-user-action=ignore --no-de
 # The mounted checkout belongs to another user.
 RUN git config --system --add safe.directory '*'
 WORKDIR /src
+
+# The pinned toolchain, outside /root, which a volume hides.
+ENV RUSTUP_HOME=/opt/rustup
+COPY rust-toolchain.toml .
+RUN rustup toolchain install --no-self-update --profile minimal
+
+LABEL org.opencontainers.image.source=https://github.com/Far-Beyond-Pulsar/Pulsar-Native

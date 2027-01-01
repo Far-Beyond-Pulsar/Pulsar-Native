@@ -4,7 +4,7 @@
 //! now ask for another size than the one it was loaded at (a second component
 //! claimed a larger group, a claim was released, the preset or the overrides
 //! file changed), `helio_component` reports the source
-//! ([`helio_component::texture_groups::StaleCursor`]). This is the host half:
+//! ([`helio_textures::texture_groups::StaleCursor`]). This is the host half:
 //! each world reads its own cursor and calls `World::asset_source_changed` for
 //! the sources it shows, so the world loads them again (off the frame thread,
 //! under the frame's asset budget) and rebinds every component showing them.
@@ -14,7 +14,7 @@
 
 use std::sync::{Arc, Mutex, Weak};
 
-use helio_component::texture_groups::StaleCursor;
+use helio_textures::texture_groups::StaleCursor;
 use parking_lot::RwLock;
 use pulsar_scenedb::SceneDb;
 
@@ -45,6 +45,15 @@ fn with_cursor<R>(scene: &SharedScene, f: impl FnOnce(&StaleCursor) -> R) -> R {
     table.retain(|(known, _)| known.strong_count() > 0);
     table.push((me, StaleCursor::new()));
     f(&table.last().expect("pushed").1)
+}
+
+/// Every scene with a cursor that is still alive.
+pub(super) fn scenes() -> Vec<SharedScene> {
+    let table = cursors().lock().unwrap_or_else(|p| p.into_inner());
+    table
+        .iter()
+        .filter_map(|(scene, _)| scene.upgrade())
+        .collect()
 }
 
 /// Whether some texture `scene` shows was loaded at a size its groups no
