@@ -1,0 +1,10 @@
+name = "demo-server"
+label = "Demo server (experimental)"
+description = "A demo language server."
+program = "demo-lsp"
+args = ["lsp", "--stdio"]
+root_markers = ["Cargo.toml"]
+
+[initialization_options]
+diagnostics = { onStartup = true, onSave = true, command = "clippy" }
+check.allFeatures = true

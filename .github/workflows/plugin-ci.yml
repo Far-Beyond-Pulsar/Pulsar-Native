@@ -68,6 +68,7 @@ jobs:
       - uses: ./pulsar/.github/actions/setup-rust
         with:
           directory: pulsar
+      - uses: ./pulsar/.github/actions/sccache
 
       - if: matrix.task == 'test'
         uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13

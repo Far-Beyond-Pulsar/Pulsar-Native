@@ -18,10 +18,7 @@ pub struct MemoryBreakdownPanel {
 }
 
 impl MemoryBreakdownPanel {
-    pub fn new(
-        metrics: SharedPerformanceMetrics,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(metrics: SharedPerformanceMetrics, cx: &mut Context<Self>) -> Self {
         Self {
             focus_handle: cx.focus_handle(),
             scroll_handle: ui::VirtualListScrollHandle::new(),

@@ -125,8 +125,8 @@ impl ViewportCursorCapture {
 /// All three pointer handlers below funnel through here so the dispatch
 /// contract stays in one place: `Consumed` means the mode fully handled the
 /// event and the default pick/gizmo mailbox path must be skipped;
-/// `PassThrough` means carry on exactly as before. `LevelEditMode` always
-/// returns `PassThrough`, so the default mode's behavior is unchanged.
+/// `PassThrough` means carry on exactly as before. Level Edit passes through
+/// too, unless a tool that works on the selection takes the event.
 #[expect(clippy::too_many_arguments)]
 fn dispatch_tool_pointer(
     state_arc: &Arc<parking_lot::RwLock<LevelEditorState>>,

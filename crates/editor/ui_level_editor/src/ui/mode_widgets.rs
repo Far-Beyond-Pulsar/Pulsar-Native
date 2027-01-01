@@ -6,8 +6,9 @@ use gpui::*;
 use std::sync::Arc;
 use ui::{
     button::{Button, ButtonVariants as _},
-    h_flex, ActiveTheme, Disableable, IconName, Sizable,
+    h_flex, ActiveTheme, Disableable, Icon, IconName, Sizable,
 };
+use ui_common::tokens::ICON_ROW;
 
 use crate::state::LevelEditorState;
 use crate::tool_modes::dispatcher::{ToolModeDispatcher, ToolWidgetEdit};
@@ -27,11 +28,13 @@ pub fn active_mode_widgets(
         camera: CameraFrame::default(),
         viewport: ViewportFrame::default(),
     };
-    state
-        .editor
-        .tool_mode_registry
-        .selected()
-        .toolbar_controls(&ctx)
+    let registry = &state.editor.tool_mode_registry;
+    registry
+        .active_ids(state)
+        .into_iter()
+        .filter_map(|id| registry.mode(id))
+        .flat_map(|mode| mode.toolbar_controls(&ctx))
+        .collect()
 }
 
 /// Render one mode's widget list as a toolbar strip.
@@ -211,6 +214,20 @@ where
                         window.refresh();
                     });
                 container = container.child(btn);
+            }
+            ToolWidget::Note { text } => {
+                container = container.child(
+                    h_flex()
+                        .gap_1()
+                        .items_center()
+                        .text_sm()
+                        .child(
+                            Icon::new(IconName::TriangleAlert)
+                                .size(ICON_ROW)
+                                .text_color(theme.warning),
+                        )
+                        .child(text),
+                );
             }
             ToolWidget::Divider => {
                 container = container.child(div().h_5().w_px().bg(theme.border.opacity(0.4)));

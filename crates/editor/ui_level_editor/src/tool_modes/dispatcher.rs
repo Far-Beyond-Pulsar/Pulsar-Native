@@ -41,12 +41,18 @@ impl ToolModeDispatcher {
         viewport: ViewportFrame,
     ) -> ToolPointerResult {
         let edits = matches!(event.kind, PointerKind::Down | PointerKind::Drag);
-        if edits && Self::is_refused(state) {
-            return ToolPointerResult::PassThrough;
+        for id in Self::active(state) {
+            if edits && Self::is_refused(state, id) {
+                break;
+            }
+            let result = Self::with_mode(state, gpu_engine, id, camera, viewport, |mode, ctx| {
+                mode.on_pointer(event, ctx)
+            });
+            if result != ToolPointerResult::PassThrough {
+                return result;
+            }
         }
-        Self::with_selected(state, gpu_engine, camera, viewport, |mode, ctx| {
-            mode.on_pointer(event, ctx)
-        })
+        ToolPointerResult::PassThrough
     }
 
     /// Offer a key to the active mode; whether it consumed it.
@@ -56,7 +62,7 @@ impl ToolModeDispatcher {
         key: &gpui::Keystroke,
         camera: CameraFrame,
     ) -> bool {
-        if Self::is_refused(state) {
+        if Self::is_refused(state, state.editor.tool_mode_registry.selected_id()) {
             return false;
         }
         Self::with_selected(
@@ -91,7 +97,7 @@ impl ToolModeDispatcher {
         id: &str,
         camera: CameraFrame,
     ) {
-        if Self::is_refused(state) {
+        if Self::is_refused(state, state.editor.tool_mode_registry.selected_id()) {
             return;
         }
         Self::with_selected(
@@ -124,22 +130,30 @@ impl ToolModeDispatcher {
         command: EditorCommand,
         camera: CameraFrame,
     ) -> bool {
-        if command != EditorCommand::Cancel && Self::is_refused(state) {
-            return false;
+        for id in Self::active(state) {
+            if command != EditorCommand::Cancel && Self::is_refused(state, id) {
+                break;
+            }
+            let viewport = ViewportFrame::default();
+            if Self::with_mode(state, gpu_engine, id, camera, viewport, |mode, ctx| {
+                mode.on_command(command, ctx)
+            }) {
+                return true;
+            }
         }
-        Self::with_selected(
-            state,
-            gpu_engine,
-            camera,
-            ViewportFrame::default(),
-            |mode, ctx| mode.on_command(command, ctx),
-        )
+        false
     }
 
-    /// Whether the active mode may do nothing now: a tool writes to the world
+    /// The modes that act now ([`ToolModeRegistry::active_ids`]).
+    fn active(state: &mut LevelEditorState) -> Vec<ToolModeId> {
+        state.editor.tool_mode_registry.leave_disabled_mode();
+        state.editor.tool_mode_registry.active_ids(state)
+    }
+
+    /// Whether the mode `id` may do nothing now: a tool writes to the world
     /// itself, and the copy is not synced. The person is told. Selecting goes on.
-    fn is_refused(state: &mut LevelEditorState) -> bool {
-        let is_tool = state.editor.tool_mode_registry.selected_id() != LevelEditMode.id();
+    fn is_refused(state: &mut LevelEditorState, id: ToolModeId) -> bool {
+        let is_tool = id != LevelEditMode.id();
         is_tool && state.scene.is_out_of_sync() && state.scene.refuses_edits()
     }
 
@@ -153,10 +167,23 @@ impl ToolModeDispatcher {
         run: impl FnOnce(&mut dyn ToolMode, &mut ToolModeContext) -> R,
     ) -> R {
         state.editor.tool_mode_registry.leave_disabled_mode();
+        let id = state.editor.tool_mode_registry.selected_id();
+        Self::with_mode(state, gpu_engine, id, camera, viewport, run)
+    }
+
+    /// Run `run` on the mode `id`, taken out of the registry likewise.
+    fn with_mode<R>(
+        state: &mut LevelEditorState,
+        gpu_engine: &Mutex<GpuRenderer>,
+        id: ToolModeId,
+        camera: CameraFrame,
+        viewport: ViewportFrame,
+        run: impl FnOnce(&mut dyn ToolMode, &mut ToolModeContext) -> R,
+    ) -> R {
         let (mut active_mode, idx) = state
             .editor
             .tool_mode_registry
-            .swap_selected(Box::new(LevelEditMode));
+            .swap_out(id, Box::new(LevelEditMode));
         let result = {
             let mut ctx = ToolModeContext {
                 state,
@@ -179,13 +206,14 @@ impl ToolModeDispatcher {
         gpu_engine: &Mutex<GpuRenderer>,
         edit: &ToolWidgetEdit,
     ) {
-        Self::with_selected(
-            state,
-            gpu_engine,
-            CameraFrame::default(),
-            ViewportFrame::default(),
-            |mode, ctx| mode.on_widget(edit, ctx),
-        )
+        for id in Self::active(state) {
+            let (camera, viewport) = (CameraFrame::default(), ViewportFrame::default());
+            Self::with_mode(state, gpu_engine, id, camera, viewport, |mode, ctx| {
+                mode.on_widget(edit, ctx)
+            });
+        }
+        // A control may ask for another mode.
+        Self::apply_requested_mode(state, gpu_engine, CameraFrame::default());
     }
 
     pub fn select_tool_mode(
@@ -409,6 +437,76 @@ mod tests {
         ToolModeDispatcher::dispatch_key_up(state, gpu, &key, camera);
         ToolModeDispatcher::dispatch_command(state, gpu, EditorCommand::Delete, camera);
         counted.load(std::sync::atomic::Ordering::SeqCst) - before
+    }
+
+    #[derive(Clone)]
+    struct SelectionTool;
+
+    impl ToolMode for SelectionTool {
+        fn id(&self) -> ToolModeId {
+            ToolModeId("test.selection")
+        }
+        fn label(&self) -> String {
+            "Selection".into()
+        }
+        fn icon(&self) -> ui::IconName {
+            ui::IconName::FrameSelect
+        }
+        fn description(&self) -> String {
+            String::new()
+        }
+        fn listed(&self) -> bool {
+            false
+        }
+        fn applies_to_selection(&self, _state: &LevelEditorState) -> bool {
+            true
+        }
+        fn on_mode_entered(&mut self, _ctx: &mut ToolModeContext) {}
+        fn on_mode_exited(&mut self, _ctx: &mut ToolModeContext) {}
+        fn on_pointer(
+            &mut self,
+            _event: &ToolPointerEvent,
+            _ctx: &mut ToolModeContext,
+        ) -> ToolPointerResult {
+            ToolPointerResult::Consumed
+        }
+        fn clone_box(&self) -> Box<dyn ToolMode> {
+            Box::new(self.clone())
+        }
+    }
+
+    #[test]
+    fn a_tool_for_the_selection_runs_in_level_edit_only_while_its_plugin_is_on() {
+        let gpu = Mutex::new(GpuRendererBuilder::new(1, 1).build());
+        let mut state = LevelEditorState::new();
+        let registry = &mut state.editor.tool_mode_registry;
+        registry.register_from("test_plugin", Box::new(SelectionTool));
+        registry.set_enabled_check(|_| true);
+        let click = |state: &mut LevelEditorState| {
+            let event = ToolPointerEvent {
+                kind: PointerKind::Down,
+                button: Some(gpui::MouseButton::Left),
+                norm_x: 0.5,
+                norm_y: 0.5,
+                holding_mods: Default::default(),
+            };
+            ToolModeDispatcher::dispatch_pointer(
+                state,
+                &gpu,
+                &event,
+                CameraFrame::default(),
+                ViewportFrame::default(),
+            )
+        };
+
+        assert_eq!(click(&mut state), ToolPointerResult::Consumed);
+        assert_eq!(
+            state.editor.tool_mode_registry.selected_id(),
+            ToolModeId::LEVEL_EDIT
+        );
+
+        state.editor.tool_mode_registry.set_enabled_check(|_| false);
+        assert_eq!(click(&mut state), ToolPointerResult::PassThrough);
     }
 
     /// A mode that is not selected, or whose plugin has been disabled, gets

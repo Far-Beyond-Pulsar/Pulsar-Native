@@ -46,6 +46,25 @@ pub enum ComponentData {
     Unresolved(serde_json::Value),
 }
 
+/// A part of an object's transform.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransformField {
+    Position,
+    Rotation,
+    Scale,
+}
+
+/// One number of several objects' transforms set to one value. Each object
+/// keeps its other numbers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TransformOnMany {
+    pub ids: Vec<String>,
+    pub field: TransformField,
+    /// x, y or z.
+    pub axis: usize,
+    pub value: f64,
+}
+
 /// One property written to several objects.
 pub struct PropertyOnMany {
     pub targets: Vec<(String, usize)>,
@@ -201,10 +220,11 @@ pub enum SceneCommand {
         prop_name: String,
         value: Box<dyn Any + Send>,
     },
-    /// Several [`Self::SetComponentPropertyOnMany`] as one undo step: the
-    /// edits a user previewed and then applied.
-    SetComponentPropertiesOnMany {
-        edits: Vec<PropertyOnMany>,
+    /// Edits to several objects as one undo step: what a batch preview
+    /// applies, and a transform field typed with several objects selected.
+    ApplyToMany {
+        transforms: Vec<TransformOnMany>,
+        properties: Vec<PropertyOnMany>,
     },
     /// Attach a new component instance of `class_name` holding `value` (a
     /// value of that class), or the class default when `None`.
@@ -438,9 +458,19 @@ impl std::fmt::Debug for SceneCommand {
                 .field("prop_name", prop_name)
                 .field("value_type", &(**value).type_id())
                 .finish(),
-            Self::SetComponentPropertiesOnMany { edits } => f
-                .debug_struct("SetComponentPropertiesOnMany")
-                .field("edits", &edits.len())
+            Self::ApplyToMany {
+                transforms,
+                properties,
+            } => f
+                .debug_struct("ApplyToMany")
+                .field("transforms", transforms)
+                .field(
+                    "properties",
+                    &properties
+                        .iter()
+                        .map(|edit| (&edit.class_name, &edit.prop_name, &edit.targets))
+                        .collect::<Vec<_>>(),
+                )
                 .finish(),
             Self::AddComponent { id, class_name, .. } => f
                 .debug_struct("AddComponent")

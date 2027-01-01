@@ -199,7 +199,7 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
         // pump below. Free when nothing is stale.
         #[cfg(feature = "render")]
         if let Some(mirror) = scene.world.gpu_mirror() {
-            helio_component::texture_assets::reconcile_detail(mirror);
+            helio_textures::texture_assets::reconcile_detail(mirror);
         }
         if !resized && !scene.world.asset_work_pending() {
             return pulsar_scenedb::AssetPumpReport::default();
@@ -257,7 +257,7 @@ pub fn textures_settling(scene: &pulsar_scenedb::SceneDb) -> bool {
     scene
         .world
         .gpu_mirror()
-        .is_some_and(helio_component::texture_assets::detail_pending)
+        .is_some_and(helio_textures::texture_assets::detail_pending)
 }
 
 /// Assets settled: logs the most the loads in flight took, once per new height.
@@ -282,7 +282,7 @@ fn note_load_peak() {
 pub fn frame_upload_budget() -> pulsar_scenedb::gpu::UploadBudget {
     // The cached policy, not the settings database: this runs every frame with
     // asset work.
-    let policy = helio_component::texture_policy::current();
+    let policy = helio_textures::texture_policy::current();
     let (kb, ms) = (
         policy.texture_upload_budget_kb,
         policy.texture_upload_budget_ms,
@@ -335,7 +335,7 @@ pub fn set_asset_view(scene: &SharedScene, view: pulsar_scenedb::AssetViewer) {
 /// `streaming.asset_bind_budget_ms` (default 2) and
 /// `streaming.asset_bind_max_per_frame` (default 8); 0 lifts that limit.
 pub fn frame_asset_budget() -> pulsar_scenedb::AssetBudget {
-    let policy = helio_component::texture_policy::current();
+    let policy = helio_textures::texture_policy::current();
     let (ms, max) = (policy.asset_bind_budget_ms, policy.asset_bind_max_per_frame);
     pulsar_scenedb::AssetBudget {
         max_assets: if max == 0 { usize::MAX } else { max as usize },

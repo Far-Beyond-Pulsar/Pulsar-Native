@@ -68,6 +68,7 @@ names_kinds = true
 "crates/editor" = { layer = "kernel" }
 "crates/subsystems" = { layer = "kernel" }
 "crates/agent-providers" = { layer = "tool" }
+"crates/editor/ui_avatar" = { layer = "kernel" }
 "crates/editor/ui_git_manager" = { layer = "tool" }
 "crates/editor/ui_live_edit" = { layer = "tool" }
 "crates/editor/ui_flamegraph" = { layer = "tool" }

@@ -73,6 +73,7 @@ plugin_editor_api = { workspace = true }
 # The class name of a level display: the levels it shows ship too. `gpu`: the
 # textures made ready for the GPU (`content::textures`).
 helio_component = { workspace = true, features = ["gpu"] }
+helio_textures = { workspace = true, features = ["gpu"] }
 # Decodes and compresses several textures at once.
 rayon = { workspace = true }
 pulsar_world_registry.workspace = true
