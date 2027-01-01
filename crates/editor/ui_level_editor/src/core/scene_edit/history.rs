@@ -70,6 +70,8 @@ pub struct SceneHistoryDelta {
     /// Another program replaced a part of what it changed, and the person is
     /// not told yet that undo leaves that part out.
     pub(crate) overtaken: bool,
+    /// The typing run it was made in ([`Self::joins`]).
+    pub(crate) run: Option<u64>,
 }
 
 /// An undo entry's name: the shell's locale key, or a plugin's own
