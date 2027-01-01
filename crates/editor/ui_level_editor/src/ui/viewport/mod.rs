@@ -27,6 +27,7 @@ pub(crate) mod remote_selection;
 pub(crate) mod renderer_lock;
 mod spaces_overlay;
 mod tool_overlay;
+mod zones_overlay;
 pub(crate) mod view_settings;
 
 use std::cell::RefCell;
