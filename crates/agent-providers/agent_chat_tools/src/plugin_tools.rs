@@ -329,6 +329,11 @@ fn execute_plugin_tool_inner(
         }
     };
 
+    // A tool may wait, also for the interface thread, which takes the write
+    // lock to open a file. The bridge owns what it runs (a plugin library is
+    // never unloaded), so the lock is not held while it does.
+    drop(manager);
+
     let result = bridge
         .execute_tool_direct(&tool_name, &full_file_path, args)
         .ok_or_else(|| {
