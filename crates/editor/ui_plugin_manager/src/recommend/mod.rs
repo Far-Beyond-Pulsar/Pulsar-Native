@@ -7,9 +7,11 @@
 
 mod answers;
 mod notice;
+mod section;
 
 pub use answers::{Answered, Answers};
 pub use notice::{file_opened, project_opened};
+pub(crate) use section::Section;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

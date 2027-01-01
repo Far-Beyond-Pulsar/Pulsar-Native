@@ -270,9 +270,11 @@ fn refuse(project: PathBuf, id: String) {
             TaskDuration::Short,
         ),
         move |_| {
-            Answers::user().change(&project, |answered| {
+            let refused = Answers::user().change(&project, |answered| {
                 answered.never.insert(id);
-            })
+            });
+            crate::packages::changed();
+            refused
         },
     );
 }
