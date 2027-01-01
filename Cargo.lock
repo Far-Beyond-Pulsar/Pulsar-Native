@@ -11617,6 +11617,7 @@ dependencies = [
  "nebula-net",
  "nebula-proto",
  "serde",
+ "serde_json",
  "tokio",
 ]
 
