@@ -92,6 +92,8 @@ fi
 
 built="${CARGO_TARGET_DIR:-$root/target}${cross_arg[1]:+/$target}/release"
 command -v cygpath > /dev/null && built=$(cygpath -u "$built")
+wrapper="${CARGO_TARGET_DIR:-$root/target}/nebula${cross_arg[1]:+/$target}/release"
+command -v cygpath > /dev/null && wrapper=$(cygpath -u "$wrapper")
 version=$(sed -n '/^\[package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p;}' crates/core/engine/Cargo.toml | head -1)
 folder="pulsar_engine-$platform"
 
@@ -134,7 +136,7 @@ need() {
 }
 
 need "$built/pulsar_engine$exe"
-need "${CARGO_TARGET_DIR:-$root/target}/nebula${cross_arg[1]:+/$target}/release/nebula-rustc$exe"
+need "$wrapper/nebula-rustc$exe"
 for name in "${libraries[@]}" "${implementations[@]}"; do
   need "$built/$prefix$name.$ext"
 done
