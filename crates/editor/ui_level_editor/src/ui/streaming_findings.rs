@@ -30,6 +30,11 @@ static SAVES: AtomicU64 = AtomicU64::new(0);
 /// Objects a finding's button asked to select, and their level.
 static ASKED: Mutex<Option<(PathBuf, Vec<String>)>> = Mutex::new(None);
 
+/// How often a level was saved since the editor started.
+pub(crate) fn saves() -> u64 {
+    SAVES.load(Ordering::Relaxed)
+}
+
 pub(crate) fn level_saved() {
     SAVES.fetch_add(1, Ordering::Relaxed);
 }

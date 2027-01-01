@@ -1488,6 +1488,10 @@ mod free_view_tests {
         pulsar_settings::register_all_settings(engine_state::settings::global_config());
         engine_state::EngineContext::new().set_global();
         global().offer_device(device.clone(), queue.clone());
+        // Playing sets the process's content.
+        let _content = crate::CONTENT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let project = tempfile::tempdir().expect("a folder");
         let position = [3.0e5, 6.0e6, 2.0e5];
         let mut game = InEditorGame::start(InEditorStart {
