@@ -22307,6 +22307,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_settings",
  "serde_json",
+ "smol",
  "tracing",
  "ui_common",
 ]
