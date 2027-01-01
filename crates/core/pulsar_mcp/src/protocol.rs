@@ -20,7 +20,7 @@ pub const SUPPORTED_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-0
 /// What the server tells a client about itself and how to use it.
 pub const INSTRUCTIONS: &str = "The Pulsar engine's editor. Tools are grouped by prefix: \
 `build_*` (configurations, start, stop, status, output), `logs_*` (query the engine log, wait \
-for new lines), `tasks_*`, `problems_list`, `plugins_*`, `viewport_*` (camera, screenshot) and \
+for new lines), `tasks_*`, `problems_*`, `plugins_*`, `viewport_*` (camera, screenshot) and \
 `level_editor_*` (the open level: objects, components, selection, undo, save, play). A call \
 that fails returns isError with what to do instead. Tools marked destructive can delete or \
 overwrite a person's work: confirm with the person first.";

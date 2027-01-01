@@ -148,6 +148,55 @@ fn threads_list(arguments: &str) -> ToolResult {
     ToolResult::json(&json!({ "threads": threads }))
 }
 
+fn tasks_cancel(arguments: &str) -> ToolResult {
+    cancel_in(editor_task_queue::global(), arguments)
+}
+
+/// Cancel one task of `queue`, as the Tasks window's Cancel button does.
+fn cancel_in(queue: &editor_task_queue::TaskQueue, arguments: &str) -> ToolResult {
+    let Some(wanted) = args(arguments).get("id").and_then(Value::as_u64) else {
+        return ToolResult::error(
+            "`id` is required: a task's id from tasks_list. Nothing was changed.",
+        );
+    };
+    let find = || {
+        queue
+            .snapshots()
+            .into_iter()
+            .find(|task| task.id.get() == wanted)
+    };
+    let Some(task) = find() else {
+        return ToolResult::error(format!(
+            "there is no task {wanted}; tasks_list shows the tasks there are. Nothing was changed."
+        ));
+    };
+    // A finished task can still have children at work, so the queue decides.
+    if !queue.cancel(task.id) {
+        let status = find().map_or(task.status, |task| task.status);
+        return ToolResult::error(format!(
+            "task {wanted} (\"{}\") is {}; there is nothing to cancel. Nothing was changed.",
+            task.title,
+            format!("{status:?}").to_lowercase()
+        ));
+    }
+    let status = find().map_or(task.status, |task| task.status);
+    use editor_task_queue::TaskStatus::{Cancelled, Queued, Running};
+    let note = match (task.status, status) {
+        (_, Running) => {
+            "Cancellation was requested. A running task stops only when its work checks for it, \
+             so read tasks_list again."
+        }
+        (Queued, Cancelled) => "The task was still queued and never ran.",
+        _ => "The task has ended; any of its children still at work were asked to stop.",
+    };
+    ToolResult::json(&json!({
+        "id": wanted,
+        "title": task.title,
+        "status": format!("{status:?}").to_lowercase(),
+        "note": note,
+    }))
+}
+
 // ---- problems ------------------------------------------------------------------------
 
 fn problems_list(arguments: &str) -> ToolResult {
@@ -363,6 +412,18 @@ pulsar_plugins::inventory::submit! {
 pulsar_plugins::inventory::submit! {
     McpToolRegistration {
         origin: pulsar_plugins::engine_origin!(),
+        name: "tasks_cancel",
+        title: "Cancel an editor task",
+        description: "Cancel one editor task and the tasks it started as children, as the Cancel button of the Tasks window does. A queued task never runs. A running task is asked to stop and does so only when its work checks for it; what it already wrote stays. Refused when there is nothing left to cancel.",
+        input_schema: r#"{"type":"object","properties":{"id":{"type":"integer","description":"The task's id, from tasks_list."}},"required":["id"]}"#,
+        annotations: Annotations::DESTRUCTIVE,
+        call: tasks_cancel,
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    McpToolRegistration {
+        origin: pulsar_plugins::engine_origin!(),
         name: "threads_list",
         title: "List editor threads",
         description: "The threads the editor registered (the Tasks window's Threads view): name, role (main, render, service, editor worker, tokio, rayon, io), pool, owner, state and how long, the phase it last reported and the task it is polling.",
@@ -393,5 +454,46 @@ pulsar_plugins::inventory::submit! {
         input_schema: r#"{"type":"object","properties":{"only_problems":{"type":"boolean","description":"List only plugins whose library did not load or that the project disables."},"contributions":{"type":"boolean","description":"Also list every contributed id per category (long)."}}}"#,
         annotations: Annotations::READ_ONLY,
         call: plugins_list,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use editor_task_queue::{TaskDescription, TaskDuration, TaskQueue};
+
+    fn text(result: &ToolResult) -> String {
+        format!("{result:?}")
+    }
+
+    #[test]
+    fn cancelling_needs_the_id_of_a_task_there_is() {
+        let queue = TaskQueue::new();
+        let missing = cancel_in(&queue, "{}");
+        assert!(missing.is_error, "{}", text(&missing));
+        assert!(text(&missing).contains("`id` is required"));
+        let unknown = cancel_in(&queue, r#"{"id":999999}"#);
+        assert!(unknown.is_error, "{}", text(&unknown));
+        assert!(text(&unknown).contains("no task 999999"));
+    }
+
+    #[test]
+    fn a_running_task_is_asked_to_stop_and_an_ended_one_is_refused() {
+        let queue = TaskQueue::new();
+        let task = queue.persistent_task(
+            TaskDescription::new("Bake", "test", TaskDuration::Long),
+            None,
+        );
+        let id = queue.snapshots()[0].id.get();
+        let arguments = format!(r#"{{"id":{id}}}"#);
+
+        let asked = cancel_in(&queue, &arguments);
+        assert!(!asked.is_error, "{}", text(&asked));
+        assert!(task.context().is_cancelled());
+
+        task.finish();
+        let refused = cancel_in(&queue, &arguments);
+        assert!(refused.is_error, "{}", text(&refused));
+        assert!(text(&refused).contains("nothing to cancel"));
     }
 }

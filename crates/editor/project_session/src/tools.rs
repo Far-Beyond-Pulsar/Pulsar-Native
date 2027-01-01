@@ -49,7 +49,8 @@ fn config(args: &Value, via: Via) -> Result<Config, String> {
     })
 }
 
-/// The session as a tool reports it.
+/// The session as a tool reports it. The join token is left out: it lets
+/// someone into the project, and the host reads it in the Collaboration window.
 pub(crate) fn report(session: Option<&Arc<Session>>) -> Value {
     let store = store_handle();
     let progress = store.progress();
@@ -90,7 +91,6 @@ pub(crate) fn report(session: Option<&Arc<Session>>) -> Value {
     out["link"] = json!(format!("{:?}", status.link));
     out["endpoint"] = json!(status.endpoint);
     if status.host {
-        out["token"] = json!(status.token);
         out["newcomers_view_only"] = json!(status.newcomers_view_only);
     }
     out["me"] = json!(status.me);
@@ -226,7 +226,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "session_status",
         title: "Editing session status",
-        description: "Where this editor's project-wide editing session stands: role, connection, participants (and whether each may only look: view_only), file sync phase and progress, whether the project may be edited (may_edit), open levels and who holds them, and, while a join is being reviewed, the plan.",
+        description: "Where this editor's project-wide editing session stands: role, connection, participants (and whether each may only look: view_only), file sync phase and progress, whether the project may be edited (may_edit), open levels and who holds them, and, while a join is being reviewed, the plan. The join token is not included.",
         input_schema: r#"{"type":"object","properties":{},"required":[]}"#,
         annotations: Annotations::READ_ONLY,
         call: session_status,
@@ -238,7 +238,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "session_host",
         title: "Host an editing session",
-        description: "Host a project-wide editing session on the open project. This editor's files become the authority's. Returns the status with the join token; give participants the address of this machine with the port, and the token.",
+        description: "Host a project-wide editing session on the open project. This editor's files become the authority's. Returns the status without the join token: the person reads it in the Collaboration window (shown there as the password) and gives it to participants, with the address of this machine and the port.",
         input_schema: r#"{"type":"object","properties":{"port":{"type":"integer","description":"TCP and UDP port to listen on (default 7777; 0 picks one)."},"token":{"type":"string","description":"The join token; empty makes one."},"name":{"type":"string","description":"Name shown to others (default: the Editor Settings display name)."},"newcomers_view_only":{"type":"boolean","description":"Those who join may look at the project but not change it, until the host allows each (default false)."}},"required":[]}"#,
         annotations: Annotations::WRITES,
         call: session_host,
@@ -290,5 +290,35 @@ pulsar_plugins::inventory::submit! {
         input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"Project-relative path; omit for every conflict."},"choice":{"type":"string","enum":["mine","theirs","newer","older"],"description":"Which side to keep."},"accept":{"type":"boolean","description":"Carry out the plan."}},"required":[]}"#,
         annotations: Annotations::DESTRUCTIVE,
         call: session_resolve,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hosts_report_leaves_the_join_token_out() {
+        let project = tempfile::tempdir().expect("a temporary project");
+        let session = Session::host(Config {
+            root: project.path().to_path_buf(),
+            via: Via::Direct {
+                port: 0,
+                address: String::new(),
+            },
+            token: "the-join-token".into(),
+            name: "Host".into(),
+            color: 0,
+            mode: None,
+            store: Arc::default(),
+        })
+        .expect("hosting on a free port");
+        assert_eq!(session.status().token, "the-join-token");
+
+        let out = report(Some(&session));
+        assert_eq!(out["role"], "host");
+        assert!(out.get("token").is_none(), "{out}");
+        assert!(!out.to_string().contains("the-join-token"), "{out}");
+        session.stop_and_wait();
     }
 }
