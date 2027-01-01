@@ -1,5 +1,10 @@
 use super::layout_presets;
 use super::*;
+use crate::{
+    HierarchyPanelWrapper, PropertiesPanelWrapper, RegionsPanel, ViewportPanelWrapper,
+    WorldSettingsPanel,
+};
+use ui_common::failed_panel::build_or_placeholder;
 
 impl LevelEditorPanel {
     pub(super) fn initialize_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -24,12 +29,13 @@ impl LevelEditorPanel {
         let mailbox = self.helio_mailbox.clone();
 
         let mut side_panels = Vec::new();
-        let viewport_panel =
-            workspace.update(cx, |workspace, cx| {
-                let dock_area = workspace.dock_area().downgrade();
+        let viewport_panel = workspace.update(cx, |workspace, cx| {
+            let dock_area = workspace.dock_area().downgrade();
 
-                // Create viewport in center
-                let viewport_panel_inner = ViewportPanel::new(
+            // Each panel is built on its own: one that panics leaves a
+            // placeholder in its place and the others open.
+            let viewport_panel = build_or_placeholder("viewport", "Viewport", cx, |cx| {
+                let inner = ViewportPanel::new(
                     viewport.clone(),
                     viewport_input_state.clone(),
                     toolbar.clone(),
@@ -39,70 +45,58 @@ impl LevelEditorPanel {
                     window,
                     cx,
                 );
-                let viewport_panel = cx.new(|cx| {
-                    use crate::ViewportPanelWrapper;
-                    ViewportPanelWrapper::new(
-                        viewport_panel_inner,
-                        shared_state.clone(),
-                        gpu.clone(),
-                        cx,
-                    )
-                });
-
-                // Create right dock panels
-                let hierarchy_panel = cx.new(|cx| {
-                    use crate::HierarchyPanelWrapper;
-                    HierarchyPanelWrapper::new(shared_state.clone(), mailbox.clone(), window, cx)
-                });
-                let properties_panel = cx.new(|cx| {
-                    use crate::PropertiesPanelWrapper;
-                    PropertiesPanelWrapper::new(shared_state.clone(), window, cx)
-                });
-                let world_settings_panel = cx.new(|cx| {
-                    use crate::WorldSettingsPanel;
-                    WorldSettingsPanel::new(shared_state.clone(), window, cx)
-                });
-
-                let regions_panel = cx.new(|cx| crate::RegionsPanel::new(shared_state.clone(), cx));
-
-                // NOTE: Panels are self-invalidating — each owns a frame pump
-                // that watches the state it renders (`frame_pump`, signatures in
-                // `workspace::panels` / `toolbar::view`).
-                // There is deliberately no observe/notify wiring between panels
-                // or from this panel to them; forwarding notifications here used
-                // to turn every scene edit into a whole-tree invalidation.
-
-                side_panels = vec![
-                    std::sync::Arc::new(hierarchy_panel) as std::sync::Arc<dyn ui::dock::PanelView>,
-                    std::sync::Arc::new(properties_panel),
-                    std::sync::Arc::new(world_settings_panel),
-                    std::sync::Arc::new(regions_panel),
-                ];
-                let (right, width) =
-                    layout_presets::default_dock(&side_panels, &dock_area, window, cx);
-
-                // Set center and right dock only (no left dock, matching DAW approach).
-                // The Game tab (Play In Editor) is added dynamically
-                // when the game starts and removed on stop — see `sync_game_tab`.
-                let viewport_handle = viewport_panel.downgrade();
-                let center_tabs = DockItem::tabs(
-                    vec![std::sync::Arc::new(viewport_panel)
-                        as std::sync::Arc<dyn ui::dock::PanelView>],
-                    Some(0),
-                    &dock_area,
-                    window,
-                    cx,
-                );
-                let _ = dock_area.update(cx, |dock_area, cx| {
-                    dock_area.set_center(center_tabs, window, cx);
-                    if let Some(right) = right {
-                        dock_area.set_right_dock(right, Some(width), true, window, cx);
-                    }
-                });
-                viewport_handle
+                ViewportPanelWrapper::new(inner, shared_state.clone(), gpu.clone(), cx)
             });
 
-        self.viewport_panel = Some(viewport_panel);
+            // Create right dock panels
+            let hierarchy_panel = build_or_placeholder("hierarchy", "Hierarchy", cx, |cx| {
+                HierarchyPanelWrapper::new(shared_state.clone(), mailbox.clone(), window, cx)
+            });
+            let properties_panel = build_or_placeholder("properties", "Properties", cx, |cx| {
+                PropertiesPanelWrapper::new(shared_state.clone(), window, cx)
+            });
+            let world_settings_panel = build_or_placeholder("world_settings", "World", cx, |cx| {
+                WorldSettingsPanel::new(shared_state.clone(), window, cx)
+            });
+            let regions_panel = build_or_placeholder("regions", "Regions", cx, |cx| {
+                RegionsPanel::new(shared_state.clone(), cx)
+            });
+
+            // NOTE: Panels are self-invalidating — each owns a frame pump
+            // that watches the state it renders (`frame_pump`, signatures in
+            // `workspace::panels` / `toolbar::view`).
+            // There is deliberately no observe/notify wiring between panels
+            // or from this panel to them; forwarding notifications here used
+            // to turn every scene edit into a whole-tree invalidation.
+
+            side_panels = vec![
+                hierarchy_panel,
+                properties_panel,
+                world_settings_panel,
+                regions_panel,
+            ];
+            let (right, width) = layout_presets::default_dock(&side_panels, &dock_area, window, cx);
+
+            // Set center and right dock only (no left dock, matching DAW approach).
+            // The Game tab (Play In Editor) is added dynamically
+            // when the game starts and removed on stop — see `sync_game_tab`.
+            // `None` for a placeholder: nothing to split or focus.
+            let viewport_handle = viewport_panel
+                .view()
+                .downcast::<ViewportPanelWrapper>()
+                .ok()
+                .map(|panel| panel.downgrade());
+            let center_tabs = DockItem::tabs(vec![viewport_panel], Some(0), &dock_area, window, cx);
+            let _ = dock_area.update(cx, |dock_area, cx| {
+                dock_area.set_center(center_tabs, window, cx);
+                if let Some(right) = right {
+                    dock_area.set_right_dock(right, Some(width), true, window, cx);
+                }
+            });
+            viewport_handle
+        });
+
+        self.viewport_panel = viewport_panel;
         self.side_panels = side_panels;
         layout_presets::store::load();
         self.workspace = Some(workspace);

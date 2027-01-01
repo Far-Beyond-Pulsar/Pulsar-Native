@@ -1,7 +1,7 @@
 //! What plugins and built-ins contribute to the host, and how it is collected.
 //!
 //! Registration of built-in editors, queries over
-//! statusbar buttons, pre-Play script validation (through the language
+//! pre-Play script validation (through the language
 //! registry) and component definitions, and the
 //! one-shot `drain_*` calls the engine backend makes at startup.
 
@@ -23,28 +23,6 @@ impl PluginManager {
     pub fn register_builtin_editors(&mut self) {
         self.builtin_registry
             .register_all(&mut self.file_type_registry, &mut self.editor_registry);
-    }
-
-    /// Get all registered statusbar buttons from all plugins.
-    ///
-    /// Buttons are sorted by position (left/right) and priority within each position.
-    /// Higher priority buttons appear first in their respective position group.
-    ///
-    /// Returns only the button definitions, not the plugin IDs.
-    pub fn get_statusbar_buttons(&self) -> Vec<&StatusbarButtonDefinition> {
-        self.statusbar_buttons.iter().map(|(_, btn)| btn).collect()
-    }
-
-    /// Get statusbar buttons for a specific position.
-    pub fn get_statusbar_buttons_for_position(
-        &self,
-        position: StatusbarPosition,
-    ) -> Vec<&StatusbarButtonDefinition> {
-        self.statusbar_buttons
-            .iter()
-            .filter(|(_, btn)| btn.position == position)
-            .map(|(_, btn)| btn)
-            .collect()
     }
 
     // ========================================================================

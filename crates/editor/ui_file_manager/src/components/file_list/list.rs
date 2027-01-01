@@ -134,7 +134,7 @@ pub(super) fn render_details_header(
 ) -> impl IntoElement {
     let theme = cx.theme();
     let (active, order) = (d.sort_by, d.sort_order);
-    let cell = |id: &'static str, label: &'static str, by: SortBy, width: Option<f32>| {
+    let cell = |id: &'static str, label: std::borrow::Cow<'static, str>, by: SortBy, width: Option<f32>| {
         let arrow = if active == by {
             match order {
                 SortOrder::Ascending => " ▲",
@@ -174,17 +174,17 @@ pub(super) fn render_details_header(
         // Row padding (px_3 inside px_2) + icon box + gap.
         .pl(px(8. + 12. + 20. + 12.))
         .pr(px(8. + 12.))
-        .child(cell("hdr-name", "Name", SortBy::Name, None))
+        .child(cell("hdr-name", t!("FileManager.SortByName"), SortBy::Name, None))
         .when(wide, |e| {
-            e.child(cell("hdr-type", "Type", SortBy::Type, Some(TYPE_COL)))
+            e.child(cell("hdr-type", t!("FileManager.SortByType"), SortBy::Type, Some(TYPE_COL)))
                 .child(cell(
                     "hdr-modified",
-                    "Date modified",
+                    "Date modified".into(),
                     SortBy::Modified,
                     Some(MODIFIED_COL),
                 ))
         })
-        .child(cell("hdr-size", "Size", SortBy::Size, Some(SIZE_COL)))
+        .child(cell("hdr-size", t!("FileManager.SortBySize"), SortBy::Size, Some(SIZE_COL)))
 }
 
 /// Marks a linked source, or the native asset built from it, whose source

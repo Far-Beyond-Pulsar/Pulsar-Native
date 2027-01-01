@@ -17,6 +17,7 @@ rust_i18n::i18n!("locales", fallback = "en");
 
 mod auto_fetch;
 mod avatar_loader;
+mod commit_search;
 mod components;
 mod diff_pane;
 mod editor_shell;
@@ -289,7 +290,9 @@ pub struct GitManager {
     pub(crate) commit_list: ListState,
     pub(crate) commit_filter_input: Entity<InputState>,
     pub(crate) commit_filter: String,
-    /// The filter still waiting for typing to pause.
+    /// The lower-case text the filter searches, one for each of `commits`.
+    pub(crate) search_texts: Arc<Vec<Arc<str>>>,
+    /// The filter still waiting for typing to pause, or being searched for.
     pub(crate) commit_filter_wait: Option<Task<()>>,
     /// Indices into `commits` of the commits matching the filter; `None`
     /// while no filter is typed.
@@ -464,6 +467,7 @@ impl GitManager {
             commit_filter_input,
             commit_filter: String::new(),
             commit_filter_wait: None,
+            search_texts: Arc::default(),
             commit_matches: None,
             selected_commit: None,
             commit_detail: None,

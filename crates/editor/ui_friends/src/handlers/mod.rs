@@ -3,7 +3,7 @@
 
 use crate::components::popover::FriendsPopover;
 use crate::screen::FriendsScreen;
-use crate::utils::avatar::fetch_avatar_image;
+use ui_avatar::fetch as fetch_avatar_image;
 use crate::utils::types::{AddFriendState, FriendEntry};
 use friends_engine::{FriendInfo, FriendsError, RelationStatus};
 use gpui::{prelude::*, *};

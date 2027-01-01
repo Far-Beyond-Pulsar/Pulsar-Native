@@ -36,6 +36,8 @@ pub(super) struct Resolver<'a> {
     pub(super) saved_files: &'a HashSet<String>,
     /// Which files exist, asked before this resolve started.
     pub(super) probed: &'a Probed,
+    /// The editor or restorer of the leaf being resolved panicked.
+    pub(super) panicked: bool,
     pub(super) window: &'a mut Window,
     pub(super) cx: &'a mut App,
 }
@@ -79,6 +81,7 @@ pub(super) fn build_deferred(
         owners: &owners,
         saved_files: &owners,
         probed,
+        panicked: false,
         window,
         cx,
     };
@@ -170,7 +173,16 @@ impl LeafSources for Resolver<'_> {
     }
 
     fn restore(&mut self, kind: &str, data: &serde_json::Value) -> RestoreStep<Self::Leaf> {
-        match plugin_manager::panel_restorers().restore(kind, data, self.window, self.cx) {
+        let window = &mut *self.window;
+        let restored = self
+            .cx
+            .catch_panic(|cx| plugin_manager::panel_restorers().restore(kind, data, window, cx));
+        let Ok(restored) = restored else {
+            self.panicked = true;
+            editor_task_queue::report_survived_panic(&format!("restoring a '{kind}' tab panicked"));
+            return RestoreStep::Declined;
+        };
+        match restored {
             RestoreOutcome::Restored(panel) => RestoreStep::Restored(panel),
             RestoreOutcome::Declined => {
                 tracing::info!("layout: restorer '{kind}' could not rebuild a tab");
@@ -197,7 +209,19 @@ impl LeafSources for Resolver<'_> {
         let mut manager = manager.write();
         manager.set_project_root(Some(self.project_root.clone()));
         crate::app::refresh_plugin_editor_settings(&mut manager);
-        match manager.create_editor_for_file(&path, self.window, self.cx) {
+        let window = &mut *self.window;
+        let created = self
+            .cx
+            .catch_panic(|cx| manager.create_editor_for_file(&path, window, cx));
+        let Ok(created) = created else {
+            self.panicked = true;
+            editor_task_queue::report_survived_panic(&format!(
+                "opening {} panicked",
+                path.display()
+            ));
+            return FileStep::Failed;
+        };
+        match created {
             Ok(panel) => FileStep::Opened(panel),
             Err(error) if no_editor_registered(&error) => {
                 tracing::info!(
@@ -218,7 +242,13 @@ impl LeafResolver for Resolver<'_> {
     type Leaf = Arc<dyn PanelView>;
 
     fn resolve_leaf(&mut self, leaf: &PanelState) -> Result<Self::Leaf, Unresolved> {
-        let result = resolve_in_order(self, leaf);
+        let mut result = resolve_in_order(self, leaf);
+        if std::mem::take(&mut self.panicked) {
+            // A tab that says it could not be opened, keeping the saved state
+            // for the next start.
+            let failed = LazyPanel::sleeping(leaf.clone(), Arc::new(|_, _, _| None), self.cx);
+            result = Ok(failed);
+        }
         let outcome = match &result {
             Ok(panel) => format!("panel {}", panel.panel_name(self.cx)),
             Err(why) => format!("{why:?}"),
@@ -275,4 +305,68 @@ fn no_editor_registered(error: &PluginManagerError) -> bool {
             | PluginManagerError::EditorNotFound { .. }
             | PluginManagerError::PluginNotFound { .. }
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{AppContext as _, Context, IntoElement, Render, TestAppContext};
+
+    struct Empty;
+
+    impl Render for Empty {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            gpui::div()
+        }
+    }
+
+    #[gpui::test]
+    fn a_tab_whose_restorer_panics_becomes_a_placeholder(cx: &mut TestAppContext) {
+        cx.update(ui::init);
+        plugin_manager::panel_restorers().register("test_panicking_restorer", |_, _, cx| {
+            let inner = cx.new(|_| 0u32);
+            inner.update(cx, |_, _| panic!("this tab cannot be restored"))
+        });
+        let leaf = PanelState {
+            panel_name: "Broken".into(),
+            ..Default::default()
+        }
+        .with_restore("test_panicking_restorer", serde_json::Value::Null);
+        let (_, cx) = cx.add_window_view(|_, _| Empty);
+
+        cx.update(|window, cx| {
+            let snapshot = LiveSnapshot {
+                panels: Vec::new(),
+                anchor_panels: HashSet::new(),
+            };
+            let (mut claims, mut homes, mut dormant) =
+                (Claims::default(), HashMap::new(), Vec::new());
+            let none = HashSet::new();
+            let probed = Probed::default();
+            let mut resolver = Resolver {
+                project_root: PathBuf::new(),
+                claim_live: true,
+                snapshot: &snapshot,
+                claims: &mut claims,
+                homes: &mut homes,
+                dormant: &mut dormant,
+                root: DormantRoot::Center,
+                owners: &none,
+                saved_files: &none,
+                probed: &probed,
+                panicked: false,
+                window,
+                cx,
+            };
+            let Ok(panel) = resolver.resolve_leaf(&leaf) else {
+                panic!("the tab was dropped");
+            };
+            assert_eq!(panel.panel_name(resolver.cx), "Broken");
+            assert_eq!(
+                panel.dump(resolver.cx).restore_key(),
+                leaf.restore_key(),
+                "the saved state is kept"
+            );
+        });
+    }
 }

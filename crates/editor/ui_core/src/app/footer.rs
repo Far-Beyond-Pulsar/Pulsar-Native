@@ -5,9 +5,7 @@ use gpui::UpdateGlobal as _;
 use gpui::{
     div, prelude::*, px, relative, rgb, AnyElement, Context, Div, Hsla, IntoElement, MouseButton,
 };
-use plugin_editor_api::{StatusbarAction, StatusbarButtonDefinition, StatusbarPosition};
 use rust_i18n::t;
-use std::path::PathBuf;
 use ui::{
     button::{Button, ButtonVariants as _},
     dock::DockPlacement,
@@ -275,12 +273,6 @@ impl PulsarApp {
                             .children(self.render_language_server_entries(&server_entries, cx)),
                     )
                     .child(chrome::divider(cx))
-                    // Render plugin statusbar buttons for right position
-                    .children(
-                        self.render_plugin_statusbar_buttons(StatusbarPosition::Right, cx)
-                            .into_iter()
-                            .map(|btn| btn.into_any_element()),
-                    )
                     .child(render_status_bar_indicator(cx))
                     .child(self.project_switcher_button(cx))
                     // The editor tools' items (the Reload Code button).
@@ -299,7 +291,7 @@ impl PulsarApp {
     }
 
     /// The footer's left group: the problem, type and multiplayer toggles,
-    /// then the editor tools' and the plugins' buttons. With the unified
+    /// then the editor tools' buttons. With the unified
     /// sidebar on, the drawer, task, agent chat and plugin manager toggles
     /// live in its activity bar instead.
     fn footer_toggle_buttons(&self, drawer_open: bool, cx: &mut Context<Self>) -> Div {
@@ -342,8 +334,6 @@ impl PulsarApp {
             })
             // The editor tools' buttons (`ui_common::editor_tools`).
             .children(self.render_editor_tool_buttons(cx))
-            // Render plugin statusbar buttons for left position
-            .children(self.render_plugin_statusbar_buttons(StatusbarPosition::Left, cx))
             .child(chrome::divider(cx))
     }
 
@@ -418,144 +408,4 @@ impl PulsarApp {
             })
             .collect()
     }
-
-    /// Render statusbar buttons registered by plugins
-    fn render_plugin_statusbar_buttons(
-        &self,
-        position: StatusbarPosition,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let buttons = if let Some(pm_lock) = plugin_manager::global() {
-            pm_lock
-                .read()
-                .get_statusbar_buttons_for_position(position)
-                .into_iter()
-                .cloned()
-                .collect()
-        } else {
-            Vec::new()
-        };
-
-        buttons
-            .into_iter()
-            .enumerate()
-            .map(|(idx, btn_def)| plugin_statusbar_button(idx, btn_def, cx))
-            .collect()
-    }
-
-    /// Open the editor `editor_id` (on `file_path`, when given) in the center
-    /// tabs, through the plugin that registered it.
-    fn open_plugin_editor(
-        &mut self,
-        editor_id: &plugin_editor_api::EditorId,
-        file_path: &Option<PathBuf>,
-        window: &mut gpui::Window,
-        cx: &mut Context<Self>,
-    ) {
-        tracing::info!("Opening editor {:?}", editor_id);
-
-        let path = file_path.clone().unwrap_or_default();
-
-        // Find which plugin owns this editor
-        if let Some(pm_lock) = plugin_manager::global() {
-            let plugin_id: Option<plugin_editor_api::PluginId> = pm_lock
-                .read()
-                .editor_registry()
-                .get_plugin_for_editor(editor_id)
-                .cloned();
-
-            if let Some(plugin_id) = plugin_id {
-                let mut pm = pm_lock.write();
-                super::refresh_plugin_editor_settings(&mut pm);
-                match pm.create_editor(&plugin_id, editor_id, path, window, cx) {
-                    Ok(panel) => {
-                        self.state.center_tabs.update(cx, |tabs, cx| {
-                            tabs.add_panel(panel, window, cx);
-                        });
-                        tracing::info!("Successfully opened editor {:?}", editor_id);
-                    }
-                    Err(e) => {
-                        tracing::error!("Failed to open editor {:?}: {:?}", editor_id, e);
-                    }
-                }
-            } else {
-                tracing::error!("No plugin found for editor {:?}", editor_id);
-            }
-        }
-    }
-}
-
-/// One status-bar button a plugin registered: icon, badge, tooltip and its
-/// click action.
-fn plugin_statusbar_button(
-    idx: usize,
-    btn_def: StatusbarButtonDefinition,
-    cx: &mut Context<PulsarApp>,
-) -> AnyElement {
-    let mut button = Button::new(("plugin-statusbar", idx))
-        .ghost()
-        .icon(
-            Icon::new(btn_def.icon.clone())
-                .size(tokens::ICON_BAR)
-                .text_color(
-                    btn_def
-                        .icon_color
-                        .unwrap_or_else(|| cx.theme().muted_foreground),
-                ),
-        )
-        .relative()
-        .px_2()
-        .py_1()
-        .rounded(px(4.));
-
-    // Add active styling if specified
-    if btn_def.active {
-        button = button.bg(cx.theme().primary.opacity(0.15));
-    }
-
-    // Add badge if specified
-    if let Some(count) = btn_def.badge_count {
-        if count > 0 {
-            button = button.child(count_badge(
-                btn_def.badge_color.unwrap_or_else(|| cx.theme().accent),
-                count.to_string(),
-            ));
-        }
-    }
-
-    // Add tooltip
-    button = button.tooltip(btn_def.tooltip.clone());
-
-    // Clone what we need for the closure
-    let action = btn_def.action.clone();
-    let callback = btn_def.custom_callback;
-
-    // Add click handler based on action type
-    button = match action {
-        StatusbarAction::OpenEditor {
-            editor_id,
-            file_path,
-        } => button.on_click(cx.listener(move |app, _, window, cx| {
-            app.open_plugin_editor(&editor_id, &file_path, window, cx);
-        })),
-        StatusbarAction::ToggleDrawer { drawer_id } => {
-            button.on_click(cx.listener(move |_app, _, _window, _cx| {
-                tracing::info!(
-                    "Plugin statusbar button clicked: toggle drawer {}",
-                    drawer_id
-                );
-            }))
-        }
-        StatusbarAction::Custom => {
-            if let Some(cb) = callback {
-                button.on_click(move |_, window, cx| {
-                    cb(window, cx);
-                })
-            } else {
-                button
-            }
-        }
-    };
-
-    button.into_any_element()
 }

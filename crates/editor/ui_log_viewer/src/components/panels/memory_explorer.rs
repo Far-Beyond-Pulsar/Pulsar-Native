@@ -18,6 +18,7 @@
 //! Tracking is off by default (it captures a backtrace per large allocation).
 //! The GPU and Process views work without it.
 
+use ui_common::format::bytes as fmt_bytes;
 use crate::utils::gpu_alloc_report::{self, GpuReport};
 use crate::utils::large_allocs::{self, LargeSnapshot};
 use crate::utils::memory_report;
@@ -564,20 +565,6 @@ impl MemoryExplorerPanel {
             self.expanded.insert(key);
         }
         cx.notify();
-    }
-}
-
-fn fmt_bytes(bytes: u64) -> String {
-    const KIB: f64 = 1024.0;
-    let b = bytes as f64;
-    if b >= KIB * KIB * KIB {
-        format!("{:.2} GiB", b / (KIB * KIB * KIB))
-    } else if b >= KIB * KIB {
-        format!("{:.1} MiB", b / (KIB * KIB))
-    } else if b >= KIB {
-        format!("{:.1} KiB", b / KIB)
-    } else {
-        format!("{bytes} B")
     }
 }
 

@@ -1,0 +1,17 @@
+[package]
+name = "ui_avatar"
+version = "0.1.0"
+edition = "2024"
+
+# The one profile picture loader of the editor.
+
+[dependencies]
+anyhow = { workspace = true }
+gpui-ce = { workspace = true }
+image = { workspace = true, features = ["png", "jpeg"] }
+parking_lot = { workspace = true }
+reqwest = { workspace = true, features = ["blocking", "charset", "http2", "rustls-no-provider", "system-proxy"] }
+smallvec = { workspace = true }
+
+[lints]
+workspace = true

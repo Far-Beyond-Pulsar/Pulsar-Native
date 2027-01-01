@@ -46,11 +46,6 @@ impl PluginManager {
                         .into_iter()
                         .map(|c| c.display_name)
                         .collect(),
-                    statusbar_buttons: plugin
-                        .statusbar_buttons()
-                        .into_iter()
-                        .map(|button| button.tooltip)
-                        .collect(),
                     ai_tools: plugin
                         .ai_tools()
                         .into_iter()
