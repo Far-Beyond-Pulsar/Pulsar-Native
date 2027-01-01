@@ -15,7 +15,8 @@
 //! shown yet waits for it.
 //!
 //! In the project, stand-ins that are missing are made while the level plays, and
-//! shown once all of them are done.
+//! shown once all of them are done. Until then no cell is held for one that is
+//! missing: making them may take minutes, and the level streams meanwhile.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -256,16 +257,11 @@ impl Far {
 
     /// Take what the worker made, once it is done. What it could not make does
     /// not come.
-    /// `wait`: until it is done.
-    fn take_made(&mut self, wait: bool) {
+    fn take_made(&mut self) {
         let Some(making) = &self.making else {
             return;
         };
-        let read = match wait {
-            true => making.made.recv().map_err(|_| TryRecvError::Disconnected),
-            false => making.made.try_recv(),
-        };
-        let made = match read {
+        let made = match making.made.try_recv() {
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => Err("their worker failed".to_owned()),
             Ok(made) => made,
@@ -295,9 +291,7 @@ impl Far {
     }
 
     /// Begin to make the stand-in of `square` without what is gone.
-    /// A loop that blocks on its loads has it made here: it takes no longer to
-    /// step than the worker would need.
-    fn cut_out(&mut self, square: ChunkId, cutter: &SquareCutterRegistration, blocking: bool) {
+    fn cut_out(&mut self, square: ChunkId, cutter: &SquareCutterRegistration) {
         let without = self.gone_of(square);
         let (Some(Some(asset)), Some(owners)) = (self.made.get(&square), self.owners.get(&square))
         else {
@@ -306,15 +300,10 @@ impl Far {
         let (tell, made) = channel();
         let (asset, owners) = (asset.clone(), owners.clone());
         let (gone, cut) = (Arc::clone(&without), cutter.without);
-        let make = move || {
+        editor_task_queue::pools::spawn_background(move || {
             profiling::profile_scope!("level_streaming::cut_square");
             let _ = tell.send(cut(&asset, &owners, &gone));
-        };
-        if blocking {
-            make();
-        } else {
-            editor_task_queue::pools::spawn_background(make);
-        }
+        });
         self.cutting.insert(square, Cutting { without, made });
     }
 
@@ -401,15 +390,6 @@ impl Far {
 }
 
 impl LevelStreaming {
-    /// Wait for the stand-ins that are being made: for a loop that blocks on
-    /// its loads, which steps without pausing. The cells that are to leave are
-    /// held until theirs is there. Hold no lock on the world.
-    pub fn wait_for_far(&mut self) {
-        if let Some(far) = &mut self.far {
-            far.take_made(true);
-        }
-    }
-
     /// Decide what stands for the far places of the level, after
     /// [`Self::is_settled`] was told who sees it. `false` when the world has to
     /// change for it: [`Self::step`] does that.
@@ -424,7 +404,7 @@ impl LevelStreaming {
 
     fn look_far(&self, world: &World, far: &mut Far) -> bool {
         profiling::profile_scope!("level_streaming::look_far");
-        far.take_made(false);
+        far.take_made();
         let viewers = self.grid.viewers();
         if viewers.is_empty() {
             return true;
@@ -634,7 +614,7 @@ impl LevelStreaming {
         for drawn in std::mem::take(&mut far.replaced) {
             take_out(world, drawn);
         }
-        self.put_in_cut(world, &mut far, budget == Duration::MAX);
+        self.put_in_cut(world, &mut far);
         far.comes.truncate(AT_ONCE);
         for square in std::mem::take(&mut far.comes) {
             let at = self.place_of(&far, square);
@@ -678,7 +658,7 @@ impl LevelStreaming {
 
     /// Put the stand-ins without what is gone into the world that are done, and
     /// have those made that are still to be.
-    fn put_in_cut(&self, world: &mut World, far: &mut Far, blocking: bool) {
+    fn put_in_cut(&self, world: &mut World, far: &mut Far) {
         for (square, without, value) in far.cut() {
             let Some(Some(asset)) = far.made.get(&square) else {
                 continue;
@@ -711,7 +691,7 @@ impl LevelStreaming {
         next.retain(|square| !far.cutting.contains_key(square));
         next.truncate(CUT_AT_ONCE.saturating_sub(far.cutting.len()));
         for square in next {
-            far.cut_out(square, cutter, blocking);
+            far.cut_out(square, cutter);
         }
     }
 
@@ -736,9 +716,14 @@ impl LevelStreaming {
     }
 
     /// `cell` is to leave the world. `true`: it stays until its square is there.
+    /// It does not for one that is still to be made.
     pub(in super::super) fn hold(&mut self, cell: usize) -> bool {
         let is_on = self.is_on(cell);
-        let shown = self.far.as_mut().filter(|far| is_on && far.shows(cell));
+        let shown = self.far.as_mut().filter(|far| {
+            let square = far.square_of.get(&cell);
+            let is_missing = square.is_some_and(|it| far.missing.contains(it));
+            is_on && !is_missing && far.shows(cell)
+        });
         shown.is_some_and(|far| far.held.insert(cell))
     }
 

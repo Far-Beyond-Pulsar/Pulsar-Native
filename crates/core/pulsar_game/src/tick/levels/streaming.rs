@@ -79,11 +79,6 @@ impl TickLoop {
             let driver = driver.lock().unwrap_or_else(|p| p.into_inner());
             driver.characters().map(|(_, it)| it).collect::<Vec<_>>()
         });
-        if let Some(streaming) = &mut self.levels.streaming {
-            if self.levels.blocking {
-                streaming.wait_for_far();
-            }
-        }
         let wanted = {
             // Most ticks change nothing: the renderer reads on meanwhile.
             let store = self.scene_store.read_traced();
