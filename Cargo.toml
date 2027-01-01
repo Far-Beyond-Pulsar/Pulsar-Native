@@ -1298,12 +1298,12 @@ rustc-hash = "2.1"
 rustc_version = "0.4"
 rustix = { version = "0.38", default-features = false }
 salva3d = "0.10"
-solid-fbx = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b" }
-solid-gltf = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b" }
-solid-obj = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b" }
-solid-rs = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b" }
-solid-unreal = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b" }
-solid-usd = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "a1cdd99f634f4c0e7ffb21ae902a60cdcf3aae5b" }
+solid-fbx = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
+solid-gltf = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
+solid-obj = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
+solid-rs = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
+solid-unreal = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
+solid-usd = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
 spade = "2.15"
 sum-tree = { version = "0.2.2", package = "gpui_sum_tree" }
 tar = "0.4"
