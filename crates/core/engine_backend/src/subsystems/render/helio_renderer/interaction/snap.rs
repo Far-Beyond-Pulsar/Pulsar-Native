@@ -2,10 +2,10 @@
 //! the surface under them, or a corner of them lands on another's corner,
 //! instead of the pivot landing on the grid.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use glam::{DVec3, Vec2, Vec3};
+use glam::{DMat4, DVec3, IVec2, Vec2, Vec3};
 use pulsar_scenedb::{Entity, World};
 
 use super::drag_update::{solve_drag, DragRay};
@@ -33,6 +33,9 @@ const VERTEX_PIXELS: f32 = 14.0;
 /// The most corners read of one object, so that a dense mesh does not stall
 /// the drag.
 const MOST_VERTICES: usize = 200_000;
+/// One move reads no further object once it has read this many objects or
+/// [`MOST_VERTICES`] corners: the rest under the cursor come with later moves.
+const OBJECTS_PER_MOVE: usize = 16;
 
 /// What a drag needs to snap, gathered as it goes.
 #[derive(Debug, Default)]
@@ -45,15 +48,21 @@ pub(super) struct SnapState {
     height: f64,
     /// Where the surface probe of this move hit.
     pub(super) surface_hit: Option<DVec3>,
-    /// Corners of what is dragged, from the pivot; read on the first vertex snap.
-    own: Option<Vec<DVec3>>,
-    /// Corners of other objects, read when the cursor first comes over one.
-    others: HashMap<Entity, Vec<DVec3>>,
+    /// The corner of what is dragged that was taken hold of, where it began;
+    /// found on the first vertex snap.
+    grabbed: Option<DVec3>,
+    /// The other objects whose corners are not read yet, with their boxes on
+    /// the drag's screen.
+    unread: Vec<(Entity, Vec2, Vec2)>,
+    /// Corners of other objects, read when the cursor first comes over one:
+    /// one for each screen pixel, so that finding the nearest costs the same
+    /// however many there are.
+    others: HashMap<IVec2, (Vec2, DVec3)>,
 }
 
 impl SnapState {
     /// Measured as the drag begins, while everything stands where it started.
-    pub(super) fn begin(world: &World, roots: &[Entity], pivot: DVec3) -> Self {
+    pub(super) fn begin(world: &World, roots: &[Entity], pivot: DVec3, view: View) -> Self {
         // Only objects snap: a tool's handle or a sub-object's proxy stands
         // for something inside an object, which it would snap to.
         let selection = world.selection();
@@ -61,6 +70,9 @@ impl SnapState {
             return Self::default();
         }
         let dragged = subtree(world, roots);
+        let others = Surfaces::collect(world, &|entity| dragged.contains(&entity));
+        // The view is that of the press for the whole drag.
+        let unread = others.screen_boxes(|point| view.project(view.relative(point.to_array())));
         let bounds = Surfaces::collect(world, &|entity| !dragged.contains(&entity)).bounds();
         let (lift, height) =
             bounds.map_or((0.0, 0.0), |(min, max)| (pivot.y - min.y, max.y - min.y));
@@ -68,6 +80,7 @@ impl SnapState {
             dragged,
             lift,
             height,
+            unread,
             ..Self::default()
         }
     }
@@ -85,35 +98,38 @@ pub(crate) fn subtree(world: &World, roots: &[Entity]) -> Vec<Entity> {
     all
 }
 
-/// The corners of the content of the objects `wanted` accepts, in the world,
-/// by object.
-fn corners(world: &World, wanted: &dyn Fn(Entity) -> bool) -> HashMap<Entity, Vec<DVec3>> {
-    let mut found: HashMap<Entity, Vec<DVec3>> = HashMap::new();
-    pick::content_triangles(world, wanted, &mut |entity, triangle| {
-        let Some(into_world) = world_matrix_of(world, entity) else {
-            return true;
-        };
-        let points = found.entry(entity).or_default();
-        if points.len() < MOST_VERTICES {
-            points.extend(triangle.map(|corner| into_world.transform_point3(corner.as_dvec3())));
-        }
-        true
-    });
-    found
+/// The corners of the content of the objects `wanted`, in the world: at most
+/// [`MOST_VERTICES`] of each. Gives how many there were.
+fn corners(world: &World, wanted: &HashSet<Entity>, visit: &mut dyn FnMut(DVec3)) -> usize {
+    let mut objects: HashMap<Entity, (Option<DMat4>, usize)> = HashMap::new();
+    let (mut full, mut read) = (0, 0);
+    pick::content_triangles(
+        world,
+        &|entity| wanted.contains(&entity),
+        &mut |entity, triangle| {
+            let (into_world, count) = objects
+                .entry(entity)
+                .or_insert_with(|| (world_matrix_of(world, entity), 0));
+            let Some(into_world) = into_world else {
+                return true;
+            };
+            if *count < MOST_VERTICES {
+                for corner in triangle {
+                    visit(into_world.transform_point3(corner.as_dvec3()));
+                }
+                *count += 3;
+                read += 3;
+                full += usize::from(*count >= MOST_VERTICES);
+            }
+            full < wanted.len()
+        },
+    );
+    read
 }
 
-/// The one of `points` drawn nearest `cursor`, with its distance in pixels.
-fn nearest_on_screen(
-    view: View,
-    points: impl Iterator<Item = DVec3>,
-    cursor: Vec2,
-) -> Option<(f32, DVec3)> {
-    points
-        .filter_map(|point| {
-            let screen = view.project(view.relative(point.to_array()))?;
-            Some((screen.distance(cursor), point))
-        })
-        .min_by(|a, b| a.0.total_cmp(&b.0))
+/// Where `view` draws `point`.
+fn on_screen(view: View, point: DVec3) -> Option<Vec2> {
+    view.project(view.relative(point.to_array()))
 }
 
 /// Whether the drag moves along the ground, so that resting on a surface can
@@ -193,54 +209,15 @@ impl SceneInteraction {
 
     fn vertex_snapped(&mut self, world: &World, drag: &DragState, ray: &DragRay) -> Option<DVec3> {
         let initial = DVec3::from_array(drag.initial.position);
-        if self.snapping.own.is_none() {
-            // Kept from the pivot, so they hold wherever the drag has got to.
-            let current = self
-                .drag_current_pose(world, drag)
-                .map_or(initial, |pose| DVec3::from_array(pose.position));
-            let current = if drag.group {
-                // A group's pose is where it began; read where an object is.
-                let target = self.drag_targets.first()?;
-                let moved = world_matrix_of(world, target.entity)?.w_axis.truncate();
-                initial + (moved - DVec3::from_array(target.initial.position))
-            } else {
-                current
-            };
-            let dragged = &self.snapping.dragged;
-            let own = corners(world, &|entity| dragged.contains(&entity));
-            self.snapping.own = Some(
-                own.into_values()
-                    .flatten()
-                    .map(|point| point - current)
-                    .collect(),
-            );
-        }
-        let own = self.snapping.own.as_ref()?;
-        // The corner taken hold of: the one nearest where the press was.
-        let grabbed = nearest_on_screen(drag.view, own.iter().map(|o| initial + *o), drag.start)
-            .map_or(initial, |(_, point)| point);
-
-        // Read the objects the cursor is over that were not read yet.
-        let surfaces = Surfaces::collect(world, &|entity| {
-            self.snapping.dragged.contains(&entity) || self.snapping.others.contains_key(&entity)
-        });
-        let near: Vec<Entity> = surfaces.near_screen(ray.cursor, VERTEX_PIXELS, |point| {
-            drag.view.project(drag.view.relative(point.to_array()))
-        });
-        if !near.is_empty() {
-            let mut read = corners(world, &|entity| near.contains(&entity));
-            for entity in near {
-                // An object with no triangles is not asked again.
-                self.snapping
-                    .others
-                    .insert(entity, read.remove(&entity).unwrap_or_default());
+        let grabbed = match self.snapping.grabbed {
+            Some(grabbed) => grabbed,
+            None => {
+                let grabbed = self.grabbed_corner(world, drag)?;
+                *self.snapping.grabbed.insert(grabbed)
             }
-        }
-        let others = self.snapping.others.values().flatten().copied();
-        let (distance, target) = nearest_on_screen(drag.view, others, ray.cursor)?;
-        if distance > VERTEX_PIXELS {
-            return None;
-        }
+        };
+        self.read_under(world, drag.view, ray.cursor);
+        let target = self.snapping.nearest_corner(ray.cursor)?;
         let travel = target - grabbed;
         let axis = |i: usize| ray.basis.col(i).as_dvec3();
         let travel = match drag.handle {
@@ -249,5 +226,93 @@ impl SceneInteraction {
             Handle::Center => travel,
         };
         Some(initial + travel)
+    }
+
+    /// The corner of what is dragged nearest where the press was, at where the
+    /// drag began; the pivot when there is none.
+    fn grabbed_corner(&self, world: &World, drag: &DragState) -> Option<DVec3> {
+        let initial = DVec3::from_array(drag.initial.position);
+        // Corners are kept from the pivot, wherever the drag has got to.
+        let current = if drag.group {
+            // A group's pose is where it began; read where an object is.
+            let target = self.drag_targets.first()?;
+            let moved = world_matrix_of(world, target.entity)?.w_axis.truncate();
+            initial + (moved - DVec3::from_array(target.initial.position))
+        } else {
+            self.drag_current_pose(world, drag)
+                .map_or(initial, |pose| DVec3::from_array(pose.position))
+        };
+        let dragged = self.snapping.dragged.iter().copied().collect();
+        let mut nearest: Option<(f32, DVec3)> = None;
+        corners(world, &dragged, &mut |point| {
+            let point = initial + (point - current);
+            let Some(screen) = on_screen(drag.view, point) else {
+                return;
+            };
+            let distance = screen.distance(drag.start);
+            if nearest.is_none_or(|(least, _)| distance < least) {
+                nearest = Some((distance, point));
+            }
+        });
+        Some(nearest.map_or(initial, |(_, point)| point))
+    }
+
+    /// Read the corners of the objects the cursor is over that were not read
+    /// yet, a few of them a move.
+    fn read_under(&mut self, world: &World, view: View, cursor: Vec2) {
+        let (mut at, mut objects, mut read) = (0, 0, 0);
+        while at < self.snapping.unread.len() && objects < OBJECTS_PER_MOVE && read < MOST_VERTICES
+        {
+            let (entity, low, high) = self.snapping.unread[at];
+            let is_over =
+                cursor.cmpge(low - VERTEX_PIXELS).all() && cursor.cmple(high + VERTEX_PIXELS).all();
+            if !is_over {
+                at += 1;
+                continue;
+            }
+            // Read once, whether or not it has any triangles.
+            self.snapping.unread.swap_remove(at);
+            objects += 1;
+            let others = &mut self.snapping.others;
+            read += corners(world, &HashSet::from([entity]), &mut |point| {
+                if let Some(screen) = on_screen(view, point) {
+                    let pixel = screen.round().as_ivec2();
+                    others.entry(pixel).or_insert((screen, point));
+                }
+            });
+        }
+    }
+}
+
+impl SnapState {
+    /// The corner drawn nearest `cursor`, within [`VERTEX_PIXELS`] of it.
+    fn nearest_corner(&self, cursor: Vec2) -> Option<DVec3> {
+        let centre = cursor.round().as_ivec2();
+        let reach = VERTEX_PIXELS.ceil() as i32 + 1;
+        let mut nearest: Option<(f32, DVec3)> = None;
+        for x in -reach..=reach {
+            for y in -reach..=reach {
+                let pixel = centre.saturating_add(IVec2::new(x, y));
+                let Some(&(screen, point)) = self.others.get(&pixel) else {
+                    continue;
+                };
+                let distance = screen.distance(cursor);
+                if distance <= nearest.map_or(VERTEX_PIXELS, |(least, _)| least) {
+                    nearest = Some((distance, point));
+                }
+            }
+        }
+        nearest.map(|(_, point)| point)
+    }
+}
+
+#[cfg(test)]
+impl SceneInteraction {
+    /// [`Self::vertex_snapped`] with the cursor's ray along `d` from the origin,
+    /// without the key that turns it on, which other tests would feel.
+    pub(super) fn snapped_to_corner_under(&mut self, world: &World, d: Vec3) -> Option<DVec3> {
+        let drag = self.drag?;
+        let ray = DragRay::new(&drag, drag.view.relative([0.0; 3]), d)?;
+        self.vertex_snapped(world, &drag, &ray)
     }
 }

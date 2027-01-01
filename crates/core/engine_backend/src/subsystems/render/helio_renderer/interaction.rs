@@ -685,7 +685,8 @@ impl SceneInteraction {
             })
             .collect();
         let roots: Vec<Entity> = self.drag_targets.iter().map(|t| t.entity).collect();
-        self.snapping = snap::SnapState::begin(world, &roots, DVec3::from_array(initial.position));
+        let pivot = DVec3::from_array(initial.position);
+        self.snapping = snap::SnapState::begin(world, &roots, pivot, self.view);
         self.drag = Some(DragState {
             primary: world.selected_entity(),
             handle,

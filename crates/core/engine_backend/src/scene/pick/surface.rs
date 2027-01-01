@@ -74,16 +74,15 @@ impl Surfaces {
         })
     }
 
-    /// The objects whose box, as `project` draws it, comes within `margin` pixels of `cursor`.
-    pub(crate) fn near_screen(
+    /// The box of each object as `project` draws it, as its low and high
+    /// corner. One that reaches behind the camera has none.
+    pub(crate) fn screen_boxes(
         &self,
-        cursor: glam::Vec2,
-        margin: f32,
         project: impl Fn(DVec3) -> Option<glam::Vec2>,
-    ) -> Vec<Entity> {
+    ) -> Vec<(Entity, glam::Vec2, glam::Vec2)> {
         self.objects
             .iter()
-            .filter(|object| {
+            .filter_map(|object| {
                 let (mut low, mut high) = (glam::Vec2::INFINITY, glam::Vec2::NEG_INFINITY);
                 for corner in 0..8 {
                     let pick = |bit: u32, a: f64, b: f64| if corner & bit == 0 { a } else { b };
@@ -92,16 +91,12 @@ impl Surfaces {
                         pick(2, object.min.y, object.max.y),
                         pick(4, object.min.z, object.max.z),
                     );
-                    // A box that reaches behind the camera has no screen box.
-                    let Some(screen) = project(point) else {
-                        return false;
-                    };
+                    let screen = project(point)?;
                     low = low.min(screen);
                     high = high.max(screen);
                 }
-                cursor.cmpge(low - margin).all() && cursor.cmple(high + margin).all()
+                Some((object.entity, low, high))
             })
-            .map(|object| object.entity)
             .collect()
     }
 

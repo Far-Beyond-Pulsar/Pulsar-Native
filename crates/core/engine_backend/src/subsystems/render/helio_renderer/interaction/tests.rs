@@ -1501,3 +1501,79 @@ fn a_drag_at_planetary_distance_moves_as_far_as_one_at_the_origin() {
     assert!((far[0] - near[0]).abs() < 1e-3, "{near:?} {far:?}");
     assert_eq!([far[1], far[2]], [0.0, 0.0]);
 }
+
+/// A unit cube that says its corners, and counts how often it is asked.
+struct TestCube(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+inventory::submit! {
+    PickRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "test.cube",
+        shape: |world, object| {
+            world.get::<TestCube>(object).map(|_| PickShape::Box { min: Vec3::splat(-0.5), max: Vec3::splat(0.5) })
+        },
+        hit: None,
+        triangles: Some(|world, wanted, visit| {
+            for (object, cube) in world.query::<&TestCube>() {
+                if !wanted(object) {
+                    continue;
+                }
+                cube.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let corner = |n: usize| {
+                    let side = |bit: usize| if n & bit == 0 { -0.5 } else { 0.5 };
+                    Vec3::new(side(1), side(2), side(4))
+                };
+                for first in 0..6 {
+                    if !visit(object, [corner(first), corner(first + 1), corner(first + 2)]) {
+                        return;
+                    }
+                }
+            }
+        }),
+        sub_objects: None,
+    }
+}
+
+/// A vertex snap lands the grabbed corner on the corner under the cursor, and
+/// reads each object once, a few of them a move.
+#[test]
+fn a_vertex_snap_reads_a_few_objects_a_move_and_each_once() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (mut world, mut interaction, entity) = setup(GizmoType::Translate);
+    let dragged_reads = std::sync::Arc::new(AtomicUsize::new(0));
+    world.insert(entity, TestCube(dragged_reads.clone()));
+    let reads = std::sync::Arc::new(AtomicUsize::new(0));
+    let others = 40;
+    for n in 0..others {
+        let id = format!("other{n}");
+        let place = TransformValue {
+            position: [2.0, 0.0, -10.0],
+            ..Default::default()
+        };
+        let cube = SpawnObject::new(&id).with_id(&id).with_transform(place);
+        let other = world.spawn_object(cube).unwrap();
+        world.insert(other, TestCube(reads.clone()));
+    }
+    let view = interaction.view;
+    let pivot = Vec3::new(0.0, 0.0, -10.0);
+    assert!(interaction.try_start_drag(&world, DVec3::ZERO, pivot.normalize()));
+    // Over the near top left corner of the others.
+    let corner = Vec3::new(1.5, 0.5, -9.5);
+    assert!(view.project(corner).is_some());
+    interaction.snapped_to_corner_under(&world, corner.normalize());
+    let after_one = reads.load(Ordering::Relaxed);
+    assert!(after_one > 0 && after_one < others, "{after_one}");
+    let mut snapped = None;
+    for _ in 0..others {
+        snapped = interaction.snapped_to_corner_under(&world, corner.normalize());
+    }
+    assert_eq!(reads.load(Ordering::Relaxed), others);
+    assert_eq!(dragged_reads.load(Ordering::Relaxed), 1);
+    // A corner of the one box onto a corner of the others: they are as large,
+    // so the pivot moves by whole units, one or two of them along x.
+    let travel = snapped.unwrap() - pivot.as_dvec3();
+    for axis in travel.to_array() {
+        assert!((axis - axis.round()).abs() < 1e-4, "{travel:?}");
+    }
+    assert!((1.0..=2.0).contains(&travel.x.round()), "{travel:?}");
+}
