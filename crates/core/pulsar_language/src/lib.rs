@@ -187,6 +187,9 @@ fn server_settings_groups() -> Vec<pulsar_settings::plugin::SettingsGroup> {
             Some(pulsar_settings::plugin::SettingsGroup {
                 origin: language.origin,
                 id: spec.id,
+                // rust-analyzer and other servers read a file of their own
+                // name anywhere in the project as their configuration.
+                file_suffix: Some("server"),
                 schema: Arc::new(move || {
                     let alternatives: Vec<_> =
                         alternative::alternatives_of(language.origin, spec.id).collect();

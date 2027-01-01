@@ -48,8 +48,12 @@ impl Private {
             .ancestors()
             .find(|folder| folder.ends_with("AppData"))
             .and_then(Path::parent);
+        // `USERPROFILE` or `HOME` can name another folder than the system
+        // does, and programs write paths below it all the same.
+        let from_environment = std::env::home_dir();
         let text = |path: &Path| path.to_string_lossy().into_owned();
         let folders = [
+            from_environment.as_deref().map(|path| (text(path), "~")),
             home.as_deref().map(|path| (text(path), "~")),
             short_home.map(|path| (text(path), "~")),
         ];

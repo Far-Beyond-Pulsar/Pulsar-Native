@@ -115,6 +115,7 @@ pub fn sync_editor(cfg: &ConfigManager) -> SyncReport {
             origin: settings.origin,
             id: settings.id,
             schema: Arc::new(schema),
+            file_suffix: None,
         }
     });
     sync_namespace(
@@ -202,6 +203,19 @@ pub struct SettingsGroup {
     pub origin: &'static str,
     pub id: &'static str,
     pub schema: Arc<dyn Fn() -> NamespaceSchema + Send + Sync>,
+    /// Saves the group's overrides as `<group>.<suffix>.toml` instead of
+    /// `<group>.toml`: for a group named after a tool that reads any file of
+    /// that name in a project as its own configuration (a language server).
+    pub file_suffix: Option<&'static str>,
+}
+
+/// The owner paths whose group names a [`SettingsGroup::file_suffix`], with
+/// it, whether or not their plugins are enabled.
+pub fn suffixed_owners() -> Vec<(String, &'static str)> {
+    pulsar_plugins::all_registered::<SettingsGroups>()
+        .flat_map(|source| (source.groups)())
+        .filter_map(|group| Some((owner_of(group.origin, group.id), group.file_suffix?)))
+        .collect()
 }
 
 /// Where derived groups come from: a registration whose `groups` lists them
@@ -249,6 +263,7 @@ impl From<&PluginSettings> for SettingsGroup {
             origin: settings.origin,
             id: settings.id,
             schema: Arc::new(schema),
+            file_suffix: None,
         }
     }
 }
@@ -661,6 +676,7 @@ mod derived_tests {
                 NamespaceSchema::new("Derived", "a derived group")
                     .setting("n", SchemaEntry::new("N", 1_i64))
             }),
+            file_suffix: None,
         }
     }
 
