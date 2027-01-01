@@ -148,6 +148,17 @@ mod tests {
         assert!(file.windows(id.len()).any(|part| part == id), "{build}");
     }
 
+    /// The end of a thread's calls, which is not one of them.
+    #[test]
+    fn a_stack_takes_no_address_of_zero() {
+        let mut stack = Stack::default();
+        assert!(!stack.push(0));
+        assert!(stack.is_empty());
+        assert!(stack.push(1));
+        assert!(!stack.push(0));
+        assert_eq!(stack.addresses(), [1]);
+    }
+
     #[test]
     fn a_stack_that_is_full_takes_no_more() {
         let mut stack = Stack::default();

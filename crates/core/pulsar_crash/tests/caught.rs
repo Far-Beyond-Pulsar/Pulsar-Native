@@ -52,6 +52,49 @@ fn a_stack_overflow_is_caught() {
     assert_caught("overflow", "stack overflow");
 }
 
+#[test]
+#[cfg(unix)]
+fn a_caught_crash_still_ends_the_program_by_its_signal() {
+    use std::os::unix::process::ExitStatusExt;
+    for (how, signal) in [("read", libc::SIGSEGV), ("abort", libc::SIGABRT)] {
+        let (output, said) = crash(&[how]);
+        assert!(said.contains("told"), "{output:?}");
+        assert_eq!(output.status.signal(), Some(signal), "{output:?}");
+    }
+}
+
+/// A signal that was sent does not come again by itself, as a fault does: the
+/// handler has to send it again, both to leave its own stack and to end the
+/// program.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_sent_signal_is_caught_and_ends_the_program() {
+    use std::os::unix::process::ExitStatusExt;
+    for (how, what, signal) in [
+        ("ill", "illegal instruction (SIGILL)", libc::SIGILL),
+        ("fpe", "arithmetic error (SIGFPE)", libc::SIGFPE),
+        ("trap", "breakpoint (SIGTRAP)", libc::SIGTRAP),
+    ] {
+        let said = assert_caught(how, what);
+        assert!(said.contains("thread: wheel"), "{said}");
+        let (output, _) = crash(&[how]);
+        assert_eq!(output.status.signal(), Some(signal), "{output:?}");
+    }
+}
+
+#[test]
+fn a_crash_nobody_waits_for_goes_on_as_if_unwatched() {
+    let (output, said) = crash(&["unwatched"]);
+    assert!(!said.contains("what:"), "{said}");
+    assert!(!said.contains("still here"), "the program went on: {said}");
+    assert!(!output.status.success(), "{output:?}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(output.status.signal(), Some(libc::SIGSEGV), "{output:?}");
+    }
+}
+
 /// Windows ends a program that aborts without asking its filter.
 #[test]
 #[cfg(unix)]
