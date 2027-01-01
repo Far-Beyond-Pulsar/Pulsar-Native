@@ -263,6 +263,38 @@ mod tests {
         }
     }
 
+    /// A damaged database or preset file is read as what it still says, or as
+    /// empty, never a panic.
+    #[test]
+    fn damaged_import_records_and_presets_do_not_panic() {
+        use crate::presets::ImportPresets;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut db = ImportDb::default();
+        db.upsert(record("m/a.fbx", "hash"));
+        db.ignore("m/b.fbx");
+        let valid = serde_json::to_vec_pretty(&db).unwrap();
+        let presets: &[u8] = br#"{"version":1,"formats":{"fbx":{"named":{"A":{"options":
+            {"scale":1.0},"companions":["x"]}},"last":{"options":{}}}}}"#;
+
+        std::fs::create_dir_all(root.join(DIR)).unwrap();
+        let file = path(root);
+        let mut damaged = pulsar_fuzz::json(&valid);
+        damaged.extend(pulsar_fuzz::bytes(&valid, 100));
+        pulsar_fuzz::survives(&damaged, |bytes| {
+            std::fs::write(&file, bytes).unwrap();
+            let _ = ImportDb::load(root).status(root, &record("m/a.fbx", "hash"));
+        });
+        let file = root.join(DIR).join("import_presets.json");
+        let mut damaged = pulsar_fuzz::json(presets);
+        damaged.extend(pulsar_fuzz::bytes(presets, 100));
+        pulsar_fuzz::survives(&damaged, |bytes| {
+            std::fs::write(&file, bytes).unwrap();
+            let _ = ImportPresets::load(root);
+        });
+    }
+
     #[test]
     fn roundtrip_upsert_and_ignore() {
         let dir = tempfile::tempdir().unwrap();

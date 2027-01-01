@@ -26,6 +26,7 @@ parking_lot = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+pulsar_fuzz = { workspace = true }
 
 [lints]
 workspace = true
