@@ -2,8 +2,9 @@
 //!
 //! Where Nebula runs the editor's bakes, cooking, packing and compiles
 //! (`docs/public/docs/engine-dev/foundations/nebula.md`). They are editor
-//! settings, saved in the editor's configuration folder, because the submit key
-//! must never be written into a project. `NEBULA_COORDINATORS` and
+//! settings, because the submit key must never be written into a project. The
+//! key is a secret ([`super::is_secret`]): it is kept in the operating system's
+//! credential store, not in a settings file. `NEBULA_COORDINATORS` and
 //! `NEBULA_SUBMIT_KEY` are read when these are empty.
 
 use pulsar_config::{ConfigManager, FieldType, NamespaceSchema, SchemaEntry};
@@ -12,6 +13,8 @@ pub const NS: &str = "editor";
 pub const OWNER: &str = "nebula";
 pub const COORDINATORS: &str = "coordinators";
 pub const SUBMIT_KEY: &str = "submit_key";
+/// The page of Editor Settings that holds them.
+pub const PAGE: &str = "Build Cluster";
 
 pub fn register(cfg: &'static ConfigManager) {
     let text = |placeholder: &str| FieldType::TextInput {
@@ -29,17 +32,17 @@ pub fn register(cfg: &'static ConfigManager) {
             "",
         )
         .label("Coordinators")
-        .page("Build Cluster")
-        .field_type(text("10.0.0.5:7441, 10.0.0.6:7441")),
+        .page(PAGE)
+        .field_type(text("10.0.0.5:7440, 10.0.0.6:7440")),
     )
     .setting(
         SUBMIT_KEY,
         SchemaEntry::new(
-            "The key that lets this editor submit builds. It is kept as plain text in the editor's configuration folder, never in a project.",
+            "The key that lets this editor submit builds. It is kept in your operating system's credential store, never in a file.",
             "",
         )
         .label("Submit Key")
-        .page("Build Cluster")
+        .page(PAGE)
         .field_type(text("printed by nebula keygen")),
     );
     let _ = cfg.register(NS, OWNER, schema);

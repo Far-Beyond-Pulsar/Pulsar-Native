@@ -28,6 +28,12 @@ pub mod vr;
 
 use pulsar_config::ConfigManager;
 
+/// Whether the editor setting `owner`/`key` is a secret: masked in the settings
+/// window, kept in the credential store and never written to a settings file.
+pub fn is_secret(owner: &str, key: &str) -> bool {
+    owner == nebula::OWNER && key == nebula::SUBMIT_KEY
+}
+
 /// The settings database namespace of every editor setting.
 pub const NS: &str = "editor";
 
