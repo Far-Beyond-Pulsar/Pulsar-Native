@@ -1139,7 +1139,8 @@
                   1.0
                 ],
                 "patch_scale": 12.0,
-                "patch_strength": 0.35
+                "patch_strength": 0.35,
+                "patch_growth": true
               },
               "wind": {
                 "trunk_sway": 0.7,
@@ -1217,7 +1218,8 @@
                   1.0
                 ],
                 "patch_scale": 22.0,
-                "patch_strength": 0.5
+                "patch_strength": 0.5,
+                "patch_growth": true
               },
               "wind": {
                 "trunk_sway": 0.7,
@@ -1295,7 +1297,8 @@
                   1.0
                 ],
                 "patch_scale": 9.0,
-                "patch_strength": 0.9
+                "patch_strength": 0.9,
+                "patch_growth": true
               },
               "wind": {
                 "trunk_sway": 0.7,
@@ -1373,7 +1376,8 @@
                   0.038472745567560196
                 ],
                 "patch_scale": 7.0,
-                "patch_strength": 0.95
+                "patch_strength": 0.95,
+                "patch_growth": true
               },
               "wind": {
                 "trunk_sway": 0.7,
@@ -1451,7 +1455,8 @@
                   0.7667436003684998
                 ],
                 "patch_scale": 6.0,
-                "patch_strength": 0.95
+                "patch_strength": 0.95,
+                "patch_growth": true
               },
               "wind": {
                 "trunk_sway": 0.7,
@@ -1529,7 +1534,8 @@
                   1.0
                 ],
                 "patch_scale": 34.0,
-                "patch_strength": 0.97
+                "patch_strength": 0.97,
+                "patch_growth": true
               },
               "wind": {
                 "trunk_sway": 0.7,
