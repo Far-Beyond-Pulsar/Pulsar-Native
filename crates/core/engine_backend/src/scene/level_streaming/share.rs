@@ -14,6 +14,7 @@
 //! so one that nobody touches costs nothing.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::task::Poll;
 
 use pulsar_scene::format::{SceneFile, SceneObject};
 use pulsar_scenedb::{Entity, World};
@@ -92,7 +93,8 @@ impl LevelStreaming {
     /// others hear of it in another way.
     ///
     /// The first call looks at the whole level. Each unit that was written to is
-    /// compared with the level, for which its cell may have to be read.
+    /// compared with the level. It never waits for the disk: a unit whose cell
+    /// has to be read comes with a later call.
     pub fn share(
         &mut self,
         world: &World,
@@ -133,7 +135,16 @@ impl LevelStreaming {
                 later.push(unit);
                 continue;
             }
-            let now = match self.look_at(world, cell, unit, is_told_of) {
+            let level = match self.poll_objects_of(cell) {
+                Poll::Ready(Some(level)) => level,
+                // Its error is logged.
+                Poll::Ready(None) => continue,
+                Poll::Pending => {
+                    later.push(unit);
+                    continue;
+                }
+            };
+            let now = match self.look_at(world, &level, unit, is_told_of) {
                 Looked::Same if sharing.told.remove(&unit) => None,
                 Looked::Same | Looked::Unknown => continue,
                 Looked::Changed(now) => {
@@ -141,7 +152,7 @@ impl LevelStreaming {
                     Some(*now)
                 }
             };
-            let Some(name) = self.name_of(cell, unit) else {
+            let Some(name) = self.name_of(&level, unit) else {
                 continue;
             };
             let near = self.told_from(cell, now.as_ref());
@@ -198,9 +209,7 @@ impl LevelStreaming {
         }
     }
 
-    fn name_of(&mut self, cell: usize, unit: usize) -> Option<String> {
-        let level = self.objects_of(cell)?;
-        self.lent.push(cell);
+    fn name_of(&self, level: &SceneFile, unit: usize) -> Option<String> {
         let first = self.plan.units[unit].objects().start;
         Some(level.objects.get(first)?.id.clone())
     }
@@ -220,22 +229,18 @@ impl LevelStreaming {
     }
 
     fn look_at(
-        &mut self,
+        &self,
         world: &World,
-        cell: usize,
+        level: &SceneFile,
         unit: usize,
         is_told_of: &dyn Fn(&str) -> bool,
     ) -> Looked {
-        let Some(level) = self.objects_of(cell) else {
-            return Looked::Unknown;
-        };
-        self.lent.push(cell);
         let members = level.objects[self.plan.units[unit].objects()].to_vec();
         if members.iter().any(|object| is_told_of(&object.id)) {
             return Looked::Unknown;
         }
         let components = components_of(&level.components, &members);
-        let authored = part_of(&level, members, components);
+        let authored = part_of(level, members, components);
         match self.units[unit] {
             Presence::Out => self.left(unit, &authored),
             _ => self.here(world, unit, &authored),
