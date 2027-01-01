@@ -151,6 +151,10 @@ pub(crate) struct SessionView {
     /// The editor's recorder, while it writes this recording.
     live: Option<Arc<Recorder>>,
     running: Rc<Vec<RunningJob>>,
+    /// The lanes of this machine and the cluster together, while this editor
+    /// records the session and has a cluster.
+    #[cfg(feature = "cluster")]
+    cluster_lanes: Option<Entity<crate::cluster::ClusterView>>,
     _poll: Option<Task<()>>,
     builds_scroll: UniformListScrollHandle,
     builds_scrollbar: ScrollbarState,

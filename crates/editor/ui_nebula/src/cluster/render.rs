@@ -15,11 +15,13 @@ use ui::{
 use ui_common::chrome::{self, Severity};
 use ui_common::tokens;
 
-use super::model::{alerts, bars, lanes_of, left_out, synced, tree, Bar, Row};
+use super::model::{
+    alerts, bars, called, here_rows, lanes_of, left_out, names, part_of, spread, synced, tree, Row,
+};
 use super::watch::{LaneJob, Snapshot, HISTORY_NS};
-use super::{ClusterView, Tab, TABS};
+use super::{here, ClusterView, Tab, TABS};
 use crate::view::panels::{fact, figure, heading, meter, SIDE};
-use crate::view::style::{ink_on, mix, series_of, unit_of, Palette};
+use crate::view::style::{ink_on, mix, unit_of, Palette, SERIES};
 use crate::view::tables::{list, row};
 use crate::view::time::{bytes, count, duration};
 use crate::view::{now_ns, tab_button, SessionEvent};
@@ -61,6 +63,15 @@ fn chevron(open: bool) -> Icon {
         IconName::ChevronRight
     };
     Icon::new(icon).size(tokens::ICON_ROW)
+}
+
+/// The GPU lanes among a machine's, said after the count of all.
+fn gpu_lanes(count: usize) -> String {
+    match count {
+        0 => String::new(),
+        1 => " · 1 GPU lane".to_owned(),
+        n => format!(" · {n} GPU lanes"),
+    }
 }
 
 /// The width before a lane's line of time.
@@ -105,38 +116,48 @@ fn ago(ns: u64) -> String {
 }
 
 /// What a bar says when it is pointed at: its job, or the jobs that share it.
-fn told(bar: &Bar, jobs: &[&LaneJob], now: u64) -> String {
+fn told(jobs: &[&LaneJob], place: &str, now: u64) -> String {
     const LISTED: usize = 12;
     let took = |job: &LaneJob| duration(job.end_ns.unwrap_or(now).saturating_sub(job.since_ns));
     let failed = |job: &LaneJob| if job.failed { " · failed" } else { "" };
-    let jobs = &jobs[bar.jobs.clone()];
     if let [job] = jobs {
+        let mut lines = vec![job.title.clone()];
         // A build of one job is often named after it.
-        let build = (job.build != job.title).then(|| format!(" · {}", job.build));
+        if job.build != job.title {
+            lines.push(format!("Build: {}", job.build));
+        }
+        lines.push(place.to_owned());
+        let fetched = job.run_ns.map(|run| run.saturating_sub(job.since_ns));
+        let fetched = fetched
+            .filter(|ns| *ns > 100_000_000)
+            .map(|ns| format!(", {} of it fetching inputs", duration(ns)));
         let step = job.step.map(|s| format!(" · {}", s.name()));
-        let running = if job.end_ns.is_none() {
-            " · running"
-        } else {
-            ""
-        };
-        return format!(
-            "{}{} · {}{}{}{running}",
-            job.title,
-            build.unwrap_or_default(),
+        lines.push(format!(
+            "{}{}{}{}{}",
             took(job),
+            if job.end_ns.is_none() { " so far" } else { "" },
+            fetched.unwrap_or_default(),
             step.unwrap_or_default(),
             failed(job),
-        );
+        ));
+        if let Some(why) = &job.kept {
+            lines.push(format!("Kept on this machine: {why}"));
+        }
+        return lines.join("\n");
     }
-    let mut lines = vec![format!("{} jobs. Click to zoom in.", jobs.len())];
+    let mut lines = vec![format!("{} jobs on {place}", jobs.len())];
+    let mut longest = jobs.to_vec();
+    longest.sort_by_key(|job| std::cmp::Reverse(job.end_ns.unwrap_or(now) - job.since_ns));
     lines.extend(
-        jobs.iter()
+        longest
+            .iter()
             .take(LISTED)
-            .map(|job| format!("{} · {}{}", job.title, took(job), failed(job))),
+            .map(|job| format!("{} · {}{}", unit_of(&job.title), took(job), failed(job))),
     );
     if jobs.len() > LISTED {
         lines.push(format!("and {} more", jobs.len() - LISTED));
     }
+    lines.push("Click to zoom in.".to_owned());
     lines.join("\n")
 }
 
@@ -150,6 +171,10 @@ const SPANS: [(&str, u64); 5] = [
 ];
 /// The narrowest a click on a shared bar zooms to.
 const NEAREST_NS: u64 = 5 * 1_000_000_000;
+/// The narrowest bar that says a name.
+const NAME_PX: f32 = 32.0;
+/// About how wide a character of a bar's name is.
+const CHAR_PX: f32 = 7.2;
 /// The parts the time axis is cut into.
 const TICKS: u64 = 4;
 
@@ -266,64 +291,109 @@ impl ClusterView {
                         .into_any_element()
                 }
             }
-            Row::Machine { cell, agent, open } => {
-                let indent = !cell.is_empty();
-                let base = base.when(indent, |r| r.pl_12());
-                if lanes {
-                    let (cell, name) = (cell.clone(), agent.name.clone());
-                    base.cursor_pointer()
-                        .hover(move |s| s.bg(hover))
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            v.toggle_machine(cell.clone(), name.clone(), cx)
-                        }))
-                        .child(chevron(*open))
-                        .child(cell_of(agent.name.clone()).flex_none().w_48())
-                        .child(load(agent.running, lanes_of(agent), cx))
-                        .child(agent_state(agent, cx))
-                        .into_any_element()
-                } else {
-                    let gpus: Vec<_> = agent
-                        .gpus
-                        .iter()
-                        .map(|g| format!("{} {}", g.name, bytes(g.video_memory_bytes)))
-                        .collect();
-                    base.child(cell_of(agent.name.clone()).flex_none().w_40())
-                        .child(column(format!("{}-{}", agent.os, agent.arch)).w_32())
-                        .child(column(format!("{} CPU", agent.cpu_lanes)).w_16())
-                        .child(
-                            cell_of(if gpus.is_empty() {
-                                "no GPU".to_owned()
-                            } else {
-                                gpus.join(", ")
-                            })
-                            .flex_1(),
-                        )
-                        .child(
-                            column(format!(
-                                "{} free of {}",
-                                bytes(agent.free_memory_bytes),
-                                bytes(agent.memory_bytes)
-                            ))
-                            .w_48(),
-                        )
-                        .child(column(format!("{} running", agent.running)).w_24())
-                        .child(agent_state(agent, cx))
-                        .into_any_element()
-                }
+            Row::Agent(agent) => {
+                let gpus: Vec<_> = agent
+                    .gpus
+                    .iter()
+                    .map(|g| format!("{} {}", g.name, bytes(g.video_memory_bytes)))
+                    .collect();
+                let in_cell = self.snapshot.as_ref();
+                let in_cell = in_cell.is_some_and(|s| !s.status.cells.is_empty());
+                base.when(in_cell, |r| r.pl_12())
+                    .child(cell_of(agent.name.clone()).flex_none().w_40())
+                    .child(column(format!("{}-{}", agent.os, agent.arch)).w_32())
+                    .child(column(format!("{} CPU", agent.cpu_lanes)).w_16())
+                    .child(
+                        cell_of(if gpus.is_empty() {
+                            "no GPU".to_owned()
+                        } else {
+                            gpus.join(", ")
+                        })
+                        .flex_1(),
+                    )
+                    .child(
+                        column(format!(
+                            "{} free of {}",
+                            bytes(agent.free_memory_bytes),
+                            bytes(agent.memory_bytes)
+                        ))
+                        .w_48(),
+                    )
+                    .child(column(format!("{} running", agent.running)).w_24())
+                    .child(agent_state(agent, cx))
+                    .into_any_element()
+            }
+            Row::Here {
+                running,
+                lanes: count,
+                open,
+            } => base
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .on_click(cx.listener(|v, _, _, cx| {
+                    v.here_closed = !v.here_closed;
+                    cx.notify();
+                }))
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().secondary)
+                .child(chevron(*open))
+                .child(cell_of("This machine").flex_1().font_semibold())
+                .child(
+                    column(format!(
+                        "{running}/{} lanes busy{}",
+                        count.cpu + count.gpu,
+                        gpu_lanes(count.gpu as usize)
+                    ))
+                    .text_xs()
+                    .text_color(muted),
+                )
+                .child(state(IconName::CircleCheck, success, "Ready").text_xs())
+                .into_any_element(),
+            Row::Machine { cell, agents, open } => {
+                let keys: Vec<_> = agents
+                    .iter()
+                    .map(|a| (cell.clone(), a.name.clone()))
+                    .collect();
+                let running: u32 = agents.iter().map(|a| a.running).sum();
+                let slots: u32 = agents.iter().map(lanes_of).sum();
+                let gpus = gpu_lanes(agents.iter().map(|a| a.gpus.len()).sum());
+                // The state of the machine is that of its worst agent.
+                let worst = agents.iter().min_by_key(|a| (a.alive, !a.paused));
+                let open = *open;
+                base.cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .on_click(cx.listener(move |v, _, _, cx| v.toggle_machine(&keys, !open, cx)))
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().secondary)
+                    .child(chevron(open))
+                    .child(cell_of(called(agents)).flex_1().font_semibold())
+                    .child(
+                        column(format!("{running}/{slots} lanes busy{gpus}"))
+                            .text_xs()
+                            .text_color(muted),
+                    )
+                    .children(worst.map(|a| agent_state(a, cx).text_xs()))
+                    .into_any_element()
             }
             Row::Lane {
-                label,
+                place,
                 tag,
                 stripe,
                 job,
                 past,
             } => {
-                let stripe = stripe.then(|| mix(cx.theme().background, cx.theme().info, 0.07));
-                base.when_some(stripe, |r, tint| r.bg(tint))
-                    .child(lane_number(at, label, tag, cx))
-                    .child(self.track(at, past.iter().chain(job.as_ref()), cx))
+                let stripe = stripe.then(|| mix(cx.theme().background, cx.theme().info, 0.16));
+                base.border_b_0()
+                    .border_x_1()
+                    .pl_0()
+                    .when_some(stripe, |r, tint| r.bg(tint))
+                    .child(lane_number(at, place, tag, cx))
+                    .child(self.track(at, place, past.iter().chain(job.as_ref()), cx))
                     .into_any_element()
             }
+            Row::Gap => div().h_8().into_any_element(),
             Row::Axis => {
                 let (from, to) = self.window();
                 let now = now_ns();
@@ -331,13 +401,17 @@ impl ClusterView {
                     let t = from + (to - from) / TICKS * i;
                     ago(now.saturating_sub(t))
                 });
-                base.text_color(muted)
+                base.border_x_1()
+                    .pl_0()
+                    .text_color(muted)
                     .text_xs()
+                    .font_family(tokens::MONO)
                     .child(div().w(GUTTER).flex_none())
                     .child(h_flex().flex_1().justify_between().children(ticks))
                     .into_any_element()
             }
             Row::Note(text) => base
+                .when(lanes, |r| r.border_b_0().border_x_1())
                 .pl_16()
                 .child(cell_of(text.clone()).text_color(muted))
                 .into_any_element(),
@@ -346,7 +420,14 @@ impl ClusterView {
 
     /// The cells, machines and lanes, as a list that builds what is on screen.
     fn tree(&self, snapshot: &Snapshot, lanes: bool, cx: &mut Context<Self>) -> AnyElement {
-        let rows = tree(snapshot, &self.wants, lanes);
+        let mut rows = Vec::new();
+        if lanes {
+            let count = pulsar_nebula::local().lanes();
+            here_rows(snapshot, count, !self.here_closed, &mut rows);
+        }
+        if !lanes || self.reached {
+            rows.extend(tree(snapshot, &self.wants, lanes));
+        }
         if rows.is_empty() {
             return chrome::empty_state(
                 IconName::Server,
@@ -378,24 +459,36 @@ impl ClusterView {
         (to.saturating_sub(self.shown_ns), to)
     }
 
-    /// One lane's jobs on its line of time.
+    /// The colour of a job on the lanes.
+    fn fill(&self, job: &LaneJob, palette: &Palette) -> Hsla {
+        if job.failed {
+            return palette.bad;
+        }
+        let at = self.colors.get(part_of(job)).copied().unwrap_or(0);
+        rgb(SERIES[at % SERIES.len()]).into()
+    }
+
+    /// One lane's jobs on its line of time. `place` says which lane it is.
     fn track<'a>(
         &self,
         row: usize,
+        place: &str,
         jobs: impl Iterator<Item = &'a LaneJob>,
         cx: &mut Context<Self>,
     ) -> Div {
         let now = now_ns();
         let (from, to) = self.window();
-        let shown = to - from;
+        let shown = (to - from).max(1);
         let jobs: Vec<&LaneJob> = jobs
             .filter(|j| j.end_ns.unwrap_or(now) >= from && j.since_ns <= to)
             .collect();
         let theme = cx.theme();
+        let palette = Palette::new(theme);
         let (background, running) = (theme.background, theme.foreground);
-        let bad = Palette::new(theme).bad;
-        let width = self.track_px.clone();
-        let at = |t: u64| (t.clamp(from, to) - from) as f32 / shown.max(1) as f32;
+        let fetching = mix(theme.background, theme.foreground, 0.5);
+        let px_wide = self.track_px.get();
+        let at = |t: u64| (t.clamp(from, to) - from) as f32 / shown as f32;
+        let measured = self.track_px.clone();
         let mut track = div()
             .flex_1()
             .min_w_0()
@@ -405,57 +498,130 @@ impl ClusterView {
             // The track says how wide it is, which decides what shares a bar.
             .child(
                 canvas(
-                    move |bounds, _, _| width.set(f32::from(bounds.size.width)),
+                    move |bounds, _, _| measured.set(f32::from(bounds.size.width)),
                     |_, _, _, _| {},
                 )
                 .absolute()
                 .size_full(),
             );
-        for (n, bar) in bars(&jobs, shown, self.track_px.get(), now)
-            .into_iter()
-            .enumerate()
-        {
+        for (n, bar) in bars(&jobs, shown, px_wide, now).into_iter().enumerate() {
             let named = jobs[bar.named];
-            let fill = if bar.failed {
-                bad
-            } else {
-                series_of(&named.title)
-            };
-            let more = bar.jobs.len() - 1;
-            let name = match more {
-                0 => unit_of(&named.title).to_owned(),
-                _ => format!("{} +{more}", unit_of(&named.title)),
-            };
+            let inside = &jobs[bar.jobs.clone()];
+            let shared = inside.len() > 1;
             let live = named.end_ns.is_none();
-            let said = told(&bar, &jobs, now);
             let (start, end) = (bar.start_ns, bar.end_ns);
+            let (left, wide) = (at(start), at(end) - at(start));
+            let room = wide * px_wide;
+            let solid = self.fill(named, &palette);
+            // Short jobs that share a bar are drawn one by one along its foot,
+            // under their names on a paler ground.
+            let fill = if shared {
+                mix(background, solid, 0.45)
+            } else {
+                solid
+            };
+            let marks: Vec<(f32, f32, Hsla)> = if shared {
+                let part = |t: u64| (at(t) - left) / wide.max(f32::EPSILON);
+                inside
+                    .iter()
+                    .map(|job| {
+                        let end = job.end_ns.unwrap_or(now);
+                        (part(job.since_ns), part(end), self.fill(job, &palette))
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let fetched = (!shared)
+                .then(|| at(named.run_ns.unwrap_or(start)) - left)
+                .filter(|part| part * px_wide >= 1.0);
+            let name = (room >= NAME_PX).then(|| {
+                if shared {
+                    let took = |j: &LaneJob| j.end_ns.unwrap_or(now).saturating_sub(j.since_ns);
+                    let of = inside.iter().map(|j| (unit_of(&j.title), took(j)));
+                    names(of.collect(), ((room - 8.0) / CHAR_PX) as usize)
+                } else {
+                    unit_of(&named.title).to_owned()
+                }
+            });
+            let faded = self
+                .picked
+                .as_deref()
+                .is_some_and(|picked| inside.iter().all(|job| part_of(job) != picked));
+            let said = told(inside, place, now);
             track = track.child(
                 div()
                     .id(("nebula-lane-job", (row << 16) | n))
                     .absolute()
-                    .top_1()
-                    .bottom_1()
-                    .left(relative(at(start)))
-                    .w(relative(at(end) - at(start)))
+                    .top_0p5()
+                    .bottom_0p5()
+                    .left(relative(left))
+                    .w(relative(wide))
                     // A job too short to see still shows that it was there.
                     .min_w_0p5()
-                    .rounded_sm()
                     .overflow_hidden()
                     .bg(fill)
                     .text_xs()
+                    .font_family(tokens::MONO)
                     .text_color(ink_on(fill))
+                    .when(faded, |el| el.opacity(0.15))
                     // Bars that follow one another stay apart; a running one
                     // is outlined.
                     .map(|el| {
                         if live {
                             el.border_1().border_color(running)
-                        } else {
+                        } else if room >= 4.0 {
                             el.border_r_1().border_color(background)
+                        } else {
+                            el
                         }
                     })
-                    .child(div().px_1().truncate().child(name))
+                    .when_some(fetched, |el, part| {
+                        el.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top_0()
+                                .bottom_0()
+                                .w(relative(part / wide.max(f32::EPSILON)))
+                                .bg(fetching),
+                        )
+                    })
+                    .when(shared, |el| {
+                        el.child(
+                            canvas(
+                                |_, _, _| {},
+                                move |bounds, _, window, _| {
+                                    let (x, w) = (bounds.origin.x, bounds.size.width);
+                                    for (a, b, color) in &marks {
+                                        let size =
+                                            size((w * (b - a)).max(px(1.0)), bounds.size.height);
+                                        let origin = point(x + w * *a, bounds.origin.y);
+                                        window.paint_quad(gpui::fill(
+                                            Bounds::new(origin, size),
+                                            *color,
+                                        ));
+                                    }
+                                },
+                            )
+                            .absolute()
+                            .left_0()
+                            .bottom_0()
+                            .w_full()
+                            .h_1(),
+                        )
+                    })
+                    .when_some(name, |el, name| {
+                        el.child(
+                            h_flex()
+                                .relative()
+                                .size_full()
+                                .px_1()
+                                .child(div().min_w_0().truncate().child(name)),
+                        )
+                    })
                     .tooltip(move |window, cx| Tooltip::new(said.clone()).build(window, cx))
-                    .when(more > 0, |el| {
+                    .when(shared, |el| {
                         el.cursor_pointer()
                             .on_click(cx.listener(move |v, _, _, cx| v.zoom(start, end, cx)))
                     }),
@@ -488,23 +654,117 @@ impl ClusterView {
                 "Zoomed in, ending {}. Choose a window to follow the builds again.",
                 ago(now_ns().saturating_sub(end))
             ),
-            None => "Short jobs share a bar: click one to zoom in.".to_owned(),
+            None => String::new(),
         };
         let header = chrome::header(cx)
             .child(div().text_sm().child("Window"))
             .children(spans)
             .child(div().flex_1())
             .child(div().text_xs().text_color(muted).truncate().child(said));
+        // A session has no other place to say it.
+        let lost = self.lost.as_ref().filter(|_| self.embedded);
+        let lost = lost.map(|why| {
+            let said = format!("No contact with the cluster: {why}");
+            chrome::message(Severity::Error, said, cx)
+        });
         v_flex()
             .size_full()
+            .children(lost)
             .child(header)
+            .child(self.legend(cx))
+            .children(self.picked_build(snapshot, cx))
             .child(
                 div()
                     .flex_1()
                     .min_h_0()
+                    .px_3()
+                    .pt_3()
                     .child(self.tree(snapshot, true, cx)),
             )
             .into_any_element()
+    }
+
+    /// How far the picked build is, where its jobs ran and what kept some here.
+    fn picked_build(&self, snapshot: &Snapshot, cx: &mut Context<Self>) -> Option<Div> {
+        let picked = self.picked.as_deref()?;
+        let (on, kept) = spread(snapshot, picked);
+        let many = |n: usize| count(n as u64);
+        let listed = |of: Vec<(String, usize)>| {
+            let said: Vec<_> = of
+                .iter()
+                .map(|(name, n)| format!("{name} {}", many(*n)))
+                .collect();
+            said.join(" · ")
+        };
+        let far = here::here()
+            .progress(picked)
+            .map(|p| format!("{} of {} jobs ended", many(p.ended), many(p.jobs)));
+        Some(
+            chrome::header(cx)
+                .text_xs()
+                .gap_4()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child(div().font_semibold().child(picked.to_owned()))
+                .children(far)
+                .child(listed(on))
+                .when(!kept.is_empty(), |bar| {
+                    bar.child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!("Kept on this machine: {}", listed(kept))),
+                    )
+                }),
+        )
+    }
+
+    /// What the colours and shapes of the lanes mean. A click on a build points
+    /// it out.
+    fn legend(&self, cx: &mut Context<Self>) -> Div {
+        let muted = cx.theme().muted_foreground;
+        let bad = Palette::new(cx.theme()).bad;
+        let builds: Vec<_> = self
+            .colors
+            .iter()
+            .enumerate()
+            .map(|(n, (build, color))| {
+                let picked = self.picked.as_deref() == Some(build.as_str());
+                let name = build.clone();
+                h_flex()
+                    .id(("nebula-lane-build", n))
+                    .flex_none()
+                    .gap_1()
+                    .px_1()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .when(picked, |el| el.bg(cx.theme().accent))
+                    .hover(|s| s.bg(cx.theme().list_hover))
+                    .child(div().size_2().rounded_sm().bg(rgb(SERIES[*color])))
+                    .child(div().text_color(cx.theme().foreground).child(build.clone()))
+                    .tooltip(move |window, cx| {
+                        let said = if picked {
+                            "Show every build alike"
+                        } else {
+                            "Point this build out"
+                        };
+                        Tooltip::new(said).build(window, cx)
+                    })
+                    .on_click(cx.listener(move |v, _, _, cx| v.pick(&name, cx)))
+            })
+            .collect();
+        chrome::header(cx)
+            .text_xs()
+            .text_color(muted)
+            .gap_3()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .children(builds)
+            .child("Outlined: running")
+            .child("Grey: fetching inputs")
+            .child("Pale: short jobs together, click to zoom in")
+            .child(div().text_color(bad).child("Red: failed"))
     }
 
     fn overview(&self, snapshot: &Snapshot, cx: &mut Context<Self>) -> AnyElement {
@@ -885,16 +1145,23 @@ impl Render for ClusterView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let background = cx.theme().background;
         let snapshot = self.snapshot.clone();
-        let said = alerts(snapshot.as_deref(), self.lost.as_deref());
+        if let (true, Some(snapshot)) = (self.embedded, &snapshot) {
+            return self.lanes(snapshot, cx);
+        }
+        let known = snapshot.as_deref().filter(|_| self.reached);
+        let said = alerts(known, self.lost.as_deref());
         let toolbar = self.toolbar(said.len(), cx);
         let body = match (self.tab, &snapshot) {
             (Tab::Alerts, _) => self.alerts_page(said, cx),
-            (_, None) => {
+            (tab, _) if tab != Tab::Lanes && !self.reached => {
                 let (title, next) = match &self.lost {
                     Some(why) => ("No contact with the cluster", why.clone()),
                     None => ("Connecting…", String::new()),
                 };
                 chrome::empty_state(IconName::Server, title, next, cx).into_any_element()
+            }
+            (_, None) => {
+                chrome::empty_state(IconName::Server, "Connecting…", "", cx).into_any_element()
             }
             (Tab::Overview, Some(s)) => self.overview(s, cx),
             (Tab::Lanes, Some(s)) => self.lanes(s, cx),
@@ -902,7 +1169,7 @@ impl Render for ClusterView {
             (Tab::Plugins, Some(s)) => self.plugins(s, cx),
             (Tab::Log, Some(s)) => self.log(s, cx),
         };
-        let stale = self.lost.is_some() && snapshot.is_some() && self.tab != Tab::Alerts;
+        let stale = self.lost.is_some() && self.reached && self.tab != Tab::Alerts;
         let status = self.status_bar(cx);
         v_flex()
             .id("nebula-cluster")
@@ -919,5 +1186,6 @@ impl Render for ClusterView {
             })
             .child(div().flex_1().min_h_0().child(body))
             .child(status)
+            .into_any_element()
     }
 }

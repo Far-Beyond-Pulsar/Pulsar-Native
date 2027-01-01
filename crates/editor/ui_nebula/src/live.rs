@@ -33,6 +33,8 @@ pub fn install(cx: &mut App) {
         return;
     }
     pulsar_nebula::local().observe(recorder.clone());
+    #[cfg(feature = "cluster")]
+    crate::cluster::follow_builds();
     cx.on_app_quit(move |_| {
         let recorder = Arc::clone(&recorder);
         async move {

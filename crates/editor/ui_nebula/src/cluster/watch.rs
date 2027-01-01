@@ -16,7 +16,7 @@ use crate::view::now_ns;
 /// cluster that is gone is said soon.
 const PATIENCE: Duration = Duration::from_secs(3);
 /// The most unfinished builds whose jobs are placed on lanes.
-const PLACED_BUILDS: usize = 16;
+const PLACED_BUILDS: usize = 64;
 /// The most finished builds whose events are read in one asking, so that a
 /// cluster with a long past is taken in over several.
 const PAST_BUILDS: usize = 20;
@@ -46,10 +46,29 @@ pub struct LaneJob {
     pub kind: LaneKind,
     pub index: u32,
     pub since_ns: u64,
+    /// When it had its inputs and began the work itself.
+    pub run_ns: Option<u64>,
     /// When it ended; `None` while it runs.
     pub end_ns: Option<u64>,
     pub failed: bool,
     pub step: Option<Step>,
+    /// Why it was not given to the cluster, when that is known.
+    pub kept: Option<String>,
+}
+
+impl LaneJob {
+    pub fn enter(&mut self, step: Step, at_ns: u64) {
+        self.step = Some(step);
+        if step == Step::Run {
+            self.run_ns = Some(at_ns);
+        }
+    }
+
+    pub fn end(&mut self, at_ns: u64, failed: bool) {
+        self.end_ns = Some(at_ns.max(self.since_ns));
+        self.failed = failed;
+        self.step = None;
+    }
 }
 
 /// The cluster as it was last asked.
@@ -70,6 +89,8 @@ pub struct Snapshot {
     pub jobs: HashMap<(String, String), Vec<LaneJob>>,
     /// Their jobs that ended within [`HISTORY_NS`], oldest first.
     pub past: HashMap<(String, String), Vec<LaneJob>>,
+    /// This editor's jobs on this machine, oldest first.
+    pub here: Vec<LaneJob>,
     /// The output of the wanted build: job titles and lines.
     pub log: Vec<(String, String)>,
 }
@@ -203,9 +224,11 @@ impl Placed {
                     kind: lane,
                     index,
                     since_ns: event.at_ns,
+                    run_ns: None,
                     end_ns: None,
                     failed: false,
                     step: None,
+                    kept: None,
                 };
                 // A job that starts again was given to another machine: what
                 // the first did of it is not told, so it is not drawn.
@@ -213,14 +236,12 @@ impl Placed {
             }
             EventKind::Step(step) => {
                 if let Some((_, job)) = self.running.get_mut(&event.job) {
-                    job.step = Some(step);
+                    job.enter(step, event.at_ns);
                 }
             }
             EventKind::Finished(outcome) => {
                 if let Some((machine, mut job)) = self.running.remove(&event.job) {
-                    job.end_ns = Some(event.at_ns.max(job.since_ns));
-                    job.failed = matches!(outcome, Outcome::Failed(_));
-                    job.step = None;
+                    job.end(event.at_ns, matches!(outcome, Outcome::Failed(_)));
                     if self.ended.len() == KEPT_SPANS {
                         self.ended.pop_front();
                     }

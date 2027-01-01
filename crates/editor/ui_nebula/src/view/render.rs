@@ -97,7 +97,7 @@ impl SessionView {
                     .outline()
                     .label("Fit")
                     .tooltip("Show the whole build (F)")
-                    .disabled(self.tab != Tab::Lanes)
+                    .disabled(self.tab != Tab::Lanes || self.has_cluster_lanes())
                     .on_click(cx.listener(|v, _, _, cx| v.show_all(cx))),
             )
     }
@@ -321,7 +321,7 @@ impl SessionView {
                 )
             })
             .child(div().flex_1())
-            .when(self.tab == Tab::Lanes, |bar| {
+            .when(self.tab == Tab::Lanes && !self.has_cluster_lanes(), |bar| {
                 bar.child("Wheel zoom · Shift+wheel scroll · drag pan · click a machine to fold")
             })
     }
@@ -365,7 +365,14 @@ impl Render for SessionView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let background = cx.theme().background;
         let toolbar = self.toolbar(cx).into_any_element();
+        // They also show builds that the recording has not taken in yet.
+        #[cfg(feature = "cluster")]
+        let mut lanes = (self.tab == Tab::Lanes)
+            .then(|| self.cluster_lanes(cx))
+            .flatten();
         let body = match self.tab {
+            #[cfg(feature = "cluster")]
+            Tab::Lanes if lanes.is_some() => lanes.take().unwrap_or_else(|| div().into_any()),
             _ if self.model.builds.is_empty() && self.running.is_empty() => {
                 let (title, next) = if self.reading.is_some() {
                     ("Reading the recording…", "")

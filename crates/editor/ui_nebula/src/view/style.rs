@@ -8,7 +8,7 @@ use ui::theme::Theme;
 use ui::PixelsExt as _;
 
 /// The colours job kinds are told apart by.
-const SERIES: [u32; 6] = [0x3987e5, 0x199e70, 0x9085e9, 0xd55181, 0xc98500, 0x2aa7b8];
+pub const SERIES: [u32; 6] = [0x3987e5, 0x199e70, 0x9085e9, 0xd55181, 0xc98500, 0x2aa7b8];
 
 pub fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
     let (a, b): (Rgba, Rgba) = (a.into(), b.into());
