@@ -34,8 +34,6 @@ fn bundled(id: &str) -> Option<&'static [u8]> {
         "perplexity" => include_bytes!("provider_logos/perplexity.svg"),
         "together" => include_bytes!("provider_logos/together.svg"),
         "xai" => include_bytes!("provider_logos/grok.svg"),
-        "aws_bedrock" => include_bytes!("provider_logos/bedrock.svg"),
-        "vertex_ai" => include_bytes!("provider_logos/vertexai.svg"),
         "ollama" => include_bytes!("provider_logos/ollama.svg"),
         "lm_studio" => include_bytes!("provider_logos/lmstudio.svg"),
         "vllm" => include_bytes!("provider_logos/vllm.svg"),

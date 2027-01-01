@@ -224,7 +224,7 @@ impl ObjectHeaderSection {
                         .changed
                     },
                 ),
-                "Visible",
+                t!("LevelEditor.Properties.Visible").to_string(),
                 object_id.clone(),
                 scene_db.clone(),
                 window,
@@ -255,7 +255,7 @@ impl ObjectHeaderSection {
                         .changed
                     },
                 ),
-                "Locked",
+                t!("LevelEditor.Properties.Locked").to_string(),
                 object_id.clone(),
                 scene_db.clone(),
                 window,

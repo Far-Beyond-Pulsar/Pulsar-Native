@@ -227,14 +227,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "agent_provider_aws_bedrock"
-version = "0.1.0"
-dependencies = [
- "agent_chat_core",
- "anyhow",
-]
-
-[[package]]
 name = "agent_provider_demo_random"
 version = "0.1.0"
 dependencies = [
@@ -318,14 +310,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "agent_provider_vertex_ai"
-version = "0.1.0"
-dependencies = [
- "agent_chat_core",
- "anyhow",
-]
-
-[[package]]
 name = "ahash"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -353,14 +337,12 @@ version = "0.1.0"
 dependencies = [
  "agent_chat_core",
  "agent_provider_anthropic",
- "agent_provider_aws_bedrock",
  "agent_provider_demo_random",
  "agent_provider_docker_model_runner",
  "agent_provider_gemini",
  "agent_provider_github_copilot",
  "agent_provider_openai",
  "agent_provider_opencode",
- "agent_provider_vertex_ai",
  "plugin_editor_api",
  "pulsar_plugins",
  "rust-i18n",
@@ -2241,9 +2223,9 @@ dependencies = [
 
 [[package]]
 name = "circular-buffer"
-version = "1.2.1"
+version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a77b57ca5f8cc834a94656d3186a8c515a7ba9026af03cf7694c29908b169205"
+checksum = "662f6b21c6e889ee4e3f449e197c40f03603472fcd40c709093d386e3dca07cf"
 
 [[package]]
 name = "clade_editor"
@@ -3457,18 +3439,12 @@ dependencies = [
  "anyhow",
  "engine_backend",
  "engine_fs",
- "helio",
- "helio-core",
  "helio-frame-api",
  "helio-graph-asset",
  "helio-presets",
  "parking_lot",
  "plugin_editor_api",
- "pollster 0.4.0",
  "pulsar_plugins",
- "tempfile",
- "tracing",
- "wgpu",
 ]
 
 [[package]]
@@ -5889,7 +5865,6 @@ dependencies = [
  "libc",
  "log",
  "lyon",
- "num_cpus",
  "objc2 0.5.2",
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
@@ -14674,6 +14649,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulldown-cmark"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
+dependencies = [
+ "bitflags 2.13.3",
+ "memchr",
+ "unicase",
+]
+
+[[package]]
 name = "pulsar-config"
 version = "0.1.0"
 dependencies = [
@@ -16168,7 +16154,6 @@ dependencies = [
  "num-iter",
  "num-rational",
  "num-traits",
- "num_cpus",
  "objc-sys",
  "objc2 0.5.2",
  "objc2 0.6.4",
@@ -21598,7 +21583,6 @@ dependencies = [
  "indoc",
  "itertools 0.14.0",
  "linkme",
- "markdown",
  "markup5ever_rcdom",
  "mermaid-rs-renderer",
  "naga",
@@ -21609,6 +21593,7 @@ dependencies = [
  "parking_lot",
  "paste",
  "proc-macro2",
+ "pulldown-cmark",
  "quote",
  "ratex-layout",
  "ratex-parser",
@@ -21705,6 +21690,18 @@ version = "0.1.0"
 dependencies = [
  "gpui-ce",
  "ui",
+]
+
+[[package]]
+name = "ui_avatar"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "gpui-ce",
+ "image",
+ "parking_lot",
+ "reqwest",
+ "smallvec",
 ]
 
 [[package]]
@@ -22016,13 +22013,11 @@ dependencies = [
  "editor_task_queue",
  "friends_engine",
  "gpui-ce",
- "image",
  "pulsar_auth",
- "reqwest",
- "smallvec",
  "smol",
  "tracing",
  "ui",
+ "ui_avatar",
  "ui_common",
 ]
 
@@ -22047,7 +22042,6 @@ dependencies = [
  "engine_state",
  "git2",
  "gpui-ce",
- "image",
  "inventory",
  "keyring",
  "mockaco-gpui",
@@ -22059,11 +22053,11 @@ dependencies = [
  "serde",
  "serde_json",
  "similar",
- "smallvec",
  "smol",
  "tempfile",
  "tracing",
  "ui",
+ "ui_avatar",
  "ui_common",
  "ui_shell",
  "window_manager",
@@ -22345,10 +22339,10 @@ dependencies = [
  "engine_state",
  "gpui-ce",
  "image",
- "reqwest",
  "smallvec",
  "tracing",
  "ui",
+ "ui_avatar",
 ]
 
 [[package]]
@@ -22463,13 +22457,11 @@ dependencies = [
  "editor_task_queue",
  "engine_state",
  "gpui-ce",
- "image",
  "pulsar_auth",
  "pulsar_plugins",
- "reqwest",
- "smallvec",
  "smol",
  "ui",
+ "ui_avatar",
  "window_manager",
 ]
 
@@ -24037,8 +24029,6 @@ dependencies = [
  "dashmap",
  "gpui-ce",
  "inventory",
- "parking_lot",
- "thiserror 2.0.27",
  "tracing",
  "ui_gen_macros",
  "ui_types_common",
