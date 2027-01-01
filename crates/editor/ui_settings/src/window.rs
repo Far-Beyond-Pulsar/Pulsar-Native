@@ -2,6 +2,7 @@
 //! wraps a [`SettingsScreen`] of its kind under a title bar.
 
 use std::path::PathBuf;
+use ui_common::menu::OpenProjectSettingsPage;
 
 use gpui::{
     div, App, AppContext as _, Context, Entity, Global, IntoElement, ParentElement as _, Render,
@@ -53,13 +54,20 @@ fn guard_close(
     cx: &mut App,
 ) {
     let reported = screen.downgrade();
-    ui_common::close_hooks::report_unsaved(
+    let saving = screen.downgrade();
+    ui_common::close_hooks::report_savable(
         window,
         move |cx| {
             let screen = reported.upgrade()?;
             let screen = screen.read(cx);
-            (screen.has_pending_changes || screen.is_typing())
-                .then(|| SharedString::from(name))
+            (screen.has_pending_changes || screen.is_typing()).then(|| SharedString::from(name))
+        },
+        move |window, cx| {
+            saving
+                .update(cx, |screen, cx| {
+                    crate::handlers::save_then(screen, window, cx)
+                })
+                .unwrap_or_else(|_| gpui::Task::ready(Err("the window is gone".to_owned())))
         },
         cx,
     );
@@ -146,6 +154,10 @@ impl ProjectSettingsWindow {
         use ui_shell::PulsarWindowExt;
         <Self as PulsarWindowExt>::register(cx);
         EditorSettingsWindow::init(cx);
+        cx.on_action(|action: &OpenProjectSettingsPage, cx| {
+            let project = engine_state::get_project_path().map(PathBuf::from);
+            Self::open_page(project, action.page.clone(), cx);
+        });
     }
 
     /// Open the window for `project_path` (focusing it when it is open).

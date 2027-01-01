@@ -1,0 +1,12 @@
+[package]
+name = "pulsar_fuzz"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Damaged copies of valid files, for tests that a file reader refuses them without crashing."
+
+[dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

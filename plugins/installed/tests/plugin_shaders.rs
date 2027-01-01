@@ -1,4 +1,7 @@
-//! Parses and validates the WGSL of every plugin, as far as a file's text goes.
+//! Parses and validates the WGSL of every plugin, as far as a file's text goes,
+//! and translates each module to HLSL and MSL, so a shader that only DirectX or
+//! Metal would refuse fails here too. A module with pipeline overrides is
+//! validated only.
 //!
 //! Helio's walk (`helio/tests/wgsl_validation.rs`) covers Helio's own crates.
 //! This one covers `plugins/vendor/`, expanding each shader with the snippets the
@@ -18,7 +21,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use helio_core::shader::{resolve_with, ShaderSnippet};
-use naga::valid::{Capabilities, ValidationFlags, Validator};
+use naga::back::{hlsl, msl};
+use naga::valid::{Capabilities, ModuleInfo, ValidationFlags, Validator};
 
 const COMPOSED: &str = include_str!("plugin_shaders/composed.txt");
 
@@ -129,12 +133,43 @@ fn for_plugin(all: &[Snippet], plugin: &Path) -> Vec<ShaderSnippet> {
         .collect()
 }
 
+/// Parse and validate a shader, then translate it as DirectX 12 and Metal
+/// would, so a shader that only they refuse fails here, on any system, with
+/// its file's name.
 fn check(source: &str) -> Result<(), String> {
     let module = naga::front::wgsl::parse_str(source).map_err(|e| e.emit_to_string(source))?;
-    Validator::new(ValidationFlags::all(), Capabilities::all())
+    let info = Validator::new(ValidationFlags::all(), Capabilities::all())
         .validate(&module)
         .map_err(|e| format!("{e:?}"))?;
-    Ok(())
+    // A shader with overridable constants is translated with the values a
+    // pipeline gives it, which are not known here.
+    if !module.overrides.is_empty() {
+        return Ok(());
+    }
+    to_hlsl(&module, &info).map_err(|e| format!("DirectX 12 (HLSL): {e}"))?;
+    to_msl(&module, &info).map_err(|e| format!("Metal (MSL): {e}"))
+}
+
+fn to_hlsl(module: &naga::Module, info: &ModuleInfo) -> Result<(), String> {
+    let options = hlsl::Options {
+        shader_model: hlsl::ShaderModel::V6_5,
+        ..Default::default()
+    };
+    let mut out = String::new();
+    hlsl::Writer::new(&mut out, &options, &hlsl::PipelineOptions::default())
+        .write(module, info, None)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+fn to_msl(module: &naga::Module, info: &ModuleInfo) -> Result<(), String> {
+    let options = msl::Options {
+        lang_version: (3, 0),
+        ..Default::default()
+    };
+    msl::write_string(module, info, &options, &msl::PipelineOptions::default())
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 #[test]

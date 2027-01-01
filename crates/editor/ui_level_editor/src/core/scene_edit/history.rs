@@ -58,6 +58,25 @@ impl SceneHistorySnapshot {
         let components: usize = self.components.values().map(Vec::len).sum();
         self.objects.len() * 2_048 + components * 8_192
     }
+
+    /// Give each object the name, place in the hierarchy and lock it has in
+    /// `authored`. Its transform is relative to its parent, so under another
+    /// parent it keeps the one of `authored` too.
+    pub(crate) fn keep_place_of(&mut self, authored: &Self) {
+        for object in &mut self.objects {
+            let Some(there) = authored.objects.iter().find(|it| it.id == object.id) else {
+                continue;
+            };
+            if object.parent != there.parent {
+                object.parent.clone_from(&there.parent);
+                object.transform = there.transform.clone();
+            }
+            object.name.clone_from(&there.name);
+            object.locked = there.locked;
+            object.children.clone_from(&there.children);
+            object.scene_path.clone_from(&there.scene_path);
+        }
+    }
 }
 
 /// The before/after state of only the objects touched by one command.
@@ -70,6 +89,8 @@ pub struct SceneHistoryDelta {
     /// Another program replaced a part of what it changed, and the person is
     /// not told yet that undo leaves that part out.
     pub(crate) overtaken: bool,
+    /// The typing run it was made in ([`Self::joins`]).
+    pub(crate) run: Option<u64>,
 }
 
 /// An undo entry's name: the shell's locale key, or a plugin's own
@@ -114,7 +135,14 @@ impl SceneHistoryDelta {
 /// together so a restore can't reintroduce one half stale relative to the other.
 pub fn capture_history_snapshot(world: &World) -> SceneHistorySnapshot {
     profiling::profile_scope!("scene_edit::capture_history_snapshot");
-    let objects = get_all_objects(world);
+    let mut objects = get_all_objects(world);
+    // What a level shown from its file holds is read from it again once its
+    // display is back. Restored from here it would be this level's own, and the
+    // display could not show it.
+    objects.retain(|object| {
+        let entity = world.entity_for(&object.id);
+        entity.is_none_or(|it| !engine_backend::scene::sublevel_display::is_from_file(world, it))
+    });
     let components = objects
         .iter()
         .map(|obj| (obj.id.clone(), snapshot_components(world, &obj.id)))
@@ -164,6 +192,11 @@ pub fn capture_history_subset(world: &World, ids: &[ObjectId]) -> SceneHistorySn
         }
     }
     capture_entities(world, &entities, &class_roots)
+}
+
+/// Capture the object `id` without what is under it.
+pub(crate) fn capture_object(world: &World, id: &str) -> SceneHistorySnapshot {
+    capture_objects(world, &HashSet::from([id.to_string()]))
 }
 
 /// Capture the objects `ids` that are in `world`, without what is under them.

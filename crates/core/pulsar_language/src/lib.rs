@@ -21,6 +21,7 @@
 #![cfg_attr(test, expect(clippy::disallowed_methods))]
 
 pub mod alternative;
+pub mod describe;
 pub mod lsp_edits;
 pub mod native;
 pub mod registry;
@@ -33,6 +34,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use alternative::ServerAlternative;
+pub use describe::{DescribedServer, ServerFile};
 pub use native::{NativeLanguage, NativeRoot, NativeSources};
 pub use registry::LanguageRegistry;
 pub use script::{
@@ -179,12 +181,19 @@ macro_rules! submit_test_language {
 /// a [`ServerAlternative`] also gets the `server` dropdown, and launch
 /// settings for each alternative.
 fn server_settings_groups() -> Vec<pulsar_settings::plugin::SettingsGroup> {
+    let mut seen = std::collections::HashSet::new();
     pulsar_plugins::all_registered::<Language>()
         .filter_map(|language| {
             let spec = language.server?;
+            if !seen.insert((language.origin, spec.id)) {
+                return None;
+            }
             Some(pulsar_settings::plugin::SettingsGroup {
                 origin: language.origin,
                 id: spec.id,
+                // rust-analyzer and other servers read a file of their own
+                // name anywhere in the project as their configuration.
+                file_suffix: Some("server"),
                 schema: Arc::new(move || {
                     let alternatives: Vec<_> =
                         alternative::alternatives_of(language.origin, spec.id).collect();

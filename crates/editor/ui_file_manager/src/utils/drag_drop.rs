@@ -289,6 +289,25 @@ impl FileManagerDrawer {
         cx.notify();
     }
 
+    /// A drag is over the folder `path`, or has left it: held over it for a
+    /// moment, the folder opens.
+    pub(crate) fn drag_over_folder<T: 'static>(
+        &mut self,
+        event: &DragMoveEvent<T>,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) {
+        if under_pointer(event) {
+            self.start_breadcrumb_hover_timer(path, cx);
+            self.breadcrumb_hover_bounds = Some(event.bounds);
+        } else if self.breadcrumb_hover_path.as_deref() == Some(path)
+            && self.breadcrumb_hover_bounds == Some(event.bounds)
+        {
+            self.breadcrumb_hover_timer = None;
+            self.breadcrumb_hover_path = None;
+        }
+    }
+
     pub fn start_breadcrumb_hover_timer(&mut self, path: &Path, cx: &mut Context<Self>) {
         let p = path.to_path_buf();
         if self.breadcrumb_hover_path.as_ref() == Some(&p) {
@@ -296,25 +315,22 @@ impl FileManagerDrawer {
         }
         self.breadcrumb_hover_timer = None;
         self.breadcrumb_hover_path = Some(p.clone());
-        self.breadcrumb_hover_timer = Some(cx.spawn(async move |d, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(500))
-                .await;
-            let _ = cx.update(|cx| {
-                d.update(cx, |d, cx| {
-                    if !cx.has_active_drag() {
-                        d.breadcrumb_hover_timer = None;
-                        d.breadcrumb_hover_path = None;
-                        return;
-                    }
-                    d.selected_folder = Some(p);
-                    d.breadcrumb_hover_timer = None;
-                    d.breadcrumb_hover_path = None;
-                    cx.notify();
-                })
-            });
+        let delay = std::time::Duration::from_millis(500);
+        self.breadcrumb_hover_timer = Some(ui_common::after_pause(delay, cx, move |d, cx| {
+            d.breadcrumb_hover_timer = None;
+            d.breadcrumb_hover_path = None;
+            if cx.has_active_drag() {
+                d.selected_folder = Some(p);
+                cx.notify();
+            }
         }));
     }
+}
+
+/// Whether the pointer is over the element that hears `event`: a drag's moves
+/// reach every element that listens for them, wherever the pointer is.
+pub(crate) fn under_pointer<T: 'static>(event: &DragMoveEvent<T>) -> bool {
+    event.bounds.contains(&event.event.position)
 }
 
 fn say_imported(path: &Path, window: &mut Window, cx: &mut App) {

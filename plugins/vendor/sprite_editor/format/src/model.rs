@@ -295,7 +295,9 @@ impl Sprite {
     }
 
     pub fn total_duration_ms(&self) -> u32 {
-        self.frames.iter().map(|f| f.duration_ms).sum()
+        self.frames
+            .iter()
+            .fold(0, |sum, f| sum.saturating_add(f.duration_ms))
     }
 
     pub fn tag(&self, name: &str) -> Option<&Tag> {

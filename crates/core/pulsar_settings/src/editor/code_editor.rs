@@ -3,7 +3,9 @@
 //! (`plugin_editor_api::EditorSettingsSnapshot`). The background settings
 //! and typography apply live through shared editor appearance state.
 
-use pulsar_config::{ConfigManager, FieldType, NamespaceSchema, SchemaEntry, Validator};
+use pulsar_config::{
+    ConfigManager, DropdownOption, FieldType, NamespaceSchema, SchemaEntry, Validator,
+};
 
 pub const NS: &str = "editor";
 pub const OWNER: &str = "code_editor";
@@ -64,6 +66,39 @@ pub fn register(cfg: &'static ConfigManager) {
                 step: Some(1.0),
             })
             .validator(Validator::int_range(1, 16)),
+        )
+        .setting(
+            "indent_with",
+            SchemaEntry::new(
+                "What Tab and Enter indent with in a file that has no indented lines yet",
+                "spaces",
+            )
+            .label("Indent With")
+            .page("Display")
+            .field_type(FieldType::Dropdown {
+                options: vec![
+                    DropdownOption::new("Spaces", "spaces"),
+                    DropdownOption::new("Tabs", "tabs"),
+                ],
+            })
+            .validator(Validator::string_one_of(["spaces", "tabs"])),
+        )
+        .setting(
+            "word_wrap",
+            SchemaEntry::new("Wrap long lines at the width of the editor", false)
+                .label("Word Wrap")
+                .page("Display")
+                .field_type(FieldType::Checkbox),
+        )
+        .setting(
+            "auto_close_brackets",
+            SchemaEntry::new(
+                "Insert the closing bracket or quote as the opening one is typed",
+                true,
+            )
+            .label("Close Brackets and Quotes")
+            .page("Display")
+            .field_type(FieldType::Checkbox),
         )
         .setting(
             "minimap",

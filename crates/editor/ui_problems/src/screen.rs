@@ -3,6 +3,7 @@
 //! filters, the open row, the collapsed groups, the dismissed findings).
 //! `components` renders it.
 
+use rust_i18n::t;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -66,7 +67,7 @@ pub struct ProblemsDrawer {
     /// Show only this source's items.
     pub(crate) filtered_source: Option<String>,
     pub(crate) search_query: String,
-    /// The search still waiting for typing to pause.
+    /// The search still waiting for typing to pause, or still running.
     search_wait: Option<gpui::Task<()>>,
     /// The open diagnostic's file preview, by (file, line). Clearing it drops
     /// the reads still running, so an old read never shows for a new list.
@@ -78,7 +79,7 @@ pub struct ProblemsDrawer {
     /// The tab shown.
     pub(crate) tab: Category,
     /// Every code diagnostic and finding, as listed.
-    pub(crate) items: Vec<Item>,
+    pub(crate) items: Arc<Vec<Item>>,
     /// The current tab's rows (group headings and items).
     pub(crate) rows: Vec<Row>,
     pub(crate) list: ListState,
@@ -111,8 +112,9 @@ impl EventEmitter<RunFindingAction> for ProblemsDrawer {}
 
 impl ProblemsDrawer {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search problems..."));
+        let search_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("Problems.Search.Placeholder").to_string())
+        });
         cx.subscribe(
             &search_input,
             |this, input, event: &ui::input::InputEvent, cx| {
@@ -123,17 +125,13 @@ impl ProblemsDrawer {
                         // A short list is filtered as it is typed, a long one
                         // once typing pauses.
                         if this.items.len() <= SHORT_LIST {
-                            this.search_wait = None;
                             this.refresh_rows();
                             cx.notify();
                         } else {
                             this.search_wait = Some(ui_common::after_pause(
                                 ui_common::TYPING_PAUSE,
                                 cx,
-                                |this, cx| {
-                                    this.refresh_rows();
-                                    cx.notify();
-                                },
+                                Self::search_rows,
                             ));
                         }
                     }
@@ -163,7 +161,7 @@ impl ProblemsDrawer {
             search_input,
             project_root: None,
             tab: Category::Code,
-            items: Vec::new(),
+            items: Arc::default(),
             rows: Vec::new(),
             list: ListState::new(0, ListAlignment::Top, px(400.0)),
             scrollbar: ScrollbarState::default(),
@@ -210,11 +208,11 @@ impl ProblemsDrawer {
             .iter()
             .map(|(name, slot)| (name.clone(), slot.current.clone()))
             .collect();
-        self.items = items::build_items(
+        self.items = Arc::new(items::build_items(
             &code,
             &pulsar_findings::snapshot(),
             self.project_root.as_deref(),
-        );
+        ));
         if self
             .expanded
             .as_ref()
@@ -228,19 +226,46 @@ impl ProblemsDrawer {
     /// The current tab's rows again. The list keeps its scroll position
     /// (rows are spliced, not reset), so a republish does not jump.
     pub(crate) fn refresh_rows(&mut self) {
-        let view = View {
+        // These rows are for the newest query, so a search still waiting or
+        // running is dropped: its answer may be for older items.
+        self.search_wait = None;
+        let rows = items::rows(
+            &self.items,
+            self.tab,
+            &self.view(),
+            &self.dismissed,
+            &self.collapsed,
+        );
+        self.set_rows(rows);
+    }
+
+    /// Searches a long list away from the UI thread. Dropping the task, as the
+    /// next key or [`Self::refresh_rows`] does, drops its answer.
+    fn search_rows(&mut self, cx: &mut Context<Self>) {
+        let (items, tab, view) = (self.items.clone(), self.tab, self.view());
+        let (dismissed, collapsed) = (self.dismissed.clone(), self.collapsed.clone());
+        self.search_wait = Some(cx.spawn(async move |this, cx| {
+            let rows = cx
+                .background_executor()
+                .spawn(async move { items::rows(&items, tab, &view, &dismissed, &collapsed) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.set_rows(rows);
+                cx.notify();
+            });
+        }));
+    }
+
+    fn view(&self) -> View {
+        View {
             severity: self.filtered_severity.as_ref().map(items::severity_of),
             query: self.search_query.trim().to_lowercase(),
             dismissed_only: self.dismissed_only,
             source: self.filtered_source.clone(),
-        };
-        let rows = items::rows(
-            &self.items,
-            self.tab,
-            &view,
-            &self.dismissed,
-            &self.collapsed,
-        );
+        }
+    }
+
+    fn set_rows(&mut self, rows: Vec<Row>) {
         let old = self.list.item_count();
         self.rows = rows;
         self.list.splice(0..old, self.rows.len());
@@ -347,21 +372,6 @@ impl ProblemsDrawer {
             .filter(|item| item.severity == severity)
             .filter(|item| !(item.dismissible() && self.dismissed.contains(&item.id)))
             .count()
-    }
-
-    pub fn get_diagnostic_info(
-        &self,
-        index: usize,
-    ) -> Option<(String, usize, usize, usize, usize)> {
-        lock_diagnostics(&self.diagnostics).get(index).map(|d| {
-            (
-                d.file_path.clone(),
-                d.line,
-                d.column,
-                d.end_line.unwrap_or(d.line),
-                d.end_column.unwrap_or(d.column),
-            )
-        })
     }
 
     /// The project the drawer is for: its paths are shown relative to it and
@@ -505,7 +515,7 @@ impl Render for ProblemsDrawer {
 
 #[cfg(test)]
 mod tests {
-    use super::{Diagnostic, ProblemsDrawer, lock_diagnostics};
+    use super::{lock_diagnostics, Diagnostic, ProblemsDrawer};
     use std::sync::{Arc, Mutex};
 
     #[test]

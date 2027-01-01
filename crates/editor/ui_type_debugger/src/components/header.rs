@@ -153,7 +153,7 @@ pub fn render_header(
                         .ghost()
                         .small()
                         .icon(IconName::Filter)
-                        .label(current_filter_label.clone())
+                        .label(current_filter_label)
                         .popup_menu_with_anchor(Corner::BottomRight, move |menu, _window, _cx| {
                             menu.menu_with_check("All Types", is_all_selected, Box::new(FilterAll))
                                 .separator()

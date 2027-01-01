@@ -2,72 +2,67 @@
 
 # Missionskontrollzentrum
 MissionControl.Title: "Missionskontrolle"
-MissionControl.System: "System"
 MissionControl.GPU: "GPU"
 MissionControl.Memory: "Arbeitsspeicher"
 MissionControl.Resources: "Ressourcen"
-MissionControl.Advanced: "Erweitert"
+MissionControl.Loading: "Missionskontrolle wird geladen..."
 
 # Protokollanzeige
-LogDrawer.Filter: "Filter"
-LogDrawer.Search: "Suchen..."
 LogDrawer.All: "Alle"
 LogDrawer.Info: "Info"
-LogDrawer.Warning: "Warnung"
 LogDrawer.Error: "Fehler"
 LogDrawer.Debug: "Debug"
 LogDrawer.Trace: "Ablaufverfolgung"
 LogDrawer.Clear: "Löschen"
-LogDrawer.Timestamp: "Zeitstempel"
 LogDrawer.Level: "Ebene"
 LogDrawer.Message: "Nachricht"
-LogDrawer.Source: "Quelle"
+LogDrawer.Errors: "Fehler"
+LogDrawer.Warnings: "Warnungen"
+LogDrawer.Line: "Zeile"
+LogDrawer.LineNumber: "Zeile %{number}"
+LogDrawer.SearchLogs: "Protokolle durchsuchen..."
+LogDrawer.ClearSearch: "Suche löschen"
+LogDrawer.JumpToLatest: "Zum neuesten Eintrag"
+LogDrawer.Counts: "%{shown} angezeigt | %{buffered} gepuffert | %{seen} empfangen | %{dropped} verworfen"
+LogDrawer.LoadingTable: "Tabelle wird geladen..."
+LogDrawer.EntryDetails: "Details zum Protokolleintrag"
+LogDrawer.Characters: "Zeichen"
+LogDrawer.Utf8Bytes: "UTF-8-Bytes"
+LogDrawer.BufferedRows: "Gepufferte Zeilen"
+LogDrawer.FilterActive: "Filter aktiv"
+LogDrawer.Yes: "ja"
+LogDrawer.No: "nein"
+LogDrawer.FullMessage: "Vollständige Protokollmeldung"
 
 # Protokollbereich
 LogsPanel.Title: "Protokolle"
-LogsPanel.NoEntries: "Keine Protokolleinträge"
 
 # Systeminfo-Bereich
 SystemInfo.Title: "Systeminformationen"
 SystemInfo.OS: "Betriebssystem"
 SystemInfo.CPU: "CPU"
-SystemInfo.RAM: "RAM"
 SystemInfo.Process: "Prozess"
+SystemInfo.TabTitle: "Systeminfo"
 
 # GPU-Metriken-Bereich
-GpuMetrics.Title: "GPU-Metriken"
-GpuMetrics.Adapter: "Adapter"
 GpuMetrics.Driver: "Treiber"
 GpuMetrics.VRAM: "VRAM"
-GpuMetrics.Temperature: "Temperatur"
-GpuMetrics.Utilization: "Auslastung"
 
 # Ressourcenmonitor
-ResourceMonitor.Title: "Ressourcenmonitor"
 ResourceMonitor.CPUUsage: "CPU-Auslastung"
 ResourceMonitor.MemoryUsage: "Speicherauslastung"
-ResourceMonitor.DiskIO: "Festplatten-I/O"
-ResourceMonitor.Network: "Netzwerk"
-
-# Speicheraufschlüsselung
-MemoryBreakdown.Title: "Speicheraufschlüsselung"
-MemoryBreakdown.Allocations: "Speicherzuweisungen"
-MemoryBreakdown.Fragmentation: "Fragmentierung"
+ResourceMonitor.Heading: "Systemressourcen"
+ResourceMonitor.GpuVramUsed: "Belegter GPU-VRAM"
+ResourceMonitor.NetworkIn: "Netzwerk eingehend"
+ResourceMonitor.NetworkOut: "Netzwerk ausgehend"
+ResourceMonitor.DiskRead: "Datenträger lesen"
+ResourceMonitor.DiskWrite: "Datenträger schreiben"
 
 # Erweiterte Metriken
 AdvancedMetrics.Title: "Erweiterte Metriken"
-AdvancedMetrics.FrameTime: "Bildzeit"
-AdvancedMetrics.DrawCalls: "Draw-Calls"
-AdvancedMetrics.TriangleCount: "Dreiecksanzahl"
 
 # Aufruferstellen
-CallerSites.Title: "Aufruferstellen"
-CallerSites.Function: "Funktion"
-CallerSites.Allocations: "Zuweisungen"
-CallerSites.Bytes: "Bytes"
+CallerSites.TabTitle: "Aufrufer"
 
-# Leistungsmetriken
-Performance.FPS: "FPS"
-Performance.MinFPS: "Min. FPS"
-Performance.MaxFPS: "Max. FPS"
-Performance.AvgFPS: "Durchschn. FPS"
+# Speicher-Explorer
+MemoryExplorer.TabTitle: "Speicher-Explorer"

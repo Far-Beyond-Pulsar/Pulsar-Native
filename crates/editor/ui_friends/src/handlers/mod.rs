@@ -3,11 +3,11 @@
 
 use crate::components::popover::FriendsPopover;
 use crate::screen::FriendsScreen;
-use crate::utils::avatar::fetch_avatar_image;
 use crate::utils::types::{AddFriendState, FriendEntry};
 use friends_engine::{FriendInfo, FriendsError, RelationStatus};
 use gpui::{prelude::*, *};
 use std::sync::Arc;
+use ui_avatar::fetch as fetch_avatar_image;
 
 pub fn on_refresh_friends(this: &mut FriendsScreen, cx: &mut Context<FriendsScreen>) {
     this.loading = true;
@@ -262,7 +262,7 @@ pub fn on_add_friend(_this: &mut FriendsScreen, username: &str, cx: &mut Context
         },
     );
 
-    let target_for_self = target.clone();
+    let target_for_self = target;
     cx.spawn(async move |this, cx| {
         let result = rx
             .recv()

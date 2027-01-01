@@ -476,7 +476,7 @@ fn waiting_events_resume_after_game_time_passes() {
     rt.spawn("b", "Latent", None, &[]).unwrap();
     rt.dispatch_pending_begin_play(&mut world);
     assert_eq!(rt.waiting_calls("b"), 1);
-    let mut v2 = m.clone();
+    let mut v2 = m;
     v2.constants[1] = Constant::Str("B".into());
     let report = rt.reload_class(v2.clone()).unwrap();
     assert_eq!((report.kept, report.dropped.len()), (1, 0));
@@ -541,7 +541,7 @@ fn errors_carry_class_function_and_node() {
     debug.record(2, &divide);
     tick.debug = Some(debug);
     m.functions = vec![tick];
-    rt.load_class(m.clone()).unwrap();
+    rt.load_class(m).unwrap();
     rt.spawn("d", "Divider", None, &[]).unwrap();
     rt.dispatch_pending_begin_play(&mut world);
     let errors = rt.tick_all(&mut world, 0.1);

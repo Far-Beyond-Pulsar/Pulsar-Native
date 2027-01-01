@@ -60,9 +60,16 @@ mod uses;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// The download cache's declared size limit, part of `disk_locations`' table.
+pub const CACHE_BUDGET: engine_fs::disk_budget::Budget = engine_fs::disk_budget::Budget {
+    max_bytes: 8 * 1024 * 1024 * 1024,
+    max_entries: 512,
+    keep_newest: 0,
+    min_idle: std::time::Duration::from_secs(24 * 60 * 60),
+};
 pub use apply::{add, add_with_code, apply, record_crates, remove, restore, update};
 pub use check::{check_package, new_package, CheckReport};
-pub use code::{other_host, CrateListing, ExternalListing, GitCrate, PluginListing, RegistryCrate};
+pub use code::{CrateListing, GitCrate, PluginListing, RegistryCrate};
 pub use content::Limits;
 pub use git::Remotes;
 pub use id::{check_package_id, GitHubRepo};
@@ -72,41 +79,26 @@ pub use manifest::{Manifest, Sample, MANIFEST_FILE};
 pub use network::{set_git_network_timeouts, GIT_CONNECT_TIMEOUT_MS, GIT_SERVER_TIMEOUT_MS};
 pub use open::{
     code_packages, installed, mount_installed, mount_project_packages, overview, shown_is_stale,
-    status, CodePackage, Installed, Overview, PackageInfo, Status,
+    status, Installed, Overview, PackageInfo, Status,
 };
+pub use package_interface::Version;
+pub use package_interface::{engine_version, other_host, CodePackage, ExternalListing};
 pub use peek::{peek_add, Peek};
 pub use plan::{
     available_updates, plan_add, plan_add_with_code, plan_remove, plan_restore, plan_return,
     plan_update, AddRequest, Change, Incoming, Plan,
 };
 pub use preview::{preview_add, Preview};
+pub use project::switch_plugins;
 pub use registry::{registry, registry_of, Listing, Registry, REGISTRY};
 pub use resolve::{resolve, Catalog, Chosen, Loaded, Requirement, Source, Want};
 pub use samples::{copy_sample, sample_destination};
-pub use semver::Version;
-pub use store::{Lease, STORE_DIR};
+pub use store::{while_packages_rest, Lease, STORE_DIR};
 
 /// The download cache below the per-user app data: a bare repository for each
 /// GitHub repository, for a second project and for a restore without network.
 pub fn user_cache_dir() -> std::path::PathBuf {
     pulsar_install_layout::appdata_dir().join("packages")
-}
-
-/// The version of the engine this crate was built with, which a package's
-/// `engine` is compared against. The engine's own manifest is the one place it
-/// is written; this crate's version is not the engine's.
-pub fn engine_version() -> Version {
-    const ENGINE_MANIFEST: &str = include_str!("../../engine/Cargo.toml");
-    toml::from_str::<toml::Table>(ENGINE_MANIFEST)
-        .ok()
-        .and_then(|manifest| {
-            manifest
-                .get("package")?
-                .get("version")?
-                .as_str()
-                .and_then(|v| Version::parse(v).ok())
-        })
-        .unwrap_or_else(|| Version::new(0, 0, 0))
 }
 
 #[derive(Debug, thiserror::Error)]

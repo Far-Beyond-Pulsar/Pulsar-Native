@@ -25,7 +25,7 @@ impl LevelEditorPanel {
     ) {
         // A game Play started in a window of its own.
         if engine_state::playback::playback().get().game_running {
-            ui_build::stop_game();
+            crate::play_build::stop_game();
         }
         end_pie(self.shared_state.clone());
         self.sync_gizmo_to_helio();

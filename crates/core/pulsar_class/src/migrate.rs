@@ -312,7 +312,7 @@ fn native_script_entry(entry: &Value) -> (Value, String) {
         "data".into(),
         serde_json::to_value(&native).unwrap_or_default(),
     );
-    (Value::Object(converted), native.actor_type.clone())
+    (Value::Object(converted), native.actor_type)
 }
 
 /// The flat `props.script_asset` on a Blueprint object (oldest files): becomes
@@ -348,9 +348,7 @@ fn migrate_flat_script_asset(
             let instance = ClassInstance::new(class.id.clone(), class.name.clone());
             let len = list.len();
             list.insert(0, class_instance_entry(&instance, None, len));
-            report
-                .script_components
-                .push((id.to_string(), class.name.clone()));
+            report.script_components.push((id.to_string(), class.name));
         }
     }
     if let Some(props) = root["objects"][index]
@@ -439,7 +437,7 @@ fn migrate_binding(
             if !same {
                 report
                     .kept_bindings
-                    .push((stable_id.to_string(), class_name.clone()));
+                    .push((stable_id.to_string(), class_name));
                 return Some(binding);
             }
             for (k, v) in overrides {

@@ -1,5 +1,5 @@
 use anyhow::Result;
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 use prometheus::{
     CounterVec, Encoder, Gauge, GaugeVec, HistogramOpts, HistogramVec, Opts, Registry, TextEncoder,
 };
@@ -8,8 +8,8 @@ use std::sync::Arc;
 use crate::config::Config;
 
 /// Global metrics registry
-pub static METRICS: Lazy<Arc<Metrics>> =
-    Lazy::new(|| Arc::new(Metrics::new().expect("failed to initialize metrics registry")));
+pub static METRICS: LazyLock<Arc<Metrics>> =
+    LazyLock::new(|| Arc::new(Metrics::new().expect("failed to initialize metrics registry")));
 
 /// Metrics collection for Pulsar MultiEdit
 pub struct Metrics {
@@ -23,20 +23,11 @@ pub struct Metrics {
     // Connection metrics
     pub connections_total: CounterVec,
     pub connection_failures: CounterVec,
-    pub p2p_success_ratio: Gauge,
 
     // Relay metrics
     pub relay_bytes_total: CounterVec,
     pub relay_connections_active: Gauge,
     pub relay_bandwidth_usage: GaugeVec,
-
-    // Hole punching metrics
-    pub hole_punch_attempts: CounterVec,
-    pub hole_punch_success: CounterVec,
-    pub hole_punch_duration: HistogramVec,
-
-    // NAT traversal metrics
-    pub nat_type_detected: CounterVec,
 
     // Rendezvous metrics
     pub signaling_messages: CounterVec,
@@ -45,10 +36,6 @@ pub struct Metrics {
     // HTTP metrics
     pub http_requests: CounterVec,
     pub http_request_duration: HistogramVec,
-
-    // Health metrics
-    pub database_health: Gauge,
-    pub s3_health: Gauge,
 }
 
 impl Metrics {
@@ -91,12 +78,6 @@ impl Metrics {
         )?;
         registry.register(Box::new(connection_failures.clone()))?;
 
-        let p2p_success_ratio = Gauge::new(
-            "pulsar_p2p_success_ratio",
-            "Ratio of successful P2P connections",
-        )?;
-        registry.register(Box::new(p2p_success_ratio.clone()))?;
-
         let relay_bytes_total = CounterVec::new(
             Opts::new("pulsar_relay_bytes_total", "Total bytes relayed"),
             &["session_id", "direction"],
@@ -117,40 +98,6 @@ impl Metrics {
             &["session_id"],
         )?;
         registry.register(Box::new(relay_bandwidth_usage.clone()))?;
-
-        let hole_punch_attempts = CounterVec::new(
-            Opts::new(
-                "pulsar_hole_punch_attempts_total",
-                "Total number of hole punch attempts",
-            ),
-            &["nat_type"],
-        )?;
-        registry.register(Box::new(hole_punch_attempts.clone()))?;
-
-        let hole_punch_success = CounterVec::new(
-            Opts::new(
-                "pulsar_hole_punch_success_total",
-                "Total number of successful hole punches",
-            ),
-            &["nat_type"],
-        )?;
-        registry.register(Box::new(hole_punch_success.clone()))?;
-
-        let hole_punch_duration = HistogramVec::new(
-            HistogramOpts::new(
-                "pulsar_hole_punch_duration_seconds",
-                "Time taken for hole punching",
-            )
-            .buckets(vec![0.01, 0.05, 0.1, 0.5, 1.0, 2.0, 5.0, 10.0]),
-            &["nat_type"],
-        )?;
-        registry.register(Box::new(hole_punch_duration.clone()))?;
-
-        let nat_type_detected = CounterVec::new(
-            Opts::new("pulsar_nat_type_detected_total", "Total NAT types detected"),
-            &["nat_type"],
-        )?;
-        registry.register(Box::new(nat_type_detected.clone()))?;
 
         let signaling_messages = CounterVec::new(
             Opts::new(
@@ -187,18 +134,6 @@ impl Metrics {
         )?;
         registry.register(Box::new(http_request_duration.clone()))?;
 
-        let database_health = Gauge::new(
-            "pulsar_database_health",
-            "Database health status (1 = healthy, 0 = unhealthy)",
-        )?;
-        registry.register(Box::new(database_health.clone()))?;
-
-        let s3_health = Gauge::new(
-            "pulsar_s3_health",
-            "S3 health status (1 = healthy, 0 = unhealthy)",
-        )?;
-        registry.register(Box::new(s3_health.clone()))?;
-
         Ok(Self {
             registry,
             sessions_total,
@@ -206,20 +141,13 @@ impl Metrics {
             sessions_closed,
             connections_total,
             connection_failures,
-            p2p_success_ratio,
             relay_bytes_total,
             relay_connections_active,
             relay_bandwidth_usage,
-            hole_punch_attempts,
-            hole_punch_success,
-            hole_punch_duration,
-            nat_type_detected,
             signaling_messages,
             rendezvous_latency,
             http_requests,
             http_request_duration,
-            database_health,
-            s3_health,
         })
     }
 

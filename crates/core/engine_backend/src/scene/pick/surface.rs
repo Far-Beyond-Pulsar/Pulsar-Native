@@ -2,13 +2,22 @@
 //! on the ground (a scatter brush) asks. It reads the pick contracts and the ground a component
 //! reports (`eye_altitude`), so it names no kind of content.
 
-use glam::{DMat4, DVec3, Vec3};
-use pulsar_scene_model::hierarchy_transform::world_matrix_of;
+use glam::{DMat4, DQuat, DVec3, Vec3};
+use pulsar_scene_model::hierarchy_transform::{euler_degrees, world_matrix_of};
 use pulsar_scenedb::{Entity, World};
 
 use super::{local_bounds, local_hits, PickRay};
 use crate::scene::{SceneWorldExt, StableId};
 use crate::subsystems::render::helio_renderer::camera_ground::GroundQueries;
+
+/// The rotation, in the degrees a transform holds, that turns an upright
+/// object to stand on a surface facing `normal`: its up goes along `normal`
+/// by the shortest turn.
+pub fn standing_on(normal: DVec3) -> [f32; 3] {
+    normal.try_normalize().map_or([0.0; 3], |up| {
+        euler_degrees(DQuat::from_rotation_arc(DVec3::Y, up))
+    })
+}
 
 /// One object the ray may meet: its transform and the world box of what it holds.
 struct Surface {
@@ -74,16 +83,15 @@ impl Surfaces {
         })
     }
 
-    /// The objects whose box, as `project` draws it, comes within `margin` pixels of `cursor`.
-    pub(crate) fn near_screen(
+    /// The box of each object as `project` draws it, as its low and high
+    /// corner. One that reaches behind the camera has none.
+    pub(crate) fn screen_boxes(
         &self,
-        cursor: glam::Vec2,
-        margin: f32,
         project: impl Fn(DVec3) -> Option<glam::Vec2>,
-    ) -> Vec<Entity> {
+    ) -> Vec<(Entity, glam::Vec2, glam::Vec2)> {
         self.objects
             .iter()
-            .filter(|object| {
+            .filter_map(|object| {
                 let (mut low, mut high) = (glam::Vec2::INFINITY, glam::Vec2::NEG_INFINITY);
                 for corner in 0..8 {
                     let pick = |bit: u32, a: f64, b: f64| if corner & bit == 0 { a } else { b };
@@ -92,16 +100,12 @@ impl Surfaces {
                         pick(2, object.min.y, object.max.y),
                         pick(4, object.min.z, object.max.z),
                     );
-                    // A box that reaches behind the camera has no screen box.
-                    let Some(screen) = project(point) else {
-                        return false;
-                    };
+                    let screen = project(point)?;
                     low = low.min(screen);
                     high = high.max(screen);
                 }
-                cursor.cmpge(low - margin).all() && cursor.cmple(high + margin).all()
+                Some((object.entity, low, high))
             })
-            .map(|object| object.entity)
             .collect()
     }
 
@@ -215,5 +219,84 @@ mod tests {
             max
         ));
         assert!(!meets_box(DVec3::new(0.0, 10.0, 0.0), DVec3::Y, min, max));
+    }
+
+    /// A test kind: a slab 10 across and 1 thick.
+    struct Slab;
+
+    inventory::submit! {
+        crate::scene::pick::PickRegistration {
+            origin: pulsar_plugins::engine_origin!(),
+            name: "test.surface_slab",
+            shape: |world, object| {
+                world.get::<Slab>(object)?;
+                Some(crate::scene::pick::PickShape::Box {
+                    min: Vec3::new(-5.0, -0.5, -5.0),
+                    max: Vec3::new(5.0, 0.5, 5.0),
+                })
+            },
+            // The top face, which is what a ray from above meets.
+            hit: Some(|world, object, ray| {
+                world.get::<Slab>(object)?;
+                let t = (0.5 - ray.origin.y) / ray.direction.y;
+                let at = ray.origin + ray.direction * t;
+                let on = at.x.abs() <= 5.0 && at.z.abs() <= 5.0;
+                Some(crate::scene::pick::RayTest::Done(on.then_some(t)))
+            }),
+            triangles: None,
+            sub_objects: None,
+        }
+    }
+
+    // A slope inside a room that is itself turned and a long way out, as the
+    // deck of a ship in its own frame is: a drop lands on the slope and stands
+    // on it.
+    #[test]
+    fn a_drop_stands_on_a_tilted_surface_in_a_turned_frame() {
+        use crate::scene::{SpawnObject, TransformValue};
+        use pulsar_scene_model::hierarchy_transform::world_matrix_of;
+
+        let mut world = World::new();
+        let place = |world: &mut World, parent, position, rotation| {
+            let transform = TransformValue {
+                position,
+                rotation,
+                ..Default::default()
+            };
+            let spec = SpawnObject::new("o")
+                .with_parent(parent)
+                .with_transform(transform);
+            world.spawn_object(spec).unwrap()
+        };
+        let far = [4.0e6, 100.0, -2.0e6];
+        let frame = place(&mut world, None, far, [0.0, 40.0, 10.0]);
+        let slab = place(&mut world, Some(frame), [3.0, 0.0, 0.0], [20.0, 0.0, 0.0]);
+        world.insert(slab, Slab);
+
+        let matrix = world_matrix_of(&world, slab).unwrap();
+        let up = matrix.transform_vector3(DVec3::Y).normalize();
+        let top = matrix.transform_point3(DVec3::new(0.0, 0.5, 0.0));
+
+        let surfaces = Surfaces::collect(&world, &|_| false);
+        let from = top + DVec3::Y * 50.0;
+        let (distance, normal) = surfaces
+            .cast_with_normal(&world, from, DVec3::NEG_Y)
+            .expect("the slab is under the ray");
+        assert!((from + DVec3::NEG_Y * distance - top).length() < 0.01);
+        assert!(normal.dot(up) > 0.999, "{normal} for {up}");
+
+        // The object stood there has its up along the slope's.
+        let placed = place(&mut world, None, top.to_array(), standing_on(normal));
+        let stood = world_matrix_of(&world, placed)
+            .unwrap()
+            .transform_vector3(DVec3::Y)
+            .normalize();
+        assert!(stood.dot(up) > 0.999, "{stood} for {up}");
+    }
+
+    #[test]
+    fn level_ground_leaves_an_object_as_it_is() {
+        assert_eq!(standing_on(DVec3::Y), [0.0; 3]);
+        assert_eq!(standing_on(DVec3::ZERO), [0.0; 3]);
     }
 }

@@ -8,12 +8,9 @@ publish = false
 ignored = ["reflection_dylib"]
 
 [dependencies]
-level_files = { workspace = true }
 ui_shell = { workspace = true }
 # Thumbnail renderers count only while their plugin is enabled.
 pulsar_plugins = { workspace = true }
-# Whom the enabled plugins credit.
-pulsar_project = { workspace = true }
 # UI framework
 gpui-ce.workspace = true
 # The per-frame heartbeat (`frame_pump`) names its polls for the profiler.
@@ -35,8 +32,6 @@ engine_state.workspace = true
 # The appearance settings' keys (`appearance`) and the renderer's setting
 # groups (`choice_pin_editor`).
 pulsar_settings.workspace = true
-# The reflected-list item contract (`ReflectedListItem`) the list editor reads.
-helio_component = { workspace = true }
 # The reflected types of script pins (the input mode and graphics choices).
 pulsar_world_registry = { workspace = true }
 # Text-edited value types (`TextEditedType`), edited by the line editor.

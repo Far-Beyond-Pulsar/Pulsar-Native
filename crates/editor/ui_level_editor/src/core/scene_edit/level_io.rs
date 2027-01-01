@@ -283,7 +283,7 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
     } = snapshot;
     if let Some(parent_dir) = path.parent() {
         virtual_fs::create_dir_all(parent_dir)
-            .map_err(|e| format!("Failed to create directory: {e}"))?;
+            .map_err(|e| format!("Failed to create {}: {e:#}", parent_dir.display()))?;
     }
     let now = chrono::Utc::now().to_rfc3339();
     // Read the existing file once: its editor camera is preserved when no fresh
@@ -416,11 +416,13 @@ fn keep_older_format(
     let mut name = name.to_os_string();
     name.push(".bak");
     let backup = path.with_file_name(name);
-    if virtual_fs::exists(&backup).map_err(|e| format!("Failed to look for a level backup: {e}"))? {
+    if virtual_fs::exists(&backup)
+        .map_err(|e| format!("Failed to look for a level backup: {e:#}"))?
+    {
         return Ok(());
     }
     virtual_fs::write_file_atomically(&backup, json.as_bytes())
-        .map_err(|e| format!("Failed to back up the level before rewriting it: {e}"))?;
+        .map_err(|e| format!("Failed to back up the level before rewriting it: {e:#}"))?;
     tracing::info!("Kept the level as it was in {}", backup.display());
     Ok(())
 }

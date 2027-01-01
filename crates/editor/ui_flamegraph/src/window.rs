@@ -252,12 +252,20 @@ impl FlamegraphWindow {
         if !self.is_profiling || self.saving.is_some() {
             return;
         }
-        self.saving = Some(cx.in_task(
+        self.saving = Some(cx.try_in_task(
             TaskDescription::new("Finish profile recording", "profiler", TaskDuration::Short),
             |_| recorder::finish(),
             |this: &mut Self, result, cx| {
                 this.saving = None;
                 this.is_profiling = false;
+                let result = match result {
+                    Ok(result) => result,
+                    Err(failed) => {
+                        this.start_error = Some(failed.to_string());
+                        cx.notify();
+                        return;
+                    }
+                };
                 match result {
                     Ok(done) => {
                         tracing::info!(
@@ -520,7 +528,7 @@ impl FlamegraphWindow {
                         .child("The recorded process stopped responding."),
                 )
             })
-            .when_some(stats.error.clone(), |panel, error| {
+            .when_some(stats.error, |panel, error| {
                 panel.child(div().text_sm().text_color(theme.danger).child(error))
             })
             .when(!saving, |panel| {

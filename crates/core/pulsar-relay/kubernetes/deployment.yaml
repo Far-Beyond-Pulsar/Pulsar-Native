@@ -48,29 +48,11 @@ spec:
           value: "0.0.0.0:8080"
         - name: PULSAR_QUIC_BIND
           value: "0.0.0.0:8443"
-        - name: PULSAR_DATABASE_URL
-          valueFrom:
-            secretKeyRef:
-              name: pulsar-secrets
-              key: database-url
-              optional: true
         - name: PULSAR_JWT_SECRET
           valueFrom:
             secretKeyRef:
               name: pulsar-secrets
               key: jwt-secret
-        - name: PULSAR_S3_BUCKET
-          valueFrom:
-            configMapKeyRef:
-              name: pulsar-config
-              key: s3-bucket
-              optional: true
-        - name: PULSAR_S3_REGION
-          valueFrom:
-            configMapKeyRef:
-              name: pulsar-config
-              key: s3-region
-              optional: true
         - name: PULSAR_OTLP_ENDPOINT
           valueFrom:
             configMapKeyRef:
@@ -132,8 +114,6 @@ kind: ConfigMap
 metadata:
   name: pulsar-config
 data:
-  s3-bucket: "pulsar-snapshots"
-  s3-region: "us-east-1"
   # otlp-endpoint: "http://jaeger:4317"
 ---
 apiVersion: v1
@@ -145,7 +125,6 @@ stringData:
   # Paste the output of `openssl rand -base64 32`. While it is empty, the
   # relay makes its own at each start. Several relays need the same one.
   jwt-secret: ""
-  # database-url: "postgresql://user:pass@postgres:5432/pulsar"
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

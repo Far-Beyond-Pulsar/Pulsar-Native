@@ -25,9 +25,9 @@ const REFRESH: Duration = Duration::from_millis(100);
 
 /// The stat, its total in short form, and exactly.
 const COLUMNS: &[Column] = &[
-    Column::left("Stat", 230.0),
-    Column::right("Total", 70.0),
-    Column::right("Exact", 80.0),
+    Column::left(|| "Stat".into(), 230.0),
+    Column::right(|| "Total".into(), 70.0),
+    Column::right(|| "Exact".into(), 80.0),
 ];
 
 /// Helio's shared totals, listed first; the rest follow by name.

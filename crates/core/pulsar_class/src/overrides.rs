@@ -294,7 +294,7 @@ mod tests {
         let default = json!({"a": 1, "nested": {"x": 1, "y": 2}});
         let current = json!({"a": 3, "nested": {"x": 1, "y": 7}});
         let d = diff(&default, &current).unwrap();
-        let mut rebuilt = default.clone();
+        let mut rebuilt = default;
         apply(&mut rebuilt, &d);
         assert_eq!(rebuilt, current);
     }

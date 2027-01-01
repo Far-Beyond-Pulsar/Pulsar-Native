@@ -256,14 +256,14 @@ pub(crate) fn launch_subagent_worker(
             executor(
                 SubagentLlmRequest {
                     subagent_id: subagent_id.clone(),
-                    name: name_snapshot.clone(),
-                    task: task_snapshot.clone(),
+                    name: name_snapshot,
+                    task: task_snapshot,
                     model: if model_snapshot.trim().is_empty() {
                         None
                     } else {
-                        Some(model_snapshot.clone())
+                        Some(model_snapshot)
                     },
-                    instructions: Some(instructions_snapshot.clone()),
+                    instructions: Some(instructions_snapshot),
                     workspace_root: workspace_root.clone(),
                 },
                 &|progress: crate::SubagentProgress| {
@@ -397,10 +397,4 @@ pub fn dequeue_subagent_completion_event() -> Option<Value> {
         }));
     }
     event
-}
-
-pub fn queued_subagent_completion_count() -> usize {
-    let store = subagent_store();
-    let guard = store.read();
-    guard.completion_queue.len()
 }

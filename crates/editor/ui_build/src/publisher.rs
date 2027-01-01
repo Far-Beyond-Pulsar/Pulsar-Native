@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+use ui_common::menu::OpenProjectSettingsPage;
 use ui_common::tokens;
 
 use engine_state::build_config::{BuildConfiguration, BuildConfigurations, build_configurations};
@@ -153,10 +154,9 @@ fn destination(state: &PublisherState) -> String {
 
 /// Open the project settings page of the publisher's plugin.
 fn configure(state: &PublisherState, cx: &mut App) {
-    let project = engine_state::get_project_path().map(PathBuf::from);
     let page = pulsar_plugins::plugin_of(state.origin)
         .map_or_else(|| state.label.to_owned(), |plugin| plugin.name.clone());
-    ui_settings::ProjectSettingsWindow::open_page(project, page, cx);
+    cx.dispatch_action(&OpenProjectSettingsPage { page });
 }
 
 /// Ask, then build the configuration and upload it.

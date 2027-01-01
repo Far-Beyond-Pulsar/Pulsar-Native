@@ -61,6 +61,7 @@ use ui_fab_search as _;
 use ui_flamegraph as _;
 use ui_git_manager as _;
 use ui_live_edit as _;
+use ui_nebula as _;
 use ui_scene_inspector as _;
 use ui_vram_map as _;
 
@@ -108,12 +109,7 @@ mod steps;
 pub mod uri; // URI scheme handling
 
 // --- Engine context re-exports ---
-pub use engine_state::{
-    EngineContext,
-    // sender/receiver removed as messaging is no longer used
-    LaunchContext,
-    WindowRequest,
-};
+pub use engine_state::{EngineContext, LaunchContext, WindowRequest};
 
 use init::{init_task, task_ids::*, InitContext, InitGraph};
 
@@ -220,14 +216,14 @@ fn main() {
     // enables/disables profiling itself, scoped to its recording session.
 
     // Parse arguments first (needed for init context)
-    let _ = dotenv::dotenv();
+    pulsar_auth::load_dotenv();
     configure_pipeline_cache_path();
     let parsed = args::parse_args();
     let project_path = parsed.project_path.clone();
     let skip_notice = parsed.skip_compatibility_notice;
 
     // Create initialization context
-    let mut init_ctx = InitContext::new(parsed.clone());
+    let mut init_ctx = InitContext::new(parsed);
     run_init_graph(&mut init_ctx);
     // After the graph has started the log, which says where to allow it.
     macos_permissions::ask_for_accessibility();
@@ -389,6 +385,7 @@ fn install_flamegraph_scope_hook() {
         begin_owned: |name| Box::new(profiling::ProfileScope::new(name)),
         record_elapsed: |name, elapsed| profiling::record_elapsed(name, elapsed),
     });
+    engine_backend::services::task_counters::record_queue_waits();
 }
 
 /// Declare the startup tasks and their dependencies, then run them in order.
@@ -508,8 +505,8 @@ mod startup_tests {
                 "runtime",
                 "backend",
                 "set_global",
-                "discord",
                 "settings",
+                "discord",
                 "uri_registration",
             ]
         );

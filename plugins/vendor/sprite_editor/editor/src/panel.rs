@@ -35,7 +35,7 @@ use ui::{
     input::{InputEvent, InputState},
     v_flex, ActiveTheme as _, IconName,
 };
-use ui_common::document_io;
+use ui_common::document_io::{self, Seen};
 
 actions!(
     sprite_editor,
@@ -158,6 +158,9 @@ pub struct SpriteEditor {
     share: Option<ModelShare>,
     shared_cache: RefCell<SharedCache>,
     _subs: Vec<Subscription>,
+    /// What the sprite file held when it was last read or written here.
+    seen: Seen,
+    me: WeakEntity<Self>,
 }
 
 impl SpriteEditor {
@@ -307,6 +310,8 @@ impl SpriteEditor {
             share: Some(share_model(SHARED_FIELDS, window, cx)),
             shared_cache: Default::default(),
             _subs: subs,
+            seen: Seen::default(),
+            me: cx.weak_entity(),
         };
         me.sync_inputs(window, cx);
         me
@@ -319,11 +324,15 @@ impl SpriteEditor {
             .expect("a blank 32x32 sprite can always be made");
         let mut editor = Self::new(blank, undo, window, cx);
         editor.shareable = false;
+        let seen = editor.seen.clone();
         editor.loading = Some(document_io::read_in(
             window,
             cx,
             &path,
-            read_sprite,
+            move |path| {
+                seen.note_file(path);
+                read_sprite(path)
+            },
             Self::loaded,
         ));
         editor
@@ -407,35 +416,55 @@ impl SpriteEditor {
     /// Write the sheet and the sprite, off the UI thread. It stays unsaved
     /// until the files have it.
     pub fn save(&mut self, cx: &mut Cx) {
+        // How it went is in the status line.
+        drop(self.save_then(false, cx));
+    }
+
+    /// With `keep_theirs`, a sprite someone else wrote since it was read is
+    /// not replaced.
+    fn save_then(&mut self, keep_theirs: bool, cx: &mut Cx) -> gpui::Task<Result<(), String>> {
+        let nothing = || gpui::Task::ready(Err("nothing can be saved".to_owned()));
         if !self.ready() {
-            return;
+            return nothing();
         }
         let files = match self.doc.save_files() {
             Ok(files) => files,
             Err(e) => {
-                self.doc.status = e;
+                self.doc.status = e.clone();
                 self.after(cx);
-                return;
+                return gpui::Task::ready(Err(e));
             }
         };
         let Some(path) = self.doc.path.clone() else {
-            return;
+            return nothing();
         };
         let written = self.doc.sprite.clone();
-        document_io::write(
+        let seen = self.seen.clone();
+        document_io::write_then(
             cx,
             path,
-            move |_| write_files(files),
+            move |path| {
+                // The sprite file; the sheet written beside it follows it.
+                let sheet = files.iter().find(|(file, _)| file == path).cloned();
+                if let (true, Some((_, bytes))) = (keep_theirs, &sheet) {
+                    seen.check(path, bytes)?;
+                }
+                write_files(files)?;
+                if let Some((_, bytes)) = sheet {
+                    seen.note(&bytes);
+                }
+                Ok(())
+            },
             move |this, result, cx| {
                 match result {
                     // What was drawn meanwhile is not in the file.
                     Ok(()) if this.doc.sprite == written => this.doc.mark_saved(),
                     Ok(()) => this.doc.mark_unsaved(),
-                    Err(e) => this.doc.status = e,
+                    Err(e) => this.doc.status = e.clone(),
                 }
                 this.after(cx);
             },
-        );
+        )
     }
 
     pub fn export_all(&mut self, cx: &mut Cx) {
@@ -1012,6 +1041,14 @@ impl Panel for SpriteEditor {
 
     fn tab_unsaved(&self, _cx: &App) -> bool {
         self.doc.is_dirty()
+    }
+
+    fn can_save_tab(&self, _cx: &App) -> bool {
+        self.ready() && self.doc.path.is_some()
+    }
+
+    fn save_tab(&mut self, _: &mut Window, cx: &mut App) -> ui::dock::SaveTab {
+        document_io::save_later(self.me.clone(), cx, |editor, cx| editor.save_then(true, cx))
     }
 
     fn panel_file_path(&self, _cx: &App) -> Option<std::path::PathBuf> {

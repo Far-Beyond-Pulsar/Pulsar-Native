@@ -190,7 +190,7 @@ fn render_row(ix: usize, entry: ActionEntry, cx: &mut Context<KeybindingsWindow>
                     )
                 })
                 .child({
-                    let (name, title) = (name.clone(), title.clone());
+                    let (name, title) = (name.clone(), title);
                     Button::new(("add-binding", ix))
                         .icon(IconName::Plus)
                         .ghost()
@@ -219,7 +219,7 @@ fn render_row(ix: usize, entry: ActionEntry, cx: &mut Context<KeybindingsWindow>
                         }))
                 })
                 .child({
-                    let name = name.clone();
+                    let name = name;
                     Button::new(("reset-binding", ix))
                         .icon(IconName::Undo)
                         .ghost()

@@ -571,6 +571,9 @@ fn text_of(bytes: Vec<u8>) -> Result<String> {
     Ok(String::from_utf8(bytes)?)
 }
 
+/// The longest `scene_path` that is built from the names above an object.
+const MAX_SCENE_PATH: usize = 1024;
+
 /// A level in one file. Every parent is there, and before its children.
 pub(crate) fn join(header: Value, objects: Vec<Object>) -> Value {
     let mut children: HashMap<Option<String>, Vec<usize>> = HashMap::new();
@@ -603,7 +606,13 @@ pub(crate) fn join(header: Value, objects: Vec<Object>) -> Value {
             components: own,
         } = &objects[place];
         let mut object = object.clone();
-        let scene_path = format!("{above}{}", descriptor.name);
+        // Every object below repeats the names above it, so a path has a length
+        // limit: past it the path starts over, and files cannot ask for memory
+        // that grows with names times depth.
+        let scene_path = match above.len() + descriptor.name.len() <= MAX_SCENE_PATH {
+            true => format!("{above}{}", descriptor.name),
+            false => descriptor.name.clone(),
+        };
         let below = under(Some(&descriptor.id));
         let ids: Vec<&str> = below.iter().map(|place| of(*place).id.as_str()).collect();
         object.insert("id".into(), descriptor.id.clone().into());
@@ -622,7 +631,11 @@ pub(crate) fn join(header: Value, objects: Vec<Object>) -> Value {
             components.insert(descriptor.id.clone(), own.clone());
         }
         let below = below.iter().rev();
-        next.extend(below.map(|place| (*place, format!("{scene_path}/"))));
+        let passed_down = match scene_path.len() < MAX_SCENE_PATH {
+            true => format!("{scene_path}/"),
+            false => String::new(),
+        };
+        next.extend(below.map(|place| (*place, passed_down.clone())));
     }
     let mut level = match header {
         Value::Object(header) => header,
@@ -632,4 +645,31 @@ pub(crate) fn join(header: Value, objects: Vec<Object>) -> Value {
     level.insert("objects".into(), list.into());
     level.insert("components".into(), components.into());
     Value::Object(level)
+}
+
+#[cfg(test)]
+mod scene_path_tests {
+    use super::*;
+
+    #[test]
+    fn a_very_deep_chain_has_paths_of_a_bounded_length() {
+        let objects = (0..10_000)
+            .map(|at| Object {
+                descriptor: crate::Descriptor {
+                    id: at.to_string(),
+                    name: "crate".into(),
+                    parent: (at > 0).then(|| (at - 1).to_string()),
+                    ..Default::default()
+                },
+                object: Map::new(),
+                components: None,
+            })
+            .collect();
+        let level = join(Value::Null, objects);
+        let objects = level["objects"].as_array().expect("a list");
+        assert_eq!(objects.len(), 10_000);
+        assert_eq!(objects[1]["scene_path"], "crate/crate");
+        let longest = objects.iter().filter_map(|o| o["scene_path"].as_str());
+        assert!(longest.map(str::len).max() <= Some(MAX_SCENE_PATH));
+    }
 }

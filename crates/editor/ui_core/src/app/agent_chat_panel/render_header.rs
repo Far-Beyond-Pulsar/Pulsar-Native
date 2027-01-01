@@ -1,6 +1,7 @@
 //! Agent Chat toolbar, conversation history, and settings.
 
 use gpui::{prelude::FluentBuilder as _, Corner, *};
+use rust_i18n::t;
 use ui::{
     button::{Button, ButtonVariants as _},
     h_flex,
@@ -18,7 +19,7 @@ impl AgentChatPanel {
             .xsmall()
             .ghost()
             .icon(IconName::PanelLeft)
-            .tooltip("Toggle chat history")
+            .tooltip(t!("AgentChat.ToggleHistory"))
             .on_click(cx.listener(|this, _, _, cx| {
                 let open = this.history_open.unwrap_or(this.panel_width >= px(692.));
                 this.history_open = Some(!open);
@@ -65,7 +66,7 @@ impl AgentChatPanel {
                 Button::new("agent-chat-settings")
                     .xsmall()
                     .ghost()
-                    .label("AI settings")
+                    .label(t!("AgentChat.AiSettings"))
                     .on_click(cx.listener(|_, _, _, cx| {
                         super::configuration::show_settings(cx.entity(), cx)
                     })),
@@ -94,7 +95,7 @@ impl AgentChatPanel {
                     .w_full()
                     .justify_start()
                     .icon(IconName::Plus)
-                    .label("New chat")
+                    .label(t!("AgentChat.NewChat"))
                     .disabled(self.is_request_in_flight)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.start_new_chat(cx);
@@ -111,7 +112,7 @@ impl AgentChatPanel {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme.muted_foreground)
-                    .child("Recent conversations"),
+                    .child(t!("AgentChat.RecentConversations").to_string()),
             )
             .child(
                 v_flex()
@@ -155,15 +156,15 @@ impl AgentChatPanel {
             .xsmall()
             .ghost()
             .icon(IconName::Ellipsis)
-            .tooltip("Chat actions")
+            .tooltip(t!("AgentChat.ChatActions"))
             .popup_menu_with_anchor(Corner::TopRight, {
-                let p = panel.clone();
+                let p = panel;
                 move |menu, _window, _cx| {
                     let menu = menu.menu_handler(
                         if show_system_prompt {
-                            "Hide system prompt"
+                            t!("AgentChat.HideSystemPrompt")
                         } else {
-                            "Show system prompt"
+                            t!("AgentChat.ShowSystemPrompt")
                         },
                         {
                             let panel = p.clone();
@@ -177,13 +178,13 @@ impl AgentChatPanel {
                     );
                     let menu = menu
                         .separator()
-                        .menu_handler_with_icon("Import Chat", IconName::Upload, {
+                        .menu_handler_with_icon(t!("AgentChat.ImportChat"), IconName::Upload, {
                             let p = p.clone();
                             move |_, cx| {
                                 p.update(cx, |this, cx| this.import_chat(cx));
                             }
                         })
-                        .menu_handler_with_icon("Export Chat", IconName::Download, {
+                        .menu_handler_with_icon(t!("AgentChat.ExportChat"), IconName::Download, {
                             let p = p.clone();
                             move |_, cx| {
                                 p.update(cx, |this, _| this.export_current_chat());

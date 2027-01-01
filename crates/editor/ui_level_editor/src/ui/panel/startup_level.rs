@@ -73,7 +73,7 @@ pub(super) fn seed(
 ) -> Result<(), String> {
     if let Some(folder) = level.parent() {
         engine_fs::virtual_fs::create_dir_all(folder)
-            .map_err(|e| format!("Could not create default level directory: {e}"))?;
+            .map_err(|e| format!("Could not create {}: {e:#}", folder.display()))?;
     }
     if engine_fs::virtual_fs::exists(level).unwrap_or(false) {
         return Ok(());
@@ -83,7 +83,7 @@ pub(super) fn seed(
     }
     match starter.level.as_deref() {
         Some(bytes) => engine_fs::virtual_fs::save_file(level, bytes)
-            .map_err(|e| format!("Failed to write embedded default level: {e}"))?,
+            .map_err(|e| format!("Failed to write {}: {e:#}", level.display()))?,
         None => save_empty(level)?,
     }
     tracing::info!("Default level seeded at {level:?}");
@@ -121,6 +121,17 @@ mod tests {
         assert_eq!(pick(None, None, None, &|path| path == kind), kind);
         assert_eq!(pick(None, Some(""), Some(""), &all), fallback);
         assert_eq!(pick(None, start, map, &|_| false), fallback);
+    }
+
+    #[test]
+    fn a_default_level_that_cannot_be_made_says_where() {
+        let project = tempfile::tempdir().unwrap();
+        let folder = project.path().join("scene");
+        std::fs::write(&folder, "a file where the folder goes").unwrap();
+        let level = folder.join("default.level");
+        let starter = engine_state::NewProjectContent::default();
+        let error = seed(&level, &starter, |_| Ok(())).unwrap_err();
+        assert!(error.contains(&folder.display().to_string()), "{error}");
     }
 
     #[test]
