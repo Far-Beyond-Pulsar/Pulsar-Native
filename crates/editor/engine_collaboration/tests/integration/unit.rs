@@ -1191,3 +1191,56 @@ fn a_big_array_changes_by_element_and_oversize_values_are_flagged() {
     )]);
     assert_eq!(diff::scene_edits(&b, &a, &Tags::default()).len(), 1);
 }
+
+/// A peer appends new objects as they arrive, so they are sent in the order
+/// they were made: `object_9` before `object_10`.
+#[test]
+fn creates_are_sent_in_the_order_their_ids_were_made() {
+    let node = json!({});
+    let after: BTreeMap<String, Value> = ["object_10", "object_9", "object_11"]
+        .map(|id| (id.to_string(), node.clone()))
+        .into_iter()
+        .collect();
+    let sent: Vec<String> = diff::scene_edits(&BTreeMap::new(), &after, &Tags::all_shared())
+        .into_iter()
+        .filter_map(|edit| match edit {
+            Edit::Create { id, .. } => Some(id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent, ["object_9", "object_10", "object_11"]);
+}
+
+/// Neighbours removed in one change each go after another that is not back yet
+/// when it is recreated.
+#[test]
+fn the_undo_of_removed_neighbours_puts_them_back_in_order() {
+    use engine_collaboration::adapter::SIBLING_AFTER;
+    let mut d = new_doc();
+    ok(
+        &mut d,
+        ["a", "b", "c", "d"]
+            .map(|id| create(id, None, vec![]))
+            .into(),
+    );
+    let whole = d.digest();
+    let before: BTreeMap<String, Value> =
+        [("a", json!(null)), ("b", json!("a")), ("c", json!("b"))]
+            .map(|(id, after)| {
+                let mut node = d.backend().read(id).unwrap();
+                node[SIBLING_AFTER] = after;
+                (id.to_string(), node)
+            })
+            .into_iter()
+            .collect();
+    ok(
+        &mut d,
+        ["a", "b", "c"]
+            .map(|id| Edit::Remove { id: id.into() })
+            .into(),
+    );
+    let (op, undo) = d.local_change(&before, &BTreeMap::new()).expect("a change");
+    let back = d.inverse(&op, &undo).expect("inverse");
+    d.apply(&back, admin(), Origin::Local).expect("applied");
+    assert_eq!(d.digest(), whole);
+}

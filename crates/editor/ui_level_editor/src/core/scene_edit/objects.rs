@@ -436,6 +436,35 @@ pub fn get_object(world: &World, id: &str) -> Option<SceneObjectData> {
     Some(entity_to_scene_object_data(world, entity))
 }
 
+/// `ids` without repeats and without an object that is under another of them,
+/// in the order given. An id that is not in the level is kept.
+pub fn top_level(world: &World, ids: &[ObjectId]) -> Vec<ObjectId> {
+    let named: std::collections::HashSet<Entity> =
+        ids.iter().filter_map(|id| world.entity_for(id)).collect();
+    let mut seen = std::collections::HashSet::new();
+    ids.iter()
+        .filter(|id| seen.insert(id.as_str()))
+        .filter(|id| {
+            !world
+                .entity_for(id)
+                .is_some_and(|it| under_any(world, it, &named))
+        })
+        .cloned()
+        .collect()
+}
+
+/// Whether one of `ancestors` is above `entity`.
+fn under_any(world: &World, entity: Entity, ancestors: &std::collections::HashSet<Entity>) -> bool {
+    let mut at = world.parent_of(entity);
+    while let Some(parent) = at {
+        if ancestors.contains(&parent) {
+            return true;
+        }
+        at = world.parent_of(parent);
+    }
+    false
+}
+
 /// Direct children of `id`.
 pub fn get_children(world: &World, id: &str) -> Vec<ObjectId> {
     let Some(entity) = world.entity_for(id) else {

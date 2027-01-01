@@ -1437,3 +1437,123 @@ fn a_view_only_member_receives_the_level_and_sends_nothing_of_its_own() {
         "what the others do still arrives"
     );
 }
+
+/// Each object with the siblings it stands among, in order.
+fn order_of(scene: &LiveScene) -> Vec<(String, Vec<String>)> {
+    use engine_collaboration::SceneBackend;
+    let mut ids = scene.ids();
+    ids.sort();
+    ids.into_iter()
+        .map(|id| {
+            let siblings = scene.siblings(&id);
+            (id, siblings)
+        })
+        .collect()
+}
+
+/// The bulk commands: one operation and one undo step each, whatever the
+/// number of objects.
+#[test]
+fn a_command_on_several_objects_is_one_shared_operation() {
+    use crate::commands::{execute_command, NewObject, NewParent, SceneCommand};
+    use crate::state::LevelEditorState;
+
+    let mut state = LevelEditorState::new();
+    let (a, b): (Q, Q) = Default::default();
+    let host = LevelCollab::host(
+        state.scene.live_scene(),
+        "maps/a.level",
+        "tok",
+        Box::new(MemHost {
+            to_host: a.clone(),
+            from_host: b.clone(),
+            fresh: true,
+        }),
+    );
+    let guest_scene = live();
+    let mut guest = LevelCollab::join(
+        guest_scene.clone(),
+        "maps/a.level",
+        "guest",
+        "tok",
+        Box::new(MemClient {
+            to_host: a,
+            from_host: b,
+        }),
+    );
+    let session = Arc::new(parking_lot::Mutex::new(host));
+    state.scene.collab = Some(Arc::clone(&session));
+    let mut settle = || {
+        for _ in 0..60 {
+            session.lock().pump();
+            guest.pump();
+        }
+    };
+    settle();
+    let sent = || session.lock().net_stats().ops_out;
+    let same = |state: &LevelEditorState, count: usize| {
+        use engine_collaboration::SceneBackend;
+        let host_scene = state.scene.live_scene();
+        let mut ids = host_scene.ids();
+        assert_eq!(ids.len(), count);
+        ids.sort();
+        let mut theirs = guest_scene.ids();
+        theirs.sort();
+        assert_eq!(ids, theirs);
+        for id in &ids {
+            assert_eq!(host_scene.read(id), guest_scene.read(id), "{id}");
+        }
+        assert_eq!(order_of(&host_scene), order_of(&guest_scene));
+    };
+
+    let mut run = |state: &mut LevelEditorState, command, count| {
+        let before = sent();
+        let order = order_of(&state.scene.live_scene());
+        let result = execute_command(state, command);
+        assert!(result.changed, "{}", result.no_op_reason);
+        settle();
+        assert_eq!(sent(), before + 1, "one operation");
+        same(state, count);
+        assert!(state.scene.undo());
+        settle();
+        assert_eq!(order_of(&state.scene.live_scene()), order, "undone");
+        assert!(state.scene.redo());
+        settle();
+        same(state, count);
+        result.affected_ids
+    };
+
+    let new = |name: &str, parent| NewObject {
+        data: object(name, None),
+        parent,
+        components: Vec::new(),
+    };
+    let ids = run(
+        &mut state,
+        SceneCommand::AddObjects {
+            objects: vec![
+                new("root", None),
+                new("child", Some(NewParent::Earlier(0))),
+                new("other", None),
+                new("last", None),
+            ],
+        },
+        4,
+    );
+    run(
+        &mut state,
+        SceneCommand::SetVisibilityOnMany {
+            ids: ids.clone(),
+            visible: Some(false),
+            locked: None,
+        },
+        4,
+    );
+    run(
+        &mut state,
+        SceneCommand::RemoveObjects {
+            ids: vec![ids[1].clone(), ids[0].clone(), ids[2].clone()],
+        },
+        1,
+    );
+}

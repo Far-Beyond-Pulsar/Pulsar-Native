@@ -715,6 +715,326 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // ── Several objects at once ──────────────────────────────────────────
+
+    /// An editor with an open level, and the tools called on it.
+    struct Bulk {
+        state: StateArc,
+        level: std::path::PathBuf,
+        _dir: tempfile::TempDir,
+        _registry: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl Bulk {
+        fn new() -> Self {
+            let registry = sessions::registry_lock();
+            let dir = tempfile::tempdir().unwrap();
+            let level = dir.path().join("Bulk.level");
+            std::fs::write(&level, "{}").unwrap();
+            let state = open_editor(Some(&level));
+            Self {
+                state,
+                level,
+                _dir: dir,
+                _registry: registry,
+            }
+        }
+
+        fn call(&self, tool: &str, args: Value) -> Value {
+            execute_ai_tool(&self.level, tool, args).unwrap_or_else(|e| panic!("{tool}: {e}"))
+        }
+
+        fn refused(&self, tool: &str, args: Value) -> String {
+            match execute_ai_tool(&self.level, tool, args) {
+                Ok(answer) => panic!("{tool} went through: {answer}"),
+                Err(error) => error.to_string(),
+            }
+        }
+
+        /// A parent with a child, and three roots after it:
+        /// `[parent, child, a, b, c]`.
+        fn family(&self) -> [String; 5] {
+            let made = self.call(
+                "level_editor_spawn_objects",
+                json!({ "objects": [
+                    { "name": "Parent", "position": [1.0, 0.0, 0.0] },
+                    { "name": "Child", "parent_id": "$0", "position": [0.0, 2.0, 0.0] },
+                    { "name": "A" },
+                    { "name": "B" },
+                    { "name": "C" },
+                ] }),
+            );
+            std::array::from_fn(|i| made["created_ids"][i].as_str().unwrap().to_string())
+        }
+
+        /// Everything a step could change: each object with its place.
+        fn level_now(&self) -> Vec<(String, Value)> {
+            let state = self.state.read();
+            let world = state.scene.world();
+            let mut all: Vec<_> = scene_edit::objects::get_all_objects(&world)
+                .into_iter()
+                .map(|o| {
+                    let mut summary = object_summary(&world, &o);
+                    summary["siblings"] = json!(scene_edit::collab::siblings_of(&world, &o.id));
+                    (o.id, summary)
+                })
+                .collect();
+            all.sort_by(|a, b| a.0.cmp(&b.0));
+            all
+        }
+
+        fn selected(&self) -> Vec<String> {
+            scene_edit::objects::selected_object_ids(&self.state.read().scene.world())
+        }
+
+        fn undo(&self) {
+            assert!(self.state.write().scene.undo());
+        }
+
+        fn redo(&self) {
+            assert!(self.state.write().scene.redo());
+        }
+
+        /// `tool` changes the level as one step: one undo puts everything
+        /// back and one redo does it again. Returns the tool's answer.
+        fn one_step(&self, tool: &str, args: Value) -> Value {
+            let before = self.level_now();
+            let answer = self.call(tool, args);
+            let after = self.level_now();
+            assert_ne!(before, after, "{tool} changed nothing");
+            self.undo();
+            assert_eq!(self.level_now(), before, "undo of {tool}");
+            self.redo();
+            assert_eq!(self.level_now(), after, "redo of {tool}");
+            answer
+        }
+    }
+
+    impl Drop for Bulk {
+        fn drop(&mut self) {
+            sessions::unregister_editor(&self.state);
+        }
+    }
+
+    #[test]
+    fn a_bulk_spawn_is_one_undo_step() {
+        let bulk = Bulk::new();
+        let [parent, child, ..] = bulk.family();
+        let all = bulk.level_now();
+        assert_eq!(all.len(), 5);
+        bulk.undo();
+        assert!(bulk.level_now().is_empty());
+        assert!(!bulk.state.read().scene.can_undo(), "it was one step");
+        bulk.redo();
+        assert_eq!(bulk.level_now(), all);
+        let object = bulk.call("level_editor_get_object", json!({ "id": child }));
+        assert_eq!(object["parent_id"], json!(parent));
+    }
+
+    #[test]
+    fn a_bulk_move_moves_a_child_with_its_parent_only_once() {
+        let bulk = Bulk::new();
+        let [parent, child, a, ..] = bulk.family();
+        let answer = bulk.one_step(
+            "level_editor_move_objects",
+            json!({
+                "ids": [child, parent, a, a],
+                "translate": [0.0, 0.0, 3.0],
+                "scale_by": [2.0, 2.0, 2.0],
+            }),
+        );
+        assert_eq!(answer["changed_ids"], json!([child, parent, a]));
+        assert_eq!(answer["errors"], json!([]));
+        let get = |id: &str| bulk.call("level_editor_get_object", json!({ "id": id }));
+        assert_eq!(get(&parent)["position"], json!([1.0, 0.0, 3.0]));
+        assert_eq!(get(&a)["position"], json!([0.0, 0.0, 3.0]), "named twice");
+        assert_eq!(get(&a)["scale"], json!([2.0, 2.0, 2.0]));
+        // Its own transform is as it was: it follows its parent.
+        assert_eq!(get(&child)["position"], json!([0.0, 2.0, 0.0]));
+        assert_eq!(get(&child)["scale"], json!([1.0, 1.0, 1.0]));
+    }
+
+    #[test]
+    fn a_bulk_flag_change_is_one_undo_step() {
+        let bulk = Bulk::new();
+        let [parent, child, a, ..] = bulk.family();
+        let answer = bulk.one_step(
+            "level_editor_set_object_flags",
+            json!({ "ids": [parent, child, a], "visible": false, "locked": true }),
+        );
+        assert_eq!(answer["changed_ids"], json!([parent, child, a]));
+        // Locked objects can be unlocked again.
+        bulk.one_step(
+            "level_editor_set_object_flags",
+            json!({ "filter": { "locked": true }, "locked": false }),
+        );
+    }
+
+    #[test]
+    fn a_bulk_delete_is_one_undo_step_that_brings_back_order_and_selection() {
+        let bulk = Bulk::new();
+        let [parent, child, a, b, c] = bulk.family();
+        {
+            let state = bulk.state.write();
+            scene_edit::objects::select_objects(
+                &mut state.scene.world_mut(),
+                &[a.clone(), child.clone()],
+            );
+        }
+        let before = bulk.level_now();
+        // The child before its parent, and not the last root.
+        let answer = bulk.call(
+            "level_editor_delete_objects",
+            json!({ "ids": [child, a, parent] }),
+        );
+        assert_eq!(answer["deleted_ids"], json!([a, parent]));
+        assert_eq!(answer["not_found_or_already_deleted"], json!([child]));
+        let after = bulk.level_now();
+        assert_eq!(
+            after.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>(),
+            {
+                let mut left = vec![b.clone(), c.clone()];
+                left.sort();
+                left
+            }
+        );
+        assert!(bulk.selected().is_empty());
+        bulk.undo();
+        assert_eq!(bulk.level_now(), before);
+        assert_eq!(bulk.selected(), [a.clone(), child.clone()]);
+        bulk.redo();
+        assert_eq!(bulk.level_now(), after);
+        assert!(bulk.selected().is_empty());
+        bulk.undo();
+        assert_eq!(bulk.level_now(), before);
+    }
+
+    #[test]
+    fn a_bulk_call_with_a_wrong_object_changes_nothing() {
+        let bulk = Bulk::new();
+        let [parent, child, a, ..] = bulk.family();
+        bulk.call(
+            "level_editor_set_object_flags",
+            json!({ "ids": [a], "locked": true }),
+        );
+        let before = bulk.level_now();
+        let undo_all_but_the_setup = |bulk: &Bulk| {
+            assert_eq!(bulk.level_now(), before);
+            // The two setup steps and no more.
+            bulk.undo();
+            bulk.undo();
+            assert!(!bulk.state.read().scene.can_undo());
+            bulk.redo();
+            bulk.redo();
+        };
+
+        // The last entry is wrong in each way.
+        for (entry, says) in [
+            (json!({ "name": "X", "parent_id": "nobody" }), "nobody"),
+            (
+                json!({ "name": "X", "parent_id": "$1" }),
+                "not an earlier entry",
+            ),
+            (json!({ "name": "X", "kind": "teapot" }), "teapot"),
+            (
+                json!({ "name": "X", "components": [{ "class_name": "Nonsense" }] }),
+                "Nonsense",
+            ),
+        ] {
+            let error = bulk.refused(
+                "level_editor_spawn_objects",
+                json!({ "objects": [{ "name": "Fine" }, entry] }),
+            );
+            assert!(error.contains("entry 1") && error.contains(says), "{error}");
+        }
+        for (tool, extra) in [
+            (
+                "level_editor_move_objects",
+                json!({ "translate": [1.0, 0.0, 0.0] }),
+            ),
+            ("level_editor_delete_objects", json!({})),
+            ("level_editor_set_object_flags", json!({ "visible": false })),
+        ] {
+            let mut args = extra.clone();
+            args["ids"] = json!([parent, "nobody", child]);
+            let error = bulk.refused(tool, args);
+            assert!(error.contains("nobody"), "{tool}: {error}");
+        }
+        for (tool, args) in [
+            (
+                "level_editor_move_objects",
+                json!({ "ids": [parent, a], "translate": [1.0, 0.0, 0.0] }),
+            ),
+            ("level_editor_delete_objects", json!({ "ids": [parent, a] })),
+        ] {
+            let error = bulk.refused(tool, args);
+            assert!(
+                error.contains(&a) && error.contains("locked"),
+                "{tool}: {error}"
+            );
+        }
+        undo_all_but_the_setup(&bulk);
+    }
+
+    /// A connection nobody is at the other end of.
+    struct NoOne;
+
+    impl crate::core::collab::HostWire for NoOne {
+        fn accept(&mut self) -> Vec<::collab::host::ConnId> {
+            Vec::new()
+        }
+        fn recv(&mut self, _: ::collab::host::ConnId, _: &mut Vec<Vec<u8>>) {}
+        fn send(&mut self, _: ::collab::host::ConnId, _: ::collab::Lane, _: &[u8]) {}
+        fn closed(&mut self) -> Vec<::collab::host::ConnId> {
+            Vec::new()
+        }
+        fn kick(&mut self, _: ::collab::host::ConnId) {}
+    }
+
+    #[test]
+    fn a_shared_session_refuses_a_bulk_call_larger_than_one_operation() {
+        let bulk = Bulk::new();
+        {
+            let mut state = bulk.state.write();
+            let session = crate::core::collab::LevelCollab::host(
+                state.scene.live_scene(),
+                "maps/bulk.level",
+                "tok",
+                Box::new(NoOne),
+            );
+            state.scene.collab = Some(Arc::new(parking_lot::Mutex::new(session)));
+            let mut session = state.scene.collab.as_ref().unwrap().lock();
+            session.pump();
+        }
+        // An added or deleted object counts twice.
+        let max = engine_collaboration::ops::MAX_EDITS / 2;
+        let objects = |count: usize| json!({ "objects": vec![json!({ "name": "O" }); count] });
+        let error = bulk.refused("level_editor_spawn_objects", objects(max + 1));
+        assert!(error.contains("Split it"), "{error}");
+        assert!(bulk.level_now().is_empty());
+        // The largest calls that go through can be undone and redone.
+        let count = || bulk.level_now().len();
+        bulk.call("level_editor_spawn_objects", objects(max));
+        assert_eq!(count(), max);
+        bulk.undo();
+        assert_eq!(count(), 0);
+        bulk.redo();
+        assert_eq!(count(), max);
+        bulk.call("level_editor_delete_objects", json!({ "filter": {} }));
+        assert_eq!(count(), 0);
+        bulk.undo();
+        assert_eq!(count(), max);
+        bulk.redo();
+        assert_eq!(count(), 0);
+        bulk.undo();
+        assert_eq!(count(), max);
+        // One more object than fits is refused, deleted as added.
+        bulk.call("level_editor_spawn_objects", objects(1));
+        let error = bulk.refused("level_editor_delete_objects", json!({ "filter": {} }));
+        assert!(error.contains("Split it"), "{error}");
+        assert_eq!(count(), max + 1);
+    }
+
     /// A registered editor showing `level` (`None`: a never-saved level).
     fn open_editor(level: Option<&Path>) -> StateArc {
         let state: StateArc = Arc::new(parking_lot::RwLock::new(LevelEditorState::new()));

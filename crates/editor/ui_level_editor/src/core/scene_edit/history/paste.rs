@@ -109,6 +109,9 @@ impl SceneHistorySnapshot {
             class_instances: rekeyed(&self.class_instances, &ids),
             class_held: HashMap::new(),
             class_built: rekeyed(&self.class_built, &ids),
+            // Copies go after what is there.
+            places: HashMap::new(),
+            selection: Vec::new(),
         };
         if let Err(error) = restore_history_delta(world, &snapshot, &[]) {
             tracing::error!("Could not paste: {error}");

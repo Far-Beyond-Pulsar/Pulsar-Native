@@ -1019,6 +1019,11 @@ impl SceneDomain {
                     if !self.restore_delta(&delta.before, &ids) {
                         return false;
                     }
+                    self.reselect(
+                        &delta.after.selection,
+                        &delta.before.selection,
+                        &current.selection,
+                    );
                     // Redo returns to the state just left. Keeping `before`
                     // keeps the ids it names in scope, so redoing a removal
                     // removes the object.
@@ -1067,6 +1072,11 @@ impl SceneDomain {
                     if !self.restore_delta(&delta.after, &ids) {
                         return false;
                     }
+                    self.reselect(
+                        &delta.before.selection,
+                        &delta.after.selection,
+                        &current.selection,
+                    );
                     // Undo returns to the state just left; `after` keeps its
                     // ids in scope, so undoing a redone add removes the object.
                     delta.before = current;
@@ -1094,6 +1104,15 @@ impl SceneDomain {
                 tracing::error!(%error, "scene restore rejected");
                 false
             }
+        }
+    }
+
+    /// A step that changed the selection (a delete) takes it from `from` to
+    /// `to` when stepped over, unless something else was selected since (`now`).
+    fn reselect(&mut self, from: &[ObjectId], to: &[ObjectId], now: &[ObjectId]) {
+        if from != to && now == from {
+            scene_edit::objects::select_objects(&mut self.world_mut(), to);
+            self.pending_selection_sync = true;
         }
     }
 
