@@ -8374,6 +8374,7 @@ dependencies = [
  "profiling_api",
  "pulsar_events",
  "pulsar_findings",
+ "pulsar_fuzz",
  "pulsar_plugins",
  "pulsar_settings",
  "scenedb_api",
@@ -9666,6 +9667,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "engine_fs",
+ "pulsar_fuzz",
  "rayon",
  "serde",
  "serde_json",
@@ -14830,6 +14832,7 @@ dependencies = [
  "getrandom 0.3.4",
  "level_files",
  "parking_lot",
+ "pulsar_fuzz",
  "pulsar_plugins",
  "rayon",
  "serde",
@@ -15003,6 +15006,13 @@ version = "0.1.0"
 dependencies = [
  "parking_lot",
  "pulsar_plugins",
+]
+
+[[package]]
+name = "pulsar_fuzz"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
@@ -19508,6 +19518,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "image",
+ "pulsar_fuzz",
  "serde",
  "serde_json",
  "thiserror 2.0.27",
