@@ -56,6 +56,7 @@ pub mod latency;
 pub mod lifecycle;
 #[cfg_attr(target_arch = "wasm32", path = "log_web.rs")]
 pub mod log;
+mod log_sinks;
 mod logs;
 pub mod pointer;
 mod stage_times;
