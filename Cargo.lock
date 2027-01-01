@@ -9028,6 +9028,7 @@ dependencies = [
  "lifecycle_fixture_plugin",
  "light2d_plugin",
  "lights_plugin",
+ "log",
  "loose_ground_plugin",
  "materials_plugin",
  "meshes_plugin",

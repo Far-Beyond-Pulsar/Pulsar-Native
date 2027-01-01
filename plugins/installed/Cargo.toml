@@ -182,6 +182,8 @@ pulsar_treads = { workspace = true }
 helio = { workspace = true }
 helio-core = { workspace = true }
 helio-presets = { workspace = true }
+# The pipelines Helio says it compiles (tests/steady_pipelines.rs).
+log = { workspace = true }
 # The UI plugin presence test (tests/projects/ui_widgets.rs).
 helio-feature-api = { workspace = true }
 helio-ui-api = { workspace = true }
