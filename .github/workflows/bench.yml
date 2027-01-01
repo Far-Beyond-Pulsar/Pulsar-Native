@@ -1,0 +1,36 @@
+name: Benchmarks
+
+# Started by hand only: `gh workflow run Benchmarks --ref <branch>`. The counts are in the run's summary and in
+# its `bench-counts` artifact (scripts/bench-count.py).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  count:
+    name: instruction counts
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - uses: ./.github/actions/setup-packages
+      - uses: ./.github/actions/setup-rust
+
+      - name: Install valgrind
+        run: sudo apt-get install -y --no-install-recommends valgrind
+
+      - name: Count instructions
+        run: |
+          set -o pipefail
+          python3 scripts/bench-count.py --save bench-counts.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: bench-counts
+          path: bench-counts.json

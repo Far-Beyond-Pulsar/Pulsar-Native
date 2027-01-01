@@ -161,6 +161,8 @@ toml = { workspace = true }
 quasar-voice = { workspace = true }
 # What a sound is played with (tests/import_to_render.rs).
 quasar-audio = { workspace = true }
+# The decoder under it, for each channel of a file (tests/integration/sounds.rs).
+symphonia = { version = "0.5.5", default-features = false, features = ["ogg", "vorbis"] }
 # A project's dedicated server, built and run (tests/integration/server_build.rs).
 pulsar_project = { workspace = true }
 pulsar_platforms = { workspace = true }

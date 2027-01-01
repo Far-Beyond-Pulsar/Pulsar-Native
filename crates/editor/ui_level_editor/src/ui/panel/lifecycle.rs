@@ -231,6 +231,7 @@ impl LevelEditorPanel {
                     crate::world_settings_data::WorldSettingsData,
                     Option<hand_over::Level>,
                     Option<plugin_editor_api::undo::DocumentId>,
+                    Option<crate::recovery::Offer>,
                 ),
                 String,
             > = cx
@@ -245,6 +246,7 @@ impl LevelEditorPanel {
                     let document = load_path
                         .as_deref()
                         .map(plugin_editor_api::undo::DocumentId::for_path);
+                    let opened = load_path.clone();
 
                     // Parse and migrate outside SceneDB's lock, then apply in
                     // short writes so readers can proceed between them.
@@ -408,7 +410,19 @@ impl LevelEditorPanel {
                         prepared.path.display(),
                         prepared.version
                     );
-                    Ok((prepared.editor, prepared.world_settings, continued, document))
+                    // A recovery copy to ask about. What this editor hands
+                    // over, or a copy being restored, is not asked about again.
+                    let offer = match &continued {
+                        Some(_) => None,
+                        None => autosave::offer_for(opened).await,
+                    };
+                    Ok((
+                        prepared.editor,
+                        prepared.world_settings,
+                        continued,
+                        document,
+                        offer,
+                    ))
                 })
                 .await;
 
@@ -416,16 +430,14 @@ impl LevelEditorPanel {
                 let _ = this.update(cx, |panel, cx| {
                     let requested = path.clone();
                     match result {
-                        Ok((editor_state, world_settings, continued, document)) => {
+                        Ok((editor_state, world_settings, continued, document, offer)) => {
                             let camera = continued.as_ref().and_then(|level| level.camera.as_ref());
                             panel.apply_saved_camera_state(
                                 camera.or(editor_state.camera.as_ref()),
                                 camera_mark,
                             );
-                            // What this editor hands over, or a copy that is
-                            // being restored, is not asked about again.
                             if continued.is_none() {
-                                panel.pending_recovery = autosave::offer_for(path.as_deref());
+                                panel.pending_recovery = offer;
                             }
                             let mut state = state_arc.write();
                             // A plugin's kind of level opens in its own view
@@ -446,7 +458,7 @@ impl LevelEditorPanel {
                                 .select_objects(&continued.map(|level| level.selection).unwrap_or_default());
                             state.scene.bump_revision(false);
                         }
-                        Err(error) => tracing::error!("Open scene failed: {}", error),
+                        Err(error) => tracing::error!(level = ?requested, "Open scene failed: {error}"),
                     }
                     let again = {
                         let mut state = state_arc.write();

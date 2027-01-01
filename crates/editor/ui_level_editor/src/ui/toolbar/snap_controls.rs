@@ -1,4 +1,5 @@
 use gpui::{prelude::FluentBuilder as _, *};
+use rust_i18n::t;
 use std::sync::Arc;
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -19,11 +20,11 @@ pub enum SnapKind {
 }
 
 impl SnapKind {
-    fn title(self) -> &'static str {
+    fn title(self) -> std::borrow::Cow<'static, str> {
         match self {
-            Self::Location => "Location",
-            Self::Rotation => "Rotation",
-            Self::Scale => "Scale",
+            Self::Location => t!("LevelEditor.Snap.Location"),
+            Self::Rotation => t!("LevelEditor.Properties.Rotation"),
+            Self::Scale => t!("LevelEditor.Properties.Scale"),
         }
     }
     fn current(self, state: &LevelEditorState) -> f32 {
@@ -132,7 +133,7 @@ impl Render for SnapPanel {
         let surfaces = matches!(self.kind, SnapKind::Location).then(|| {
             let panel = cx.entity();
             Checkbox::new("snap-to-surfaces")
-                .label("Snap to surfaces")
+                .label(t!("LevelEditor.Snap.Surfaces").to_string())
                 .checked(surface_snap)
                 .on_click(move |_, _, cx| {
                     panel.update(cx, |this, cx| {
@@ -144,7 +145,7 @@ impl Render for SnapPanel {
         let typed = matches!(self.kind, SnapKind::Location).then(|| {
             let panel = cx.entity();
             Checkbox::new("snap-typed-positions")
-                .label("Snap typed positions")
+                .label(t!("LevelEditor.Snap.TypedPositions").to_string())
                 .checked(snap_typed)
                 .on_click(move |_, _, cx| {
                     panel.update(cx, |this, cx| {
@@ -239,14 +240,14 @@ fn trigger(
                 .icon(IconName::ChevronDown)
                 .small()
                 .ghost()
-                .tooltip(format!("{} snap", kind.title())),
+                .tooltip(t!("LevelEditor.Snap.Tooltip", kind = kind.title())),
         )
         .content(move |_, _| panel.clone())
 }
 
 fn compact(value: f32) -> String {
     if value == 0.0 {
-        "Off".to_string()
+        t!("LevelEditor.WorldSettings.Off").to_string()
     } else if value.fract() == 0.0 {
         format!("{value:.0}")
     } else {

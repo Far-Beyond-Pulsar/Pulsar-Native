@@ -329,9 +329,9 @@ fn write_package(
 
 /// Keep the download cache within its declared limit.
 fn trim_cache(ctx: &Context<'_>) {
-    if let Some(budget) = disk_budget::budget(Root::User, "packages") {
-        disk_budget::enforce(ctx.remotes.cache(), &budget);
-    }
+    // The limit the user chose, in a program that registered the folders.
+    let budget = disk_budget::budget(Root::User, "packages").unwrap_or(crate::CACHE_BUDGET);
+    disk_budget::enforce(ctx.remotes.cache(), &budget);
 }
 
 /// Record in `Pulsar.lock` which crates from outside the engine the plugins of
@@ -365,6 +365,17 @@ pub fn record_crates(
     Lock::parse(&text)?;
     write_or_remove(&project::lock_path(project), Some(&text))
 }
+
+// What crates below this one ask for (`package_interface`). Here, beside `add`,
+// so that a program that manages packages links it.
+inventory::submit!(package_interface::Provider {
+    code_packages: |cache, project| {
+        crate::code_packages(cache, project).map_err(|error| error.to_string())
+    },
+    record_crates: |project, id, sha256, crates| {
+        record_crates(project, id, sha256, crates).map_err(|error| error.to_string())
+    },
+});
 
 pub fn add(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> Result<Plan> {
     let plan = plan_add(ctx, project, request)?;

@@ -6,6 +6,7 @@
 //! and the viewport says so.
 
 use gpui::{prelude::*, *};
+use rust_i18n::t;
 use ui::{
     button::{Button, ButtonVariants as _},
     h_flex, v_flex, ActiveTheme, Icon, IconName, Sizable,
@@ -39,8 +40,8 @@ fn provider_of(id: &str) -> Option<&str> {
 /// Where a pipeline came from, as the panel says it.
 fn origin_text(id: &str) -> String {
     match provider_of(id) {
-        Some(plugin) => format!("Provided by the {plugin} plugin"),
-        None => "Project render graph".to_string(),
+        Some(plugin) => t!("LevelEditor.WorldSettings.ProvidedBy", plugin = plugin).to_string(),
+        None => t!("LevelEditor.WorldSettings.ProjectRenderGraph").to_string(),
     }
 }
 
@@ -130,7 +131,7 @@ impl WorldSettingsPanelImpl {
                 .find(|pipeline| pipeline.id == id)
         });
         let display = match (&requested, &info) {
-            (None, _) => "None".to_string(),
+            (None, _) => t!("LevelEditor.Common.None").to_string(),
             (_, Some(info)) => info.label.clone(),
             (Some(id), None) => id.clone(),
         };
@@ -161,7 +162,12 @@ impl WorldSettingsPanelImpl {
                     .justify_between()
                     .items_center()
                     .gap_2()
-                    .child(div().text_sm().text_color(muted).child("Pipeline"))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(muted)
+                            .child(t!("LevelEditor.WorldSettings.Pipeline").to_string()),
+                    )
                     .child(
                         h_flex()
                             .gap_1()
@@ -176,10 +182,10 @@ impl WorldSettingsPanelImpl {
                             .when(requested.is_some(), |row| {
                                 row.child(
                                     Button::new("render-pipeline-clear")
-                                        .label("None")
+                                        .label(t!("LevelEditor.Common.None"))
                                         .small()
                                         .ghost()
-                                        .tooltip("Run no render pipeline")
+                                        .tooltip(t!("LevelEditor.WorldSettings.NoPipelineTooltip"))
                                         .on_click(move |_, _window, cx| {
                                             picker.update(cx, |picker, _| {
                                                 picker.set_selected_path(String::new())
