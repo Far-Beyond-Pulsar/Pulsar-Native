@@ -116,7 +116,8 @@ pub fn in_background<T: Send>(work: impl FnOnce() -> T + Send) -> T {
 }
 
 /// [`in_background`] on a pool of its own, for a load that the tick may wait
-/// for while it holds the scene's lock (the cells of a streamed level). Jobs
+/// for while it holds the scene's lock (the cells of a streamed level), or that
+/// must not wait behind the long jobs there (the next level). Jobs
 /// of [`spawn_background`] take that lock: with every thread of their pool
 /// waiting for it, a load that waits for one of those threads never ends. So
 /// nothing that takes the scene's lock runs on this pool.
