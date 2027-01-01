@@ -8,7 +8,7 @@ engine=$(command -v podman || command -v docker) || { echo "podman or docker is 
 "$engine" build -t pulsar-linux - < scripts/linux.Dockerfile >&2
 sccache=()
 if [ -n "${SCCACHE_PATH:-}" ]; then
-  sccache=(-v "$SCCACHE_PATH:/usr/local/bin/sccache:ro" -e RUSTC_WRAPPER -e SCCACHE_GHA_ENABLED
+  sccache=(-v "$SCCACHE_PATH:/usr/local/bin/sccache:ro" -e RUSTC_WRAPPER -e SCCACHE_GHA_ENABLED -e SCCACHE_GHA_RW_MODE
     -e ACTIONS_CACHE_SERVICE_V2 -e ACTIONS_RESULTS_URL -e ACTIONS_RUNTIME_TOKEN)
 fi
 # The volume keeps the Rust toolchain and downloaded crates.

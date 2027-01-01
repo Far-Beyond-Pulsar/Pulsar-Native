@@ -1,5 +1,5 @@
 name: Set up Rust
-description: The toolchain rust-toolchain.toml pins, cargo's settings, and optionally the build cache
+description: The toolchain rust-toolchain.toml pins, and cargo's settings
 
 inputs:
   target:
@@ -8,9 +8,6 @@ inputs:
   directory:
     description: Where Pulsar-Native is checked out
     default: "."
-  cache:
-    description: Restore the build cache, and save it on staging (a plugin release, on its main)
-    default: "false"
 
 runs:
   using: composite
@@ -33,25 +30,3 @@ runs:
         CARGO_PROFILE_DEV_DEBUG=0
         CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG=0
         ENV
-
-    # Pulsar-Native saves only on staging, which the pull requests into it can read (10 GB for all); a plugin release saves on its main.
-    # A release never turns `cache` on, so nothing it ships comes from a cache.
-    # arbitre ignore=cache-poisoning
-    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      if: inputs.cache == 'true'
-      with:
-        workspaces: ${{ inputs.directory }}
-        # The action hashes the toolchain file, the lockfile and manifests, and the job into the key, but
-        # does not know of a target added here: two targets of one job must not restore each other's cache.
-        # Source files are left out on purpose: cargo's fingerprints rebuild what changed.
-        key: ${{ inputs.target }}
-        save-if: ${{ github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main' }}
-        cache-on-failure: true
-
-    # ort-sys's build script downloads ONNX Runtime outside the folders cached above, and a restored build
-    # does not run it again: linking then finds no `onnxruntime`. Forget that it ran.
-    - if: inputs.cache == 'true'
-      shell: bash
-      working-directory: ${{ inputs.directory }}
-      run: |
-        if [ -d target ]; then find target -maxdepth 4 -path '*/.fingerprint/ort-sys-*' -exec rm -rf {} +; fi
