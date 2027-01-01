@@ -3,8 +3,6 @@ name: Build
 # The editor in release on x86 Linux. Built like the packages, so that it finds the crates a package run on
 # main cached. It saves none.
 on:
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
