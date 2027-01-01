@@ -61,7 +61,7 @@ fn probe_texture_heavy_level() {
     let (device, queue) = (Arc::new(device), Arc::new(queue));
 
     engine_state::EngineContext::new().set_global();
-    engine_state::set_project_path(project.clone());
+    engine_state::set_project_path(project);
     // Apply without waiting for assets: they stream in through the frame pump.
     let prepared = RuntimeLevel::prepare_for_project(Path::new(&level)).expect("level prepares");
     let camera = prepared.editor_camera();

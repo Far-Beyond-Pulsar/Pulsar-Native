@@ -105,9 +105,10 @@ class FailureArtifacts(unittest.TestCase):
             self.assertIn("level open after", (work / "summary.md").read_text())
 
     def test_every_job_that_runs_the_tests_uploads_what_a_failure_left(self):
-        for workflow in ("ci.yml", "release.yml"):
+        # CI's packaging smoke test runs its tests itself, on every supported system.
+        for workflow, others in (("ci.yml", 1), ("release.yml", 0)):
             text = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
-            runs = text.count("run: scripts/run-tests.sh")
+            runs = text.count("run: scripts/run-tests.sh") + others
             self.assertEqual(text.count("run: scripts/collect-failure-artifacts.sh"), runs, workflow)
             self.assertEqual(text.count("path: target/failure-artifacts/"), runs, workflow)
 

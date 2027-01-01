@@ -184,7 +184,7 @@ impl FileManagerDrawer {
             return;
         };
         if engine_fs::is_cloud_path(&root) {
-            if CLOUD_IMPORT_NOTICE.lock().insert(root.clone()) {
+            if CLOUD_IMPORT_NOTICE.lock().insert(root) {
                 window.push_notification(
                     Notification::warning(
                         "Import scanning is unavailable for cloud projects. Download the project to a local folder to import source files.",

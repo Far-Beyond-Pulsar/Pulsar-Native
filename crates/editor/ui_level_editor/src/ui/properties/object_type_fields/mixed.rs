@@ -135,7 +135,7 @@ mod tests {
         assert!(differs(&mut mixed, &state));
 
         let command = SceneCommand::SetComponentPropertyOnMany {
-            targets: vec![(left.clone(), 0), (right.clone(), 0)],
+            targets: vec![(left.clone(), 0), (right, 0)],
             class_name: "Joint2DComponent".into(),
             prop_name: "connected_object".into(),
             value: Box::new(shown.clone()),

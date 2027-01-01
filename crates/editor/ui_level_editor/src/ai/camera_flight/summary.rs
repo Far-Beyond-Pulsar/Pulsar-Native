@@ -98,6 +98,10 @@ fn compiling_frames(frames: &[FlightFrame]) -> usize {
 
 /// Why the flight's times are not a measure of the build alone; empty when
 /// nothing known got in their way.
+/// The share of the processor other programs may use before a flight's times
+/// are not to be trusted: more than one of eight processors kept busy.
+const OTHER_CPU_LIMIT: f32 = 0.15;
+
 fn suspect(report: &FlightReport) -> Vec<String> {
     let mut reasons = Vec::new();
     if let Some(limit) = report.fps_limit {
@@ -109,6 +113,12 @@ fn suspect(report: &FlightReport) -> Vec<String> {
         reasons.push(format!(
             "paced: a game in Play draws one frame a tick, at most {hz:.0} a second (the \
              display's refresh), so no interval is shorter than that"
+        ));
+    }
+    if let Some(share) = report.other_cpu.filter(|share| *share > OTHER_CPU_LIMIT) {
+        reasons.push(format!(
+            "contended: other programs used {:.0}% of the processor while the path was flown",
+            share * 100.0
         ));
     }
     let compiling = compiling_frames(&report.frames);
@@ -178,6 +188,22 @@ fn captures(report: &FlightReport) -> Vec<Value> {
             })
         })
         .collect()
+}
+
+/// What the times were measured on: the same flight on other hardware, on
+/// another driver or in another build is a different number.
+fn environment(report: &FlightReport) -> Value {
+    let gpu = report.gpu.as_ref();
+    json!({
+        "gpu": gpu.map(|g| g.name.as_str()),
+        "backend": gpu.map(|g| g.backend.as_str()),
+        "driver": gpu.map(|g| g.driver.as_str()),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "build": if cfg!(debug_assertions) { "debug" } else { "release" },
+        // The renderer makes no frames of its own.
+        "frame_generation": "none",
+    })
 }
 
 /// The dearest of `list`.
@@ -254,9 +280,11 @@ fn spikes(plan: &FlightPlan, report: &FlightReport) -> Value {
 /// The answer to the call.
 pub(super) fn summary(plan: &FlightPlan, report: &FlightReport) -> Value {
     json!({
+        "environment": environment(report),
         "resolution": resolution(report),
         "fps_limit": report.fps_limit,
         "paced_hz": report.paced_hz,
+        "other_cpu": report.other_cpu.map(|share| round(f64::from(share))),
         "present_mode": report.present_mode,
         "suspect": suspect(report),
         "start": { "settled": report.start_settled, "ms": round(f64::from(report.start_ms)) },
@@ -376,6 +404,29 @@ mod tests {
         // not counted as a fast one.
         assert_eq!(legs[1]["frames"], 2);
         assert_eq!(legs[1]["gpu_ms"]["mean"], 1.0);
+    }
+
+    #[test]
+    fn a_result_says_what_it_was_measured_on() {
+        let (plan, mut report) = flown();
+        assert_eq!(summary(&plan, &report)["environment"]["gpu"], Value::Null);
+        report.gpu = Some(engine_fs::crash_reports::Gpu::new(
+            "a card", "Vulkan", "radv", "25.1",
+        ));
+        let environment = &summary(&plan, &report)["environment"];
+        assert_eq!(environment["gpu"], "a card");
+        assert_eq!(environment["backend"], "Vulkan");
+        assert_eq!(environment["os"], std::env::consts::OS);
+    }
+
+    #[test]
+    fn a_flight_beside_a_busy_program_is_suspect() {
+        let (plan, mut report) = flown();
+        report.other_cpu = Some(0.1);
+        assert_eq!(summary(&plan, &report)["suspect"], json!([]));
+        report.other_cpu = Some(0.4);
+        let said = summary(&plan, &report)["suspect"][0].to_string();
+        assert!(said.contains("contended") && said.contains("40%"), "{said}");
     }
 
     #[test]

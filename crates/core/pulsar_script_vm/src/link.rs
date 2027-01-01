@@ -352,7 +352,7 @@ fn constant_value(constant: &Constant) -> Result<Value, LinkError> {
                 .map_err(|message| LinkError::BadConstant {
                     ty: ty.clone(),
                     json: json.clone(),
-                    message: message.to_string(),
+                    message: message,
                 })?
         }
         Constant::Tuple(items) => {
@@ -403,7 +403,7 @@ pub fn resolve_imports(
                 Some(poly) => Arc::new(poly.instantiate(&import.sig).map_err(|message| {
                     LinkError::PolyNative {
                         name: import.name.clone(),
-                        message: message.to_string(),
+                        message: message,
                     }
                 })?),
                 None => match registry.generic(crate::native::poly_base_name(&import.name)) {
@@ -411,7 +411,7 @@ pub fn resolve_imports(
                         Arc::new(generic.instantiate(&import.sig).map_err(|message| {
                             LinkError::PolyNative {
                                 name: import.name.clone(),
-                                message: message.to_string(),
+                                message: message,
                             }
                         })?)
                     }

@@ -348,7 +348,7 @@ fn a_synced_asset_is_looked_up_again_and_published() {
     assert_eq!(lookup(), None);
     world.nodes[0].save("meshes/new.mesh", b"first");
     world.settle();
-    assert_eq!(lookup(), Some(file.clone()));
+    assert_eq!(lookup(), Some(file));
     let mesh = ui_types_common::AssetKind::Mesh;
     assert_eq!(*updates.lock().unwrap(), [mesh.clone()]);
 
@@ -547,7 +547,7 @@ fn a_large_file_resumes_and_only_changed_chunks_travel() {
         big.len()
     );
 
-    let mut edited = big.clone();
+    let mut edited = big;
     edited.splice(4_000_000..4_000_000, *b"a few inserted bytes");
     let before = world.data_bytes;
     world.nodes[0].save("big.bin", &edited);

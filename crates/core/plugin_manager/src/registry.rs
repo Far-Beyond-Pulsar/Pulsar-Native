@@ -180,7 +180,9 @@ impl FileTypeRegistry {
     /// Unregister a specific file type.
     pub fn unregister(&mut self, file_type_id: &FileTypeId) {
         if let Some(file_type) = self.file_types.remove(file_type_id) {
-            self.extension_to_type.remove(&file_type.extension);
+            if self.extension_to_type.get(&file_type.extension) == Some(file_type_id) {
+                self.extension_to_type.remove(&file_type.extension);
+            }
             self.type_to_plugin.remove(file_type_id);
             self.republish();
         }
@@ -396,7 +398,7 @@ mod tests {
             supported_file_types: vec![FileTypeId::new("test-file")],
         };
 
-        registry.register(editor, plugin_id.clone());
+        registry.register(editor, plugin_id);
 
         assert!(registry.get_editor(&EditorId::new("test-editor")).is_some());
         assert_eq!(

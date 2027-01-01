@@ -40,6 +40,7 @@ use std::time::Duration;
 
 use super::{DrawnResolution, EditorCameraState};
 
+mod load;
 mod run;
 mod spikes;
 
@@ -248,6 +249,8 @@ pub struct FlightCapture {
 pub struct FlightReport {
     /// What the renderer drew at.
     pub resolution: Option<DrawnResolution>,
+    /// The graphics card, its API and driver that drew it.
+    pub gpu: Option<engine_fs::crash_reports::Gpu>,
     /// The frames a second the viewport was limited to (`viewport.max_fps`);
     /// `None`: no limit.
     pub fps_limit: Option<f32>,
@@ -255,6 +258,9 @@ pub struct FlightReport {
     /// played in the editor draws one a tick. `None`: each as soon as the
     /// last.
     pub paced_hz: Option<f32>,
+    /// The share of the processor that other programs used while the path was
+    /// flown, from 0 to 1; `None`: the system does not say.
+    pub other_cpu: Option<f32>,
     /// How the window presented. The renderer draws off screen and leaves
     /// this `None`; whoever has the window fills it in.
     pub present_mode: Option<String>,

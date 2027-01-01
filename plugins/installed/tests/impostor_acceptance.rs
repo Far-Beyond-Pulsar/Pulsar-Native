@@ -760,7 +760,7 @@ fn a_packaged_level_has_its_foliage_and_the_atlases_of_its_plants() {
         return;
     };
     engine_backend::services::render_runtimes::global()
-        .offer_device(harness.device.clone(), harness.queue.clone());
+        .offer_device(harness.device.clone(), harness.queue);
     // What ships is tested, not how it looks: a small, quick atlas.
     let _bake = [
         ("bake_views", 4.0, 12.0),
