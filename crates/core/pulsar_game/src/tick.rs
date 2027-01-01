@@ -863,6 +863,13 @@ impl TickLoop {
                 HostRequest::DeleteSave(slot) => self.delete_save(slot),
                 HostRequest::ForgetLevel(level) => self.forget_level(&level),
                 HostRequest::ForgetLevels => self.forget_levels(),
+                HostRequest::EndMatch(won) => match &self.scripts {
+                    Some(scripts) => scripts
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .end_match(&mut self.scene_store.write().world, won),
+                    None => tracing::warn!("No game is running a match to end"),
+                },
                 HostRequest::RestartLevel => match self.levels.current_level().map(str::to_owned) {
                     Some(level) => self.request_level(level),
                     None => tracing::warn!("game::restart_level: no level is loaded"),
