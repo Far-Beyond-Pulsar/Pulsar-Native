@@ -245,6 +245,7 @@ fn a_frame_wanted_while_one_is_drawing_is_drawn_after_it() {
 struct PanicsOnce {
     inner: OffscreenTarget,
     panicked: std::sync::atomic::AtomicBool,
+    message: String,
 }
 
 impl FrameTarget for PanicsOnce {
@@ -277,7 +278,7 @@ impl FrameTarget for PanicsOnce {
             .panicked
             .swap(true, std::sync::atomic::Ordering::AcqRel)
         {
-            panic!("the output died while drawing");
+            panic!("{}", self.message);
         }
         self.inner.draw(draw)
     }
@@ -293,6 +294,7 @@ fn a_panicking_frame_fails_its_runtime_and_a_new_output_draws_again() {
     let first = Arc::new(PanicsOnce {
         inner: first,
         panicked: Default::default(),
+        message: "the output died while drawing".into(),
     });
     let handle = draw_with("unit: panic", UpdateMode::Always, renderer());
     handle.set_output(first);
@@ -326,6 +328,39 @@ fn a_panicking_frame_fails_its_runtime_and_a_new_output_draws_again() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(handle.frames() > drawn, "{:?}", handle.state());
+}
+
+/// Video memory running out mid-frame is said plainly, and the runtime then
+/// waits for a new output rather than trying again on the same one.
+#[test]
+fn running_out_of_video_memory_fails_once_and_says_so() {
+    use crate::services::device_loss::OUT_OF_GPU_MEMORY;
+    let Some(target) = OffscreenTarget::new(32, 32) else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: render runtimes");
+        return;
+    };
+    let error = wgpu::Error::OutOfMemory {
+        source: "a texture".into(),
+    };
+    let target = Arc::new(PanicsOnce {
+        inner: target,
+        panicked: Default::default(),
+        message: format!("wgpu error: {error}"),
+    });
+    let handle = draw_with("unit: out of memory", UpdateMode::Always, renderer());
+    handle.set_output(target);
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while !matches!(handle.state(), RuntimeState::Failed(_)) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let said = |state: RuntimeState| matches!(state, RuntimeState::Failed(why) if why == OUT_OF_GPU_MEMORY);
+    assert!(said(handle.state()), "{:?}", handle.state());
+    // The output would draw now, so a retry would show as a frame.
+    let drawn = handle.frames();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(handle.frames(), drawn, "it tried again");
+    assert!(said(handle.state()), "{:?}", handle.state());
+    assert!(handle.renderer().lock().is_ok());
 }
 
 /// The next frame `target` reads back that `wanted` accepts, showing
