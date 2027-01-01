@@ -36,10 +36,6 @@ pub struct Metrics {
     // HTTP metrics
     pub http_requests: CounterVec,
     pub http_request_duration: HistogramVec,
-
-    // Health metrics
-    pub database_health: Gauge,
-    pub s3_health: Gauge,
 }
 
 impl Metrics {
@@ -138,18 +134,6 @@ impl Metrics {
         )?;
         registry.register(Box::new(http_request_duration.clone()))?;
 
-        let database_health = Gauge::new(
-            "pulsar_database_health",
-            "Database health status (1 = healthy, 0 = unhealthy)",
-        )?;
-        registry.register(Box::new(database_health.clone()))?;
-
-        let s3_health = Gauge::new(
-            "pulsar_s3_health",
-            "S3 health status (1 = healthy, 0 = unhealthy)",
-        )?;
-        registry.register(Box::new(s3_health.clone()))?;
-
         Ok(Self {
             registry,
             sessions_total,
@@ -164,8 +148,6 @@ impl Metrics {
             rendezvous_latency,
             http_requests,
             http_request_duration,
-            database_health,
-            s3_health,
         })
     }
 

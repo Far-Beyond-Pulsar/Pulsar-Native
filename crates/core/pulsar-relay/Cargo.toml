@@ -57,9 +57,6 @@ tracing-opentelemetry = { workspace = true }
 # Metrics
 prometheus = { workspace = true }
 
-# Database
-sqlx = { workspace = true, features = ["default", "postgres", "runtime-tokio", "tls-rustls", "macros", "uuid", "chrono"] }
-
 # No AWS - using local storage only
 
 # Config & CLI
