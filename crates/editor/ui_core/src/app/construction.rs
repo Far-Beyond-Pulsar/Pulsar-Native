@@ -378,10 +378,11 @@ pub(super) fn create_plugin_manager(
     let mut plugin_manager = staged_manager.unwrap_or_default();
     // Every editor -- built-in or a plugin library -- is created with a handle
     // to the engine's language servers and its one set of undo
-    // histories (one per document).
+    // histories (one per document), and with the function that watches a file.
     plugin_manager.set_editor_services(plugin_editor_api::EditorServices {
         language_servers: Some(language_servers.clone()),
         undo: plugin_editor_api::UndoService::new(),
+        watch_file: Some(engine_fs::watchers::watch_file_boxed),
     });
 
     // Register built-in editors
