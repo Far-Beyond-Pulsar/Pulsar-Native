@@ -488,7 +488,8 @@ pub fn level_editor_set_transform(
 }
 
 /// Move, rotate and/or scale several objects relative to where they are
-/// now (e.g. "raise all the lamps by 2 m").
+/// now (e.g. "raise all the lamps by 2 m"). If one object named or picked
+/// is locked, the whole call fails and nothing moves.
 ///
 /// # Arguments
 /// * `ids` - Objects to change. Give this or `filter`.
@@ -695,7 +696,9 @@ pub fn level_editor_duplicate_object(
     Ok(command_json(&result))
 }
 
-/// Delete objects. Deleting an object also deletes everything under it.
+/// Delete objects. Deleting an object also deletes everything under it. If
+/// one object named or picked is locked, the whole call fails and nothing is
+/// deleted.
 ///
 /// # Arguments
 /// * `ids` - Objects to delete. Give this or `filter`.

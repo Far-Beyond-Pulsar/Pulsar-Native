@@ -625,6 +625,8 @@ impl SceneDomain {
         label: Option<scene_edit::history::UndoLabel>,
         run: Option<u64>,
     ) {
+        let reselects = (pre_state.selection != post_state.selection)
+            .then(|| (pre_state.selection.clone(), post_state.selection.clone()));
         let mut history = lock(&self.history);
         history.push(SceneEdit::Scene(Box::new(SceneHistoryDelta {
             before: pre_state,
@@ -632,6 +634,7 @@ impl SceneDomain {
             label,
             overtaken: false,
             run,
+            reselects,
         })));
         // Only a run is left open for the next change to join.
         if run.is_none() {
@@ -1019,11 +1022,9 @@ impl SceneDomain {
                     if !self.restore_delta(&delta.before, &ids) {
                         return false;
                     }
-                    self.reselect(
-                        &delta.after.selection,
-                        &delta.before.selection,
-                        &current.selection,
-                    );
+                    if let Some((was, became)) = &delta.reselects {
+                        self.reselect(became, was, &current.selection);
+                    }
                     // Redo returns to the state just left. Keeping `before`
                     // keeps the ids it names in scope, so redoing a removal
                     // removes the object.
@@ -1072,11 +1073,9 @@ impl SceneDomain {
                     if !self.restore_delta(&delta.after, &ids) {
                         return false;
                     }
-                    self.reselect(
-                        &delta.before.selection,
-                        &delta.after.selection,
-                        &current.selection,
-                    );
+                    if let Some((was, became)) = &delta.reselects {
+                        self.reselect(was, became, &current.selection);
+                    }
                     // Undo returns to the state just left; `after` keeps its
                     // ids in scope, so undoing a redone add removes the object.
                     delta.before = current;
@@ -1110,7 +1109,7 @@ impl SceneDomain {
     /// A step that changed the selection (a delete) takes it from `from` to
     /// `to` when stepped over, unless something else was selected since (`now`).
     fn reselect(&mut self, from: &[ObjectId], to: &[ObjectId], now: &[ObjectId]) {
-        if from != to && now == from {
+        if now == from {
             scene_edit::objects::select_objects(&mut self.world_mut(), to);
             self.pending_selection_sync = true;
         }

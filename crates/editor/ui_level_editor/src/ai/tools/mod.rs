@@ -909,6 +909,35 @@ mod tests {
         assert_eq!(bulk.level_now(), before);
     }
 
+    /// A person's own selection is left alone by a step that did not change
+    /// it, also after undo and redo saw other selections.
+    #[test]
+    fn undo_and_redo_of_a_move_leave_the_selection_alone() {
+        let bulk = Bulk::new();
+        let [_, _, a, b, _] = bulk.family();
+        let select = |id: &String| {
+            let state = bulk.state.write();
+            scene_edit::objects::select_objects(
+                &mut state.scene.world_mut(),
+                std::slice::from_ref(id),
+            );
+        };
+        select(&a);
+        bulk.call(
+            "level_editor_move_objects",
+            json!({ "ids": [a], "translate": [1.0, 0.0, 0.0] }),
+        );
+        select(&b);
+        bulk.undo();
+        assert_eq!(bulk.selected(), [b.clone()]);
+        select(&a);
+        bulk.redo();
+        assert_eq!(bulk.selected(), [a.clone()]);
+        select(&b);
+        bulk.undo();
+        assert_eq!(bulk.selected(), [b.clone()]);
+    }
+
     #[test]
     fn a_bulk_call_with_a_wrong_object_changes_nothing() {
         let bulk = Bulk::new();

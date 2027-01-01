@@ -77,6 +77,10 @@ pub struct SceneHistoryDelta {
     pub(crate) overtaken: bool,
     /// The typing run it was made in ([`Self::joins`]).
     pub(crate) run: Option<u64>,
+    /// What was selected before and after the step was made, when it changed
+    /// that (a delete). Undo and redo renew `before` and `after` with the
+    /// selection of the moment, so theirs say nothing about the step.
+    pub(crate) reselects: Option<(Vec<ObjectId>, Vec<ObjectId>)>,
 }
 
 /// An undo entry's name: the shell's locale key, or a plugin's own
