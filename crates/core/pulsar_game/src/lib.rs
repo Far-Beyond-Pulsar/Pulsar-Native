@@ -44,6 +44,7 @@ pub(crate) mod clock {
 
 // The component lifecycle traits and the native script actors that run
 // through it (`docs/public/docs/engine-dev/scene-data/component-lifecycle.md`).
+pub mod capabilities;
 pub mod class;
 pub mod frame_pacer;
 #[cfg(feature = "client")]

@@ -63,6 +63,9 @@ pub struct LaunchOptions {
     /// Write what the program offers to scripts to this file and exit
     /// (`--export-natives`), for the packager.
     pub export_natives: Option<PathBuf>,
+    /// Print what this build can do on this computer
+    /// ([`crate::capabilities`]) as JSON, and exit (`--capabilities`).
+    pub capabilities: bool,
     /// Render the movie this job file describes, with a renderer and no
     /// window, and exit (`--render-movie`).
     pub render_movie: Option<PathBuf>,
@@ -90,7 +93,7 @@ pub const DEFAULT_HEADLESS_FRAMES: u64 = 60;
 pub const HEADLESS_REPORT_PREFIX: &str = "PULSAR_HEADLESS_REPORT ";
 
 pub const USAGE: &str =
-    "usage: <game> [--headless] [--frames N] [--content DIR] [--pulsar-profile]\n\
+    "usage: <game> [--headless] [--frames N] [--content DIR] [--pulsar-profile] [--capabilities]\n\
     \n              [--listen [PORT] | --serve [PORT] | --connect HOST:PORT] [--password TEXT]\n\
     \n              [--session-service NAME] [--net-latency MS] [--net-loss PERCENT]\n\
     \n  --headless       run the game loop without a window or renderer\
@@ -155,6 +158,7 @@ impl LaunchOptions {
                 "--export-natives" => {
                     options.export_natives = Some(PathBuf::from(value("--export-natives")?));
                 }
+                "--capabilities" => options.capabilities = true,
                 "--render-movie" => {
                     options.render_movie = Some(PathBuf::from(value("--render-movie")?));
                 }
@@ -508,6 +512,14 @@ pub fn run_with(
     // Needs no content: it says what the program links, then exits.
     if let Some(path) = &options.export_natives {
         crate::scripting::write_native_manifest(path)?;
+        return Ok(None);
+    }
+    if options.capabilities {
+        let report = crate::capabilities::probe();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?
+        );
         return Ok(None);
     }
     #[cfg(feature = "alloc-profile")]
