@@ -11,11 +11,11 @@ use engine_backend::subsystems::render::helio_renderer::{
 };
 use glam::DVec3;
 use gpui::*;
-use pulsar_game::zones::{ZoneBox, ZoneMap, ZoneView};
 use ui::button::Button;
 use ui::{v_flex, ActiveTheme as _, Sizable as _};
 
 use crate::extend::viewport::{DebugOverlay, OverlayContext};
+use crate::play_game::{ZoneBox, ZoneView};
 use crate::state::LevelEditorState;
 
 /// Its id among the debug overlays.
@@ -108,9 +108,11 @@ fn lay_out(of: Of, state: Arc<parking_lot::RwLock<LevelEditorState>>) {
         move |task| {
             task.set_phase("Reading the zone map");
             let map = engine_fs::virtual_fs::read_to_string(&of.0)
-                .map_err(|_| format!("There is no {FILE} at the root of the project."))
-                .and_then(|text| ZoneMap::read(&text).map_err(|error| format!("{FILE}: {error}")));
-            let seen = map.map(|map| pulsar_game::zones::view(&map, &state.read().scene.world()));
+                .map_err(|_| format!("There is no {FILE} at the root of the project."));
+            let seen = map.and_then(|map| {
+                crate::play_game::zone_view(&map, &state.read().scene.world())
+                    .map_err(|error| format!("{FILE}: {error}"))
+            });
             let mut read = read();
             if read.of.as_ref() == Some(&of) {
                 read.seen = Some(Arc::new(seen));
@@ -224,20 +226,26 @@ fn panel(_: &OverlayContext, cx: &mut App) -> AnyElement {
 #[cfg(test)]
 mod tests {
     use engine_backend::subsystems::render::helio_renderer::ToolOverlay;
-    use pulsar_game::zones::ZoneMap;
-    use pulsar_scenedb::World;
+    use glam::DMat4;
 
     use super::{draw, COLORS};
+    use crate::play_game::{ZoneBox, ZoneView};
 
     #[test]
     fn each_zone_is_drawn_in_its_colour_with_its_name() {
-        let map = ZoneMap::read(
-            r#"{"zones": {"east": "a:1", "west": "a:2"},
-                "ground": {"z": 0, "below": "west", "above": "east"}}"#,
-        )
-        .expect("a map");
+        let part = |zone: &str| ZoneBox {
+            zone: zone.into(),
+            to_world: DMat4::IDENTITY,
+            min: [-256.0, 0.0, 0.0],
+            max: [256.0, 256.0, 64.0],
+        };
+        let view = ZoneView {
+            zones: vec!["east".into(), "west".into()],
+            boxes: vec![part("east"), part("west")],
+            problems: Vec::new(),
+        };
         let mut overlay = ToolOverlay::default();
-        draw(&mut overlay, &pulsar_game::zones::view(&map, &World::new()));
+        draw(&mut overlay, &view);
         assert_eq!(overlay.lines.len(), 24);
         assert_eq!(overlay.lines[0].color, COLORS[0]);
         assert_eq!(overlay.lines[12].color, COLORS[1]);

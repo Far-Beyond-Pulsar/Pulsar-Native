@@ -51,6 +51,9 @@ use queries::{Details, JobRef, Load, Model};
 use style::{local_x, Palette};
 use time::{count, duration, Window as TimeWindow};
 
+/// What the lanes show until the view is moved or a build is chosen: this
+/// long up to the latest thing that happened.
+const RECENT_NS: u64 = 30 * 60 * 1_000_000_000;
 /// Chunks one loader task reads before the view paints again.
 const LOAD_BATCH: usize = 96;
 /// The parts the load strip divides its range into.
@@ -125,6 +128,8 @@ pub(crate) struct SessionView {
     time: TimeWindow,
     /// The window follows what it was fitted to until it is moved.
     following: bool,
+    /// The whole recording was asked for, not just its latest.
+    whole: bool,
     scroll_y: f32,
     selected: Option<Selected>,
     hover: Option<Hover>,

@@ -92,11 +92,15 @@ macro_rules! server_file {
 }
 
 /// Register one `Language` per `[languages]` table in a TOML file at `$path`,
-/// relative to the calling source file, all sharing its server.
+/// relative to the calling source file, all sharing its server. With
+/// `settings: $schema`, also register the server's JSON Schema from `$schema`.
 #[macro_export]
 macro_rules! language_server_file {
     ($builder:expr, $path:literal) => {
         $crate::server_file!($path).register($builder)
+    };
+    ($builder:expr, $path:literal, settings: $schema:literal) => {
+        $crate::server_file!($path).register_with_schema($builder, include_str!($schema))
     };
 }
 
@@ -217,6 +221,28 @@ impl DescribedServer {
             });
         }
     }
+
+    pub fn initialization_options(&self) -> Value {
+        self.file.initialization_options()
+    }
+
+    pub fn register_with_schema(
+        self,
+        builder: &mut pulsar_plugins::PluginBuilder,
+        schema: &'static str,
+    ) {
+        let server = self.name;
+        let starting = self.initialization_options();
+        self.register(builder);
+        builder.add(crate::config_schema::ServerConfigSchema {
+            origin: builder.origin(),
+            server,
+            schema,
+            section: "",
+            starting,
+            alternative: None,
+        });
+    }
 }
 
 fn usable(path: &Path) -> bool {
@@ -246,6 +272,17 @@ fn search_dirs() -> Vec<PathBuf> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    static SETTINGS_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn settings_cfg() -> &'static pulsar_config::ConfigManager {
+        if let Some(cfg) = pulsar_settings::plugin::bound() {
+            return cfg;
+        }
+        let cfg = Box::leak(Box::new(pulsar_config::ConfigManager::new()));
+        pulsar_settings::register_all_settings(cfg);
+        cfg
+    }
 
     #[test]
     fn a_full_file_becomes_the_right_spec() {
@@ -323,6 +360,99 @@ mod tests {
                 .filter(|(_, spec)| spec.id == "jjp")
                 .count(),
             1
+        );
+    }
+
+    #[test]
+    fn a_schema_file_puts_its_settings_on_the_server_and_sends_changes() {
+        let _guard = SETTINGS_TEST.lock().unwrap();
+        let origin = "engine:describe_settings_test";
+        let mut build = pulsar_plugins::PluginBuilder::new(origin);
+        let p = &mut build;
+        crate::language_server_file!(
+            p,
+            "../tests/fixtures/languages.toml",
+            settings: "../tests/fixtures/jjp-settings.schema.json"
+        );
+        crate::language_server_file!(
+            p,
+            "../tests/fixtures/languages.toml",
+            settings: "../tests/fixtures/jjp-settings.schema.json"
+        );
+        pulsar_plugins::import_library(build);
+
+        let cfg = settings_cfg();
+        pulsar_settings::plugin::sync(cfg);
+        let handle = cfg
+            .owner_handle("plugin", &pulsar_settings::plugin::owner_of(origin, "jjp"))
+            .expect("the server's settings group");
+
+        assert_eq!(
+            crate::ServerSettings::read(origin, "jjp").initialization_options,
+            None
+        );
+        handle
+            .set("options.format.preferredWidth", 120_i64)
+            .unwrap();
+        handle.set("options.format.mode", "uglify").unwrap();
+        assert_eq!(
+            crate::ServerSettings::read(origin, "jjp").initialization_options,
+            Some(json!({ "format": { "preferredWidth": 120, "mode": "uglify" } }))
+        );
+        handle
+            .set("initialization_options", r#"{"format":{"mode":"pretty"}}"#)
+            .unwrap();
+        assert_eq!(
+            crate::ServerSettings::read(origin, "jjp").initialization_options,
+            Some(json!({ "format": { "preferredWidth": 120, "mode": "pretty" } }))
+        );
+    }
+
+    #[test]
+    fn an_alternative_reads_its_own_schema_options() {
+        let _guard = SETTINGS_TEST.lock().unwrap();
+        let origin = "engine:describe_alternative_schema_test";
+        let mut build = pulsar_plugins::PluginBuilder::new(origin);
+        let p = &mut build;
+        crate::language_server_file!(p, "../tests/fixtures/languages.toml");
+        let server = crate::server_file!("../tests/fixtures/languages.toml");
+        p.add(crate::ServerAlternative {
+            origin,
+            name: "other",
+            label: "Other",
+            description: "",
+            spec: Box::leak(Box::new(server.spec)),
+        });
+        let schema = include_str!("../tests/fixtures/jjp-settings.schema.json");
+        for alternative in [None, Some("other")] {
+            p.add(crate::config_schema::ServerConfigSchema {
+                origin,
+                server: "jjp",
+                schema,
+                section: "",
+                starting: json!({}),
+                alternative,
+            });
+        }
+        pulsar_plugins::import_library(build);
+
+        let cfg = settings_cfg();
+        pulsar_settings::plugin::sync(cfg);
+        let handle = cfg
+            .owner_handle("plugin", &pulsar_settings::plugin::owner_of(origin, "jjp"))
+            .expect("the server's settings group");
+        handle
+            .set("options.format.preferredWidth", 120_i64)
+            .unwrap();
+        handle
+            .set("other_options.format.preferredWidth", 90_i64)
+            .unwrap();
+        handle.set("server", "other").unwrap();
+        let settings = crate::ServerSettings::read(origin, "jjp");
+        assert_eq!(settings.alternative, Some("other"));
+        assert_eq!(
+            settings.initialization_options,
+            Some(json!({ "format": { "preferredWidth": 90 } }))
         );
     }
 
