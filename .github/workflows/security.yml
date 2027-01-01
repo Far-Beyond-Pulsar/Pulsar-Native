@@ -50,8 +50,8 @@ jobs:
         run: |
           {
             printf 'The security audit failed: %s\n\n```\n' "$RUN_URL"
-            tail -c 50000 "$RUNNER_TEMP/audit.txt" || echo 'The audit did not run.'
-            printf '```\n'
+            head -c 50000 "$RUNNER_TEMP/audit.txt" || echo 'The audit did not run.'
+            printf '\n```\n'
           } > "$RUNNER_TEMP/body.md"
           number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 \
             --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
