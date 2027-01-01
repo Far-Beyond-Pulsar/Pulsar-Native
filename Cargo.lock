@@ -15558,6 +15558,7 @@ dependencies = [
  "engine_fs",
  "flume 0.12.0",
  "futures",
+ "globset",
  "gpui-ce",
  "pulsar_language",
  "pulsar_plugins",

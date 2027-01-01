@@ -1,5 +1,7 @@
 use super::process::serve;
+use super::watched_files::WatchedFiles;
 use super::*;
+mod watch_tests;
 use crate::protocol::fake::*;
 use crate::protocol::{Handler, RequestOutcome, METHOD_NOT_FOUND};
 use pulsar_language::spec::{section_of, LocateError, RootStrategy, ServerHooks};
@@ -41,19 +43,28 @@ fn fixture() -> Fixture {
     );
     let task = persistent.context().clone();
     let spec = spec();
+    let connection = Connection::new(PipeWriter(stdin), "t");
+    let context = ServerContext {
+        root: PathBuf::from("/p"),
+        project_root: PathBuf::from("/p"),
+        settings: ServerSettings::default(),
+    };
+    let watched = WatchedFiles::new(
+        connection.clone(),
+        &context,
+        engine_fs::watchers::watch_folder_boxed,
+        "t",
+    );
     Fixture {
         _task: persistent,
         handler: ServerHandler {
             spec,
-            context: Arc::new(ServerContext {
-                root: PathBuf::from("/p"),
-                project_root: PathBuf::from("/p"),
-                settings: ServerSettings::default(),
-            }),
+            context: Arc::new(context),
             tx,
-            connection: Connection::new(PipeWriter(stdin), "t"),
+            connection,
             task,
             label: "t".into(),
+            watched,
         },
         rx,
         written,
@@ -194,7 +205,15 @@ fn a_scripted_server_handshakes_is_answered_and_forwards_what_the_ui_needs() {
     let connection = wire.connection.clone();
     let reader = wire.client_reader.take().unwrap();
     let serving = std::thread::spawn(move || {
-        serve(spec(), context, &tx, &task, connection, reader);
+        serve(
+            spec(),
+            context,
+            &tx,
+            &task,
+            connection,
+            reader,
+            engine_fs::watchers::watch_folder_boxed,
+        );
     });
 
     // 1. The client's `initialize` (id 1).
