@@ -10532,6 +10532,7 @@ dependencies = [
  "image",
  "materials_component",
  "naga",
+ "parking_lot",
  "plugin_editor_api",
  "profiling_api",
  "psgc",

@@ -14,6 +14,11 @@
 //! A caller that gives up takes its closure back, so a request that failed for
 //! want of time does nothing later and can be made again. A closure that has
 //! begun cannot be taken back; the error then says so.
+//!
+//! An editor plugin cannot use [`call`]: a plugin library has its own copy of
+//! this crate, and the shell installs the bridge in the editor's copy only. Its
+//! tools reach the editor it opened over a channel of its own, and send jobs
+//! made by [`request`], so that they give up by the same rule.
 
 use std::sync::mpsc;
 use std::sync::{Arc, OnceLock};
@@ -22,8 +27,9 @@ use std::time::Duration;
 use gpui::{App, AsyncApp};
 use parking_lot::Mutex;
 
-/// What the queue holds. `C` is the app, except in tests.
-type Job<C = App> = Box<dyn FnOnce(&mut C) + Send>;
+/// What a queue holds. `C` is what the receiving side hands the work: the app
+/// for [`call`].
+pub type Job<C = App> = Box<dyn FnOnce(&mut C) + Send>;
 
 fn queue() -> &'static OnceLock<smol::channel::Sender<Job>> {
     static QUEUE: OnceLock<smol::channel::Sender<Job>> = OnceLock::new();
@@ -56,14 +62,15 @@ pub fn install(cx: &mut App) {
 /// The caller's side of a queued [`Job`].
 ///
 /// `work` is the one copy of the closure. The UI thread takes it to run it, the
-/// caller takes it to give up, and whoever finds it there has won.
-struct Request<W, R> {
+/// caller takes it to give up, and whoever finds it there has won. Dropping the
+/// request without [`Self::wait`] leaves the work to run.
+pub struct Request<W, R> {
     work: Arc<Mutex<Option<W>>>,
     answer: mpsc::Receiver<R>,
 }
 
 /// Split `work` into the job for the queue and the request its caller waits on.
-fn request<C, W, R>(work: W) -> (Job<C>, Request<W, R>)
+pub fn request<C, W, R>(work: W) -> (Job<C>, Request<W, R>)
 where
     W: FnOnce(&mut C) -> R + Send + 'static,
     R: Send + 'static,
@@ -82,7 +89,9 @@ where
 }
 
 impl<W, R> Request<W, R> {
-    fn wait(self, timeout: Duration) -> Result<R, String> {
+    /// The job's answer, if it comes within `timeout`. Otherwise the work is
+    /// taken back so that it never runs, and the error says whether it was.
+    pub fn wait(self, timeout: Duration) -> Result<R, String> {
         let gave_up = match self.answer.recv_timeout(timeout) {
             Ok(answer) => return Ok(answer),
             Err(reason) => reason,
