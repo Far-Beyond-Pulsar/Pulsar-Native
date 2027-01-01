@@ -689,6 +689,113 @@ fn the_assistants_spline_tools_edit_an_open_level() {
     ui_level_editor::ai_sessions::unregister_editor(&state);
 }
 
+/// A tool call's steps on single points are one undo step, and a wrong one
+/// changes nothing.
+#[test]
+fn the_assistants_spline_tools_edit_points_and_their_handles() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let level = dir.path().join("handles.level");
+    std::fs::write(&level, "{}").unwrap();
+    let state = Arc::new(parking_lot::RwLock::new(LevelEditorState::new()));
+    state.write().scene.current_scene = Some(level.clone());
+    ui_level_editor::ai_sessions::register_editor(&state);
+    let call = |tool: &str, args: serde_json::Value| {
+        ui_level_editor::ai_tools::execute_ai_tool(&level, tool, args)
+    };
+    let spline = call(
+        "level_editor_create_spline",
+        json!({
+            "algorithm": "bezier",
+            "points": [
+                { "position": [0.0, 0.0, 0.0], "leave": [1.0, 2.0, 3.0] },
+                [10.0, 0.0, 0.0],
+            ],
+        }),
+    )
+    .unwrap();
+    let id = spline["id"].as_str().unwrap().to_string();
+    assert_eq!(spline["points"][0]["leave"], json!([1.0, 2.0, 3.0]));
+    let read = || {
+        let listed = call("level_editor_list_splines", json!({ "id": id })).unwrap();
+        listed["splines"][0].clone()
+    };
+    let before = read();
+
+    let wrong = json!({
+        "id": id,
+        "point_edits": [{ "delete": { "index": 0 } }, { "delete": { "index": 5 } }],
+    });
+    assert!(call("level_editor_edit_spline", wrong).is_err());
+    assert_eq!(read(), before, "a refused call changes nothing");
+
+    let edits = json!({
+        "id": id,
+        "point_edits": [
+            { "insert": { "segment": 0, "share": 0.5 } },
+            { "duplicate": { "index": 2 } },
+            { "set": { "index": 3, "position": [10.0, 5.0, 0.0] } },
+        ],
+    });
+    let edited = call("level_editor_edit_spline", edits).unwrap();
+    assert_eq!(edited["point_count"], 4);
+    assert_eq!(edited["points"][0]["arrive"], before["points"][0]["arrive"]);
+    assert!(state.write().scene.undo());
+    assert_eq!(read(), before, "the steps of one call are one undo step");
+    ui_level_editor::ai_sessions::unregister_editor(&state);
+}
+
+/// The panel's shapes, Flatten and Snap all as tool calls, each one undo step,
+/// and none of them on a locked spline.
+#[test]
+fn the_assistants_spline_tools_make_shapes_and_flatten_them() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let level = dir.path().join("shapes.level");
+    std::fs::write(&level, "{}").unwrap();
+    let state = Arc::new(parking_lot::RwLock::new(LevelEditorState::new()));
+    state.write().scene.current_scene = Some(level.clone());
+    ui_level_editor::ai_sessions::register_editor(&state);
+    let call = |tool: &str, args: serde_json::Value| {
+        ui_level_editor::ai_tools::execute_ai_tool(&level, tool, args)
+    };
+    let spline = call(
+        "level_editor_create_spline",
+        json!({ "shape": { "kind": "circle", "radius": 3.0, "count": 6 } }),
+    )
+    .unwrap();
+    let id = spline["id"].as_str().unwrap().to_string();
+    assert_eq!(spline["point_count"], 6);
+    assert_eq!(spline["closed"], true);
+
+    let flatten = json!({ "id": id, "operation": "flatten", "offset": 2.0 });
+    let flat = call("level_editor_edit_spline", flatten.clone()).unwrap();
+    assert_eq!(flat["points"][0]["position"][1], 2.0);
+    assert!(state.write().scene.undo());
+    let listed = call("level_editor_list_splines", json!({ "id": id })).unwrap();
+    assert_eq!(listed["splines"][0]["points"], spline["points"]);
+
+    let snap = json!({ "id": id, "operation": "snap", "step": 2.0 });
+    let snapped = call("level_editor_edit_spline", snap).unwrap();
+    // The first point of a circle of radius 3 goes to 4, the nearest multiple.
+    assert_eq!(snapped["points"][0]["position"][0], 4.0);
+
+    let stray = json!({ "id": id, "operation": "reverse", "step": 2.0 });
+    assert!(call("level_editor_edit_spline", stray).is_err());
+
+    execute_command(
+        &mut state.write(),
+        SceneCommand::SetVisibility {
+            id: id.clone(),
+            visible: None,
+            locked: Some(true),
+        },
+    );
+    let locked = call("level_editor_edit_spline", flatten).unwrap_err();
+    assert!(locked.to_string().contains("locked"), "{locked}");
+    ui_level_editor::ai_sessions::unregister_editor(&state);
+}
+
 /// An assistant writes a behavior, is told why one cannot run, and asks about
 /// the level's NPCs and the ways they could go.
 #[test]
