@@ -425,7 +425,7 @@ impl EmbeddedGame {
         options.pipeline_build = pipeline_build;
         let renderer = SceneRenderer::new(
             device.clone(),
-            queue,
+            queue.clone(),
             &scene_store,
             width,
             height,
