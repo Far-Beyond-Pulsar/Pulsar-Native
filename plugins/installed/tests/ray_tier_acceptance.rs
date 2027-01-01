@@ -239,7 +239,7 @@ fn place(
     name: &str,
     position: [f64; 3],
     mesh: StaticMeshComponent,
-) {
+) -> pulsar_scenedb::Entity {
     let object = world
         .spawn_object(engine_backend::scene::SpawnObject::new(name))
         .expect("spawn");
@@ -249,6 +249,7 @@ fn place(
         .get_mut()
         .position = position;
     pulsar_world_registry::attach_value(world, object, mesh).unwrap();
+    object
 }
 
 fn sun(world: &mut pulsar_scenedb::World, rotation: [f64; 3]) {
@@ -1112,6 +1113,136 @@ fn no_ray_query_tier_shadows_opaque_and_transparent_surfaces() {
         slab_shadowed.length() < slab_sunlit.length() * 0.75,
         "[no_rq] forward slab did not receive sun shadow: shadowed={slab_shadowed}, sunlit={slab_sunlit}"
     );
+}
+
+/// Flat voxel ground with a ball of voxels over it, a static wall, a movable
+/// box and two plates, one sun: each casts its shadow, on the voxels and on
+/// the meshes, and the box's shadow goes where the box does.
+fn meshes_and_voxels_shadow(tier: &str, device: wgpu::Device, queue: wgpu::Queue) {
+    use installed_plugins::voxel_plugin::voxel_component::{
+        data::{VoxelBrushEdit, VoxelBrushOp, VoxelBrushShape},
+        runtime::wait_for_voxel_worlds,
+        world::material,
+        VoxelTerrainComponent, VoxelTerrainLayersComponent,
+    };
+    // Frames are compared: automatic upscaling moves them by parts of a pixel.
+    upscale("native");
+    let frames = Frames::new(device, queue);
+    let state = LevelEditorState::new();
+    // A box on a pivot at `x`: its foot on the ground, 2.4 m tall.
+    let post = |key| {
+        mesh_box(
+            key,
+            Vec3::new(0.0, 1.2, 0.0),
+            Vec3::new(0.6, 1.2, 0.15),
+            "",
+            [0.6; 3],
+        )
+    };
+    let moving = {
+        let mut world = state.scene.world_mut();
+        let ground = world
+            .spawn_object(engine_backend::scene::SpawnObject::new("ground"))
+            .expect("spawn");
+        let mut terrain = VoxelTerrainComponent::plane(64.0);
+        terrain.edits.push(
+            0,
+            VoxelBrushEdit {
+                center: [-4.4, 1.5, -1.0],
+                radius: 0.8,
+                shape: VoxelBrushShape::Sphere,
+                op: VoxelBrushOp::Add,
+                material: material::BRICK,
+                height: 0.0,
+            },
+        );
+        pulsar_world_registry::attach_value(&mut world, ground, terrain).unwrap();
+        pulsar_world_registry::attach_value(
+            &mut world,
+            ground,
+            VoxelTerrainLayersComponent::flat(0.0),
+        )
+        .unwrap();
+        place(&mut world, "wall", [-2.6, 0.0, -1.0], post(0x510a_0020));
+        let mut mover = post(0x510a_0021);
+        mover.movability = helio_component::components::ObjectMovability::Movable;
+        let moving = place(&mut world, "mover", [0.8, 0.0, -1.0], mover);
+        // A plate in the voxel ball's shadow and one in the open.
+        for (key, x) in [(0x510a_0022, -4.4), (0x510a_0023, 4.4)] {
+            let plate = mesh_box(
+                key,
+                Vec3::new(0.0, 0.25, 0.0),
+                Vec3::new(0.7, 0.05, 1.0),
+                "",
+                [0.7; 3],
+            );
+            place(&mut world, &format!("plate {x}"), [x, 0.0, 0.4], plate);
+        }
+        // From behind the objects, 50 degrees up: a shadow falls 0.84 m
+        // toward the eye for each metre of height.
+        sun(&mut world, [-50.0, 0.0, 0.0]);
+        assert!(wait_for_voxel_worlds(
+            &mut world,
+            std::time::Duration::from_secs(120)
+        ));
+        moving
+    };
+    let mut renderer = renderer_for(&state);
+    let at = |x: f32| Vec3::new(x, 0.0, 0.3);
+    let plate = |x: f32| Vec3::new(x, 0.3, 0.3);
+    let light = |frame: &[u8], p: Vec3| mean_at(frame, p).length();
+
+    let before = frames.render(&mut renderer, 240);
+    dump(&format!("{tier}_mixed_shadows_before"), &before);
+    state
+        .scene
+        .world_mut()
+        .get_mut::<engine_backend::scene::Transform>(moving)
+        .unwrap()
+        .get_mut()
+        .position = [2.8, 0.0, -1.0];
+    let after = frames.render(&mut renderer, 60);
+    dump(&format!("{tier}_mixed_shadows_after"), &after);
+
+    let open = light(&before, at(-0.9));
+    let wall = light(&before, at(-2.6));
+    let (old_shadowed, old_left) = (light(&before, at(0.8)), light(&after, at(0.8)));
+    let (new_open, new_shadowed) = (light(&before, at(2.8)), light(&after, at(2.8)));
+    let (ball, ball_open) = (light(&before, plate(-4.4)), light(&before, plate(4.4)));
+    eprintln!(
+        "[{tier}] ground open {open}, behind the wall {wall}; the box's first place {old_shadowed} then {old_left}, its second {new_open} then {new_shadowed}; plate under the voxel ball {ball}, in the open {ball_open}"
+    );
+    assert!(open > 0.05, "[{tier}] the voxel ground is dark: {open}");
+    assert!(
+        wall < open * 0.75,
+        "[{tier}] the static wall casts no shadow on the voxels: {wall}, open {open}"
+    );
+    assert!(
+        old_shadowed < old_left * 0.75,
+        "[{tier}] the box's shadow is not where it stood, or stayed when it left: {old_shadowed} then {old_left}"
+    );
+    assert!(
+        new_shadowed < new_open * 0.75,
+        "[{tier}] the box's shadow did not follow it: {new_open} then {new_shadowed}"
+    );
+    assert!(
+        ball < ball_open * 0.75,
+        "[{tier}] the voxels cast no shadow on the mesh: {ball}, in the open {ball_open}"
+    );
+}
+
+#[test]
+fn meshes_and_voxels_shadow_by_rays() {
+    if let Some((device, queue)) = device() {
+        meshes_and_voxels_shadow("rays", device, queue);
+    }
+}
+
+#[test]
+fn meshes_and_voxels_shadow_by_maps() {
+    if let Some((device, queue)) = device_without_ray_queries() {
+        meshes_and_voxels_shadow("maps", device, queue);
+    }
 }
 
 /// Puts an effect on an object.
