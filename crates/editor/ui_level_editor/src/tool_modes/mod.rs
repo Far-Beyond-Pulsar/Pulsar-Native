@@ -164,6 +164,12 @@ pub enum ToolWidget {
         label: String,
     },
     Divider,
+    /// A warning from the mode, shown beside a warning icon: what it did has
+    /// no effect to see, or could not be done.
+    Note {
+        /// The mode's own (translated) text.
+        text: String,
+    },
 }
 
 // ── Status Bar Readout ─────────────────────────────────────────────────────
