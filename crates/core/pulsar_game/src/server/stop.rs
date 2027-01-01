@@ -25,14 +25,7 @@ pub(super) fn stop_signal(stdin: bool) -> Arc<AtomicBool> {
 /// [`stop_signal`], and the other lines that come in.
 pub(super) fn stop_signal_and_lines(stdin: bool) -> (Arc<AtomicBool>, Receiver<String>) {
     let (tell, lines) = channel();
-    let stop = Arc::new(AtomicBool::new(false));
-    for signal in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
-        let again = signal_hook::flag::register_conditional_shutdown(signal, 1, stop.clone());
-        let first = signal_hook::flag::register(signal, stop.clone());
-        if let Err(error) = again.and(first) {
-            tracing::warn!(signal, "The server cannot be stopped cleanly: {error}");
-        }
-    }
+    let stop = crate::stop_signal::watch();
     if stdin {
         let told = Arc::clone(&stop);
         // It waits in a read that nothing ends, so the process ends it.
