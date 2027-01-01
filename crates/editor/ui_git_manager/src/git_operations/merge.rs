@@ -250,6 +250,8 @@ pub fn abort_merge(repo_path: &Path) -> Result<(), git2::Error> {
     }
     let head = repo.head()?.peel_to_commit()?;
     let tree = head.tree()?;
+    // What the other side has: only that can have been brought in.
+    let theirs = repo.revparse_single("MERGE_HEAD")?.peel_to_commit()?.tree()?;
     let workdir = repo
         .workdir()
         .ok_or_else(|| git2::Error::from_str("The repository has no working tree"))?
@@ -295,11 +297,13 @@ pub fn abort_merge(repo_path: &Path) -> Result<(), git2::Error> {
                 checkout.path(path.as_str())?;
                 restore = true;
             }
-            // The merge brought this file in.
+            // Not in our commit: unstage it, and delete it only
+            // if the merge brought it in. A file of the user's own, staged
+            // while resolving, stays.
             Err(_) => {
                 index.remove_path(Path::new(path))?;
                 let file = workdir.join(path);
-                if disk.exists(&file).unwrap_or(false) {
+                if theirs.get_path(Path::new(path)).is_ok() && disk.exists(&file).unwrap_or(false) {
                     disk.delete_path(&file)
                         .map_err(|error| git2::Error::from_str(&error.to_string()))?;
                 }
@@ -472,5 +476,19 @@ mod tests {
         assert!(after.operation.is_none());
         assert!(after.conflicts.is_empty());
         assert!(after.staged_files.is_empty());
+    }
+
+    #[test]
+    fn abort_keeps_a_new_file_of_your_own_that_was_staged() {
+        let dir = diverged();
+        let path = dir.path();
+        merge(path).expect("merge");
+        write(path, "mine.txt", b"mine\n");
+        stage_all_files(path).expect("stage all");
+
+        abort_merge(path).expect("abort");
+
+        assert_eq!(read(path, "mine.txt"), b"mine\n");
+        assert!(!path.join("new.txt").exists());
     }
 }

@@ -12,8 +12,6 @@ pub struct WindowState {
 pub struct WindowInfo {
     pub window_id: WindowId,
     pub window_type: WindowRequest,
-    pub parent_window: Option<WindowId>,
-    pub created_at: std::time::Instant,
     pub handle: AnyWindowHandle,
 }
 
@@ -28,7 +26,6 @@ impl WindowState {
         &self,
         window_id: WindowId,
         window_type: WindowRequest,
-        parent: Option<WindowId>,
         handle: AnyWindowHandle,
     ) {
         self.windows.insert(
@@ -36,8 +33,6 @@ impl WindowState {
             WindowInfo {
                 window_id,
                 window_type,
-                parent_window: parent,
-                created_at: std::time::Instant::now(),
                 handle,
             },
         );
@@ -58,12 +53,9 @@ impl WindowState {
     }
 
     /// Forget every window that is not in `live` (GPUI's open windows).
-    /// Returns how many were forgotten.
-    pub fn retain_live(&self, live: &std::collections::HashSet<gpui::WindowId>) -> usize {
-        let before = self.windows.len();
+    pub fn retain_live(&self, live: &std::collections::HashSet<gpui::WindowId>) {
         self.windows
             .retain(|_, info| live.contains(&info.handle.window_id()));
-        before - self.windows.len()
     }
 
     pub fn window_exists(&self, window_id: WindowId) -> bool {

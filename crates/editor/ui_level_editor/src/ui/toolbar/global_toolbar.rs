@@ -10,7 +10,7 @@
 //! The view re-renders when the `PlaybackState` or the build configurations
 //! change (`ResourceHandle::changed`), not on a poll.
 use engine_state::build_config::build_configurations;
-use engine_state::playback::{playback, PlaybackState};
+use engine_state::playback::playback;
 use gpui::*;
 use pulsar_platforms::{connected_devices, publishers};
 use ui::{
@@ -23,10 +23,8 @@ use ui::{
 
 use crate::play_build::{play_build, BuildButtons};
 
-use super::actions::SetTimeScale;
 use super::multiplayer_panel::{summary, trigger_icon, MultiplayerPanel};
 use super::playback_controls::PlaybackControls;
-use super::time_scale_dropdown::TimeScaleDropdown;
 
 /// Height of the global toolbar row. Matches the title bar so the two stack
 /// into one header.
@@ -82,10 +80,6 @@ impl GlobalToolbarView {
             _watches: watches,
         }
     }
-
-    fn set(&mut self, f: impl FnOnce(&mut PlaybackState)) {
-        playback().update(f);
-    }
 }
 
 impl EventEmitter<PanelEvent> for GlobalToolbarView {}
@@ -109,7 +103,6 @@ impl Render for GlobalToolbarView {
             .gap_2()
             .items_center()
             .bg(background)
-            .on_action(cx.listener(|this, a: &SetTimeScale, _, _| this.set(|s| s.time_scale = a.0)))
             .child({
                 let build = self.build.as_deref();
                 let play = build.map_or_else(
@@ -122,8 +115,6 @@ impl Render for GlobalToolbarView {
                 );
                 PlaybackControls::render(&state, play, device)
             })
-            .child(separator(cx))
-            .child(TimeScaleDropdown::render(&state, cx))
             .child(separator(cx))
             .child({
                 let panel = self.multiplayer.clone();

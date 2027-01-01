@@ -680,6 +680,54 @@ fn hiding_a_folder_behind_a_package_keeps_the_projects_ids() {
     virtual_fs::unmount_project(&root);
 }
 
+/// The project's copy of a plugin's file keeps the id, so what names the asset
+/// gets the copy. Two files of the project's own still claim it twice.
+#[test]
+fn a_project_copy_of_a_plugins_asset_stands_in_for_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = normalize_absolute_path(temp.path().canonicalize().unwrap());
+    let shipped = root.join("plugins/me.kit/examples/hero.png");
+    let copy = root.join("Assets/hero.png");
+    for path in [&shipped, &copy] {
+        crate::virtual_fs::write_file(path, b"png").unwrap();
+    }
+    let index = ProjectFileIndex::open(root.clone()).unwrap();
+    index
+        .reconcile(&crate::virtual_fs::manifest(&root).unwrap())
+        .unwrap();
+    let find = || index.path_for_asset_id_kind("texture", "hero").unwrap();
+    let record = |path| {
+        index
+            .record_typed_asset_id("texture", "hero", path)
+            .unwrap()
+    };
+
+    record(&shipped);
+    assert_eq!(find(), Some(shipped.clone()));
+    record(&copy);
+    assert_eq!(find(), Some(copy.clone()));
+    assert_eq!(
+        index.assets_of_kind("texture").unwrap(),
+        [("hero".to_owned(), copy.clone())]
+    );
+    assert_eq!(
+        index.paths_for_asset_ids_kind("texture", ["hero"]).unwrap()["hero"],
+        copy
+    );
+
+    let second = root.join("Assets/hero 2.png");
+    crate::virtual_fs::write_file(&second, b"png").unwrap();
+    index.refresh_path(&second).unwrap();
+    record(&second);
+    assert_eq!(find(), None, "the project's own two still claim it twice");
+
+    for path in [&copy, &second] {
+        crate::virtual_fs::delete_path(path).unwrap();
+        index.remove_path(path).unwrap();
+    }
+    assert_eq!(find(), Some(shipped));
+}
+
 /// A convert-in-place import, the file manager and a session sync keep
 /// replaced files under `.pulsar/trash/`. A copy there has its original's id,
 /// and must not stop the original resolving.

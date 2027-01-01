@@ -1,9 +1,9 @@
 //! Keeping the server in step with the settings.
 //!
-//! A persistent editor task on the UI executor reads `editor / mcp` every
-//! couple of seconds (an in-memory read) and starts, stops or restarts the
-//! server. The server itself runs as services of its own (`pulsar_mcp`); this is
-//! only the decision.
+//! A persistent editor task on the UI executor waits for a changed setting or
+//! project, reads `editor / mcp` (an in-memory read) and starts, stops or
+//! restarts the server. The server itself runs as services of its own
+//! (`pulsar_mcp`); this is only the decision.
 
 use std::time::Duration;
 
@@ -12,8 +12,8 @@ use parking_lot::Mutex;
 use pulsar_mcp::{McpConfig, McpServer};
 use pulsar_settings::editor::mcp::{DEFAULT_PORT, ENABLED, NS, OWNER, PORT};
 
-/// How often the settings are looked at.
-const POLL: Duration = Duration::from_secs(2);
+/// How long the changes of one burst (a settings file loading) are collected.
+const BURST: Duration = Duration::from_millis(100);
 
 /// Where the running server is.
 #[derive(Clone, Debug)]
@@ -129,7 +129,7 @@ fn apply(enabled: bool, port: u16) {
                 });
             }
             Err(error) => {
-                // Not retried every poll: say it once per port and wait for a change.
+                // Not retried on every change: say it once per port and wait for a change.
                 tracing::error!(port, "Could not start the MCP server: {error}");
                 *LAST_FAILED.lock() = Some(port);
             }
@@ -138,7 +138,22 @@ fn apply(enabled: bool, port: u16) {
 }
 
 pub(crate) fn install(cx: &mut App) {
+    // Holds one wake-up, however many changes arrive before it is taken.
+    let (wake, woken) = smol::channel::bounded::<()>(1);
+    let settings = {
+        let wake = wake.clone();
+        engine_state::global_config().on_any_change(move |_| {
+            let _ = wake.try_send(());
+        })
+    };
+    let project = {
+        let wake = wake.clone();
+        engine_state::subscribe_project_changes(move || {
+            let _ = wake.try_send(());
+        })
+    };
     cx.spawn(async move |cx: &mut AsyncApp| {
+        let _subscriptions = (settings, project);
         let _task = editor_task_queue::global().persistent_task(
             editor_task_queue::TaskDescription::new(
                 "MCP server settings watcher",
@@ -164,6 +179,7 @@ pub(crate) fn install(cx: &mut App) {
             if let Some((enabled, port)) = out_of_step()
                 && !APPLYING.swap(true, std::sync::atomic::Ordering::AcqRel)
             {
+                let applied = wake.clone();
                 editor_task_queue::global().submit(
                     editor_task_queue::TaskDescription::new(
                         "Apply MCP server settings",
@@ -173,11 +189,18 @@ pub(crate) fn install(cx: &mut App) {
                     move |_| {
                         apply(enabled, port);
                         APPLYING.store(false, std::sync::atomic::Ordering::Release);
+                        // What changed meanwhile was passed over: look again.
+                        let _ = applied.try_send(());
                         Ok::<(), String>(())
                     },
                 );
             }
-            cx.background_executor().timer(POLL).await;
+            if woken.recv().await.is_err() {
+                break;
+            }
+            cx.background_executor().timer(BURST).await;
+            // Taken before reading, so what arrives from here on wakes again.
+            let _ = woken.try_recv();
         }
     })
     .detach();

@@ -137,6 +137,9 @@ pub struct CameraInput {
     /// How far the view turns for a pointer movement, [`DEFAULT_LOOK_SENSITIVITY`]
     /// for the usual amount.
     pub look_sensitivity: f32,
+    /// How much the fly camera eases into and out of moves and turns: 1 is the
+    /// usual amount, zero none.
+    pub smoothing: f32,
     /// The near and far clip planes of the free perspective view, in metres;
     /// zero for the usual ones. See [`CameraInput::clip_planes`].
     pub near_clip: f32,
@@ -170,6 +173,7 @@ impl CameraInput {
             pan_speed: 5.0,   // Pan sensitivity
             zoom_speed: 20.0, // Zoom sensitivity
             look_sensitivity: DEFAULT_LOOK_SENSITIVITY,
+            smoothing: 0.0,
             near_clip: 0.0,
             far_clip: 0.0,
             boost: false,

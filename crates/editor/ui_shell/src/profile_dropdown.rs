@@ -100,7 +100,7 @@ impl ProfileDropdown {
             )
             .owner("ui_common"),
             move || {
-                let image = fetch_avatar_image(&url).ok();
+                let image = ui_avatar::fetch(&url).ok();
                 let _ = smol::block_on(tx.send(image));
             },
         );
@@ -575,25 +575,4 @@ fn benefit_row(text: &str) -> impl IntoElement {
         .items_center()
         .child(Icon::new(IconName::Check).size_3p5())
         .child(div().text_xs().child(text))
-}
-
-/// Download a GitHub avatar PNG and decode it into a [`RenderImage`].
-pub(crate) fn fetch_avatar_image(url: &str) -> Result<Arc<RenderImage>, String> {
-    let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .user_agent("Pulsar-Native/1.0")
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    let response = client.get(url).send().map_err(|e| e.to_string())?;
-    if !response.status().is_success() {
-        return Err(format!("HTTP {}", response.status()));
-    }
-
-    let bytes = response.bytes().map_err(|e| e.to_string())?;
-    let rgba = image::load_from_memory(&bytes)
-        .map_err(|e| format!("decode: {e}"))?
-        .into_rgba8();
-    let frame = image::Frame::new(rgba);
-    Ok(Arc::new(RenderImage::new(smallvec::smallvec![frame])))
 }

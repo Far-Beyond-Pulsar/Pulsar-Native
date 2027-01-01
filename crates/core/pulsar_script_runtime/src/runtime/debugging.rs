@@ -1,5 +1,7 @@
 //! Breakpoints, paused calls and resuming them with debugger commands.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_vm::{
     Budget, Completion, DebugCommand, DebugSnapshot, Debugger, EventSink, Host,
@@ -19,6 +21,8 @@ pub struct ClassBreakpoints {
     pub nodes: Vec<String>,
     /// The one object to stop in; `None` for every object of the class.
     pub object: Option<String>,
+    /// Record which nodes run ([`ScriptRuntime::take_ran_nodes`]).
+    pub watch: bool,
 }
 
 fn bare(class: &str) -> &str {
@@ -34,6 +38,12 @@ pub(crate) fn arm(
     instance: &mut ScriptInstance,
 ) {
     instance.debugger.clear_breakpoints();
+    let watched = config.iter().any(|wanted| {
+        wanted.watch
+            && bare(&wanted.class) == bare(&instance.class)
+            && wanted.object.as_deref().is_none_or(|o| o == object_id)
+    });
+    instance.debugger.watch_nodes(watched);
     let module = class.program.module();
     for wanted in config {
         if bare(&wanted.class) != bare(&instance.class)
@@ -60,6 +70,20 @@ impl ScriptRuntime {
                 arm(&self.class_breakpoints, object_id, class, instance);
             }
         }
+    }
+
+    /// The nodes of watched classes that ran since the last call of this, by
+    /// class name without `.class`.
+    pub fn take_ran_nodes(&mut self) -> BTreeMap<String, BTreeSet<String>> {
+        let mut ran: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for instance in self.instances.values_mut() {
+            let nodes = instance.debugger.take_ran();
+            if !nodes.is_empty() {
+                let class = bare(&instance.class).to_owned();
+                ran.entry(class).or_default().extend(nodes);
+            }
+        }
+        ran
     }
 
     /// Drop one instance's breakpoints and its step in progress.

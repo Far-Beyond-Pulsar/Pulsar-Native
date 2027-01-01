@@ -47,7 +47,7 @@ pub struct NumberFieldBinding {
     getter: Option<Arc<dyn Fn(&SceneObjectData) -> f64 + Send + Sync>>,
     setter: Option<Arc<dyn Fn(&mut SceneObjectData, f64) + Send + Sync>>,
     getter_db: Option<Arc<dyn Fn(&ObjectId, &SharedScene) -> Option<f64> + Send + Sync>>,
-    setter_db: Option<Arc<dyn Fn(&ObjectId, f64, &SharedScene) -> bool + Send + Sync>>,
+    setter_db: Option<Arc<dyn Fn(&ObjectId, f64, Option<u64>, &SharedScene) -> bool + Send + Sync>>,
     snap: Option<Arc<dyn Fn() -> Option<f64> + Send + Sync>>,
 }
 
@@ -55,7 +55,7 @@ impl NumberFieldBinding {
     pub fn new_with_db<G, S>(getter: G, setter: S) -> Self
     where
         G: Fn(&ObjectId, &SharedScene) -> Option<f64> + Send + Sync + 'static,
-        S: Fn(&ObjectId, f64, &SharedScene) -> bool + Send + Sync + 'static,
+        S: Fn(&ObjectId, f64, Option<u64>, &SharedScene) -> bool + Send + Sync + 'static,
     {
         Self {
             getter: None,
@@ -74,6 +74,22 @@ impl NumberFieldBinding {
     {
         self.snap = Some(Arc::new(snap));
         self
+    }
+
+    /// Write a value typed or stepped in the field. `run` is the typing it
+    /// belongs to, none for a step. Whether the field's object or what is
+    /// held for it changed.
+    pub fn set_in_run(
+        &self,
+        object_id: &ObjectId,
+        value: f64,
+        run: Option<u64>,
+        db: &SharedScene,
+    ) -> bool {
+        match &self.setter_db {
+            Some(setter_db) => setter_db(object_id, value, run, db),
+            None => self.set(object_id, value, db),
+        }
     }
 
     /// The step committed values are rounded to now, if any.
@@ -97,7 +113,7 @@ impl FieldBinding for NumberFieldBinding {
 
     fn set(&self, object_id: &ObjectId, value: f64, db: &SharedScene) -> bool {
         if let Some(setter_db) = &self.setter_db {
-            return setter_db(object_id, value, db);
+            return setter_db(object_id, value, None, db);
         }
 
         let mut world = db.write_traced();

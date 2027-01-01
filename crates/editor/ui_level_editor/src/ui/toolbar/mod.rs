@@ -18,7 +18,6 @@ mod mode_indicator;
 mod multiplayer_panel;
 mod playback_controls;
 pub(crate) mod snap_controls;
-mod time_scale_dropdown;
 mod tool_mode_dropdown;
 mod view;
 pub(crate) mod view_mode_dropdown;

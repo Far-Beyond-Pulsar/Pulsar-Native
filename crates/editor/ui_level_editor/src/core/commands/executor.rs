@@ -122,6 +122,16 @@ fn apply_command(state: &mut LevelEditorState, cmd: SceneCommand) -> CommandResu
 /// selection does nothing. So does a command that would change a sublevel's
 /// content, which belongs to the sublevel's own file.
 pub fn execute_command(state: &mut LevelEditorState, cmd: SceneCommand) -> CommandResult {
+    execute_command_in_run(state, cmd, None)
+}
+
+/// [`execute_command`] for one change of a value being typed: the changes of
+/// one `run` are one undo step.
+pub(crate) fn execute_command_in_run(
+    state: &mut LevelEditorState,
+    cmd: SceneCommand,
+    run: Option<u64>,
+) -> CommandResult {
     let is_undoable = !matches!(cmd, SceneCommand::SelectObject { .. });
     if is_undoable && state.scene.refuses_edits() {
         return CommandResult::noop("The level loads, is being converted, or its regions open");
@@ -181,7 +191,7 @@ pub fn execute_command(state: &mut LevelEditorState, cmd: SceneCommand) -> Comma
                 }
             }
             let post = capture_history_subset(&state.scene.world(), &post_scope);
-            state.scene.commit_labeled_checkpoint(pre, post, label);
+            state.scene.commit_run_checkpoint(pre, post, label, run);
             state.scene.collab_record(shared_before, &post_scope);
         }
     }
