@@ -540,3 +540,26 @@ mod tests {
         assert_eq!(a.tags[0].id, 1);
     }
 }
+
+#[cfg(test)]
+mod damaged_files {
+    use super::*;
+
+    #[test]
+    fn damaged_copies_of_a_sprite_are_refused_not_crashed_on() {
+        let mut sprite = Sprite::new(4, 4).unwrap();
+        sprite.layers[0].cels[0] = Some(crate::model::Cel {
+            pixels: vec![255; 4 * 4 * 4].into(),
+        });
+        let valid = to_bytes(&sprite).unwrap();
+        assert!(from_bytes(&valid).is_ok());
+        let mut damaged = pulsar_fuzz::json(&valid);
+        damaged.extend(pulsar_fuzz::bytes(&valid, 200));
+        pulsar_fuzz::survives(&damaged, |file| {
+            if let Ok(sprite) = from_bytes(file) {
+                // What was accepted can be saved again.
+                let _ = to_bytes(&sprite);
+            }
+        });
+    }
+}
