@@ -31,6 +31,16 @@ pub fn series_of(title: &str) -> Hsla {
     rgb(SERIES[hash as usize % SERIES.len()]).into()
 }
 
+/// The name of the unit a job builds, as its bar says it: the title without
+/// the kind before it, which the colour says.
+pub fn unit_of(title: &str) -> &str {
+    let named = title
+        .split_once(": ")
+        .map(|(_, unit)| unit)
+        .or_else(|| title.strip_prefix("rustc "));
+    named.filter(|unit| !unit.is_empty()).unwrap_or(title)
+}
+
 /// The relative luminance of an opaque colour, as contrast is judged.
 fn luminance(color: Hsla) -> f32 {
     let c: Rgba = color.into();
@@ -168,6 +178,15 @@ pub fn local_x(at: Point<Pixels>, bounds: Bounds<Pixels>) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_bar_says_the_unit_and_not_its_kind() {
+        use super::unit_of;
+        assert_eq!(unit_of("rustc serde_json"), "serde_json");
+        assert_eq!(unit_of("Texture: brick"), "brick");
+        assert_eq!(unit_of("cargo build"), "cargo build");
+        assert_eq!(unit_of("rustc "), "rustc ");
+    }
+
     // Not `super::*`: GPUI's `test` macro would replace `#[test]`.
     use super::{ink_on, luminance, series_of, steps, Step};
     use gpui::{hsla, Hsla};
