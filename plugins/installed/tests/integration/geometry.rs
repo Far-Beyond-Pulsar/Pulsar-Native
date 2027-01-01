@@ -9,6 +9,7 @@ use engine_backend::scene::{EditorConstructPump, SceneWorldExt as _, Transform};
 use geometry_kernel::Operation;
 use installed_plugins::geometry_plugin::geometry_editor::{ai_tools, target};
 use pulsar_scenedb::Entity;
+use serde_json::{json, Value};
 use ui_level_editor::commands::{execute_command, SceneCommand};
 use ui_level_editor::extend;
 use ui_level_editor::scene_edit::{components, level_io, objects};
@@ -196,4 +197,216 @@ fn the_assistants_tools_are_registered() {
     assert!(pulsar_plugins::contributions()
         .iter()
         .any(|c| c.category == "editor.ai_tools" && c.id == ai_tools::AI_TOOL_NAMESPACE));
+}
+
+/// A level the assistant's tools reach, with a project on disk.
+struct ToolLevel {
+    project: tempfile::TempDir,
+    path: std::path::PathBuf,
+    state: std::sync::Arc<parking_lot::RwLock<LevelEditorState>>,
+}
+
+impl ToolLevel {
+    fn new() -> Self {
+        let project = tempfile::tempdir().unwrap();
+        engine_state::EngineContext::new().set_global();
+        engine_state::set_project_path(project.path().display().to_string());
+        let path = project.path().join("geometry.level");
+        std::fs::write(&path, "{}").unwrap();
+        let state = std::sync::Arc::new(parking_lot::RwLock::new(LevelEditorState::new()));
+        state.write().scene.current_scene = Some(path.clone());
+        ui_level_editor::ai_sessions::register_editor(&state);
+        Self {
+            project,
+            path,
+            state,
+        }
+    }
+
+    fn call(&self, tool: &str, args: Value) -> Result<Value, String> {
+        ui_level_editor::ai_tools::execute_ai_tool(&self.path, tool, args)
+            .map_err(|e| e.to_string())
+    }
+
+    fn ok(&self, tool: &str, args: Value) -> Value {
+        self.call(tool, args)
+            .unwrap_or_else(|e| panic!("{tool}: {e}"))
+    }
+
+    fn block(&self) -> String {
+        let made = self.ok(
+            "level_editor_create_geometry",
+            json!({ "shape": { "kind": "block", "size": [4.0, 3.0, 4.0] } }),
+        );
+        made["ids"][0].as_str().unwrap().to_string()
+    }
+
+    fn shapes(&self) -> Vec<String> {
+        target::all(&self.state.read())
+            .into_iter()
+            .map(|t| t.id)
+            .collect()
+    }
+
+    fn undo(&self) {
+        assert!(self.state.write().scene.undo());
+    }
+
+    fn selected(&self) -> Vec<String> {
+        self.state.read().scene.selected_objects()
+    }
+}
+
+impl Drop for ToolLevel {
+    fn drop(&mut self) {
+        ui_level_editor::ai_sessions::unregister_editor(&self.state);
+    }
+}
+
+#[test]
+fn join_split_and_detach_are_each_one_undo_step_and_keep_the_selection() {
+    let _session = session();
+    let level = ToolLevel::new();
+    let (a, b) = (level.block(), level.block());
+    let mut both = vec![a.clone(), b.clone()];
+    both.sort();
+
+    let joined = level.ok(
+        "level_editor_combine_geometry",
+        json!({ "action": "join", "ids": [a, b] }),
+    );
+    assert_eq!(joined["changed"], json!([a]));
+    assert_eq!(joined["removed"], json!([b]));
+    assert_eq!(level.shapes(), [a.clone()]);
+    level.undo();
+    assert_eq!(level.shapes(), both, "one step brings both back");
+    let faces = |id: &str| {
+        target::find(&level.state.read(), id)
+            .unwrap()
+            .shape
+            .faces()
+            .len()
+    };
+    assert_eq!((faces(&a), faces(&b)), (6, 6));
+
+    let split = level.ok(
+        "level_editor_combine_geometry",
+        json!({ "action": "split", "ids": [a] }),
+    );
+    assert_eq!(split["made"].as_array().unwrap().len(), 1);
+    assert_eq!(level.shapes().len(), 3);
+    level.undo();
+    assert_eq!(level.shapes(), both);
+    assert_eq!(faces(&a), 6);
+
+    let refused = level.call(
+        "level_editor_combine_geometry",
+        json!({ "action": "detach", "ids": [a], "faces": [99] }),
+    );
+    assert!(refused.unwrap_err().contains("no face"));
+    assert_eq!(level.shapes(), both);
+
+    // What the person has selected stays.
+    {
+        let state = level.state.write();
+        ui_level_editor::scene_edit::objects::select_objects(
+            &mut state.scene.world_mut(),
+            std::slice::from_ref(&b),
+        );
+    }
+    level.ok(
+        "level_editor_combine_geometry",
+        json!({ "action": "detach", "ids": [a], "faces": [0] }),
+    );
+    assert_eq!(level.selected(), [b.clone()]);
+}
+
+#[test]
+fn faces_are_dressed_in_one_undo_step_and_a_bad_call_changes_nothing() {
+    let _session = session();
+    let level = ToolLevel::new();
+    let (a, b) = (level.block(), level.block());
+    std::fs::create_dir_all(level.project.path().join("materials")).unwrap();
+    std::fs::write(level.project.path().join("materials/Brick.mat"), "{}").unwrap();
+    let materials = |id: &str| level.ok("level_editor_get_geometry", json!({ "id": id }));
+
+    for (action, wrong) in [
+        (json!({ "material": "materials/Gone.mat" }), "no material"),
+        (json!({ "material": 10 }), "1 to 9"),
+        (json!({ "texture": "sideways" }), "Unknown texture"),
+    ] {
+        let refused = level.call(
+            "level_editor_dress_geometry",
+            json!({ "action": action, "targets": [{ "id": a, "faces": [0] }] }),
+        );
+        assert!(refused.unwrap_err().contains(wrong), "{wrong}");
+    }
+    let refused = level.call(
+        "level_editor_dress_geometry",
+        json!({ "action": { "material": 2 }, "targets": [
+            { "id": a, "faces": [0] }, { "id": b, "faces": [99] },
+        ] }),
+    );
+    assert!(refused.unwrap_err().contains("no face"));
+    let untouched = materials(&a);
+    assert_eq!(untouched["face_list"][0]["material"], 0);
+
+    let dressed = level.ok(
+        "level_editor_dress_geometry",
+        json!({ "action": { "material": "materials/Brick.mat" }, "targets": [
+            { "id": a, "faces": [0] }, { "id": b, "faces": [1] },
+        ] }),
+    );
+    assert_eq!(dressed["changed"].as_array().unwrap().len(), 2);
+    assert_eq!(materials(&a)["materials"][1], "materials/Brick.mat");
+    level.undo();
+    assert_eq!(materials(&a), untouched, "one step took both back");
+    assert_eq!(materials(&b)["face_list"][1]["material"], 0);
+
+    level.ok(
+        "level_editor_dress_geometry",
+        json!({ "action": { "texture": "fit" }, "targets": [{ "id": a, "faces": [1] }] }),
+    );
+    assert!(materials(&a)["face_list"][1]["alignment"]["scale"].is_array());
+}
+
+#[test]
+fn several_shapes_are_cut_at_once_and_written_as_meshes() {
+    let _session = session();
+    let level = ToolLevel::new();
+    let (a, b) = (level.block(), level.block());
+    level.ok(
+        "level_editor_edit_geometry",
+        json!({ "id": a, "operation": { "hollow": { "thickness": 0.2 } } }),
+    );
+    level.ok(
+        "level_editor_edit_geometry",
+        json!({ "id": b, "operation": { "hollow": { "thickness": 0.2 } } }),
+    );
+    let faces = |id: &str| {
+        target::find(&level.state.read(), id)
+            .unwrap()
+            .shape
+            .faces()
+            .len()
+    };
+    let before = (faces(&a), faces(&b));
+    let cut = level.ok(
+        "level_editor_edit_geometry",
+        json!({ "ids": [a, b], "operation": { "opening": {
+            "corner": [-0.5, 0.5, 2.0], "across": [1.0, 0.0, 0.0],
+            "up": [0.0, 1.0, 0.0], "depth": 0.5,
+        } } }),
+    );
+    assert_eq!(cut["changed"].as_array().unwrap().len(), 2);
+    assert!(faces(&a) > before.0 && faces(&b) > before.1);
+    level.undo();
+    assert_eq!((faces(&a), faces(&b)), before, "one step for both");
+
+    let written = level.ok("level_editor_bake_geometry", json!({ "ids": [a] }));
+    let file = written["files"][0].as_str().unwrap();
+    assert_eq!(file, format!("assets/geometry/{a}.mesh"));
+    assert!(level.project.path().join(file).is_file());
+    let merged = level.ok("level_editor_bake_geometry", json!({}));
+    assert!(merged["files"][0].as_str().unwrap().contains("merged_"));
 }
