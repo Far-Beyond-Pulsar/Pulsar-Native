@@ -1,0 +1,7 @@
+# Pulsar project: Interior Room, one furnished room to judge materials, lighting and shadows in.
+# Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/interior_room
+[project]
+name = "Interior Room"
+version = "0.1.0"
+
+[plugins]
