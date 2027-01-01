@@ -470,7 +470,7 @@ fn apply_move(file_index: &ProjectFileIndex, from: &Path, to: &Path) {
 
 /// What kind of asset update a changed file is, for the plugins whose files
 /// reload when they change on disk (an image, a material, an animation): the
-/// file index watcher publishes an [`AssetUpdated`](pulsar_events::AssetUpdated)
+/// file index watcher publishes an `AssetUpdated` (`pulsar_events`)
 /// of the first kind a registration names. A kind that publishes its own
 /// updates when it writes (a re-imported mesh, a saved class) registers none,
 /// so nothing reloads twice.
@@ -508,9 +508,9 @@ fn registered_kind(path: &Path) -> Option<ui_types_common::AssetKind> {
 
 fn publish(kind: ui_types_common::AssetKind, path: &Path) {
     if crate::virtual_fs::is_file(path) {
-        pulsar_events::publish_asset_updated(
-            pulsar_events::AssetUpdated::new(kind).with_path(path),
-        );
+        for publisher in ui_types_common::inventory::iter::<ui_types_common::AssetPublisher> {
+            (publisher.0)(kind.clone(), path);
+        }
     }
 }
 
