@@ -10877,6 +10877,7 @@ dependencies = [
  "pulsar_content",
  "pulsar_events",
  "pulsar_findings",
+ "pulsar_nebula",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",

@@ -12,7 +12,7 @@ use ui::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, StyledE
 use ui_common::chrome::{self, Severity};
 use ui_common::tokens;
 
-use super::model::{alerts, lanes_of, synced, tree, Row};
+use super::model::{alerts, lanes_of, left_out, synced, tree, Row};
 use super::watch::Snapshot;
 use super::{ClusterView, Tab, TABS};
 use crate::view::panels::{fact, figure, heading, meter, SIDE};
@@ -222,7 +222,7 @@ impl ClusterView {
                 match job {
                     Some(job) => {
                         let step = job.step.map_or("", |s| s.name());
-                        base.child(cell_of(format!("{} · job {}", job.build, job.job + 1)).flex_1())
+                        base.child(cell_of(format!("{} · {}", job.build, job.title)).flex_1())
                             .child(column(step.to_owned()).w_16().text_color(muted))
                             .child(column(duration(now_ns().saturating_sub(job.since_ns))).w_24())
                             .into_any_element()
@@ -558,14 +558,11 @@ impl ClusterView {
             .flat_map(|a| a.refused.iter().map(move |r| (a.name.clone(), r.clone())))
             .collect();
         if !refused.is_empty() {
-            content = content.child(heading("Refused"));
+            content = content.child(heading("Left out"));
             for (agent, refused) in refused {
-                content = content.child(chrome::finding(Severity::Warning, cx).child(
-                    div().text_xs().child(format!(
-                        "{agent} refused {} {}: {}",
-                        refused.id, refused.version, refused.reason
-                    )),
-                ));
+                let (severity, text) = left_out(&agent, &refused);
+                content =
+                    content.child(chrome::finding(severity, cx).child(div().text_xs().child(text)));
             }
         }
         page("nebula-cluster-plugins", content)
@@ -620,11 +617,11 @@ impl ClusterView {
                     let muted = cx.theme().muted_foreground;
                     range
                         .filter_map(|at| {
-                            let (job, line) = snapshot.log.get(at)?;
+                            let (title, line) = snapshot.log.get(at)?;
                             Some(
                                 row(("nebula-cluster-line", at), cx)
                                     .child(
-                                        column(format!("job {}", job + 1)).w_20().text_color(muted),
+                                        cell_of(title.clone()).flex_none().w_48().text_color(muted),
                                     )
                                     .child(
                                         cell_of(line.clone()).flex_1().font_family(tokens::MONO),

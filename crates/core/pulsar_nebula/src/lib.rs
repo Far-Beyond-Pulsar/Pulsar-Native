@@ -56,6 +56,19 @@ pub fn run(build: Build<'_>) -> Report {
     share::run(build)
 }
 
+/// Run one job on the calling thread, once a lane of its kind is free on this
+/// machine: [`Local::run_here`] of the process's executor, which a plugin
+/// library reaches too. For work that cannot move to another thread.
+///
+/// It blocks the calling thread.
+pub fn run_here(
+    id: proto::BuildId,
+    spec: proto::JobSpec,
+    work: impl FnOnce(&JobContext<'_>) -> Result<Status, String>,
+) -> proto::Outcome {
+    share::run_here(id, spec, Box::new(work))
+}
+
 fn run_own(build: Build<'_>) -> Report {
     #[cfg(feature = "cluster")]
     if let Some(config) = cluster_config() {

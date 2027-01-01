@@ -1,7 +1,7 @@
 //! What the views make of a [`Snapshot`]: the rows of the tree of cells,
 //! machines and lanes, the alerts and the plugins' spread over the agents.
 
-use pulsar_nebula::proto::wire::{AgentStatus, CellStatus};
+use pulsar_nebula::proto::wire::{AgentStatus, CellStatus, RefusedPlugin};
 use pulsar_nebula::proto::LaneKind;
 use ui_common::chrome::Severity;
 
@@ -159,15 +159,12 @@ pub fn alerts(snapshot: Option<&Snapshot>, lost: Option<&str>) -> Vec<(Severity,
                     format!("Agent {} did not sync the plugin set: {why}", agent.name),
                 ));
             }
-            for refused in &agent.refused {
-                alerts.push((
-                    Severity::Warning,
-                    format!(
-                        "Agent {} refused plugin {} {}: {}",
-                        agent.name, refused.id, refused.version, refused.reason
-                    ),
-                ));
-            }
+            alerts.extend(
+                agent
+                    .refused
+                    .iter()
+                    .map(|refused| left_out(&agent.name, refused)),
+            );
         }
     }
     for (_, name) in &snapshot.gone {
@@ -189,6 +186,29 @@ pub fn alerts(snapshot: Option<&Snapshot>, lost: Option<&str>) -> Vec<(Severity,
     }
     alerts.sort_by_key(|(severity, _)| !matches!(severity, Severity::Error));
     alerts
+}
+
+/// What to say of a plugin `agent` runs without: one it could not fetch is
+/// being fetched again, and jobs wait for it; another is refused for good.
+pub fn left_out(agent: &str, plugin: &RefusedPlugin) -> (Severity, String) {
+    let RefusedPlugin {
+        id,
+        version,
+        reason,
+        retrying,
+        ..
+    } = plugin;
+    if *retrying {
+        (
+            Severity::Info,
+            format!("Agent {agent} is still fetching plugin {id} {version}: {reason}"),
+        )
+    } else {
+        (
+            Severity::Warning,
+            format!("Agent {agent} refused plugin {id} {version}: {reason}"),
+        )
+    }
 }
 
 /// How many of the known live agents run the plugin `id` of the current set,
@@ -269,6 +289,27 @@ mod tests {
         assert!(one.contains("Agent b is lost"), "{one}");
         assert!(said(&[true, false, false]).contains("Quorum is lost"));
         assert!(!said(&[true, true, true]).contains("Coordinator"));
+    }
+
+    #[test]
+    fn a_plugin_still_being_fetched_is_not_called_refused() {
+        let mut plugin = RefusedPlugin {
+            set: 1,
+            id: "p".into(),
+            version: "1.0".into(),
+            reason: "timed out".into(),
+            retrying: true,
+        };
+        let (severity, text) = left_out("a", &plugin);
+        assert!(matches!(severity, Severity::Info));
+        assert!(
+            text.contains("fetching") && !text.contains("refused"),
+            "{text}"
+        );
+        plugin.retrying = false;
+        let (severity, text) = left_out("a", &plugin);
+        assert!(matches!(severity, Severity::Warning));
+        assert!(text.contains("refused"), "{text}");
     }
 
     #[test]

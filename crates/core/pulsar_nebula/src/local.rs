@@ -172,6 +172,9 @@ impl<'a> Remote<'_, 'a> {
     }
 }
 
+/// The work of one job run on the calling thread.
+pub(crate) type HereWork<'a> = Box<dyn FnOnce(&JobContext<'_>) -> Result<Status, String> + 'a>;
+
 /// Runs builds on this machine.
 pub struct Local {
     lanes: Lanes,

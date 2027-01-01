@@ -32,7 +32,8 @@ pub struct Wants {
 #[derive(Clone, Debug, PartialEq)]
 pub struct LaneJob {
     pub build: String,
-    pub job: u32,
+    /// The job's title ([`job_name`]).
+    pub title: String,
     pub kind: LaneKind,
     pub index: u32,
     pub since_ns: u64,
@@ -55,8 +56,8 @@ pub struct Snapshot {
     pub gone: Vec<(String, String)>,
     /// The running jobs of the open machines, by cell and machine name.
     pub jobs: HashMap<(String, String), Vec<LaneJob>>,
-    /// The output of the wanted build: job numbers and lines.
-    pub log: Vec<(u32, String)>,
+    /// The output of the wanted build: job titles and lines.
+    pub log: Vec<(String, String)>,
 }
 
 impl Snapshot {
@@ -102,11 +103,20 @@ impl Snapshot {
     }
 }
 
+/// The title of job `job` among a build's `titles`, else its number.
+fn job_name(titles: &[String], job: JobId) -> String {
+    match titles.get(job.0 as usize) {
+        Some(title) if !title.is_empty() => title.clone(),
+        _ => format!("job {}", job.0 + 1),
+    }
+}
+
 /// The jobs of one build that have a lane, told from its events.
 #[derive(Default)]
 struct Placed {
     after: u64,
     machines: Vec<String>,
+    titles: Vec<String>,
     running: HashMap<JobId, (u32, LaneJob)>,
 }
 
@@ -143,14 +153,15 @@ impl Placed {
                     lane,
                     index,
                 } => {
-                    if machine.0 as usize >= self.machines.len() {
+                    if machine.0 as usize >= self.machines.len() || self.titles.is_empty() {
                         if let Ok(status) = monitor.build(build.build) {
                             self.machines = status.machines;
+                            self.titles = status.titles;
                         }
                     }
                     let job = LaneJob {
                         build: build.label.clone(),
-                        job: event.job.0,
+                        title: job_name(&self.titles, event.job),
                         kind: lane,
                         index,
                         since_ns: event.at_ns,
@@ -172,6 +183,15 @@ impl Placed {
     }
 }
 
+/// The output of the wanted build, as far as it has been read.
+#[derive(Default)]
+struct Log {
+    build: Option<BuildId>,
+    after: u64,
+    titles: Vec<String>,
+    lines: Vec<(String, String)>,
+}
+
 pub struct Watch {
     config: ClusterConfig,
     monitor: Option<Monitor>,
@@ -182,7 +202,7 @@ pub struct Watch {
     cells: HashMap<String, Monitor>,
     placed: HashMap<BuildId, Placed>,
     seen: Seen,
-    log: (Option<BuildId>, u64, Vec<(u32, String)>),
+    log: Log,
 }
 
 impl Watch {
@@ -243,7 +263,7 @@ impl Watch {
             self.read_log(&detail, wants.log);
             self.detail = Some(detail);
         }
-        snapshot.log = self.log.2.clone();
+        snapshot.log = self.log.lines.clone();
         self.monitor = Some(monitor);
         Ok(snapshot)
     }
@@ -303,28 +323,48 @@ impl Watch {
     }
 
     fn read_log(&mut self, monitor: &Monitor, build: Option<BuildId>) {
-        if self.log.0 != build {
-            self.log = (build, 0, Vec::new());
+        if self.log.build != build {
+            self.log = Log {
+                build,
+                ..Default::default()
+            };
         }
         let Some(build) = build else {
             return;
         };
         // A build the cluster has forgotten has no more to say.
-        let Ok((events, after)) = monitor.events(build, self.log.1) else {
+        let Ok((events, after)) = monitor.events(build, self.log.after) else {
             return;
         };
-        self.log.1 = after;
-        let lines = &mut self.log.2;
-        for event in events {
-            match event.kind {
-                EventKind::Log(line) => lines.push((event.job.0, line)),
-                EventKind::Finished(Outcome::Failed(why)) => {
-                    lines.push((event.job.0, format!("failed: {why}")))
-                }
-                _ => {}
+        let log = &mut self.log;
+        log.after = after;
+        if log.titles.is_empty() && !events.is_empty() {
+            if let Ok(status) = monitor.build(build) {
+                log.titles = status.titles;
             }
         }
-        let over = lines.len().saturating_sub(LOG_LINES);
-        lines.drain(..over);
+        for event in events {
+            let line = match event.kind {
+                EventKind::Log(line) => line,
+                EventKind::Finished(Outcome::Failed(why)) => format!("failed: {why}"),
+                _ => continue,
+            };
+            log.lines.push((job_name(&log.titles, event.job), line));
+        }
+        let over = log.lines.len().saturating_sub(LOG_LINES);
+        log.lines.drain(..over);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_job_is_named_by_its_title_and_numbered_without_one() {
+        let titles = ["Lightmap: Yard".to_owned(), String::new()];
+        assert_eq!(job_name(&titles, JobId(0)), "Lightmap: Yard");
+        assert_eq!(job_name(&titles, JobId(1)), "job 2");
+        assert_eq!(job_name(&titles, JobId(2)), "job 3");
     }
 }
