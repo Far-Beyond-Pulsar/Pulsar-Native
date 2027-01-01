@@ -14,7 +14,6 @@ use pulsar_lsp::{DiagnosticSource, DiagnosticsStore, LanguageServer, ServerId};
 use smol::Timer;
 use std::path::PathBuf;
 use std::time::Duration;
-use ui_common::in_task::InTask as _;
 
 use crate::app::PulsarApp;
 
@@ -29,8 +28,6 @@ struct CodeActionRequest {
     /// The server's own diagnostic, which matches fixes better than a
     /// reconstructed range.
     raw_diagnostic: serde_json::Value,
-    /// Fixes already carried in the diagnostic; nothing to fetch then.
-    has_embedded_actions: bool,
 }
 
 /// Show everything `label` (a source's name) has in `store` in the drawer,
@@ -62,11 +59,6 @@ pub(super) fn refresh_source(
     let fetchable = owners.iter().any(Option::is_some);
     let (errors_warnings, _) = split_hints(&diagnostics);
     let requests = code_action_requests(&errors_warnings, &owners);
-    // A quick fix carried in a diagnostic is shown with the text it changes,
-    // which is read from its file.
-    let reads_files = errors_warnings
-        .iter()
-        .any(|d| d.code_actions.iter().any(|a| !a.edits.is_empty()));
 
     let source = label.to_string();
     let build = move || {
@@ -75,22 +67,10 @@ pub(super) fn refresh_source(
         attach_hints(&mut problems, hints);
         problems
     };
-    app.state.diagnostic_reads.remove(&source);
-    if !reads_files {
-        publish(app, source, build(), requests, cx);
-        return;
-    }
-    let published = source.clone();
-    let task = cx.in_task(
-        TaskDescription::new("Read quick fixes", "problems", TaskDuration::Short),
-        move |_| build(),
-        move |app: &mut PulsarApp, problems, cx| publish(app, published, problems, requests, cx),
-    );
-    app.state.diagnostic_reads.insert(source, task);
+    publish(app, source, build(), requests, cx);
 }
 
-/// Hand a source's problems to the drawer and ask for the quick fixes they do
-/// not carry.
+/// Hand a source's problems to the drawer and ask for the quick fixes.
 fn publish(
     app: &mut PulsarApp,
     source: String,
@@ -111,14 +91,7 @@ fn publish(
 
     // An unchanged republish keeps the hints already fetched for it, so there
     // is nothing to request (one LSP round trip per diagnostic).
-    let needing_fetch: Vec<CodeActionRequest> = if changed {
-        requests
-            .into_iter()
-            .filter(|request| !request.has_embedded_actions)
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let needing_fetch = if changed { requests } else { Vec::new() };
     if needing_fetch.is_empty() {
         return;
     }
@@ -192,42 +165,25 @@ fn hint_from_action(action: &ui_common::CodeAction) -> Option<ui_problems::Hint>
     })
 }
 
-/// Convert errors/warnings to drawer diagnostics, turning any code actions
-/// embedded in `relatedInformation` into hints with before/after content.
+/// Convert errors/warnings to drawer diagnostics.
 fn to_problems(
     errors_warnings: &[&ui_common::Diagnostic],
     fetchable: bool,
 ) -> Vec<ui_problems::Diagnostic> {
     errors_warnings
         .iter()
-        .map(|d| {
-            let embedded_hints: Vec<_> =
-                d.code_actions.iter().filter_map(hint_from_action).collect();
-
-            // If we have embedded hints, we don't need to load more
-            let loading_actions =
-                fetchable && embedded_hints.is_empty() && d.raw_lsp_diagnostic.is_some();
-
-            if !embedded_hints.is_empty() {
-                tracing::debug!(
-                    "📋 Diagnostic has {} embedded code action hints",
-                    embedded_hints.len()
-                );
-            }
-
-            ui_problems::Diagnostic {
-                file_path: d.file_path.clone(),
-                line: d.line,
-                column: d.column,
-                end_line: d.end_line,
-                end_column: d.end_column,
-                severity: problem_severity(d.severity),
-                message: d.message.clone(),
-                source: d.source.clone(),
-                hints: embedded_hints,
-                subitems: Vec::new(),
-                loading_actions,
-            }
+        .map(|d| ui_problems::Diagnostic {
+            file_path: d.file_path.clone(),
+            line: d.line,
+            column: d.column,
+            end_line: d.end_line,
+            end_column: d.end_column,
+            severity: problem_severity(d.severity),
+            message: d.message.clone(),
+            source: d.source.clone(),
+            hints: Vec::new(),
+            subitems: Vec::new(),
+            loading_actions: fetchable && d.raw_lsp_diagnostic.is_some(),
         })
         .collect()
 }
@@ -293,7 +249,6 @@ fn code_action_requests(
                 file_path: d.file_path.clone(),
                 server: owner.clone()?,
                 raw_diagnostic: d.raw_lsp_diagnostic.clone()?,
-                has_embedded_actions: !d.code_actions.is_empty(),
             })
         })
         .collect()
@@ -594,7 +549,6 @@ mod tests {
         );
         assert_eq!(requests[0].index, 0);
         assert_eq!(requests[0].server, server);
-        assert!(!requests[0].has_embedded_actions);
     }
 
     #[test]
