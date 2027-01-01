@@ -1,13 +1,42 @@
 //! A language server's settings, read from the JSON Schema it describes.
 
-use pulsar_config::{DropdownOption, FieldType, SchemaEntry, Validator};
+use pulsar_config::{ConfigValue, DropdownOption, FieldType, SchemaEntry, Validator};
 use serde_json::Value;
+
+use crate::spec::merge_json;
 
 /// The settings a language server's JSON Schema describes, by dotted name (`format.mode`).
 pub fn settings_from_schema(schema: &Value) -> Vec<(String, SchemaEntry)> {
     let mut settings = Vec::new();
     collect(schema, "", &mut settings);
     settings
+}
+
+/// The values that differ from their default, as the nested JSON the server reads.
+pub fn changed_options(
+    settings: &[(String, SchemaEntry)],
+    value: impl Fn(&str) -> Option<ConfigValue>,
+) -> Value {
+    let mut options = Value::Object(serde_json::Map::new());
+    for (name, entry) in settings {
+        let Some(current) = value(name) else {
+            continue;
+        };
+        if current == entry.default {
+            continue;
+        }
+        let value = match current {
+            ConfigValue::Bool(v) => Value::Bool(v),
+            ConfigValue::Int(v) => Value::from(v),
+            ConfigValue::String(v) => Value::String(v),
+            _ => continue,
+        };
+        let nested = name
+            .rsplit('.')
+            .fold(value, |value, key| serde_json::json!({ (key): value }));
+        merge_json(&mut options, &nested);
+    }
+    options
 }
 
 fn collect(schema: &Value, prefix: &str, settings: &mut Vec<(String, SchemaEntry)>) {
@@ -116,7 +145,7 @@ fn words(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pulsar_config::ConfigValue;
+    use pulsar_config::{ConfigManager, NamespaceSchema};
 
     const JJP: &str = include_str!("../tests/fixtures/jjp-settings.schema.json");
 
@@ -219,5 +248,24 @@ mod tests {
             }
         });
         assert!(settings_from_schema(&schema).is_empty());
+    }
+
+    #[test]
+    fn only_changed_values_are_sent_as_nested_options() {
+        let schema: Value = serde_json::from_str(JJP).unwrap();
+        let cfg = ConfigManager::new();
+        let page = settings_from_schema(&schema)
+            .into_iter()
+            .fold(NamespaceSchema::new("JJP", ""), |s, (k, e)| s.setting(k, e));
+        let handle = cfg.register("plugin", "jjp", page).unwrap();
+        let read = || changed_options(&settings_from_schema(&schema), |key| handle.get(key).ok());
+        assert_eq!(read(), serde_json::json!({}));
+
+        handle.set("format.mode", "uglify").unwrap();
+        handle.set("format.preferredWidth", 120_i64).unwrap();
+        assert_eq!(
+            read(),
+            serde_json::json!({ "format": { "mode": "uglify", "preferredWidth": 120 } })
+        );
     }
 }
