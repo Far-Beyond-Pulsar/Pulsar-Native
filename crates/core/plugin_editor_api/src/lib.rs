@@ -37,11 +37,9 @@
 //! | [`metadata`] | `PluginMetadata`, `EditorMetadata` |
 //! | [`file_types`] | `FileTypeDefinition`, `FileStructure`, `PathTemplate` |
 //! | [`error`] | `PluginError` type |
-//! | [`statusbar`] | Statusbar button definitions |
 //! | [`actions`] | `OpenAsset` action |
 //! | [`asset_events`] | `AssetUpdated`: publish / subscribe to asset changes by kind |
-//! | [`ai`] | `AiToolDefinition`, `AiToolEffect`, `FsContext` |
-//! | [`live_call`] | A tool's request to an open editor, with a time limit |
+//! | [`ai`] | `AiToolDefinition`, `FsContext` |
 //! | [`components`] | `ComponentDefinition`, `EditorPluginComponents` |
 //! | [`traits`] | `ProjectTraits`: query the project trait database (roles, implementers) |
 //! | [`plugin`] | `EditorPlugin` trait, `export_plugin!` macro |
@@ -112,8 +110,6 @@ pub mod import_companion;
 #[cfg(feature = "editor")]
 mod library_plugin;
 #[cfg(feature = "editor")]
-pub mod live_call;
-#[cfg(feature = "editor")]
 pub mod llm;
 #[cfg(feature = "editor")]
 pub mod menus;
@@ -126,8 +122,6 @@ pub mod plugin;
 pub mod read_only;
 pub mod runtime;
 pub mod scripting;
-#[cfg(feature = "editor")]
-pub mod statusbar;
 #[cfg(feature = "editor")]
 pub mod surface_animation;
 pub mod traits;
@@ -175,8 +169,6 @@ pub use panel_restore::*;
 pub use plugin::*;
 pub use runtime::*;
 pub use scripting::*;
-#[cfg(feature = "editor")]
-pub use statusbar::*;
 pub use traits::ProjectTraits;
 pub use traits::{
     TraitDescriptor, TraitImplementer, TraitMethodDescriptor, TraitParamDescriptor, TraitSnapshot,

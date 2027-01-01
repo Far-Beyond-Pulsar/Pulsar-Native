@@ -9,9 +9,9 @@ use engine_fs::virtual_fs;
 use parking_lot::Mutex;
 use plugin_editor_api::SourceSurface;
 
-use crate::db::{hash_file, relative_key, ImportDb, ImportOutput, ImportRecord};
+use crate::db::{ImportDb, ImportOutput, ImportRecord, hash_file, relative_key};
 use crate::importer::{
-    importer_by_id, importer_for, Imported, ImportedPart, Importer, OptionValues, Previous,
+    Imported, ImportedPart, Importer, OptionValues, Previous, importer_by_id, importer_for,
 };
 use crate::model_class::Made;
 
@@ -246,12 +246,14 @@ fn convert(
 
     task.report_progress(0.3, "Converting");
     // What an earlier import of this source wrote, so it keeps its ids.
-    let earlier = ImportDb::load(project_root)
-        .find_source(&key)
+    let earlier_record = ImportDb::load(project_root).find_source(&key).cloned();
+    let earlier = earlier_record
+        .as_ref()
         .map(|record| record.outputs.clone())
         .unwrap_or_default();
     let ext = source.extension().and_then(|e| e.to_str()).unwrap_or("");
-    let options = importer.stored_options(&asset, ext, Some(&request.options));
+    let mut options = importer.stored_options(&asset, ext, Some(&request.options));
+    importer.settle_options(&mut options, &asset, earlier_record.as_ref());
     let previous = Previous {
         project_root,
         outputs: &earlier,
@@ -544,7 +546,8 @@ pub fn submit_reimport(project_root: PathBuf, source: &str) -> Option<TaskId> {
                 return Err("cancelled".into());
             }
             task.report_progress(0.3, "Converting");
-            let options = importer.stored_options(&asset, ext, record.options.as_ref());
+            let mut options = importer.stored_options(&asset, ext, record.options.as_ref());
+            importer.settle_options(&mut options, &asset, Some(&record));
             let mut imported = importer.import(
                 &source,
                 &asset,

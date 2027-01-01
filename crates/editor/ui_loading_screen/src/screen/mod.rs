@@ -68,7 +68,7 @@ impl LoadingScreen {
                 let _ = tx.send(LoadingEvent::Credits(credits));
                 for (idx, task) in tasks_for_thread.iter().enumerate() {
                     let label = &task.label;
-                    let result = task.run(project);
+                    let result = task.run_caught(project);
                     tracing::info!(
                         "[Loading] {:>3}ms  {}{}",
                         result.elapsed.as_millis(),

@@ -14,6 +14,19 @@ members = [
     "crates/external/pulsar-profiling/crates/profiling_impl",
     # The profiler's recording format: written while recording, read a range at a time.
     "crates/external/pulsar-profiling/crates/profiling_store",
+    # Nebula, the build system and its bakers (its repository: Nebula). Members, so the bakers build with
+    # the engine's wgpu.
+    "crates/external/nebula/crates/nebula",
+    "crates/external/nebula/crates/nebula-proto",
+    "crates/external/nebula/crates/nebula-core",
+    "crates/external/nebula/crates/nebula-gpu",
+    "crates/external/nebula/crates/nebula-serialize",
+    "crates/external/nebula/crates/nebula-light",
+    "crates/external/nebula/crates/nebula-ao",
+    "crates/external/nebula/crates/nebula-probe",
+    "crates/external/nebula/crates/nebula-audio",
+    "crates/external/nebula/crates/nebula-visibility",
+    "crates/external/nebula/crates/nebula-nav",
     # Loads every plugin library of an install (`just load-test`).
     "tools/load_tester",
     # Build & Run with hot reload, without the editor.
@@ -270,25 +283,12 @@ members = [
     # probes' contract the voxel terrain traces; no SceneDB component, its
     # component crate holds its registrations) and the sky (atmosphere and
     # clouds; what others read of it is the frame's).
-    # Baked lighting (p24): Nebula bakes and the feature that renders them
-    # through the frame's contracts. Nebula is a Cargo workspace of its own,
-    # but its crates sit under the bake plugin's member path, so Cargo makes
-    # them members here (an `exclude` cannot override a member path); they
-    # are named like every other crate inside a plugin repository.
+    # Baked lighting (p24): the bake and the feature that renders it through
+    # the frame's contracts.
     "plugins/vendor/bake",
     "plugins/vendor/bake/api",
     "plugins/vendor/bake/feature",
     "plugins/vendor/bake/host",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-core",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-gpu",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-serialize",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-light",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-ao",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-probe",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-audio",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-visibility",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-nav",
     "plugins/vendor/gi",
     "plugins/vendor/gi/api",
     "plugins/vendor/gi/feature",
@@ -412,6 +412,8 @@ exclude = [
     # Graphy is its own Cargo workspace (core + graphy-blueprint, tested there);
     # this workspace consumes its crates as path dependencies.
     "crates/third-party/graphy",
+    # A published crate with one fix of ours: its lints and tests are not ours to run.
+    "crates/third-party/symphonia-codec-vorbis",
     "crates/core/plugin_manager/tests/fixtures/plugin_loader_fixture",
     "crates/core/pulsar_script_vm/tests/fixtures/test_library",
     "crates/core/pulsar_events/tests/fixtures/plugin",
@@ -827,6 +829,7 @@ pulsar_dialog_embed    = { path = "crates/core/pulsar_dialog_embed" }
 pulsar_studio_client  = { path = "crates/core/pulsar_studio_client" }
 ui_problems           = { path = "crates/editor/ui_problems" }
 ui_flamegraph         = { path = "crates/editor/ui_flamegraph" }
+ui_nebula             = { path = "crates/editor/ui_nebula" }
 ui_gpu_canvas         = { path = "crates/editor/ui_gpu_canvas" }
 ui_vram_map           = { path = "crates/editor/ui_vram_map" }
 ui_scene_inspector    = { path = "crates/editor/ui_scene_inspector" }
@@ -1074,6 +1077,8 @@ serde_repr = "0.1.20"
 serde_json = "1.0.149"
 serde_path_to_error = "0.1"
 socket2 = "0.6"
+# Grows the stack of a walk over a graph or a tree from a project file.
+stacker = "0.1.25"
 schemars = "1.2.0"
 smallvec = "1.15.1"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "tga", "gif", "webp"] }
@@ -1213,9 +1218,9 @@ ignore = "0.4"
 indexmap = "2"
 keyring = "4"
 live_edit_link = { path = "crates/core/live_edit_link" }
-mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
-mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
-mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
+mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
+mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
+mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
 naga = "31"
 object = { version = "0.39", default-features = false }
 openxr = "0.21"
@@ -1228,6 +1233,9 @@ plugin_loader_fixture = { path = "crates/core/plugin_manager/tests/fixtures/plug
 prettyplease = "0.2"
 pulsar_docs = { path = "crates/core/pulsar_docs" }
 pulsar_net = { path = "crates/core/pulsar_net" }
+pulsar_nebula = { path = "crates/core/pulsar_nebula" }
+nebula = { path = "crates/external/nebula/crates/nebula", default-features = false }
+nebula-proto = { path = "crates/external/nebula/crates/nebula-proto" }
 pulsar_script_vm_test_library = { path = "crates/core/pulsar_script_vm/tests/fixtures/test_library" }
 pulsar_secrets = { path = "crates/core/pulsar_secrets" }
 pulsar_state_sync = { path = "crates/core/pulsar_state_sync" }
@@ -1270,8 +1278,8 @@ lz4_flex = { version = "0.11", default-features = false }
 meshopt = "=0.7.0"
 microfont = "3.7.8"
 miniz_oxide = "0.8"
-mockaco-diff = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
-mockaco-renderer = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
+mockaco-diff = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
+mockaco-renderer = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
 nalgebra = { version = "0.35", default-features = false }
 nokhwa = { version = "0.10", default-features = false }
 npcs_api = { path = "plugins/vendor/npcs/api" }
@@ -1294,12 +1302,12 @@ rustc-hash = "2.1"
 rustc_version = "0.4"
 rustix = { version = "0.38", default-features = false }
 salva3d = "0.10"
-solid-fbx = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
-solid-gltf = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
-solid-obj = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
-solid-rs = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
-solid-unreal = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
-solid-usd = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
+solid-fbx = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
+solid-gltf = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
+solid-obj = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
+solid-rs = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
+solid-unreal = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
+solid-usd = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c20a708ed2d4f7dfea7d176a8bed18087162c41d" }
 spade = "2.15"
 sum-tree = { version = "0.2.2", package = "gpui_sum_tree" }
 tar = "0.4"
@@ -1398,6 +1406,9 @@ wgpui_dylib = { path = "crates/ui/wgpui/dylib" }
 [patch.crates-io]
 # Pulsar's parking_lot_core: one parked-thread table for the host and every plugin library.
 parking_lot_core = { path = "crates/third-party/parking_lot_core" }
+# Symphonia 0.5.5 undoes Vorbis channel coupling in the wrong order, which mixes up the
+# channels of a surround .ogg (crates/third-party/README.md).
+symphonia-codec-vorbis = { path = "crates/third-party/symphonia-codec-vorbis" }
 naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
 wgpu = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
 wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }

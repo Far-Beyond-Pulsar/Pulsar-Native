@@ -530,6 +530,54 @@ mod values {
         run_until(&mut games, "it is back", |g| x(&g[1], "ship") == Some(20.0));
     }
 
+    /// A child's own transform is relative to its parent: what players are near
+    /// is where it is in the world.
+    #[test]
+    fn a_child_is_near_where_it_is_in_the_world() {
+        let project = project();
+        let mut server = start(project.path());
+        let spawn = |game: &mut TickLoop, id: &str, x: f64| {
+            let at = pulsar_scene_model::TransformValue {
+                position: [x, 0.0, 0.0],
+                ..Default::default()
+            };
+            let object = SpawnObject::new(id).with_id(id).with_transform(at);
+            let world = &mut game.scene_store.write_traced().world;
+            world.spawn_object(object).expect("a new id")
+        };
+        let address = server
+            .host(([127, 0, 0, 1], 0).into(), None)
+            .expect("listens")
+            .to_string();
+        let mut client = start(project.path());
+        client.connect(&address, None).expect("connects");
+        let mut games = vec![server, client];
+        // Both made in play: what is there at the first tick counts as the level.
+        games[0].tick_once();
+        // A group the players are not told of, far from them.
+        let group = spawn(&mut games[0], "group", -90_000.0);
+        // Under it, and back beside them.
+        let child = spawn(&mut games[0], "child", 90_000.0);
+        {
+            let world = &mut games[0].scene_store.write_traced().world;
+            world.reparent(child, Some(group)).expect("no cycle");
+        }
+        games[0].replicate(child);
+        run_until(&mut games, "the child is seen", |g| {
+            x(&g[1], "child").is_some()
+        });
+
+        // Its own transform stays, and its group takes it out of reach.
+        {
+            let mut store = games[0].scene_store.write_traced();
+            let mut transform = store.world.get_mut::<Transform>(group).expect("alive");
+            transform.get_mut().position[0] = 0.0;
+        }
+        run_until(&mut games, "the child goes", |g| {
+            x(&g[1], "child").is_none()
+        });
+    }
+
     #[test]
     fn an_object_a_script_makes_arrives_with_its_values() {
         let project = project();
@@ -574,4 +622,35 @@ mod values {
                 && of(&g[1], "gate", "friend") == Some(Value::Entity(door))
         });
     }
+}
+
+/// A player whose level file holds something else than the server's is not let
+/// play in it.
+#[test]
+fn a_player_with_another_version_of_the_level_leaves() {
+    use super::{standing, SessionState};
+
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = tempfile::tempdir().expect("a folder");
+    write_level(project.path(), "a.level", 10.0);
+    let before = pulsar_content::current();
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+
+    let mut server = game();
+    server.request_level("a.level");
+    server.tick_once();
+    let address = server
+        .host(([127, 0, 0, 1], 0).into(), None)
+        .expect("listens")
+        .to_string();
+    write_level(project.path(), "a.level", 11.0);
+    let mut client = game();
+    client.connect(&address, None).expect("connects");
+    let mut games = vec![server, client];
+    run_until(&mut games, "the player leaves", |g| {
+        standing(&g[1].scene_store.read_traced().world).state == SessionState::Lost
+    });
+    pulsar_content::set_current(before);
 }

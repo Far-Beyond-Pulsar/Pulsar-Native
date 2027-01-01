@@ -232,10 +232,10 @@ fn collect(
     state: &EditorState,
     listener: &FlightListener,
     folder: &Path,
+    started: Instant,
     taken: Duration,
     patience: Duration,
 ) -> Result<FlightReport, String> {
-    let started = Instant::now();
     let mut limit = taken.min(patience);
     loop {
         match listener
@@ -301,9 +301,11 @@ fn fly(arguments: &str) -> Result<serde_json::Value, String> {
     let project = engine_state::get_project_path().map(PathBuf::from);
     let folder = output_folder(&arguments.folder, project.as_deref())?;
     request(&state, flight)?;
-    // A viewport at rest does not look for requests until asked for a frame.
-    let _ = ui_common::ui_call::call(Duration::from_secs(2), |cx| cx.refresh_windows());
-    let mut report = collect(&state, &listener, &folder, FLIGHT_TAKEN, patience)?;
+    // A viewport at rest does not look for requests until asked for a frame. Ask for as
+    // long as the flight may wait to be taken: a redraw given up on is not made later.
+    let asked = Instant::now();
+    let _ = ui_common::ui_call::call(FLIGHT_TAKEN.min(patience), |cx| cx.refresh_windows());
+    let mut report = collect(&state, &listener, &folder, asked, FLIGHT_TAKEN, patience)?;
     report.present_mode = Some(present_mode());
     let document = summary::document(&plan, &report);
     let text = serde_json::to_vec(&document).map_err(|e| format!("flight.json: {e}"))?;
@@ -424,14 +426,30 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         // It is not waited for as long as a whole flight may take.
         let (soon, never) = (Duration::from_millis(50), Duration::from_secs(3600));
-        let error = collect(&state, &listener, folder.path(), soon, never).unwrap_err();
+        let error = collect(
+            &state,
+            &listener,
+            folder.path(),
+            Instant::now(),
+            soon,
+            never,
+        )
+        .unwrap_err();
         assert!(error.contains("did not take the flight"), "{error}");
         assert!(state.read().build.pending_flight.is_none());
         // One it took has the whole time: this one is not over in it.
         let (flight, listener) = CameraFlight::new(plan.clone()).unwrap();
         request(&state, flight).unwrap();
         let _flying = state.write().build.pending_flight.take();
-        let error = collect(&state, &listener, folder.path(), soon, soon * 3).unwrap_err();
+        let error = collect(
+            &state,
+            &listener,
+            folder.path(),
+            Instant::now(),
+            soon,
+            soon * 3,
+        )
+        .unwrap_err();
         assert!(error.contains("was not over"), "{error}");
         // One never drawn is an error at once.
         let (flight, _listener) = CameraFlight::new(plan).unwrap();

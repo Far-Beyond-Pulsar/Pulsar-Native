@@ -27,6 +27,7 @@ use super::{layout, NetSettings, PlayerLoad, ServerStats};
 use crate::clock::Instant;
 use crate::zones::desk::{Desk, Told};
 use crate::zones::links::{decode, encode, End, Event, Links};
+use crate::zones::says::{GatewayLoad, ServerSays};
 use crate::zones::{Zone, ZoneMap};
 
 /// How long it waits for players before it looks at the zones.
@@ -244,6 +245,24 @@ impl Gateway {
 
     pub fn player_loads(&self) -> Vec<PlayerLoad> {
         self.shown.lock().loads.clone()
+    }
+
+    /// What its players have to take.
+    pub(crate) fn load(&self) -> GatewayLoad {
+        let shown = self.shown.lock();
+        let queued = || shown.loads.iter().map(|load| load.queued_bytes as u64);
+        GatewayLoad {
+            queued_bytes: queued().sum(),
+            most_queued_bytes: queued().max().unwrap_or(0),
+            turned_away: shown.stats.turned_away,
+        }
+    }
+
+    /// Tell the director, if there is one, what [`load`](Self::load) says.
+    pub(crate) fn report(&self) {
+        if let Some(desk) = &self.desk {
+            desk.say(ServerSays::Gateway(self.load()));
+        }
     }
 
     /// `times.capture` is what putting the zones together for a send took.

@@ -754,3 +754,75 @@ mod delivery_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    /// A store whose GitHub is `server`.
+    async fn store(server: &MockServer) -> NotificationStore {
+        // reqwest is built without a TLS provider: the relay installs one.
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let mut store = NotificationStore::new();
+        store.github = server.uri();
+        store
+    }
+
+    #[tokio::test]
+    async fn a_token_github_accepts_verifies_its_user() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/user"))
+            .and(header("Authorization", "Bearer good"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({ "login": "octo", "id": 42 })),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let store = store(&server).await;
+        assert!(!store.is_user_verified("octo"));
+
+        let (login, id) = store.verify_github_token("good").await.unwrap();
+        assert_eq!((login.as_str(), id), ("octo", 42));
+        assert!(store.is_user_verified("octo"));
+        assert!(!store.is_user_verified("someone-else"));
+    }
+
+    #[tokio::test]
+    async fn a_token_github_refuses_verifies_nobody() {
+        let server = MockServer::start().await;
+        Mock::given(path("/user"))
+            .respond_with(
+                ResponseTemplate::new(401)
+                    .set_body_json(serde_json::json!({ "login": "octo", "id": 42 })),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let store = store(&server).await;
+        let why = store.verify_github_token("bad").await.unwrap_err();
+        assert!(why.to_string().contains("401"), "{why}");
+        assert!(!store.is_user_verified("octo"));
+    }
+
+    #[test]
+    fn a_verification_lasts_an_hour() {
+        let store = NotificationStore::new();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        for (name, age) in [("fresh", 3500), ("old", 3601)] {
+            let verified_at = now - age;
+            store
+                .verified_users
+                .insert(name.to_owned(), VerifiedUser { verified_at });
+        }
+        assert!(store.is_user_verified("fresh"));
+        assert!(!store.is_user_verified("old"));
+    }
+}

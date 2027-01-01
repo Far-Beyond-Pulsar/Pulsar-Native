@@ -61,6 +61,7 @@ use ui_fab_search as _;
 use ui_flamegraph as _;
 use ui_git_manager as _;
 use ui_live_edit as _;
+use ui_nebula as _;
 use ui_scene_inspector as _;
 use ui_vram_map as _;
 
@@ -389,6 +390,7 @@ fn install_flamegraph_scope_hook() {
         begin_owned: |name| Box::new(profiling::ProfileScope::new(name)),
         record_elapsed: |name, elapsed| profiling::record_elapsed(name, elapsed),
     });
+    engine_backend::services::task_counters::record_queue_waits();
 }
 
 /// Declare the startup tasks and their dependencies, then run them in order.

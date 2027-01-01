@@ -209,3 +209,6 @@
 [submodule "plugins/vendor/camera_rigs"]
 	path = plugins/vendor/camera_rigs
 	url = https://github.com/Far-Beyond-Pulsar/Plugin_Camera_Rigs.git
+[submodule "crates/external/nebula"]
+	path = crates/external/nebula
+	url = https://github.com/Far-Beyond-Pulsar/Nebula.git

@@ -16,6 +16,7 @@ use editor_task_queue::{
     ThreadSnapshot, ThreadState,
 };
 use gpui::{prelude::FluentBuilder as _, *};
+use rust_i18n::t;
 use std::{
     rc::Rc,
     time::{Duration, SystemTime},
@@ -654,7 +655,7 @@ fn render_detail(
     cx: &mut Context<TaskQueuePanel>,
 ) -> impl IntoElement {
     let theme = cx.theme().clone();
-    let row = |label: &'static str, value: String| {
+    let row = |label: &str, value: String| {
         h_flex()
             .w_full()
             .gap_3()
@@ -667,7 +668,7 @@ fn render_detail(
                     .flex_shrink_0()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(label),
+                    .child(label.to_string()),
             )
             .child(div().flex_1().min_w_0().text_xs().child(value))
     };
@@ -867,7 +868,7 @@ fn render_detail(
                                                 column.child(row("Detail", detail))
                                             })
                                             .when_some(task.error.clone(), |column, error| {
-                                                column.child(row("Error", error))
+                                                column.child(row(&t!("LogDrawer.Error"), error))
                                             }),
                                     ),
                             ),

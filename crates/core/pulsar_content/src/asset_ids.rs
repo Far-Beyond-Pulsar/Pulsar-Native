@@ -86,6 +86,30 @@ impl pulsar_plugins::Contribution for AssetReferenceReader {
 
 pulsar_plugins::registration!(AssetReferenceReader);
 
+/// Files of one extension that a script may name by file name alone, as a
+/// call that takes an animation's name does. A cook ships every one of them a
+/// script's text matches, which it cannot tell from any other text otherwise.
+pub struct ScriptNamedFiles {
+    /// The package that submitted it (`pulsar_plugins::origin!()`).
+    pub origin: &'static str,
+    /// The file extension, without the dot.
+    pub extension: &'static str,
+}
+
+impl pulsar_plugins::Contribution for ScriptNamedFiles {
+    const CATEGORY: &'static str = "asset.script_named";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.extension.into()
+    }
+}
+
+pulsar_plugins::registration!(ScriptNamedFiles);
+
 /// Record in `project`'s file index the id of every file that carries one and
 /// that the index has none for, so what links it finds it. It reads those
 /// files: call it off the UI thread. Returns how many it recorded.

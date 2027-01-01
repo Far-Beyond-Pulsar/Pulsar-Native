@@ -531,7 +531,7 @@ version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -542,7 +542,7 @@ checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -611,7 +611,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -1422,7 +1422,7 @@ dependencies = [
  "spin 0.10.1",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1736,6 +1736,7 @@ dependencies = [
  "pulsar_script_vm",
  "scenedb_api",
  "serde_json",
+ "stacker",
  "ui_types_common",
 ]
 
@@ -2400,7 +2401,7 @@ checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
  "serde",
  "termcolor",
- "unicode-width 0.2.0",
+ "unicode-width 0.1.14",
 ]
 
 [[package]]
@@ -2447,7 +2448,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -3578,7 +3579,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4343,7 +4344,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5346,8 +5347,8 @@ dependencies = [
  "libc",
  "log",
  "rustversion",
- "windows-link 0.2.1",
- "windows-result 0.4.1",
+ "windows-link 0.1.3",
+ "windows-result 0.3.4",
 ]
 
 [[package]]
@@ -5624,7 +5625,7 @@ dependencies = [
  "vec_map",
  "wasm-bindgen",
  "web-sys",
- "windows 0.62.2",
+ "windows 0.48.0",
 ]
 
 [[package]]
@@ -6372,8 +6373,8 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "log",
- "nebula",
  "pollster 1.0.3",
+ "pulsar_nebula",
  "serde",
  "thiserror 2.0.27",
  "twox-hash",
@@ -7896,7 +7897,6 @@ dependencies = [
  "helio-settings",
  "helio-tasks",
  "helio-voxel-world",
- "helio-water-api",
  "image",
  "log",
  "naga",
@@ -8456,6 +8456,7 @@ dependencies = [
  "pulsar_workspace_hack",
  "rust_plugin",
  "smol",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "tracing-subscriber",
@@ -8909,6 +8910,7 @@ dependencies = [
  "plugin_manager",
  "profiling_api",
  "pulsar_class",
+ "pulsar_content",
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -8920,6 +8922,7 @@ dependencies = [
  "scenedb_api",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
  "ui",
  "ui_asset_editor",
@@ -9026,6 +9029,7 @@ dependencies = [
  "lifecycle_fixture_plugin",
  "light2d_plugin",
  "lights_plugin",
+ "log",
  "loose_ground_plugin",
  "materials_plugin",
  "meshes_plugin",
@@ -9089,6 +9093,7 @@ dependencies = [
  "pulsar_traits",
  "pulsar_treads",
  "pulsar_world_registry",
+ "quasar-audio",
  "quasar-voice",
  "render_bps_plugin",
  "rust_plugin",
@@ -9105,6 +9110,7 @@ dependencies = [
  "sprite_editor_plugin",
  "sprites_api",
  "sprites_plugin",
+ "symphonia",
  "tempfile",
  "tint_example_plugin",
  "toml 1.2.3+spec-1.1.0",
@@ -9572,6 +9578,7 @@ dependencies = [
  "env_logger",
  "glam 0.33.12",
  "helio",
+ "helio-capture",
  "helio-core",
  "helio-feature-api",
  "helio-lens-api",
@@ -10531,7 +10538,6 @@ dependencies = [
  "image",
  "materials_component",
  "naga",
- "parking_lot",
  "plugin_editor_api",
  "profiling_api",
  "psgc",
@@ -11057,7 +11063,7 @@ dependencies = [
 [[package]]
 name = "mockaco-core"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=c33ebb656cbb355878107f7daf01c227266eeae4#c33ebb656cbb355878107f7daf01c227266eeae4"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
 dependencies = [
  "regex",
  "ropey 1.6.1",
@@ -11066,7 +11072,7 @@ dependencies = [
 [[package]]
 name = "mockaco-diff"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=c33ebb656cbb355878107f7daf01c227266eeae4#c33ebb656cbb355878107f7daf01c227266eeae4"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
 dependencies = [
  "mockaco-core",
  "similar",
@@ -11075,7 +11081,7 @@ dependencies = [
 [[package]]
 name = "mockaco-gpui"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=c33ebb656cbb355878107f7daf01c227266eeae4#c33ebb656cbb355878107f7daf01c227266eeae4"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
 dependencies = [
  "gpui-ce",
  "mockaco-core",
@@ -11087,7 +11093,7 @@ dependencies = [
 [[package]]
 name = "mockaco-language"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=c33ebb656cbb355878107f7daf01c227266eeae4#c33ebb656cbb355878107f7daf01c227266eeae4"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
 dependencies = [
  "mockaco-core",
  "streaming-iterator",
@@ -11098,7 +11104,7 @@ dependencies = [
 [[package]]
 name = "mockaco-renderer"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=c33ebb656cbb355878107f7daf01c227266eeae4#c33ebb656cbb355878107f7daf01c227266eeae4"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
 dependencies = [
  "mockaco-core",
 ]
@@ -11144,7 +11150,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 [[package]]
 name = "naga"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#6741aecd934d6f35b18bedbc6da5c51d7d05d53b"
 dependencies = [
  "arrayvec",
  "bit-set 0.11.1",
@@ -11169,7 +11175,7 @@ dependencies = [
 [[package]]
 name = "naga-types"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#6741aecd934d6f35b18bedbc6da5c51d7d05d53b"
 dependencies = [
  "bytemuck",
  "hashbrown 0.17.1",
@@ -11397,6 +11403,15 @@ dependencies = [
  "serde",
  "serde_json",
  "wgpu",
+]
+
+[[package]]
+name = "nebula-proto"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.27",
+ "uuid",
 ]
 
 [[package]]
@@ -11878,7 +11893,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -12842,7 +12857,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -13614,6 +13629,7 @@ dependencies = [
  "serde_json",
  "skeletal_assets",
  "tracing",
+ "tracing-subscriber",
  "ui",
  "ui_asset_editor",
  "ui_common",
@@ -13931,7 +13947,6 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "tool_registry",
  "tracing",
  "ui",
  "ui_dylib",
@@ -14716,7 +14731,6 @@ dependencies = [
  "rustls-pemfile",
  "serde",
  "serde_json",
- "sqlx",
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "tower-http 0.7.0",
@@ -14725,6 +14739,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "webpki-roots",
+ "wiremock",
 ]
 
 [[package]]
@@ -14940,6 +14955,7 @@ dependencies = [
  "ui_loading_screen",
  "ui_log_viewer",
  "ui_mcp",
+ "ui_nebula",
  "ui_scene_inspector",
  "ui_vram_map",
  "urlencoding",
@@ -15237,6 +15253,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulsar_nebula"
+version = "0.1.0"
+dependencies = [
+ "inventory",
+ "nebula",
+ "nebula-proto",
+ "parking_lot",
+ "profiling_api",
+ "profiling_store",
+ "pulsar_plugins",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "pulsar_net"
 version = "0.1.0"
 dependencies = [
@@ -15315,6 +15348,7 @@ version = "0.1.0"
 dependencies = [
  "engine_fs",
  "engine_state",
+ "flate2",
  "pulsar_content",
  "pulsar_download",
  "pulsar_plugins",
@@ -15322,6 +15356,7 @@ dependencies = [
  "serde_json",
  "smol",
  "sysinfo",
+ "tar",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
@@ -15532,6 +15567,7 @@ dependencies = [
  "pulsar_script_vm",
  "scenedb_api",
  "serde_json",
+ "stacker",
  "tempfile",
 ]
 
@@ -16236,6 +16272,7 @@ dependencies = [
  "profiling",
  "profiling-procmacros",
  "psm",
+ "pulldown-cmark",
  "pulsar_boundary",
  "pulsar_reflection",
  "pulsar_reflection_codegen",
@@ -16814,7 +16851,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -17827,7 +17864,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -17906,7 +17943,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -19113,7 +19150,7 @@ dependencies = [
 [[package]]
 name = "solid-fbx"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=385e931edb142a522781dddae0713e5c922c3be3#385e931edb142a522781dddae0713e5c922c3be3"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c20a708ed2d4f7dfea7d176a8bed18087162c41d#c20a708ed2d4f7dfea7d176a8bed18087162c41d"
 dependencies = [
  "flate2",
  "glam 0.33.12",
@@ -19124,7 +19161,7 @@ dependencies = [
 [[package]]
 name = "solid-gltf"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=385e931edb142a522781dddae0713e5c922c3be3#385e931edb142a522781dddae0713e5c922c3be3"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c20a708ed2d4f7dfea7d176a8bed18087162c41d#c20a708ed2d4f7dfea7d176a8bed18087162c41d"
 dependencies = [
  "base64 0.22.1",
  "glam 0.33.12",
@@ -19137,7 +19174,7 @@ dependencies = [
 [[package]]
 name = "solid-obj"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=385e931edb142a522781dddae0713e5c922c3be3#385e931edb142a522781dddae0713e5c922c3be3"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c20a708ed2d4f7dfea7d176a8bed18087162c41d#c20a708ed2d4f7dfea7d176a8bed18087162c41d"
 dependencies = [
  "glam 0.33.12",
  "solid-rs",
@@ -19146,7 +19183,7 @@ dependencies = [
 [[package]]
 name = "solid-rs"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=385e931edb142a522781dddae0713e5c922c3be3#385e931edb142a522781dddae0713e5c922c3be3"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c20a708ed2d4f7dfea7d176a8bed18087162c41d#c20a708ed2d4f7dfea7d176a8bed18087162c41d"
 dependencies = [
  "glam 0.33.12",
  "serde",
@@ -19156,7 +19193,7 @@ dependencies = [
 [[package]]
 name = "solid-unreal"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=385e931edb142a522781dddae0713e5c922c3be3#385e931edb142a522781dddae0713e5c922c3be3"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c20a708ed2d4f7dfea7d176a8bed18087162c41d#c20a708ed2d4f7dfea7d176a8bed18087162c41d"
 dependencies = [
  "bitflags 2.13.3",
  "flate2",
@@ -19170,7 +19207,7 @@ dependencies = [
 [[package]]
 name = "solid-usd"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=385e931edb142a522781dddae0713e5c922c3be3#385e931edb142a522781dddae0713e5c922c3be3"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c20a708ed2d4f7dfea7d176a8bed18087162c41d#c20a708ed2d4f7dfea7d176a8bed18087162c41d"
 dependencies = [
  "glam 0.33.12",
  "lz4_flex",
@@ -19609,9 +19646,7 @@ checksum = "edb1dddfbdfe5fb99dba0541a87b2edb8adbd59e45815db22d32d4fbbb8813dd"
 dependencies = [
  "sqlx-core",
  "sqlx-macros",
- "sqlx-mysql",
  "sqlx-postgres",
- "sqlx-sqlite",
 ]
 
 [[package]]
@@ -19623,7 +19658,6 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "cfg-if 1.0.5",
- "chrono",
  "crc",
  "crossbeam-queue",
  "either",
@@ -19648,7 +19682,6 @@ dependencies = [
  "tokio-stream",
  "tracing",
  "url",
- "uuid",
  "webpki-roots",
 ]
 
@@ -19682,41 +19715,10 @@ dependencies = [
  "serde_json",
  "sha2",
  "sqlx-core",
- "sqlx-mysql",
  "sqlx-postgres",
- "sqlx-sqlite",
  "syn 2.0.119",
- "thiserror 2.0.27",
  "tokio",
  "url",
-]
-
-[[package]]
-name = "sqlx-mysql"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "19eeb93b96eb10a3a59dfb436f3daf87d2fc41168ed9e9dc153ec8257dd6a761"
-dependencies = [
- "bitflags 2.13.3",
- "byteorder",
- "bytes",
- "chrono",
- "crc",
- "digest 0.11.3",
- "dotenvy",
- "either",
- "futures-core",
- "futures-util",
- "generic-array",
- "log",
- "percent-encoding",
- "serde",
- "sha1 0.11.0",
- "sha2",
- "sqlx-core",
- "thiserror 2.0.27",
- "tracing",
- "uuid",
 ]
 
 [[package]]
@@ -19729,7 +19731,6 @@ dependencies = [
  "base64 0.22.1",
  "bitflags 2.13.3",
  "byteorder",
- "chrono",
  "crc",
  "dotenvy",
  "etcetera",
@@ -19752,34 +19753,7 @@ dependencies = [
  "stringprep",
  "thiserror 2.0.27",
  "tracing",
- "uuid",
  "whoami",
-]
-
-[[package]]
-name = "sqlx-sqlite"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "88b6b78a34ddcb1db4046d462db8f79cee811019d7297b99fca8fac5de26672e"
-dependencies = [
- "atoi",
- "chrono",
- "flume 0.12.0",
- "form_urlencoded",
- "futures-channel",
- "futures-core",
- "futures-executor",
- "futures-intrusive",
- "futures-util",
- "libsqlite3-sys",
- "log",
- "percent-encoding",
- "serde",
- "sqlx-core",
- "thiserror 2.0.27",
- "tracing",
- "url",
- "uuid",
 ]
 
 [[package]]
@@ -20145,8 +20119,6 @@ dependencies = [
 [[package]]
 name = "symphonia-codec-vorbis"
 version = "0.5.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f025837c309cd69ffef572750b4a2257b59552c5399a5e49707cc5b1b85d1c73"
 dependencies = [
  "log",
  "symphonia-core",
@@ -20369,10 +20341,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.7",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -21089,7 +21061,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab27f167b093214c68413a2e0bcd318f0591af475597405ff68138ba0a433379"
 dependencies = [
  "cc",
- "windows-targets 0.52.6",
+ "windows-targets 0.48.5",
 ]
 
 [[package]]
@@ -21682,8 +21654,14 @@ dependencies = [
 name = "ui_asset_editor"
 version = "0.1.0"
 dependencies = [
+ "engine_fs",
+ "futures",
  "gpui-ce",
+ "plugin_editor_api",
+ "serde_json",
+ "tracing",
  "ui",
+ "ui_common",
 ]
 
 [[package]]
@@ -22159,6 +22137,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_findings",
  "pulsar_game",
+ "pulsar_gravity",
  "pulsar_install_layout",
  "pulsar_language",
  "pulsar_mcp",
@@ -22302,7 +22281,6 @@ dependencies = [
  "gpui-ce",
  "package_manager",
  "parking_lot",
- "plugin_editor_api",
  "plugin_manager",
  "pulsar_findings",
  "pulsar_install_layout",
@@ -22310,6 +22288,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_settings",
  "serde_json",
+ "smol",
  "tracing",
  "ui_common",
 ]
@@ -22346,6 +22325,29 @@ dependencies = [
  "tracing",
  "ui",
  "ui_avatar",
+]
+
+[[package]]
+name = "ui_nebula"
+version = "0.1.0"
+dependencies = [
+ "editor_task_queue",
+ "engine_fs",
+ "engine_state",
+ "gpui-ce",
+ "image",
+ "inventory",
+ "profiling_store",
+ "pulsar_nebula",
+ "pulsar_plugins",
+ "rust-i18n",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "ui",
+ "ui_common",
+ "ui_gpu_canvas",
+ "window_manager",
 ]
 
 [[package]]
@@ -22947,6 +22949,7 @@ dependencies = [
  "engine_backend",
  "engine_fs",
  "engine_state",
+ "futures",
  "glam 0.33.12",
  "gpui-ce",
  "helio",
@@ -23093,23 +23096,31 @@ name = "voxel_editor"
 version = "0.1.0"
 dependencies = [
  "engine_backend",
+ "engine_class_derive",
  "engine_fs",
  "engine_state",
  "glam 0.33.12",
  "gpui-ce",
+ "graphy",
+ "graphy-gpui",
+ "graphy-render",
  "helio-mats",
  "helio-pass-voxel-planet",
  "helio-voxel-world",
  "helio_component",
  "image",
  "parking_lot",
+ "plugin_editor_api",
+ "plugin_manager",
  "profiling_api",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_world_registry",
  "rust-i18n",
  "scenedb_api",
+ "serde",
  "serde_json",
+ "tempfile",
  "tracing",
  "ui",
  "ui_common",
@@ -23154,6 +23165,7 @@ dependencies = [
  "parking_lot",
  "physics_plugin",
  "plugin_editor_api",
+ "plugin_manager",
  "pollster 1.0.3",
  "post_component",
  "post_plugin",
@@ -23176,6 +23188,7 @@ dependencies = [
  "ui",
  "ui_common",
  "ui_level_editor",
+ "ui_types_common",
  "voxel_component",
  "voxel_editor",
  "water_plugin",
@@ -23612,7 +23625,7 @@ checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 [[package]]
 name = "wgpu"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#6741aecd934d6f35b18bedbc6da5c51d7d05d53b"
 dependencies = [
  "arrayvec",
  "bitflags 2.13.3",
@@ -23641,7 +23654,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#6741aecd934d6f35b18bedbc6da5c51d7d05d53b"
 dependencies = [
  "arrayvec",
  "bit-set 0.11.1",
@@ -23675,7 +23688,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-apple"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#6741aecd934d6f35b18bedbc6da5c51d7d05d53b"
 dependencies = [
  "wgpu-hal",
 ]
@@ -23683,7 +23696,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-emscripten"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#6741aecd934d6f35b18bedbc6da5c51d7d05d53b"
 dependencies = [
  "wgpu-hal",
 ]
@@ -23691,7 +23704,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-linux-android-bsd"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#6741aecd934d6f35b18bedbc6da5c51d7d05d53b"
 dependencies = [
  "wgpu-hal",
 ]
@@ -23699,7 +23712,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-windows"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#6741aecd934d6f35b18bedbc6da5c51d7d05d53b"
 dependencies = [
  "wgpu-hal",
 ]
@@ -23707,7 +23720,7 @@ dependencies = [
 [[package]]
 name = "wgpu-hal"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#6741aecd934d6f35b18bedbc6da5c51d7d05d53b"
 dependencies = [
  "android_system_properties",
  "arrayvec",
@@ -23761,7 +23774,7 @@ dependencies = [
 [[package]]
 name = "wgpu-naga-bridge"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#6741aecd934d6f35b18bedbc6da5c51d7d05d53b"
 dependencies = [
  "naga",
  "wgpu-types 31.0.1",
@@ -23770,7 +23783,7 @@ dependencies = [
 [[package]]
 name = "wgpu-sync"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#6741aecd934d6f35b18bedbc6da5c51d7d05d53b"
 dependencies = [
  "cfg-if 1.0.5",
  "lock_api",
@@ -23798,7 +23811,7 @@ dependencies = [
 [[package]]
 name = "wgpu-types"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#6741aecd934d6f35b18bedbc6da5c51d7d05d53b"
 dependencies = [
  "bitflags 2.13.3",
  "bytemuck",
@@ -23957,6 +23970,7 @@ dependencies = [
  "physics_api",
  "plugin_editor_api",
  "profiling_api",
+ "pulsar_content",
  "pulsar_events",
  "pulsar_findings",
  "pulsar_keyframes",
@@ -24015,7 +24029,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -24522,7 +24536,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if 1.0.5",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

@@ -7,7 +7,7 @@ use tool_registry_macros::tool;
 
 /// Whether a shared session is open, whether it has caught up, who is in it
 /// and whether undo/redo are available.
-#[tool(category = "level_editor", effect = "read_only")]
+#[tool(category = "level_editor")]
 pub fn level_editor_collab_status(ctx: &ToolContext) -> Result<Value> {
     let state_arc = open_scene(ctx)?;
     let state = state_arc.read();

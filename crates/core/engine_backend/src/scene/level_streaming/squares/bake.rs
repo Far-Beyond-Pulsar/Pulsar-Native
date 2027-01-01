@@ -271,6 +271,15 @@ pub fn find_level(
     let there: HashMap<_, _> = run.keys.keys().filter_map(there).collect();
     let is_whole = |square| there.get(square).is_some_and(|it: &Record| !it.is_partial);
     let is_missing = !run.keys.keys().all(is_whole);
+    // Those that were used last are the last to be removed, and a game that is
+    // played with all of them there makes none. One that is not whole is left to
+    // the bake, which may be writing its folder.
+    for (square, record) in there.iter().filter(|(_, record)| !record.is_partial) {
+        if let Err(error) = write_json(&run.folder(*square).join(RECORD), record) {
+            tracing::debug!("a far square is not marked as used: {error}");
+            break;
+        }
+    }
     let mut squares = run.list(&there);
     let missing = run.keys.keys().filter(|square| !there.contains_key(square));
     squares.squares.extend(missing.map(|square| FarSquare {
@@ -363,11 +372,16 @@ impl MissingSquares {
         })
     }
 
-    /// Make them, as [`bake_level`] does. For a worker: it may take minutes.
+    /// Make them, as [`bake_level`] does. It may take minutes, and is not for a
+    /// pool's worker ([`editor_task_queue::pools::in_background`]).
     pub fn bake(&self, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<BakeReport, String> {
         // Two levels share what they have in common: whoever comes second finds it.
         static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
         let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+        editor_task_queue::pools::in_background(|| self.bake_all(cancelled))
+    }
+
+    fn bake_all(&self, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<BakeReport, String> {
         let mut by_size: BTreeMap<i8, Vec<ChunkId>> = BTreeMap::new();
         for chunk in self.squares.chunks() {
             by_size.entry(chunk.id.size).or_default().push(chunk.id);

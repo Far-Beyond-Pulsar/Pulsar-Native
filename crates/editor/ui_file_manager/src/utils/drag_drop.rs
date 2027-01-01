@@ -296,23 +296,14 @@ impl FileManagerDrawer {
         }
         self.breadcrumb_hover_timer = None;
         self.breadcrumb_hover_path = Some(p.clone());
-        self.breadcrumb_hover_timer = Some(cx.spawn(async move |d, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(500))
-                .await;
-            let _ = cx.update(|cx| {
-                d.update(cx, |d, cx| {
-                    if !cx.has_active_drag() {
-                        d.breadcrumb_hover_timer = None;
-                        d.breadcrumb_hover_path = None;
-                        return;
-                    }
-                    d.selected_folder = Some(p);
-                    d.breadcrumb_hover_timer = None;
-                    d.breadcrumb_hover_path = None;
-                    cx.notify();
-                })
-            });
+        let delay = std::time::Duration::from_millis(500);
+        self.breadcrumb_hover_timer = Some(ui_common::after_pause(delay, cx, move |d, cx| {
+            d.breadcrumb_hover_timer = None;
+            d.breadcrumb_hover_path = None;
+            if cx.has_active_drag() {
+                d.selected_folder = Some(p);
+                cx.notify();
+            }
         }));
     }
 }

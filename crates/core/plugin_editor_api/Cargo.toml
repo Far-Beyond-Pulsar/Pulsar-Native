@@ -53,8 +53,6 @@ scenedb_api = { workspace = true, optional = true }
 # Languages: the `Language` registration, its compiler trait and its server
 # spec (defined there, re-exported here for plugin authors).
 pulsar_language = { workspace = true }
-# The registry of `#[tool]` functions, whose definitions become `AiToolDefinition`s.
-tool_registry = { workspace = true, optional = true }
 # Headless script compiles (`ScriptLanguage::compile_project`) link against
 # the engine's native registry.
 pulsar_script_vm = { workspace = true }
@@ -82,7 +80,7 @@ shared-dylibs = ["dep:wgpui_dylib", "dep:ui_dylib", "dep:reflection_dylib", "ref
 default = []
 # Runtime cooking and script compilation do not require the editor UI. Editor
 # hosts opt into this feature for GPUI panels, editor services and commands.
-editor = ["dep:gpui-ce", "dep:helio-core", "dep:ui", "dep:window_manager", "dep:pulsar_lsp", "dep:tool_registry"]
+editor = ["dep:gpui-ce", "dep:helio-core", "dep:ui", "dep:window_manager", "dep:pulsar_lsp"]
 
 [lints]
 workspace = true

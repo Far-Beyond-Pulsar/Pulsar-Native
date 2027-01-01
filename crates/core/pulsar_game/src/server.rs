@@ -277,7 +277,9 @@ fn run_level(
     }
     let mut status = Instant::now() + STATUS_EVERY;
     let mut ran = 0;
+    let watch = crate::tick::watch_tick_loop();
     while options.ticks.is_none_or(|ticks| ran < ticks) {
+        watch.context().heartbeat();
         if control.quit_requested() || !(turn.goes_on)(game, &mut pace) {
             break;
         }
@@ -306,6 +308,8 @@ fn run_level(
             std::thread::sleep(wait);
         }
     }
+    // A long goodbye is not a stalled tick.
+    drop(watch);
     tracing::info!(ticks = ran, "The server stops");
     Ok(standalone::finish_run(
         game,
@@ -319,6 +323,8 @@ fn run_level(
 fn report_status(game: &TickLoop, pace: &mut Pace) {
     let net = game.net_status();
     let load = pace.take_load();
+    let loads = game.server_player_loads();
+    let turned_away = game.server_stats().unwrap_or_default().turned_away;
     tracing::info!(
         players = net.peers,
         objects = net.objects,
@@ -326,6 +332,8 @@ fn report_status(game: &TickLoop, pace: &mut Pace) {
         tick_average_ms = load.average().as_secs_f64() * 1e3,
         tick_worst_ms = load.worst.as_secs_f64() * 1e3,
         ticks_lost = load.lost,
+        queued_bytes = loads.iter().map(|load| load.queued_bytes).sum::<usize>(),
+        turned_away,
         "Status"
     );
 }

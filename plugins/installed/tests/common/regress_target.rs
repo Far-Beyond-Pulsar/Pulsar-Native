@@ -84,13 +84,18 @@ impl Target {
         }
     }
 
-    pub fn write(&self, path: &Path) -> Result<(), String> {
-        let color = read_texture(
+    /// The frame as rows of RGBA pixels.
+    pub fn pixels(&self) -> Vec<u8> {
+        read_texture(
             &self.device,
             &self.queue,
             &self.texture,
             wgpu::TextureAspect::All,
-        );
+        )
+    }
+
+    pub fn write(&self, path: &Path) -> Result<(), String> {
+        let color = self.pixels();
         let mut png = std::io::Cursor::new(Vec::new());
         image::RgbaImage::from_raw(self.size, self.size, color)
             .ok_or("a frame of the wrong size")?

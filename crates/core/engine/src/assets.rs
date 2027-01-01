@@ -7,11 +7,12 @@
 //!
 //! - **Icons**: SVG files from WGPUI-Component `assets/icons/**/*.svg`
 //! - **Fonts**: TrueType fonts in `assets/fonts/**/*.ttf`
-//! - **Images**: PNG files in `assets/images/**/*.png`
 //! - **Meshes**: All files in `assets/meshes/**`
-//! - **Sounds**: MP3 files in `assets/sound/*.mp3`
 //!
 //! Icons are loaded from the WGPUI-Component crate, while other assets come from the engine.
+//!
+//! Pictures and sounds are not embedded here: the few the editor uses are
+//! built in by the crate that shows or plays them (`include_bytes!`).
 //!
 //! ## Usage
 //!
@@ -45,9 +46,7 @@ mod engine_assets {
     #[derive(RustEmbed)]
     #[folder = "$CARGO_MANIFEST_DIR/../../../assets"]
     #[include = "fonts/**/*.ttf"]
-    #[include = "images/**/*.png"]
     #[include = "meshes/**"]
-    #[include = "sound/*.mp3"]
     #[include = "default.level"]
     pub struct EngineAssets;
 }
@@ -95,3 +94,26 @@ impl AssetSource for CombinedAssets {
 
 // Re-export for backward compatibility
 pub use CombinedAssets as Assets;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_path_the_engine_asks_for_is_embedded() {
+        for path in [crate::startup::MONO_FONT, "default.level"] {
+            assert!(Assets::get(path).is_some(), "{path} is not embedded");
+        }
+        let has = |folder: &str| Assets::iter().any(|path| path.starts_with(folder));
+        assert!(has("meshes/"), "new projects copy the built-in meshes");
+        assert!(has("icons/"), "the editor draws its icons from here");
+    }
+
+    #[test]
+    fn pictures_and_sounds_are_not_embedded_twice() {
+        let extra: Vec<_> = <EngineAssets as RustEmbed>::iter()
+            .filter(|path| path.starts_with("images/") || path.starts_with("sound/"))
+            .collect();
+        assert!(extra.is_empty(), "{extra:?}");
+    }
+}

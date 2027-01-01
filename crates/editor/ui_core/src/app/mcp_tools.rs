@@ -130,9 +130,9 @@ fn open_file(arguments: &str) -> ToolResult {
             "opened": shown,
             "already_open": already_open,
         })),
-        Ok(Err(message)) | Err(message) => {
-            ToolResult::error(format!("could not open {shown}: {message}"))
-        }
+        Ok(Err(message)) => ToolResult::error(format!("could not open {shown}: {message}")),
+        // It may still open, if the UI thread had begun: the message says which.
+        Err(message) => ToolResult::error(format!("{shown}: {message}")),
     }
 }
 
