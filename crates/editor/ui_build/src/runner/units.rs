@@ -49,6 +49,25 @@ fn package_key(name: &str, version: &str) -> String {
     format!("{name} {version}")
 }
 
+/// A reason that quotes rustc's JSON, with the message alone in its place.
+fn compilers_words(why: &str) -> String {
+    let Some(at) = why.find("{\"$message_type\"") else {
+        return why.to_owned();
+    };
+    // The quote can be cut short, and is then no JSON.
+    let quoted = why[at..]
+        .split_once("\"message\":")
+        .and_then(|(_, rest)| {
+            serde_json::Deserializer::from_str(rest)
+                .into_iter::<String>()
+                .next()
+        });
+    match quoted {
+        Some(Ok(message)) => format!("{}{message}", &why[..at]),
+        _ => why.to_owned(),
+    }
+}
+
 /// Crate names as rustc has them.
 fn crate_name(target: &str) -> String {
     target.replace('-', "_")
@@ -60,6 +79,8 @@ pub struct Packages {
     /// [`package_key`] by package id.
     keys: HashMap<String, String>,
     proc_macros: HashSet<String>,
+    /// Packages with a build script.
+    scripts: HashSet<String>,
     /// Programs, by package and crate name: compiling one ends in a link.
     programs: HashSet<(String, String)>,
 }
@@ -77,6 +98,9 @@ impl Packages {
                 };
                 if is("proc-macro") {
                     read.proc_macros.insert(key.clone());
+                }
+                if is("custom-build") {
+                    read.scripts.insert(key.clone());
                 }
                 if is("bin") || is("cdylib") || is("dylib") {
                     let name = crate_name(target["name"].as_str().unwrap_or_default());
@@ -164,6 +188,8 @@ pub struct Units<'a> {
     why: String,
     /// Crates that rustc reported an error in.
     failed: HashSet<String>,
+    /// Packages whose build script has run.
+    scripted: HashSet<String>,
     /// When the latest unit of each package ended.
     ended: HashMap<String, u64>,
     pub on_cluster: u32,
@@ -185,6 +211,7 @@ impl<'a> Units<'a> {
             told,
             why,
             failed: HashSet::new(),
+            scripted: HashSet::new(),
             ended: HashMap::new(),
             on_cluster: 0,
             here: BTreeMap::new(),
@@ -193,6 +220,8 @@ impl<'a> Units<'a> {
 
     /// Take in a message of cargo's (`--message-format=json`).
     pub fn message(&mut self, message: &Value) {
+        // What was compiled before this message belongs before it.
+        self.read();
         let now = now_ns();
         let target = crate_name(message["target"]["name"].as_str().unwrap_or_default());
         let package = message["package_id"]
@@ -216,6 +245,7 @@ impl<'a> Units<'a> {
                 }
             }
             Some("build-script-executed") => {
+                self.scripted.extend(package.clone());
                 // One that was compiled before this build is not known to run.
                 if let Some((package, start)) =
                     package.and_then(|p| self.ended.get(&p).copied().map(|start| (p, start)))
@@ -239,7 +269,6 @@ impl<'a> Units<'a> {
             }
             _ => {}
         }
-        self.read();
     }
 
     /// Without a word of cargo's the unit began now.
@@ -262,30 +291,43 @@ impl<'a> Units<'a> {
             }
             let package = package_key(text("package"), text("version"));
             let (start, end) = (time("start_ms"), time("end_ms"));
-            if text("place") == "cluster" {
-                self.on_cluster += 1;
-                let title = self.packages.title(&package, name);
-                let ran = Ran {
-                    machine: Some(line["machine"].as_str().unwrap_or("an agent")),
-                    start_ns: start,
-                    end_ns: end,
-                    log: Vec::new(),
-                    outcome: Outcome::Succeeded,
+            let machine = line["machine"].as_str();
+            let (code, why) = (text("code"), text("why"));
+            let ran = |machine, log, outcome| Ran {
+                machine,
+                start_ns: start,
+                end_ns: end,
+                log,
+                outcome,
+            };
+            let script_runs =
+                self.packages.scripts.contains(&package) && !self.scripted.contains(&package);
+            if script_runs && !name.starts_with("build_script_") {
+                let mut log = vec![
+                    "The build script compiles this to learn what the compiler can do. It may fail."
+                        .to_owned(),
+                ];
+                log.extend((!why.is_empty()).then(|| why.to_owned()));
+                let machine = (text("place") == "cluster").then_some(machine.unwrap_or("an agent"));
+                self.tell(
+                    format!("Build script check: {package}"),
+                    "compile.check",
+                    ran(machine, log, Outcome::Succeeded),
+                );
+            } else if text("place") == "cluster" {
+                let outcome = if code.is_empty() {
+                    self.on_cluster += 1;
+                    Outcome::Succeeded
+                } else {
+                    Outcome::Failed(compilers_words(why))
                 };
-                self.tell(title, "compile.crate", ran);
-            } else if text("code") == "compile-error" {
-                // The mistake is in the code, wherever it is compiled.
-                let ran = Ran {
-                    machine: line["machine"].as_str(),
-                    start_ns: start,
-                    end_ns: end,
-                    log: Vec::new(),
-                    outcome: Outcome::Failed(text("why").to_owned()),
-                };
-                self.tell(self.packages.title(&package, name), "compile.crate", ran);
+                self.tell(
+                    self.packages.title(&package, name),
+                    "compile.crate",
+                    ran(Some(machine.unwrap_or("an agent")), Vec::new(), outcome),
+                );
             } else {
-                let why = text("why").to_owned();
-                self.stayed(&package, name, start, end, text("code"), why);
+                self.stayed(&package, name, start, end, code, why.to_owned());
             }
         }
     }
@@ -413,6 +455,15 @@ mod tests {
                    "why": "because", "start_ms": 1000, "end_ms": 2000})
             .to_string()
         };
+        // Its build script still runs, so this is not the crate yet.
+        writeln!(
+            file,
+            "{}",
+            line("ab_glyph", "ab-glyph", "pc", "failed-there")
+        )
+        .unwrap();
+        units.message(&json!({"reason": "build-script-executed", "package_id": "id ab-glyph"}));
+        assert!(units.here.is_empty());
         writeln!(file, "{}", line("ab_glyph", "ab-glyph", "cluster", "")).unwrap();
         let half = line("derive", "derive", "pc", "failed-there");
         write!(file, "{}", &half[..20]).unwrap();
@@ -433,7 +484,7 @@ mod tests {
         writeln!(
             file,
             "{}",
-            line("derive", "derive", "cluster-failed", "compile-error")
+            line("derive", "derive", "cluster", "compile-error")
         )
         .unwrap();
         units.read();
@@ -448,15 +499,27 @@ mod tests {
         assert_eq!(
             jobs,
             [
+                ("Build script check: ab-glyph 1.0.0", None, 2, true),
                 ("Crate: ab-glyph 1.0.0", Some("windows-2"), 0, true),
                 ("Proc macro: derive 1.0.0", None, 1, true),
                 ("Build script: ab-glyph 1.0.0", None, 1, true),
                 ("Link: my_game", None, 1, false),
-                ("Proc macro: derive 1.0.0", None, 0, false),
+                ("Proc macro: derive 1.0.0", Some("windows-2"), 0, false),
             ]
         );
-        assert_eq!(seen[&1].2, ["Kept on this PC: because"]);
+        assert_eq!(seen[&2].2, ["Kept on this PC: because"]);
         assert!(units.here["failed-there"].refused && !units.here["small"].refused);
+    }
+
+    #[test]
+    fn a_failed_unit_says_the_compilers_words() {
+        assert_eq!(
+            compilers_words(
+                r#"exited with 1: {"$message_type":"diagnostic","message":"no `y` on \"A\"","co"#
+            ),
+            r#"exited with 1: no `y` on "A""#
+        );
+        assert_eq!(compilers_words("no agent"), "no agent");
     }
 
     #[test]

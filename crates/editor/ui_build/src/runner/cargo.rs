@@ -357,6 +357,7 @@ pub fn run_compiling(
             let status = match &result {
                 Ok(_) => Ok(Status::Done),
                 Err(StepError::Cancelled) => Err("cancelled".to_owned()),
+                Err(StepError::Failed(why)) => Err(why.clone()),
                 Err(error) => Err(format!("{error:?}")),
             };
             built = Some(result);
