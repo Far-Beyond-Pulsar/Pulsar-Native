@@ -149,8 +149,9 @@ fn a_field_draws_a_held_value_until_it_is_discarded(cx: &mut TestAppContext) {
     // Applying writes both objects, and the field reads the same value.
     execute_command(
         &mut state.write(),
-        SceneCommand::SetComponentPropertiesOnMany {
-            edits: vec![crate::commands::PropertyOnMany {
+        SceneCommand::ApplyToMany {
+            transforms: Vec::new(),
+            properties: vec![crate::commands::PropertyOnMany {
                 targets: ids.iter().map(|id| (id.clone(), 0)).collect(),
                 class_name: JOINT.to_string(),
                 prop_name: "connected_object".to_string(),
@@ -168,4 +169,83 @@ fn a_field_draws_a_held_value_until_it_is_discarded(cx: &mut TestAppContext) {
             .shown_text(JOINT, "connected_object")
     });
     assert_eq!(shown.as_deref(), Some("Post"));
+}
+
+// With several objects of one kind selected a typed transform number goes to
+// all of them. A preview holds it, and the field goes back when it is dropped.
+#[gpui::test]
+fn a_typed_position_moves_every_selected_object_or_is_held(cx: &mut TestAppContext) {
+    use crate::commands::{duplicate_and_select, execute_command, SceneCommand};
+
+    let state = scene_with_components(&[]);
+    let first = state.read().scene.selected_object().expect("selected");
+    let second = duplicate_and_select(&mut state.write(), &first).expect("copy");
+    let ids = [first.clone(), second.clone()];
+    crate::scene_edit::objects::select_objects(&mut state.read().scene.world_mut(), &ids);
+    execute_command(
+        &mut state.write(),
+        SceneCommand::SetTransform {
+            id: second.clone(),
+            position: Some([7.0, 0.0, 9.0]),
+            rotation: None,
+            scale: None,
+        },
+    );
+    let mut f = open_fixture_on(cx, state.clone());
+    let positions = || {
+        let state = state.read();
+        let world = state.scene.world();
+        ids.each_ref().map(|id| {
+            crate::scene_edit::objects::get_object_transform(&world, id)
+                .expect("transform")
+                .position
+        })
+    };
+    let before = positions();
+    let y = position_inputs(&f.panel, &mut f.cx)[1].clone();
+    let enter = |f: &mut super::perf_tests::Fixture, text: &str| {
+        f.cx.update(|window, cx| {
+            let focus = y.read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+            y.update(cx, |input, cx| input.set_value(text, window, cx));
+        });
+        f.cx.run_until_parked();
+    };
+    let shown = |f: &mut super::perf_tests::Fixture| {
+        f.cx.update(|window, _| window.refresh());
+        f.cx.run_until_parked();
+        f.cx.update(|_, cx| y.read(cx).text().to_string())
+    };
+
+    enter(&mut f, "5");
+    let moved = positions();
+    for (now, was) in moved.iter().zip(before) {
+        assert_eq!(*now, [was[0], 5.0, was[2]], "only Y is shared");
+    }
+    assert!(state.write().scene.undo());
+    assert_eq!(positions(), before, "one undo step for both");
+
+    state.write().batch_preview.on = true;
+    enter(&mut f, "6");
+    assert_eq!(positions(), before, "nothing is written yet");
+    let lines = crate::ui::properties::batch_preview::lines(&state.read());
+    assert_eq!(lines[0], "Position Y");
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert_eq!(shown(&mut f), "6");
+
+    state.write().batch_preview.take();
+    let text = shown(&mut f);
+    assert_eq!(text.parse::<f64>().ok(), Some(before[0][1]), "{text}");
+    // Leaving the field afterwards does not hold the dropped number again.
+    f.cx.update(|window, _| window.blur());
+    f.cx.run_until_parked();
+    assert!(crate::ui::properties::batch_preview::lines(&state.read()).is_empty());
+
+    enter(&mut f, "8");
+    crate::ui::properties::batch_preview::apply(&mut state.write());
+    assert_eq!(shown(&mut f).parse::<f64>().ok(), Some(8.0));
+    f.cx.update(|window, _| window.blur());
+    f.cx.run_until_parked();
+    assert!(positions().iter().all(|position| position[1] == 8.0));
+    assert!(crate::ui::properties::batch_preview::lines(&state.read()).is_empty());
 }

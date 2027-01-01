@@ -5,7 +5,7 @@
 //! the commands here: the first wraps "object exists, edit, bump revision",
 //! the other two enforce level rules (e.g. only one sun light) after an edit.
 
-use super::{CommandResult, ComponentData, SceneCommand};
+use super::{CommandResult, ComponentData, SceneCommand, TransformField, TransformOnMany};
 use crate::state::LevelEditorState;
 use engine_backend::scene::level_rules;
 use engine_backend::scene::SceneWorldExt;
@@ -21,7 +21,6 @@ pub(super) fn label(cmd: &SceneCommand) -> Option<&'static str> {
         SceneCommand::RemoveComponent { .. } => "LevelEditor.Undo.RemoveComponent",
         SceneCommand::SetComponentProperty { .. }
         | SceneCommand::SetComponentPropertyOnMany { .. }
-        | SceneCommand::SetComponentPropertiesOnMany { .. }
         | SceneCommand::RevertComponentProperty { .. }
         | SceneCommand::SetComponentEnabled { .. }
         | SceneCommand::ReorderComponent { .. }
@@ -45,10 +44,18 @@ pub(super) fn scope(cmd: &SceneCommand) -> Option<Vec<String>> {
         | SceneCommand::SetComponentParent { id, .. }
         | SceneCommand::SetComponentData { id, .. } => vec![id.clone()],
         SceneCommand::SetMovability { ids, .. } => ids.clone(),
-        SceneCommand::SetComponentPropertiesOnMany { edits } => {
-            let mut ids: Vec<String> = edits
+        SceneCommand::ApplyToMany {
+            transforms,
+            properties,
+        } => {
+            let mut ids: Vec<String> = transforms
                 .iter()
-                .flat_map(|edit| edit.targets.iter().map(|(id, _)| id.clone()))
+                .flat_map(|edit| edit.ids.iter().cloned())
+                .chain(
+                    properties
+                        .iter()
+                        .flat_map(|edit| edit.targets.iter().map(|(id, _)| id.clone())),
+                )
                 .collect();
             ids.sort();
             ids.dedup();
@@ -75,9 +82,15 @@ pub(super) fn apply(
             prop_name,
             value,
         } => set_component_property(state, &id, &class_name, component_index, &prop_name, value),
-        SceneCommand::SetComponentPropertiesOnMany { edits } => {
+        SceneCommand::ApplyToMany {
+            transforms,
+            properties,
+        } => {
             let mut changed = Vec::new();
-            for edit in edits {
+            for edit in transforms {
+                changed.extend(set_transform_on_many(state, &edit));
+            }
+            for edit in properties {
                 changed.extend(
                     set_component_property_on_many(
                         state,
@@ -576,4 +589,40 @@ fn set_movability(
         state.scene.bump_revision(true);
         CommandResult::ok(affected)
     }
+}
+
+/// Set one number of each object's transform; the objects that changed.
+fn set_transform_on_many(state: &mut LevelEditorState, edit: &TransformOnMany) -> Vec<String> {
+    let mut changed = Vec::new();
+    for id in &edit.ids {
+        let world = state.scene.world();
+        let Some(now) = crate::scene_edit::objects::get_object_transform(&world, id) else {
+            continue;
+        };
+        let (mut position, mut rotation, mut scale) = (None, None, None);
+        match edit.field {
+            TransformField::Position => {
+                let mut v = now.position;
+                v[edit.axis] = edit.value;
+                position = Some(v);
+            }
+            TransformField::Rotation => {
+                let mut v = now.rotation;
+                v[edit.axis] = edit.value as f32;
+                rotation = Some(v);
+            }
+            TransformField::Scale => {
+                let mut v = now.scale;
+                v[edit.axis] = edit.value as f32;
+                scale = Some(v);
+            }
+        }
+        if crate::scene_edit::objects::set_transform(&world, id, position, rotation, scale) {
+            changed.push(id.to_string());
+        }
+    }
+    if !changed.is_empty() {
+        state.scene.bump_revision(true);
+    }
+    changed
 }
