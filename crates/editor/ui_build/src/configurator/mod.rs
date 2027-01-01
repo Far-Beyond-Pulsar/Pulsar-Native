@@ -6,9 +6,10 @@
 //!
 //! Layout of the code: this file is the window (state, actions, sidebar);
 //! [`form`] holds the general / profile / advanced sections, [`platforms`] the
-//! platform picker and [`steps`] the step toggles with the live pipeline
-//! preview.
+//! platform picker, [`steps`] the step toggles with the live pipeline preview
+//! and [`cluster`] what runs on the build cluster.
 
+mod cluster;
 mod form;
 pub(crate) mod installs;
 mod platforms;
@@ -89,6 +90,7 @@ pub struct BuildConfiguratorWindow {
     features: Entity<InputState>,
     extra_args: Entity<InputState>,
     platform_search: Entity<InputState>,
+    cluster_numbers: Vec<Entity<InputState>>,
 
     name_error: Option<String>,
     expanded: HashSet<PlatformFamily>,
@@ -203,7 +205,8 @@ impl BuildConfiguratorWindow {
             InputEvent::Blur if matches!(field, Field::Name) => this.restore_name(window, cx),
             _ => {}
         };
-        let subscriptions = vec![
+        let (cluster_numbers, number_subscriptions) = cluster::inputs(window, cx);
+        let mut subscriptions = vec![
             cx.subscribe_in(&name, window, move |t, i, e: &InputEvent, w, c| {
                 changed(t, Field::Name, i, e, w, c)
             }),
@@ -220,6 +223,7 @@ impl BuildConfiguratorWindow {
             cx.observe(&list_search, |_, _, cx| cx.notify()),
             cx.observe(&platform_search, |_, _, cx| cx.notify()),
         ];
+        subscriptions.extend(number_subscriptions);
 
         // Keep the window in step with the store (the picker can change the
         // active configuration, another window could edit).
@@ -251,6 +255,7 @@ impl BuildConfiguratorWindow {
             features,
             extra_args,
             platform_search,
+            cluster_numbers,
             name_error: None,
             expanded: [
                 PlatformFamily::Windows,
@@ -330,6 +335,7 @@ impl BuildConfiguratorWindow {
         for (input, value) in values {
             input.update(cx, |input, cx| input.set_value(value, window, cx));
         }
+        self.sync_numbers(window, cx);
     }
 
     fn store_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -705,6 +711,7 @@ impl BuildConfiguratorWindow {
             .child(self.render_profile(&config, p, cx))
             .child(self.render_platforms(&config, p, cx))
             .child(self.render_steps(&config, p, cx))
+            .child(self.render_cluster(&config, p, cx))
             .child(self.render_advanced(p, cx));
 
         v_flex()
@@ -797,8 +804,8 @@ mod tests {
 
     use super::BuildConfiguratorWindow;
 
-    /// Saves PNGs of the window, scrollbars always shown, as laid out and
-    /// with the form and list scrolled, when `PULSAR_BUILD_SHOTS` names a
+    /// Saves PNGs of the window, scrollbars always shown, as laid out, with
+    /// the form and list scrolled and at the cluster section, when `PULSAR_BUILD_SHOTS` names a
     /// folder and a GPU adapter is available. The scrollbars inside the
     /// scrolling form (the description's, the platform list's) must sit on
     /// their own boxes' right edges.
@@ -858,5 +865,15 @@ mod tests {
         });
         vcx.run_until_parked();
         save(&mut cx, "configurator-scrolled");
+        // The cluster section, with everything it can show.
+        let mut vcx = VisualTestContext::from_window(handle, &cx);
+        view.update(&mut vcx, |view, cx| {
+            view.edit(cx, |c| {
+                c.cluster.place = engine_state::build_config::Place::Mixed;
+            });
+            view.form_scroll.set_offset(point(px(0.), px(-1900.)));
+        });
+        vcx.run_until_parked();
+        save(&mut cx, "configurator-cluster");
     }
 }
