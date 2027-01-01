@@ -13,9 +13,9 @@ def read(path):
 
 
 class CiSetup(unittest.TestCase):
-    def test_pull_requests_only_read_the_cache(self):
+    def test_only_main_writes_the_cache(self):
         action = read(GITHUB / "actions" / "sccache" / "action.yml")
-        self.assertIn("github.event_name == 'pull_request' && 'READ_ONLY'", action)
+        self.assertIn("github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY'", action)
 
     def test_no_job_rewrites_the_reference_data_tests_compare_with(self):
         switches = r"\b(UPDATE_INSTALLED_PLUGINS|PULSAR_SCHEMA_WRITE|PULSAR_UPDATE_SNAPSHOT|UPDATE_GOLDEN)\b"
