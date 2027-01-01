@@ -162,18 +162,14 @@ pub fn disabled_feature_nodes() -> Vec<(String, &'static str)> {
 
 /// `config` with the project's settings of Helio's own features (the ambient
 /// occlusion, which darkens the indirect light of creases finer than the
-/// indirect diffuse resolves, and the denoiser) and every registered plugin's.
+/// indirect diffuse resolves) and every registered plugin's.
 /// The plugins' upscalers are asked for anew each time ([`asked_anew`]).
 pub fn configure(config: helio::RendererConfig) -> helio::RendererConfig {
     let occlusion = helio_presets::AoSettings::from_settings(&super::project_settings::resolved(
         &helio::helio_settings::AMBIENT_OCCLUSION,
     ));
-    let denoiser = helio_presets::DenoiseSettings::from_settings(
-        &super::project_settings::resolved(&helio::helio_settings::DENOISE),
-    );
-    let config = config.with_feature(occlusion).with_feature(denoiser);
     asked_anew(
-        config,
+        config.with_feature(occlusion),
         pulsar_plugins::registered::<RenderFeatureRegistration>()
             .map(|registration| registration.configure),
     )

@@ -3,7 +3,9 @@
 //! editor's real `HelioRenderer`, the picture as many objects with a static
 //! mesh each draw. Turned, stretched, sheared by their parent and mirrored
 //! placements, over a ground, in the sun's shadow; with virtual geometry and
-//! without.
+//! without. The device has no ray queries, so the sun is read from its shadow
+//! maps: a set's casters have to be in its fine pages as the objects' are, or
+//! the two pictures' shadows differ.
 //!
 //! No adapter, or one without the virtual-geometry device limits: skipped. Set
 //! `RENDER_ACCEPTANCE_DUMP_DIR` to write the frames as PNGs.
@@ -197,16 +199,6 @@ fn split_sets(
         };
         pulsar_world_registry::attach_value(&mut world, object, component).expect("attach set");
     }
-}
-
-/// One casting piece far out of sight. Without ray queries the sun reads a level with a casting
-/// set from the cascades alone, and one of objects alone from its finer pages too: with this,
-/// objects are lit as the set they are held against.
-fn cascades_alone(state: &mut LevelEditorState, folder: &Path, mesh: &Path) {
-    let position = [0.0, 0.0, 50_000.0];
-    let axes = glam::Mat3::from_diagonal(glam::Vec3::splat(0.05)).to_cols_array_2d();
-    let record = MeshInstanceRecord::new(position, axes, helio_mesh_api::random_of(position));
-    split_sets(state, folder, mesh, &[record.expect("finite")], 1, true);
 }
 
 struct Harness {
@@ -581,7 +573,6 @@ fn a_set_draws_the_picture_its_pieces_draw_as_objects() {
     for clusters in [false, true] {
         let mut many = state();
         let matrices = objects(&mut many, &mesh, clusters);
-        cascades_alone(&mut many, &folder.0, &mesh);
         let mut one = state();
         set(&mut one, &folder.0, &mesh, &matrices, clusters, false);
         let name = if clusters { "clusters" } else { "classic" };
@@ -671,7 +662,6 @@ fn a_dense_set_casts_the_shadows_its_pieces_cast_as_objects() {
         split_sets(&mut state, &folder.0, &mesh, &records, 1, cast_shadows);
         harness.picture(&state, true, name)
     };
-    cascades_alone(&mut many, &folder.0, &mesh);
     let objects = harness.picture(&many, true, "dense_objects");
     let (set, bare) = (picture(true, "dense_set"), picture(false, "dense_bare"));
     let (shadows, _) = difference(&objects, &bare);
