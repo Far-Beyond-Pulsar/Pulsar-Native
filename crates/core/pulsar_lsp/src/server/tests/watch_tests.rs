@@ -377,6 +377,42 @@ fn patterns_honor_relative_bases_braces_and_single_star() {
     }
 }
 
+#[test]
+fn deleting_a_folder_reports_every_file_in_it_deleted() {
+    let root = project("delete_folder");
+    std::fs::create_dir_all(root.join("gone/nested")).unwrap();
+    std::fs::write(root.join("gone/a.rs"), "a").unwrap();
+    std::fs::write(root.join("gone/nested/b.rs"), "b").unwrap();
+    let running = start(&root, json!([{ "globPattern": "**/*.rs" }]));
+
+    std::fs::remove_dir_all(root.join("gone")).unwrap();
+    running.wait_burst();
+    let notification = running.notification();
+    let changes = changes_of(&notification);
+    assert_eq!(changes.len(), 2, "{changes:?}");
+    assert_eq!(change_type(changes, "/gone/a.rs"), DELETED);
+    assert_eq!(change_type(changes, "/gone/nested/b.rs"), DELETED);
+}
+
+#[test]
+fn renaming_a_folder_reports_old_files_deleted_and_new_files_created() {
+    let root = project("rename_folder");
+    std::fs::create_dir_all(root.join("old/nested")).unwrap();
+    std::fs::write(root.join("old/a.rs"), "a").unwrap();
+    std::fs::write(root.join("old/nested/b.rs"), "b").unwrap();
+    let running = start(&root, json!([{ "globPattern": "**/*.rs" }]));
+
+    std::fs::rename(root.join("old"), root.join("new")).unwrap();
+    running.wait_burst();
+    let notification = running.notification();
+    let changes = changes_of(&notification);
+    assert_eq!(changes.len(), 4, "{changes:?}");
+    assert_eq!(change_type(changes, "/old/a.rs"), DELETED);
+    assert_eq!(change_type(changes, "/old/nested/b.rs"), DELETED);
+    assert_eq!(change_type(changes, "/new/a.rs"), CREATED);
+    assert_eq!(change_type(changes, "/new/nested/b.rs"), CREATED);
+}
+
 fn opt_out_spec() -> &'static LanguageServerSpec {
     Box::leak(Box::new(LanguageServerSpec {
         id: "opt-out",

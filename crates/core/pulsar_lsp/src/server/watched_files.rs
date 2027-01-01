@@ -211,12 +211,13 @@ fn changed(weak: &Weak<Mutex<State>>, touched: &Touched) {
 
 impl State {
     fn changes(&mut self, touched: &Touched) -> Vec<(PathBuf, u64)> {
-        let mut paths: BTreeSet<PathBuf> = self.snapshot.keys().cloned().collect();
+        let mut paths = BTreeSet::new();
         match touched {
             Touched::All => {
                 for root in self.watches.keys() {
                     paths.extend(files_under(root));
                 }
+                paths.extend(self.snapshot.keys().cloned());
             }
             Touched::These(touched) => {
                 for path in touched {
@@ -225,6 +226,13 @@ impl State {
                     } else {
                         paths.insert(path.clone());
                     }
+                    paths.extend(
+                        self.snapshot
+                            .range(path.clone()..)
+                            .map(|(known, _)| known)
+                            .take_while(|known| known.starts_with(path))
+                            .cloned(),
+                    );
                 }
             }
         }
