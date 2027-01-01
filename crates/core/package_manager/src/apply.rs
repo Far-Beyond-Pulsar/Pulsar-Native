@@ -329,9 +329,9 @@ fn write_package(
 
 /// Keep the download cache within its declared limit.
 fn trim_cache(ctx: &Context<'_>) {
-    if let Some(budget) = disk_budget::budget(Root::User, "packages") {
-        disk_budget::enforce(ctx.remotes.cache(), &budget);
-    }
+    // The limit the user chose, in a program that registered the folders.
+    let budget = disk_budget::budget(Root::User, "packages").unwrap_or(crate::CACHE_BUDGET);
+    disk_budget::enforce(ctx.remotes.cache(), &budget);
 }
 
 /// Record in `Pulsar.lock` which crates from outside the engine the plugins of

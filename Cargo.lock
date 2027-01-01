@@ -3581,6 +3581,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "disk_locations"
+version = "0.1.0"
+dependencies = [
+ "engine_fs",
+ "package_manager",
+ "tempfile",
+]
+
+[[package]]
 name = "dispatch"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14908,6 +14917,7 @@ dependencies = [
  "dhat",
  "directories",
  "dirs",
+ "disk_locations",
  "dotenvy",
  "editor_task_queue",
  "engine_backend",
