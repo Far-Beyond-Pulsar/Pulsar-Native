@@ -4,10 +4,10 @@
 //! The host owns the rule, so the panel shows a class that is two languages'
 //! (or whose module another language wrote) whichever languages are enabled.
 //! The project's classes are scanned on a worker, once when the project
-//! opens, after a change to the project's files (`engine_fs::events`: a class
-//! folder created, a module written), and every half minute for anything the
-//! events miss, such as a change of the plugin set (enabling or disabling a
-//! language changes which markers count), under their own source.
+//! opens and then after a change to the project's files (`engine_fs::events`:
+//! a class folder created, a module written, also by another program), to the
+//! plugin set (enabling or disabling a language changes which markers count)
+//! or to a setting (which language servers are on), under their own source.
 //! The same scan discovers installable language servers for the footer.
 
 use std::path::PathBuf;
@@ -16,6 +16,7 @@ use std::time::Duration;
 use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::{Context, Entity, WeakEntity};
 use pulsar_lsp::LanguageServers;
+use tokio::sync::broadcast::error::TryRecvError;
 use ui_common::in_task::InTask as _;
 use ui_problems::{Diagnostic, DiagnosticSeverity, ProblemsDrawer};
 
@@ -23,8 +24,6 @@ use ui_problems::{Diagnostic, DiagnosticSeverity, ProblemsDrawer};
 const SOURCE: &str = "Classes";
 /// How long the changes of one burst (a save, a checkout) are collected.
 const BURST: Duration = Duration::from_millis(500);
-/// How often the classes are rescanned when no file changed.
-const RESCAN: Duration = Duration::from_secs(30);
 
 /// Follow the class problems of `project` into `drawer` for the app's
 /// lifetime. A window with no project has none.
@@ -40,7 +39,20 @@ pub(crate) fn watch<T: 'static>(
     let drawer = drawer.downgrade();
     let servers = servers.downgrade();
     let mut files = engine_fs::events::subscribe();
+    let mut disk = engine_fs::events::subscribe_disk_changes();
+    // Holds one wake-up for the plugin set and the settings.
+    let (wake, woken) = smol::channel::bounded::<()>(1);
+    let plugins = {
+        let wake = wake.clone();
+        pulsar_plugins::subscribe_changes(move || {
+            let _ = wake.try_send(());
+        })
+    };
+    let settings = engine_state::global_config().on_any_change(move |_| {
+        let _ = wake.try_send(());
+    });
     cx.spawn(async move |_, cx| {
+        let _subscriptions = (plugins, settings);
         loop {
             let Ok(task) = servers.update(cx, |servers, cx| {
                 scan(project.clone(), drawer.clone(), servers, cx)
@@ -48,23 +60,27 @@ pub(crate) fn watch<T: 'static>(
                 break;
             };
             task.await;
-            let rescan = cx.background_executor().timer(RESCAN);
-            let changed = smol::future::or(
-                async {
-                    project_file_change(&mut files, &project).await;
-                    true
-                },
-                async {
-                    rescan.await;
-                    false
-                },
+            smol::future::or(
+                project_file_change(&mut files, &project),
+                smol::future::or(
+                    async {
+                        // Lagged is a change too.
+                        let _ = disk.recv().await;
+                    },
+                    async {
+                        let _ = woken.recv().await;
+                    },
+                ),
             )
             .await;
-            if changed {
-                cx.background_executor().timer(BURST).await;
-                // The rest of the burst is this rescan's too.
-                project_files_changed(&mut files, &project);
-            }
+            cx.background_executor().timer(BURST).await;
+            // The rest of the burst is this rescan's too.
+            project_files_changed(&mut files, &project);
+            while !matches!(
+                disk.try_recv(),
+                Err(TryRecvError::Empty | TryRecvError::Closed)
+            ) {}
+            let _ = woken.try_recv();
         }
     })
     .detach();
@@ -130,7 +146,6 @@ async fn project_file_change(files: &mut FileEvents, project: &std::path::Path) 
 
 /// Whether any project file changed among the queued events. Takes all of them.
 pub(super) fn project_files_changed(files: &mut FileEvents, project: &std::path::Path) -> bool {
-    use tokio::sync::broadcast::error::TryRecvError;
     let mut changed = false;
     loop {
         match files.try_recv() {

@@ -177,6 +177,19 @@ pub fn set_project_path(path: String) {
         ctx.set_project(project_ctx);
         playback::load_multiplayer_settings(&project_path);
     }
+    PROJECT_CHANGED.announce();
+}
+
+static PROJECT_CHANGED: pulsar_plugins::Listeners = pulsar_plugins::Listeners::new();
+
+/// Call `listener` after every [`set_project_path`], when
+/// [`get_project_path`] reads the new one, until the returned subscription
+/// drops ([`pulsar_plugins::Listeners::subscribe`]).
+#[must_use = "the listener is removed when the subscription drops"]
+pub fn subscribe_project_changes(
+    listener: impl Fn() + Send + 'static,
+) -> pulsar_plugins::Subscription {
+    PROJECT_CHANGED.subscribe(listener)
 }
 
 /// The project whose saved settings [`open_project`] has read.

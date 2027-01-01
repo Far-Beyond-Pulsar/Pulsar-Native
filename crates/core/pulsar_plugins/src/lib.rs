@@ -321,9 +321,11 @@ pub fn owner_of(origin: &'static str) -> Owner {
 mod builder;
 mod handled;
 pub mod library;
+mod listeners;
 pub mod shared;
 pub use builder::{add_foreign, builds, built, import_library, PluginBuilder};
 pub use handled::Handled;
+pub use listeners::{Listeners, Subscription};
 
 mod credit;
 pub use credit::{credit_logo, Credit, CreditLogo};
@@ -868,7 +870,7 @@ fn activate_with(resolution: &Resolution, project: Option<ProjectPlugins>) {
         root_plugin,
         project,
     });
-    GENERATION.fetch_add(1, Ordering::AcqRel);
+    bump_generation();
 }
 
 /// A plugin library joined the installed set after a project's plugins were
@@ -917,6 +919,17 @@ pub fn deactivate() {
 /// A new [`generation`]: the registrations that count changed.
 pub(crate) fn bump_generation() {
     GENERATION.fetch_add(1, Ordering::AcqRel);
+    CHANGED.announce();
+}
+
+static CHANGED: Listeners = Listeners::new();
+
+/// Call `listener` after every new [`generation`] until the returned
+/// [`Subscription`] drops ([`Listeners::subscribe`]). For the host: a plugin
+/// library's copy of this crate is not told of the host's changes.
+#[must_use = "the listener is removed when the subscription drops"]
+pub fn subscribe_changes(listener: impl Fn() + Send + 'static) -> Subscription {
+    CHANGED.subscribe(listener)
 }
 
 /// Resolve the project at `project_root`'s list (`project`, as its caller

@@ -31,13 +31,32 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 /// what the watcher of an open project saw on disk. Something derived from a
 /// whole project is current while the number it was derived at still stands,
 /// which also covers changes made outside the editor (those are never sent to
-/// [`subscribe`]rs).
+/// [`subscribe`]rs; wait for them with [`subscribe_disk_changes`]).
 pub fn generation() -> u64 {
     GENERATION.load(Ordering::Acquire)
 }
 
 pub(crate) fn note_change() {
     GENERATION.fetch_add(1, Ordering::AcqRel);
+}
+
+static DISK_CHANGES: OnceLock<broadcast::Sender<()>> = OnceLock::new();
+
+fn disk_changes() -> &'static broadcast::Sender<()> {
+    DISK_CHANGES.get_or_init(|| broadcast::channel(1).0)
+}
+
+/// Wakes after the watcher of an open project saw files change on disk,
+/// whoever changed them. It does not say which: a receiver that lagged behind
+/// missed nothing it could use.
+pub fn subscribe_disk_changes() -> broadcast::Receiver<()> {
+    disk_changes().subscribe()
+}
+
+/// A change the watcher saw on disk.
+pub(crate) fn note_disk_change() {
+    note_change();
+    let _ = disk_changes().send(());
 }
 
 static EVENT_BUS: OnceLock<Arc<RwLock<broadcast::Sender<FsEvent>>>> = OnceLock::new();
@@ -94,6 +113,18 @@ pub fn emit_move(from: impl Into<PathBuf>, to: impl Into<PathBuf>, source: FsEve
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_on_disk_wakes_and_moves_the_generation_on() {
+        let mut changes = subscribe_disk_changes();
+        let before = generation();
+        note_disk_change();
+        assert!(generation() > before);
+        assert!(!matches!(
+            changes.try_recv(),
+            Err(broadcast::error::TryRecvError::Empty)
+        ));
+    }
 
     #[test]
     fn every_reported_change_moves_the_generation_on() {
