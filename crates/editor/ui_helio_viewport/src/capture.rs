@@ -376,6 +376,55 @@ mod tests {
         assert_given_back();
     }
 
+    /// X11: the pointer is queried, and warped back to where it was pressed.
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[gpui::test]
+    fn on_x11_the_offset_from_the_press_is_the_motion(cx: &mut TestAppContext) {
+        let cx = window(cx);
+        fake::set_raw(false);
+        let mut capture = press(cx, Button::Right).expect("captured");
+        // The first poll discards what moved before the capture.
+        fake::move_cursor((310, 190));
+        assert_eq!(capture.poll(), Polled::Delta(0.0, 0.0));
+        assert_eq!(fake::state().cursor, (300, 200), "warped back");
+        fake::move_cursor((307, 204));
+        assert_eq!(capture.poll(), Polled::Delta(7.0, 4.0));
+        assert_eq!(fake::state().cursor, (300, 200), "warped back");
+        assert_eq!(capture.poll(), Polled::Delta(0.0, 0.0));
+    }
+
+    /// Wayland: motion arrives as deltas, and the pointer cannot be warped.
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[gpui::test]
+    fn on_wayland_the_deltas_are_the_motion(cx: &mut TestAppContext) {
+        let cx = window(cx);
+        let mut capture = press(cx, Button::Right).expect("captured");
+        // The first poll discards what piled up before the capture.
+        fake::add_delta((40.0, 40.0));
+        assert_eq!(capture.poll(), Polled::Delta(0.0, 0.0));
+        fake::add_delta((5.0, -3.0));
+        fake::move_cursor((900, 40));
+        assert_eq!(capture.poll(), Polled::Delta(5.0, -3.0));
+        assert_eq!(fake::state().cursor, (900, 40), "not warped");
+        assert_eq!(capture.poll(), Polled::Delta(0.0, 0.0));
+    }
+
+    #[gpui::test]
+    fn an_ended_capture_releases_once(cx: &mut TestAppContext) {
+        let cx = window(cx);
+        let mut capture = press(cx, Button::Right).expect("captured");
+        capture.end();
+        assert!(capture.ended());
+        assert_given_back();
+        // The pointer is the user's again: nothing below may move it.
+        fake::move_cursor((5, 5));
+        assert_eq!(capture.poll(), Polled::Lost);
+        capture.end();
+        drop(capture);
+        assert_eq!(fake::state().cursor, (5, 5));
+        assert_eq!(fake::calls(fake::Call::End), 1);
+    }
+
     #[test]
     fn only_the_button_that_started_a_capture_ends_it() {
         assert!(released_ends(Some(Button::Right), Button::Right));
