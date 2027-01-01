@@ -222,6 +222,7 @@ plugins/vendor/voxel/feature/shaders/chunk_draw.wgsl | RayEye | -
 plugins/vendor/voxel/feature/shaders/chunk_draw.wgsl | RayStart | -
 plugins/vendor/voxel/feature/shaders/chunk_generate.wgsl | ChunkMeta | -
 plugins/vendor/voxel/feature/shaders/chunk_look.wgsl | VoxelMaterials | -
+plugins/vendor/voxel/feature/shaders/chunk_reach.wgsl | FaceRow | ShadowFaceRow
 plugins/vendor/voxel/feature/shaders/chunk_tree.wgsl | ChunkMeta | -
 plugins/vendor/voxel/feature/shaders/scene_materials.wgsl | WaterShoreParams | -
 plugins/vendor/water/feature/shaders/caustics.wgsl | SliceParameters | -
