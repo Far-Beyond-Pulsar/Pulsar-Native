@@ -35,7 +35,7 @@ struct GitHubUserResponse {
 }
 
 pub fn github_client_id_from_env() -> Option<String> {
-    load_dotenv_once();
+    load_dotenv();
     std::env::var(ENV_GITHUB_CLIENT_ID)
         .ok()
         .map(|s| s.trim().to_string())
@@ -43,7 +43,7 @@ pub fn github_client_id_from_env() -> Option<String> {
 }
 
 pub fn github_client_secret_from_env() -> Option<String> {
-    load_dotenv_once();
+    load_dotenv();
     std::env::var(ENV_GITHUB_CLIENT_SECRET)
         .ok()
         .map(|s| s.trim().to_string())
@@ -386,15 +386,49 @@ fn clear_token_cache() -> Result<()> {
     Ok(())
 }
 
-fn load_dotenv_once() {
+/// Read the sign-in settings from the `.env` file found from the working
+/// folder upwards. Only they are taken: the folder may be anyone's, and other
+/// variables would steer the editor and the programs it starts. A variable
+/// that is already set keeps its value. Called once; call it before other
+/// threads run.
+pub fn load_dotenv() {
     ENV_LOADED.call_once(|| {
-        let _ = dotenvy::dotenv();
+        let Ok(entries) = dotenvy::dotenv_iter() else {
+            return;
+        };
+        for (name, value) in sign_in_settings(entries) {
+            if std::env::var_os(&name).is_none() {
+                // SAFETY: the editor calls this first, before it starts threads.
+                unsafe { std::env::set_var(name, value) };
+            }
+        }
     });
+}
+
+fn sign_in_settings(
+    entries: impl IntoIterator<Item = dotenvy::Result<(String, String)>>,
+) -> Vec<(String, String)> {
+    entries
+        .into_iter()
+        .map_while(Result::ok)
+        .filter(|(name, _)| name == ENV_GITHUB_CLIENT_ID || name == ENV_GITHUB_CLIENT_SECRET)
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_sign_in_settings_are_taken_from_a_dotenv_file() {
+        let entry = |name: &str| Ok((name.to_string(), "x".to_string()));
+        let taken = sign_in_settings([
+            entry("RUSTC_WRAPPER"),
+            entry(ENV_GITHUB_CLIENT_ID),
+            entry("HTTPS_PROXY"),
+        ]);
+        assert_eq!(taken, [(ENV_GITHUB_CLIENT_ID.to_string(), "x".to_string())]);
+    }
     use wiremock::matchers::{body_string_contains, header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
