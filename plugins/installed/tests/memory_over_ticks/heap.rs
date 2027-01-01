@@ -95,18 +95,16 @@ mod platform {
     const OURS: usize = 0x6b63_6f6c_6264_6e65_u64 as usize;
 
     unsafe fn note(ptr: *mut c_void) -> *mut usize {
-        ptr.cast::<u8>()
-            .add(malloc_usable_size(ptr) - NOTE)
-            .cast::<usize>()
+        unsafe { ptr.cast::<u8>().add(malloc_usable_size(ptr) - NOTE) }.cast::<usize>()
     }
 
     /// The size `ptr` was asked for with, or for a block made past these
     /// definitions (`valloc`), the size the C library gave it.
     unsafe fn size(ptr: *mut c_void) -> isize {
-        let given = malloc_usable_size(ptr);
+        let given = unsafe { malloc_usable_size(ptr) };
         if given >= NOTE {
-            let asked = note(ptr).read();
-            if note(ptr).add(1).read() == asked ^ ptr as usize ^ OURS {
+            let asked = unsafe { note(ptr).read() };
+            if unsafe { note(ptr).add(1).read() } == asked ^ ptr as usize ^ OURS {
                 return asked as isize;
             }
         }
@@ -114,13 +112,13 @@ mod platform {
     }
 
     unsafe fn write_note(ptr: *mut c_void, asked: usize) {
-        note(ptr).write(asked);
-        note(ptr).add(1).write(asked ^ ptr as usize ^ OURS);
+        unsafe { note(ptr).write(asked) };
+        unsafe { note(ptr).add(1).write(asked ^ ptr as usize ^ OURS) };
     }
 
     unsafe fn made(ptr: *mut c_void, asked: usize) -> *mut c_void {
         if !ptr.is_null() {
-            write_note(ptr, asked);
+            unsafe { write_note(ptr, asked) };
             BYTES.fetch_add(asked as isize, Ordering::Relaxed);
             BLOCKS.fetch_add(1, Ordering::Relaxed);
         }
@@ -134,29 +132,29 @@ mod platform {
 
     #[no_mangle]
     unsafe extern "C" fn malloc(size: usize) -> *mut c_void {
-        made(__libc_malloc(size.saturating_add(NOTE)), size)
+        unsafe { made(__libc_malloc(size.saturating_add(NOTE)), size) }
     }
 
     #[no_mangle]
     unsafe extern "C" fn calloc(count: usize, size: usize) -> *mut c_void {
         let asked = count.saturating_mul(size);
-        made(__libc_calloc(1, asked.saturating_add(NOTE)), asked)
+        unsafe { made(__libc_calloc(1, asked.saturating_add(NOTE)), asked) }
     }
 
     #[no_mangle]
     unsafe extern "C" fn realloc(ptr: *mut c_void, new_size: usize) -> *mut c_void {
         if ptr.is_null() {
-            return malloc(new_size);
+            return unsafe { malloc(new_size) };
         }
         if new_size == 0 {
             // What the C library does.
-            free(ptr);
+            unsafe { free(ptr) };
             return std::ptr::null_mut();
         }
-        let old = size(ptr);
-        let new = __libc_realloc(ptr, new_size.saturating_add(NOTE));
+        let old = unsafe { size(ptr) };
+        let new = unsafe { __libc_realloc(ptr, new_size.saturating_add(NOTE)) };
         if !new.is_null() {
-            write_note(new, new_size);
+            unsafe { write_note(new, new_size) };
             BYTES.fetch_add(new_size as isize - old, Ordering::Relaxed);
         }
         new
@@ -165,20 +163,20 @@ mod platform {
     #[no_mangle]
     unsafe extern "C" fn free(ptr: *mut c_void) {
         if !ptr.is_null() {
-            BYTES.fetch_sub(size(ptr), Ordering::Relaxed);
+            BYTES.fetch_sub(unsafe { size(ptr) }, Ordering::Relaxed);
             BLOCKS.fetch_sub(1, Ordering::Relaxed);
         }
-        __libc_free(ptr);
+        unsafe { __libc_free(ptr) };
     }
 
     #[no_mangle]
     unsafe extern "C" fn memalign(align: usize, size: usize) -> *mut c_void {
-        made(__libc_memalign(align, size.saturating_add(NOTE)), size)
+        unsafe { made(__libc_memalign(align, size.saturating_add(NOTE)), size) }
     }
 
     #[no_mangle]
     unsafe extern "C" fn aligned_alloc(align: usize, size: usize) -> *mut c_void {
-        made(__libc_memalign(align, size.saturating_add(NOTE)), size)
+        unsafe { made(__libc_memalign(align, size.saturating_add(NOTE)), size) }
     }
 
     #[no_mangle]
@@ -186,11 +184,11 @@ mod platform {
         if !align.is_power_of_two() || !align.is_multiple_of(size_of::<*mut c_void>()) {
             return EINVAL;
         }
-        let ptr = made(__libc_memalign(align, size.saturating_add(NOTE)), size);
+        let ptr = unsafe { made(__libc_memalign(align, size.saturating_add(NOTE)), size) };
         if ptr.is_null() {
             return ENOMEM;
         }
-        *out = ptr;
+        unsafe { *out = ptr };
         0
     }
 }

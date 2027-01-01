@@ -82,13 +82,13 @@ impl HostAllocator {
     /// The global allocator of the binary this is called from.
     pub const fn global() -> &'static HostAllocator {
         unsafe extern "C" fn alloc(size: usize, align: usize) -> *mut u8 {
-            std::alloc::alloc(Layout::from_size_align_unchecked(size, align))
+            unsafe { std::alloc::alloc(Layout::from_size_align_unchecked(size, align)) }
         }
         unsafe extern "C" fn alloc_zeroed(size: usize, align: usize) -> *mut u8 {
-            std::alloc::alloc_zeroed(Layout::from_size_align_unchecked(size, align))
+            unsafe { std::alloc::alloc_zeroed(Layout::from_size_align_unchecked(size, align)) }
         }
         unsafe extern "C" fn dealloc(ptr: *mut u8, size: usize, align: usize) {
-            std::alloc::dealloc(ptr, Layout::from_size_align_unchecked(size, align))
+            unsafe { std::alloc::dealloc(ptr, Layout::from_size_align_unchecked(size, align)) }
         }
         unsafe extern "C" fn realloc(
             ptr: *mut u8,
@@ -96,11 +96,13 @@ impl HostAllocator {
             align: usize,
             new_size: usize,
         ) -> *mut u8 {
-            std::alloc::realloc(
-                ptr,
-                Layout::from_size_align_unchecked(size, align),
-                new_size,
-            )
+            unsafe {
+                std::alloc::realloc(
+                    ptr,
+                    Layout::from_size_align_unchecked(size, align),
+                    new_size,
+                )
+            }
         }
         static GLOBAL: HostAllocator = HostAllocator {
             alloc,
@@ -159,29 +161,29 @@ impl Default for ForwardingAllocator {
 unsafe impl GlobalAlloc for ForwardingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         match self.host() {
-            Some(host) => (host.alloc)(layout.size(), layout.align()),
-            None => System.alloc(layout),
+            Some(host) => unsafe { (host.alloc)(layout.size(), layout.align()) },
+            None => unsafe { System.alloc(layout) },
         }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         match self.host() {
-            Some(host) => (host.alloc_zeroed)(layout.size(), layout.align()),
-            None => System.alloc_zeroed(layout),
+            Some(host) => unsafe { (host.alloc_zeroed)(layout.size(), layout.align()) },
+            None => unsafe { System.alloc_zeroed(layout) },
         }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         match self.host() {
-            Some(host) => (host.dealloc)(ptr, layout.size(), layout.align()),
-            None => System.dealloc(ptr, layout),
+            Some(host) => unsafe { (host.dealloc)(ptr, layout.size(), layout.align()) },
+            None => unsafe { System.dealloc(ptr, layout) },
         }
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         match self.host() {
-            Some(host) => (host.realloc)(ptr, layout.size(), layout.align(), new_size),
-            None => System.realloc(ptr, layout, new_size),
+            Some(host) => unsafe { (host.realloc)(ptr, layout.size(), layout.align(), new_size) },
+            None => unsafe { System.realloc(ptr, layout, new_size) },
         }
     }
 }

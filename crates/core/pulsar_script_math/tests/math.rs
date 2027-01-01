@@ -325,12 +325,7 @@ fn natives_construct_split_and_compute() {
     );
     assert_eq!(as_value::<Vec3>(&made), Vec3::new(1.0, 2.0, 3.0));
 
-    let y = native(
-        "Vec3::y",
-        vec![obj("Vec3")],
-        f.clone(),
-        vec![v3(1.0, 2.0, 3.0)],
-    );
+    let y = native("Vec3::y", vec![obj("Vec3")], f, vec![v3(1.0, 2.0, 3.0)]);
     assert_eq!(y, Value::Float(2.0));
 
     let cross = native(

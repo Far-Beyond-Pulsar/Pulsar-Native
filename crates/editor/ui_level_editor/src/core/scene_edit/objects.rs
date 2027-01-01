@@ -643,7 +643,7 @@ fn adopt_legacy_script_path(world: &mut World, object_id: &str, script_path: &st
     pulsar_class::world::store_class_instance(
         world,
         entity,
-        &pulsar_class::ClassInstance::new(entry.id.clone(), entry.name.clone()),
+        &pulsar_class::ClassInstance::new(entry.id.clone(), entry.name),
     );
     if let Some(mut render_props) = world.get_mut::<RenderProps>(entity) {
         render_props.props.remove("script_asset");

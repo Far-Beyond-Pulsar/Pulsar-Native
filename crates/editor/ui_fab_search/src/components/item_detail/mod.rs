@@ -189,7 +189,7 @@ impl RenderOnce for ItemDetailView {
         let viewer_url = SharedString::from(d.viewer_url.clone());
 
         // ── header (sticky) ─────────────────────────────────────────────────
-        let header = DetailHeader::new(d.name.clone(), viewer_url.clone(), on_back);
+        let header = DetailHeader::new(d.name.clone(), viewer_url, on_back);
 
         let (hero, thumb_row) = build_gallery(
             &d,

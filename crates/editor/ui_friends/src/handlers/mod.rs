@@ -262,7 +262,7 @@ pub fn on_add_friend(_this: &mut FriendsScreen, username: &str, cx: &mut Context
         },
     );
 
-    let target_for_self = target.clone();
+    let target_for_self = target;
     cx.spawn(async move |this, cx| {
         let result = rx
             .recv()
