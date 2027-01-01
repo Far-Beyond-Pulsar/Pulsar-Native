@@ -26,6 +26,8 @@ pub struct ClusterConfig {
     pub submit_key: String,
     /// How long a request waits for a leader.
     pub patience: Duration,
+    /// `nebula-rustc`, where the one found by itself is not the right one.
+    pub nebula_rustc: Option<PathBuf>,
 }
 
 // The key must not reach a log.
@@ -52,6 +54,7 @@ impl ClusterConfig {
             coordinators,
             submit_key: submit_key.to_owned(),
             patience: PATIENCE,
+            nebula_rustc: None,
         })
     }
 
@@ -86,48 +89,102 @@ pub fn cluster_available() -> bool {
     cfg!(feature = "cluster") && cluster_config().is_some()
 }
 
-/// `nebula-rustc`: the file `NEBULA_RUSTC` names, else the one beside this
-/// program, else the one on `PATH`.
-fn rustc_wrapper() -> Option<PathBuf> {
-    let name = format!("nebula-rustc{}", std::env::consts::EXE_SUFFIX);
-    if let Some(path) = std::env::var_os("NEBULA_RUSTC") {
-        return Some(path.into());
+/// `nebula-rustc`: the file the settings name, else the one `NEBULA_RUSTC`
+/// names, else the one beside this program, else the one on `PATH`. Or why
+/// there is none.
+fn rustc_wrapper(config: &ClusterConfig) -> Result<PathBuf, String> {
+    // A program installed on this machine, not a file of a project's provider.
+    let disk = LocalFsProvider::new();
+    let is_file = |path: &PathBuf| disk.metadata(path).is_ok_and(|found| !found.is_dir);
+    let named = config
+        .nebula_rustc
+        .clone()
+        .or_else(|| std::env::var_os("NEBULA_RUSTC").map(PathBuf::from));
+    if let Some(path) = named {
+        return if is_file(&path) {
+            Ok(path)
+        } else {
+            Err(format!("nebula-rustc is not at {}", path.display()))
+        };
     }
+    let name = format!("nebula-rustc{}", std::env::consts::EXE_SUFFIX);
     let beside = std::env::current_exe()
         .ok()
         .and_then(|exe| Some(exe.parent()?.join(&name)));
     let on_path = std::env::var_os("PATH").unwrap_or_default();
-    // A program installed on this machine, not a file of a project's provider.
-    let disk = LocalFsProvider::new();
     beside
         .into_iter()
         .chain(std::env::split_paths(&on_path).map(|dir| dir.join(&name)))
-        .find(|path| disk.metadata(path).is_ok_and(|found| !found.is_dir))
+        .find(is_file)
+        .ok_or_else(|| {
+            format!(
+                "{name}, which sends compiles to the cluster, is not beside the editor. \
+                 `just release` builds it with the editor, and Editor Settings > Build Cluster \
+                 can name another one"
+            )
+        })
 }
 
-/// What a `cargo` command is given so that it compiles on the cluster: nothing
-/// when no cluster is configured, when `RUSTC_WRAPPER` is already set or when
-/// `nebula-rustc` is not found, which is logged.
-pub fn cargo_env() -> Vec<(&'static str, String)> {
+/// Where a `cargo` command compiles.
+pub enum Compiles {
+    /// On the cluster, with these variables. They hold the submit key, which
+    /// must not reach a log.
+    OnCluster(Vec<(&'static str, String)>),
+    /// Here, as it was asked to.
+    Here(&'static str),
+    /// Here, though it was to compile on the cluster.
+    Cannot(String),
+}
+
+/// Where a `cargo` command compiles under the [`policy`](crate::policy).
+pub fn compiles() -> Compiles {
+    let policy = crate::policy();
+    if !policy.compiles_away() {
+        return Compiles::Here("the build configuration says so");
+    }
     let Some(config) = cluster_config() else {
-        return Vec::new();
+        let why = "no build cluster is set up in Editor Settings > Build Cluster";
+        return match policy.fallback {
+            crate::Fallback::RunHere => Compiles::Here(why),
+            crate::Fallback::Fail => Compiles::Cannot(why.to_owned()),
+        };
     };
     if std::env::var_os("RUSTC_WRAPPER").is_some() {
-        tracing::info!("RUSTC_WRAPPER is set already, so cargo does not compile on the cluster");
-        return Vec::new();
+        return Compiles::Cannot("RUSTC_WRAPPER already names another program".to_owned());
     }
-    let Some(wrapper) = rustc_wrapper() else {
-        tracing::warn!(
-            "a build cluster is configured but nebula-rustc was not found (set NEBULA_RUSTC); \
-             compiling here"
-        );
-        return Vec::new();
+    let wrapper = match rustc_wrapper(&config) {
+        Ok(wrapper) => wrapper,
+        Err(why) => return Compiles::Cannot(why),
     };
-    vec![
+    let mut env = policy.compile_env();
+    env.extend([
         ("RUSTC_WRAPPER", wrapper.to_string_lossy().into_owned()),
         ("NEBULA_COORDINATORS", config.coordinators.join(",")),
         ("NEBULA_SUBMIT_KEY", config.submit_key),
-    ]
+        // What is sent compiles whole, so what is kept would only fill the disk.
+        ("CARGO_INCREMENTAL", "0".to_owned()),
+    ]);
+    Compiles::OnCluster(env)
+}
+
+/// How many compiles to start at once for a build on the cluster: what the
+/// policy says, else as many as the cluster has lanes and this machine has
+/// threads, whichever is more. `None` when the cluster does not answer, which
+/// leaves it to cargo.
+pub fn compiles_at_once() -> Option<u32> {
+    let policy = crate::policy();
+    if policy.jobs > 0 {
+        return Some(policy.jobs);
+    }
+    #[cfg(feature = "cluster")]
+    {
+        let here = crate::Lanes::of_this_machine().cpu;
+        match crate::cluster::cpu_lanes(&cluster_config()?, &policy) {
+            Ok(lanes) => return Some(lanes.max(here)),
+            Err(why) => tracing::warn!("the cluster's lanes are not known: {why}"),
+        }
+    }
+    None
 }
 
 #[cfg(test)]

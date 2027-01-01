@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 use editor_task_queue::TaskId;
 use parking_lot::{Mutex, RwLock};
 
+use super::cargo::Warnings;
+
 /// How a build ended, or that it has not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -36,6 +38,8 @@ pub struct BuildSession {
     pub detail: Arc<Mutex<String>>,
     /// The running cargo command's process id; 0 between commands.
     pub cargo_pid: Arc<AtomicU32>,
+    /// What to know of it while it runs (shared with the runner's `Progress`).
+    pub warnings: Warnings,
     outcome: Mutex<(Outcome, Option<Instant>)>,
 }
 
@@ -46,6 +50,7 @@ impl BuildSession {
         step: Arc<Mutex<String>>,
         detail: Arc<Mutex<String>>,
         cargo_pid: Arc<AtomicU32>,
+        warnings: Warnings,
     ) -> Self {
         Self {
             name,
@@ -55,6 +60,7 @@ impl BuildSession {
             step,
             detail,
             cargo_pid,
+            warnings,
             outcome: Mutex::new((Outcome::Running, None)),
         }
     }

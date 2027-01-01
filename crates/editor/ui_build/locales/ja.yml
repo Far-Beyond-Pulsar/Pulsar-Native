@@ -172,6 +172,7 @@ Build.Plan.RunSkipped: "実行はスキップされました。選択したプ�
 Build.Progress.Starting: "開始中"
 Build.Progress.Resolving: "依存関係を解決中"
 Build.Progress.Compiling: "%{name} をコンパイル中"
+Build.Progress.CompilingOf: "%{name} をコンパイル中 (%{done}/%{total} · cluster %{cluster})"
 Build.Progress.Updating: "%{what} を更新中"
 Build.Task.Title: "ビルド: %{name}"
 Build.Task.Starting: "ビルドを開始中"

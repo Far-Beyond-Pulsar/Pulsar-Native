@@ -160,6 +160,7 @@ Build.Plan.RunSkipped: "Run got skipd: none of teh pikd platformz can run on dis
 Build.Progress.Starting: "Startin"
 Build.Progress.Resolving: "Figurin out dependenciez"
 Build.Progress.Compiling: "Compilin %{name}"
+Build.Progress.CompilingOf: "Compilin %{name} (%{done}/%{total} · cluster %{cluster})"
 Build.Progress.Updating: "Updaetin %{what}"
 Build.Task.Title: "Build: %{name}"
 Build.Task.Starting: "Startin build"

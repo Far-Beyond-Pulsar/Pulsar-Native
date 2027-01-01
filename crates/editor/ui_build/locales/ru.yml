@@ -169,6 +169,7 @@ Build.Plan.RunSkipped: "Запуск пропущен: ни одна из выб
 Build.Progress.Starting: "Запуск"
 Build.Progress.Resolving: "Разрешение зависимостей"
 Build.Progress.Compiling: "Компиляция %{name}"
+Build.Progress.CompilingOf: "Компиляция %{name} (%{done}/%{total} · cluster %{cluster})"
 Build.Progress.Updating: "Обновление %{what}"
 Build.Task.Title: "Сборка: %{name}"
 Build.Task.Starting: "Запуск сборки"

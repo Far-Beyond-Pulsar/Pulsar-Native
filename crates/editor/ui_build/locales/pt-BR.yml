@@ -169,6 +169,7 @@ Build.Plan.RunSkipped: "A execução foi ignorada: nenhuma das plataformas selec
 Build.Progress.Starting: "Iniciando"
 Build.Progress.Resolving: "Resolvendo dependências"
 Build.Progress.Compiling: "Compilando %{name}"
+Build.Progress.CompilingOf: "Compilando %{name} (%{done}/%{total} · cluster %{cluster})"
 Build.Progress.Updating: "Atualizando %{what}"
 Build.Task.Title: "Build: %{name}"
 Build.Task.Starting: "Iniciando o build"

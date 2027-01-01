@@ -169,6 +169,7 @@ Build.Plan.RunSkipped: "Ausführen wurde übersprungen: Keine der ausgewählten 
 Build.Progress.Starting: "Start"
 Build.Progress.Resolving: "Abhängigkeiten werden aufgelöst"
 Build.Progress.Compiling: "Kompiliere %{name}"
+Build.Progress.CompilingOf: "Kompiliere %{name} (%{done}/%{total} · cluster %{cluster})"
 Build.Progress.Updating: "Aktualisiere %{what}"
 Build.Task.Title: "Build: %{name}"
 Build.Task.Starting: "Build wird gestartet"

@@ -89,6 +89,8 @@ pub struct BuildConfiguratorWindow {
     description: Entity<InputState>,
     features: Entity<InputState>,
     extra_args: Entity<InputState>,
+    /// The machines of the cluster section.
+    machines: Entity<InputState>,
     platform_search: Entity<InputState>,
     cluster_numbers: Vec<Entity<InputState>>,
 
@@ -188,6 +190,7 @@ impl BuildConfiguratorWindow {
         let name = input(t!("Build.General.NamePlaceholder").to_string(), window, cx);
         let features = input("feature-a, feature-b".to_owned(), window, cx);
         let extra_args = input("--locked --jobs 8".to_owned(), window, cx);
+        let machines = input("windows-1, windows-2".to_owned(), window, cx);
         let description = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t!("Build.General.DescriptionPlaceholder").to_string())
@@ -218,6 +221,9 @@ impl BuildConfiguratorWindow {
             }),
             cx.subscribe_in(&extra_args, window, move |t, i, e: &InputEvent, w, c| {
                 changed(t, Field::ExtraArgs, i, e, w, c)
+            }),
+            cx.subscribe_in(&machines, window, move |t, i, e: &InputEvent, w, c| {
+                changed(t, Field::Machines, i, e, w, c)
             }),
             // Typing in either search box filters its list.
             cx.observe(&list_search, |_, _, cx| cx.notify()),
@@ -254,6 +260,7 @@ impl BuildConfiguratorWindow {
             description,
             features,
             extra_args,
+            machines,
             platform_search,
             cluster_numbers,
             name_error: None,
@@ -331,6 +338,13 @@ impl BuildConfiguratorWindow {
             (&self.description, text(|c| &c.description)),
             (&self.features, text(|c| &c.features)),
             (&self.extra_args, text(|c| &c.extra_args)),
+            (
+                &self.machines,
+                config
+                    .as_ref()
+                    .map(|c| c.cluster.machines.join(", "))
+                    .unwrap_or_default(),
+            ),
         ];
         for (input, value) in values {
             input.update(cx, |input, cx| input.set_value(value, window, cx));
@@ -386,6 +400,9 @@ impl BuildConfiguratorWindow {
                 self.edit(cx, |c| c.description = text)
             }
             Field::Features if text != config.features => self.edit(cx, |c| c.features = text),
+            Field::Machines if cluster::machines(&text) != config.cluster.machines => {
+                self.edit(cx, |c| c.cluster.machines = cluster::machines(&text))
+            }
             Field::ExtraArgs if text != config.extra_args => self.edit(cx, |c| c.extra_args = text),
             _ => {}
         }
@@ -748,6 +765,7 @@ enum Field {
     Description,
     Features,
     ExtraArgs,
+    Machines,
 }
 
 fn active_badge(p: Palette) -> impl IntoElement {

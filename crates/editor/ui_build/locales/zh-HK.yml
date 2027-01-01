@@ -172,6 +172,7 @@ Build.Plan.RunSkipped: "已略過執行：已選平台都無法在本機執行�
 Build.Progress.Starting: "正在開始"
 Build.Progress.Resolving: "正在解析相依套件"
 Build.Progress.Compiling: "正在編譯 %{name}"
+Build.Progress.CompilingOf: "正在編譯 %{name} (%{done}/%{total} · cluster %{cluster})"
 Build.Progress.Updating: "正在更新 %{what}"
 Build.Task.Title: "建置：%{name}"
 Build.Task.Starting: "正在開始建置"

@@ -169,6 +169,7 @@ Build.Plan.RunSkipped: "Se omitió la ejecución: ninguna de las plataformas sel
 Build.Progress.Starting: "Iniciando"
 Build.Progress.Resolving: "Resolviendo dependencias"
 Build.Progress.Compiling: "Compilando %{name}"
+Build.Progress.CompilingOf: "Compilando %{name} (%{done}/%{total} · cluster %{cluster})"
 Build.Progress.Updating: "Actualizando %{what}"
 Build.Task.Title: "Compilación: %{name}"
 Build.Task.Starting: "Iniciando la compilación"

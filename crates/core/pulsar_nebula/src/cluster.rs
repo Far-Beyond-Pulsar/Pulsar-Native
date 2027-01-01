@@ -30,9 +30,11 @@ pub use monitor::Monitor;
 /// How often a cancellation is looked for.
 const CANCEL_POLL: Duration = Duration::from_millis(100);
 
-/// The pauses between the tries of a connect or a submit. An election takes
-/// seconds, and so does a port of this machine to become free again.
-const PAUSES: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(3)];
+/// The pause after the first failed connect or submit; each further one is twice
+/// as long, up to [`LONGEST_PAUSE`]. An election takes seconds, and so does a
+/// port of this machine to become free again.
+const PAUSE: Duration = Duration::from_secs(1);
+const LONGEST_PAUSE: Duration = Duration::from_secs(10);
 
 /// How long the cluster is not asked again after no try reached it: the jobs
 /// of one build would each wait as long to find out the same.
@@ -61,12 +63,14 @@ impl From<nebula_client::Error> for Refusal {
     }
 }
 
-/// Try `what` until it does, its answer is final or [`PAUSES`] run out.
+/// Try `what` up to `tries` times, until it does or its answer is final.
 fn retry<T>(
+    tries: u32,
     cancelled: &dyn Fn() -> bool,
     mut what: impl FnMut() -> Result<T, Refusal>,
 ) -> Result<T, String> {
-    let mut pauses = PAUSES.into_iter();
+    let mut left = tries.max(1);
+    let mut pause = PAUSE;
     loop {
         if cancelled() {
             return Err(CANCELLED.to_owned());
@@ -76,14 +80,16 @@ fn retry<T>(
             Err(Refusal::Final(why)) => return Err(why),
             Err(Refusal::Passing(why)) => why,
         };
-        let Some(pause) = pauses.next() else {
+        left -= 1;
+        if left == 0 {
             return Err(why);
-        };
+        }
         tracing::info!("the build cluster did not take it ({why}); trying again in {pause:?}");
         let until = Instant::now() + pause;
         while Instant::now() < until && !cancelled() {
             std::thread::sleep(CANCEL_POLL);
         }
+        pause = (pause * 2).min(LONGEST_PAUSE);
     }
 }
 
@@ -99,7 +105,11 @@ static CONNECTION: Mutex<Option<Connection>> = Mutex::new(None);
 
 /// The shared client of `config`'s cluster, made when there is none yet. Builds
 /// that ask meanwhile wait for the same attempt.
-fn shared(config: &ClusterConfig, cancelled: &dyn Fn() -> bool) -> Result<Arc<Client>, String> {
+fn shared(
+    config: &ClusterConfig,
+    tries: u32,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Arc<Client>, String> {
     let mut connection = loop {
         if let Some(connection) = CONNECTION.try_lock_for(CANCEL_POLL) {
             break connection;
@@ -115,7 +125,7 @@ fn shared(config: &ClusterConfig, cancelled: &dyn Fn() -> bool) -> Result<Arc<Cl
             Err(_) => {}
         }
     }
-    let made = retry(cancelled, || {
+    let made = retry(tries, cancelled, || {
         let keys = keys(config).map_err(Refusal::Final)?;
         Ok(Client::connect_with(
             config.coordinators.clone(),
@@ -171,6 +181,20 @@ fn keys(config: &ClusterConfig) -> Result<Keys, String> {
 pub fn connect(config: &ClusterConfig) -> Result<Client, String> {
     Client::connect_with(config.coordinators.clone(), &keys(config)?, config.patience)
         .map_err(|e| e.to_string())
+}
+
+/// The CPU lanes of the agents that `policy` lets work, or why they are not
+/// known.
+pub(crate) fn cpu_lanes(config: &ClusterConfig, policy: &BuildPolicy) -> Result<u32, String> {
+    let client = shared(config, 1, &|| false)?;
+    let machines = policy.submission();
+    let status = client.cluster().map_err(|e| e.to_string())?;
+    Ok(status
+        .agents
+        .iter()
+        .filter(|agent| agent.alive && !agent.paused && machines.allows(&agent.name))
+        .map(|agent| agent.cpu_lanes)
+        .sum())
 }
 
 /// Run `build`, its builder jobs on the cluster where `policy` and the cluster
@@ -355,11 +379,13 @@ impl Plan<'_> {
             return self.here(sent, remote, why);
         };
         let cancelled = || self.cancelled();
-        let client = match shared(config, &cancelled) {
+        let client = match shared(config, self.policy.tries, &cancelled) {
             Ok(client) => client,
             Err(why) => return self.here(sent, remote, &why),
         };
-        match retry(&cancelled, || self.submit(&client, &mut sent)) {
+        match retry(self.policy.tries, &cancelled, || {
+            self.submit(&client, &mut sent)
+        }) {
             Ok(()) => self.follow(&client, sent, remote),
             Err(why) => {
                 forget(&client);
@@ -424,6 +450,7 @@ impl Plan<'_> {
             graph,
             inputs,
             requirements,
+            policy: self.policy.submission(),
         })?;
         Ok(())
     }

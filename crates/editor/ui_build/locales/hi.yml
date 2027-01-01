@@ -169,6 +169,7 @@ Build.Plan.RunSkipped: "चलाना छोड़ दिया गया: च
 Build.Progress.Starting: "शुरू हो रहा है"
 Build.Progress.Resolving: "डिपेंडेंसी हल हो रही हैं"
 Build.Progress.Compiling: "%{name} कंपाइल हो रहा है"
+Build.Progress.CompilingOf: "%{name} कंपाइल हो रहा है (%{done}/%{total} · cluster %{cluster})"
 Build.Progress.Updating: "%{what} अपडेट हो रहा है"
 Build.Task.Title: "बिल्ड: %{name}"
 Build.Task.Starting: "बिल्ड शुरू हो रहा है"

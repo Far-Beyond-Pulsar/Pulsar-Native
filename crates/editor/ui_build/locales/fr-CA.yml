@@ -169,6 +169,7 @@ Build.Plan.RunSkipped: "Le lancement a été ignoré : aucune des plateformes s�
 Build.Progress.Starting: "Démarrage"
 Build.Progress.Resolving: "Résolution des dépendances"
 Build.Progress.Compiling: "Compilation de %{name}"
+Build.Progress.CompilingOf: "Compilation de %{name} (%{done}/%{total} · cluster %{cluster})"
 Build.Progress.Updating: "Mise à jour de %{what}"
 Build.Task.Title: "Compilation : %{name}"
 Build.Task.Starting: "Démarrage de la compilation"

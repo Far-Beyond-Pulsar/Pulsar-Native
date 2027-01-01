@@ -9,7 +9,8 @@ use gpui::{
 };
 use rust_i18n::t;
 use ui::button::Button;
-use ui::input::{InputEvent, InputState, NumberInput, NumberInputEvent, StepAction};
+use ui::input::{InputEvent, InputState, NumberInput, NumberInputEvent, StepAction, TextInput};
+use ui::switch::Switch;
 use ui::{Disableable as _, IconName, Selectable as _, Sizable as _, h_flex, v_flex};
 use ui_common::chrome;
 use ui_common::menu::OpenEditorSettingsPage;
@@ -29,12 +30,20 @@ struct Number {
     shown: fn(&BuildPolicy) -> bool,
 }
 
-const NUMBERS: [Number; 4] = [
+const NUMBERS: [Number; 5] = [
     Number {
         key: "WaitMinutes",
         of: |p| &mut p.wait_minutes,
         min: 1,
         max: 24 * 60,
+        step: 1,
+        shown: sends_any,
+    },
+    Number {
+        key: "Tries",
+        of: |p| &mut p.tries,
+        min: 1,
+        max: 20,
         step: 1,
         shown: sends_any,
     },
@@ -90,6 +99,18 @@ const STEPS: [StepChoice; 4] = [
 ];
 
 const LINK: &str = "Link";
+
+/// Named by `Build.Cluster.Priority.<key>`.
+const PRIORITIES: [(&str, i32); 3] = [("Low", -10), ("Normal", 0), ("High", 10)];
+
+/// Machine names typed with commas between them.
+pub(super) fn machines(typed: &str) -> Vec<String> {
+    let names = typed.split(',').map(str::trim);
+    names
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
 
 fn sends_any(policy: &BuildPolicy) -> bool {
     policy.compiles_away() || policy.cooks_away() || policy.packs_away()
@@ -251,6 +272,50 @@ impl BuildConfiguratorWindow {
                         .child(hint(text(&format!("{}.Hint", number.key)), p)),
                 )
             });
+        let priorities = PRIORITIES.map(|(key, priority)| {
+            Button::new(SharedString::from(format!("bc-cluster-priority-{key}")))
+                .small()
+                .label(text(&format!("Priority.{key}")))
+                .selected(policy.priority == priority)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.edit(cx, |c| c.cluster.priority = priority)
+                }))
+        });
+        let cache = Switch::new("bc-cluster-cache")
+            .checked(policy.cache)
+            .on_click(cx.listener(|this, on: &bool, _, cx| {
+                let on = *on;
+                this.edit(cx, |c| c.cluster.cache = on);
+            }));
+        let others = [
+            labeled(
+                text("Machines.Title"),
+                p,
+                v_flex()
+                    .gap_1()
+                    .child(TextInput::new(&self.machines))
+                    .child(hint(text("Machines.Hint"), p)),
+            )
+            .into_any_element(),
+            labeled(
+                text("Priority.Title"),
+                p,
+                v_flex()
+                    .gap_1()
+                    .child(h_flex().gap_2().children(priorities))
+                    .child(hint(text("Priority.Hint"), p)),
+            )
+            .into_any_element(),
+            labeled(
+                text("Cache.Title"),
+                p,
+                v_flex()
+                    .gap_1()
+                    .child(h_flex().child(cache))
+                    .child(hint(text("Cache.Hint"), p)),
+            )
+            .into_any_element(),
+        ];
         let notes = [
             policy.compiles_away().then(|| text("Note.Incremental")),
             Some(text("Note.OneMachine")),
@@ -263,6 +328,7 @@ impl BuildConfiguratorWindow {
                 h_flex().gap_3().items_stretch().children(fallbacks),
             ))
             .children(numbers)
+            .children(others)
             .children(notes.into_iter().flatten().map(|note| hint(note, p)))
     }
 }
@@ -363,7 +429,8 @@ mod tests {
             .iter()
             .flat_map(|n| [format!("{}.Label", n.key), format!("{}.Hint", n.key)]);
         let steps = STEPS.iter().map(|s| format!("Step.{}", s.key));
-        for key in numbers.chain(steps) {
+        let priorities = PRIORITIES.map(|(key, _)| format!("Priority.{key}"));
+        for key in numbers.chain(steps).chain(priorities) {
             assert_ne!(text(&key), format!("Build.Cluster.{key}"));
         }
     }
@@ -394,6 +461,10 @@ mod tests {
         policy.place = Place::Mixed;
         policy.compile = StepPlace::ThisPc;
         let shown: Vec<_> = NUMBERS.iter().filter(|n| (n.shown)(&policy)).collect();
-        assert_eq!(shown.len(), 1, "only the wait acts on cooks and packs");
+        assert_eq!(
+            shown.len(),
+            2,
+            "the wait and the tries act on cooks and packs"
+        );
     }
 }

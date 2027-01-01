@@ -63,6 +63,14 @@ pub struct BuildPolicy {
     pub min_source_kb: u32,
     /// How many compiles cargo starts at once; 0 lets the build choose.
     pub jobs: u32,
+    /// How many times work is offered to the cluster before `fallback`.
+    pub tries: u32,
+    /// The only machines that may do the work; empty means any.
+    pub machines: Vec<String>,
+    /// Builds with a higher number go first; 0 is usual.
+    pub priority: i32,
+    /// Take results that the cluster kept of the same work.
+    pub cache: bool,
 }
 
 impl Default for BuildPolicy {
@@ -83,6 +91,10 @@ impl BuildPolicy {
         max_input_mb: 4096,
         min_source_kb: 0,
         jobs: 0,
+        tries: 3,
+        machines: Vec::new(),
+        priority: 0,
+        cache: true,
     };
 
     fn away(&self, step: StepPlace) -> bool {
@@ -118,6 +130,16 @@ impl BuildPolicy {
         }
     }
 
+    /// What the cluster is told of a build that is submitted to it.
+    pub(crate) fn submission(&self) -> nebula_proto::wire::Policy {
+        nebula_proto::wire::Policy {
+            only: self.machines.clone(),
+            never: Vec::new(),
+            priority: self.priority,
+            fresh: !self.cache,
+        }
+    }
+
     /// What `nebula-rustc` is told, for a build that compiles on the cluster.
     pub fn compile_env(&self) -> Vec<(&'static str, String)> {
         let queue_ms = u64::from(self.wait_minutes) * 60_000;
@@ -125,7 +147,16 @@ impl BuildPolicy {
             ("NEBULA_RUSTC_MIN_SOURCE_KB", self.min_source_kb.to_string()),
             ("NEBULA_RUSTC_MAX_INPUT_MB", self.max_input_mb.to_string()),
             ("NEBULA_RUSTC_QUEUE_MS", queue_ms.to_string()),
+            ("NEBULA_RUSTC_TRIES", self.tries.to_string()),
+            ("NEBULA_PRIORITY", self.priority.to_string()),
+            ("NEBULA_MACHINES", self.machines.join(",")),
         ];
+        if !self.cache {
+            env.push(("NEBULA_CACHE", "0".to_owned()));
+        }
+        if self.fallback == Fallback::Fail {
+            env.push(("NEBULA_RUSTC_REQUIRE", "1".to_owned()));
+        }
         if !self.links_away() {
             env.push(("NEBULA_RUSTC_LINK", "0".to_owned()));
         }
@@ -197,18 +228,31 @@ mod tests {
             wait_minutes: 2,
             max_input_mb: 100,
             min_source_kb: 8,
+            tries: 4,
+            priority: -1,
+            machines: vec!["a".to_owned(), "b".to_owned()],
             ..BuildPolicy::default()
         };
         let limits = [
             ("NEBULA_RUSTC_MIN_SOURCE_KB", "8".to_owned()),
             ("NEBULA_RUSTC_MAX_INPUT_MB", "100".to_owned()),
             ("NEBULA_RUSTC_QUEUE_MS", "120000".to_owned()),
+            ("NEBULA_RUSTC_TRIES", "4".to_owned()),
+            ("NEBULA_PRIORITY", "-1".to_owned()),
+            ("NEBULA_MACHINES", "a,b".to_owned()),
         ];
         assert_eq!(policy.compile_env(), limits);
         policy.place = Place::Mixed;
         let env = policy.compile_env();
-        assert_eq!(env[..3], limits);
-        assert_eq!(env[3..], [("NEBULA_RUSTC_LINK", "0".to_owned())]);
+        assert_eq!(env[..6], limits);
+        assert_eq!(env[6..], [("NEBULA_RUSTC_LINK", "0".to_owned())]);
+        policy.place = Place::Cluster;
+        policy.cache = false;
+        policy.fallback = Fallback::Fail;
+        let more = ["NEBULA_CACHE", "NEBULA_RUSTC_REQUIRE"];
+        let names: Vec<_> = policy.compile_env().iter().map(|(name, _)| *name).collect();
+        assert_eq!(names[6..], more);
+        assert!(policy.submission().fresh && policy.submission().allows("b"));
     }
 
     #[test]

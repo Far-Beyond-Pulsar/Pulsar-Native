@@ -169,6 +169,7 @@ Build.Plan.RunSkipped: "Esecuzione saltata: nessuna delle piattaforme selezionat
 Build.Progress.Starting: "Avvio"
 Build.Progress.Resolving: "Risoluzione delle dipendenze"
 Build.Progress.Compiling: "Compilazione di %{name}"
+Build.Progress.CompilingOf: "Compilazione di %{name} (%{done}/%{total} · cluster %{cluster})"
 Build.Progress.Updating: "Aggiornamento di %{what}"
 Build.Task.Title: "Build: %{name}"
 Build.Task.Starting: "Avvio della build"

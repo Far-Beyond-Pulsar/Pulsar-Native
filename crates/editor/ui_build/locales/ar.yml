@@ -169,6 +169,7 @@ Build.Plan.RunSkipped: "تم تخطي التشغيل: لا يمكن لأي من 
 Build.Progress.Starting: "جارٍ البدء"
 Build.Progress.Resolving: "جارٍ حل التبعيات"
 Build.Progress.Compiling: "جارٍ ترجمة %{name}"
+Build.Progress.CompilingOf: "جارٍ ترجمة %{name} (%{done}/%{total} · cluster %{cluster})"
 Build.Progress.Updating: "جارٍ تحديث %{what}"
 Build.Task.Title: "البناء: %{name}"
 Build.Task.Starting: "جارٍ بدء البناء"

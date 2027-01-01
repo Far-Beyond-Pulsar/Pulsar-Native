@@ -1,5 +1,6 @@
 //! Running one cargo command with live progress and cancellation.
 
+use std::collections::BTreeMap;
 use std::io::{BufRead as _, BufReader};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -9,12 +10,13 @@ use std::time::Duration;
 
 use editor_task_queue::TaskContext;
 use parking_lot::Mutex;
-use pulsar_nebula::Status;
 use pulsar_nebula::proto::{BuildId, JobSpec, LaneKind};
+use pulsar_nebula::{Compiles, Fallback, Live, Status};
 use pulsar_platforms::{Requirement, TargetPlatform};
 use rust_i18n::t;
 
 use super::plan::Invocation;
+use super::units::{self, Begun, Packages, Told, Units};
 
 /// Separates compiler errors inside a failure message, so the failure dialog
 /// can show each one on its own.
@@ -41,7 +43,12 @@ pub struct Progress {
     /// The running cargo command's process id, 0 between commands: the root
     /// of the process tree the build dashboard samples.
     cargo_pid: Arc<AtomicU32>,
+    warnings: Warnings,
 }
+
+/// What the person should know of a running build, one text for each matter.
+/// The build window shows them at once, and the build's end repeats them.
+pub type Warnings = Arc<Mutex<BTreeMap<String, String>>>;
 
 impl Progress {
     pub fn new(pct: Arc<AtomicU32>, status: Arc<Mutex<String>>) -> Self {
@@ -52,7 +59,23 @@ impl Progress {
             to: 100,
             task: None,
             cargo_pid: Arc::default(),
+            warnings: Warnings::default(),
         }
+    }
+
+    /// Put [`Self::warn`]'s texts into `warnings`.
+    pub fn with_warnings(mut self, warnings: Warnings) -> Self {
+        self.warnings = warnings;
+        self
+    }
+
+    /// Say `text` of `matter`, in place of what was said of it before.
+    pub fn warn(&self, matter: &str, text: String) {
+        self.warnings.lock().insert(matter.to_owned(), text);
+    }
+
+    pub fn warnings(&self) -> Vec<String> {
+        self.warnings.lock().values().cloned().collect()
     }
 
     pub fn with_task_context(mut self, task: TaskContext) -> Self {
@@ -208,14 +231,9 @@ fn log_compiler_message(level: Option<&str>, rendered: &str) {
     }
 }
 
-/// How many `compiler-artifact` messages a build of `invocation` emits, from
-/// `cargo metadata`: one per package reachable through normal and build
-/// dependencies (filtered to the build's target platform), one more per
-/// build script, and one per binary of a workspace member. Fresh units are
-/// reported too, so this is the total whether or not they need rebuilding.
-/// `None` when cargo metadata can't be read; the caller then estimates as it
-/// goes.
-fn expected_artifacts(invocation: &Invocation, project_root: &Path) -> Option<u32> {
+/// What `cargo metadata` says of a build of `invocation`, for its platform.
+/// `None` when it cannot be read.
+fn metadata(invocation: &Invocation, project_root: &Path) -> Option<serde_json::Value> {
     let target = invocation
         .args
         .iter()
@@ -238,7 +256,7 @@ fn expected_artifacts(invocation: &Invocation, project_root: &Path) -> Option<u3
     if !output.status.success() {
         return None;
     }
-    count_artifacts(&serde_json::from_slice(&output.stdout).ok()?)
+    serde_json::from_slice(&output.stdout).ok()
 }
 
 fn host_triple() -> Option<String> {
@@ -248,7 +266,11 @@ fn host_triple() -> Option<String> {
         .find_map(|line| line.strip_prefix("host: ").map(str::to_owned))
 }
 
-/// See [`expected_artifacts`].
+/// How many `compiler-artifact` messages a build emits, from its
+/// [`metadata`]: one per package reachable through normal and build
+/// dependencies (filtered to the build's target platform), one more per
+/// build script, and one per binary of a workspace member. Fresh units are
+/// reported too, so this is the total whether or not they need rebuilding.
 fn count_artifacts(metadata: &serde_json::Value) -> Option<u32> {
     use std::collections::{HashMap, HashSet};
     let members: HashSet<&str> = metadata["workspace_members"]
@@ -311,9 +333,10 @@ fn count_artifacts(metadata: &serde_json::Value) -> Option<u32> {
     (total > 0).then_some(total)
 }
 
-/// Run `cargo check` or `cargo build` as a job of Nebula, so that it is shown
-/// and recorded with the project's other builds. With a cluster configured,
-/// its compiles run there ([`pulsar_nebula::cargo_env`]). Gives back the
+/// Run `cargo check` or `cargo build` as a build of Nebula, so that it is shown
+/// and recorded with the project's other builds. Every crate it compiles is a
+/// job of that build ([`units`]). What goes to the cluster is the build
+/// configuration's choice ([`pulsar_nebula::compiles`]). Gives back the
 /// messages that say what was built.
 pub fn run_compiling(
     invocation: &Invocation,
@@ -322,15 +345,15 @@ pub fn run_compiling(
     cancel: &Arc<AtomicBool>,
 ) -> Result<Vec<serde_json::Value>, StepError> {
     let mut built = None;
-    pulsar_nebula::local().run_here(
-        BuildId::new(),
+    let live = pulsar_nebula::local().open(BuildId::new());
+    live.run(
         JobSpec::new(
             format!("cargo {}", invocation.subcommand),
             "compile.cargo",
             LaneKind::Cpu,
         ),
         |_| {
-            let result = compile(invocation, project_root, progress, cancel);
+            let result = compile(invocation, project_root, progress, cancel, &live);
             let status = match &result {
                 Ok(_) => Ok(Status::Done),
                 Err(StepError::Cancelled) => Err("cancelled".to_owned()),
@@ -343,6 +366,52 @@ pub fn run_compiling(
     built.unwrap_or(Err(StepError::Cancelled))
 }
 
+/// What sends the compiles of `cmd` to the cluster, when they go there: the
+/// file they are told in. Or why they stay here.
+fn send_compiles(
+    cmd: &mut Command,
+    progress: &Progress,
+) -> Result<Result<Told, String>, StepError> {
+    let env = match pulsar_nebula::compiles() {
+        Compiles::OnCluster(env) => env,
+        Compiles::Here(why) => return Ok(Err(why.to_owned())),
+        Compiles::Cannot(why) => {
+            if pulsar_nebula::policy().fallback == Fallback::Fail {
+                let error = t!("Build.Error.NotOnCluster", reason = why);
+                return Err(StepError::Failed(error.to_string()));
+            }
+            tracing::warn!(target: LOG_TARGET, "Compiling on this PC, not on the build cluster: {why}");
+            progress.warn(
+                "compiles",
+                t!("Build.Warning.CompilesHere", reason = why).to_string(),
+            );
+            return Ok(Err(why));
+        }
+    };
+    let told = Told::new().map_err(|error| {
+        StepError::Failed(t!("Build.Error.CouldNotWait", error = error).to_string())
+    })?;
+    cmd.envs(env).env("NEBULA_RUSTC_REPORT", told.path());
+    // A variable, so that the configuration's own `--jobs` still counts.
+    if let Some(jobs) = pulsar_nebula::compiles_at_once() {
+        tracing::info!(target: LOG_TARGET, "Up to {jobs} compiles at once, on the build cluster");
+        cmd.env("CARGO_BUILD_JOBS", jobs.to_string());
+    }
+    Ok(Ok(told))
+}
+
+/// Say which compiles the cluster was to do and did not.
+fn warn_of_refused(units: &Units<'_>, progress: &Progress) {
+    for (code, stayed) in units.here.iter().filter(|(_, stayed)| stayed.refused) {
+        let text = t!(
+            "Build.Warning.StayedHere",
+            count = stayed.count,
+            reason = stayed.why
+        );
+        progress.warn(code, text.to_string());
+    }
+}
+
 /// Run the command, following its JSON messages for progress and collecting
 /// compiler errors.
 fn compile(
@@ -350,13 +419,21 @@ fn compile(
     project_root: &Path,
     progress: &Progress,
     cancel: &Arc<AtomicBool>,
+    live: &Live<'_>,
 ) -> Result<Vec<serde_json::Value>, StepError> {
     progress.status(t!("Build.Progress.Resolving"));
-    let total = expected_artifacts(invocation, project_root);
+    let metadata = metadata(invocation, project_root);
+    let total = metadata.as_ref().and_then(count_artifacts);
+    let packages = metadata.as_ref().map(Packages::read).unwrap_or_default();
 
     let mut cmd = command(invocation, project_root);
-    cmd.envs(pulsar_nebula::cargo_env())
-        .arg("--message-format=json")
+    let (told, why) = match send_compiles(&mut cmd, progress)? {
+        Ok(told) => (Some(told), String::new()),
+        Err(why) => (None, why),
+    };
+    let begun = Begun::default();
+    let mut units = Units::new(live, packages, begun.clone(), told, why);
+    cmd.arg("--message-format=json")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     tracing::info!("[build] {}", invocation.display());
@@ -395,6 +472,7 @@ fn compile(
             let mut text = String::new();
             for line in stderr.lines().map_while(Result::ok) {
                 log_cargo_line(&line);
+                units::note_begun(&line, &begun);
                 if let Some(activity) = registry_activity(&line) {
                     stderr_progress.status(activity);
                 }
@@ -420,6 +498,8 @@ fn compile(
         let Ok(message) = serde_json::from_str::<serde_json::Value>(&line) else {
             continue;
         };
+        units.message(&message);
+        warn_of_refused(&units, progress);
         match message["reason"].as_str() {
             Some("compiler-message") => {
                 let m = &message["message"];
@@ -441,7 +521,16 @@ fn compile(
                 progress.set(10 + ((seen as f32 / expected).min(1.0) * 84.0) as u32);
                 if !message["fresh"].as_bool().unwrap_or(false) {
                     let name = message["target"]["name"].as_str().unwrap_or("?");
-                    progress.status(t!("Build.Progress.Compiling", name = name));
+                    progress.status(match total {
+                        Some(total) => t!(
+                            "Build.Progress.CompilingOf",
+                            name = name,
+                            done = seen,
+                            total = total.max(seen),
+                            cluster = units.on_cluster
+                        ),
+                        None => t!("Build.Progress.Compiling", name = name),
+                    });
                 }
                 built.push(message);
             }
@@ -454,6 +543,11 @@ fn compile(
     let status = wait_unlocked(&child);
     done.store(true, Ordering::Release);
     progress.cargo_ended();
+    units.read();
+    warn_of_refused(&units, progress);
+    if let Some(summary) = units.summary() {
+        tracing::info!(target: LOG_TARGET, "{summary}");
+    }
 
     if cancel.load(Ordering::Acquire) {
         return Err(StepError::Cancelled);

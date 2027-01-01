@@ -172,6 +172,7 @@ Build.Plan.RunSkipped: "실행을 건너뛰었습니다: 선택한 플랫폼 중
 Build.Progress.Starting: "시작 중"
 Build.Progress.Resolving: "종속성 확인 중"
 Build.Progress.Compiling: "%{name} 컴파일 중"
+Build.Progress.CompilingOf: "%{name} 컴파일 중 (%{done}/%{total} · cluster %{cluster})"
 Build.Progress.Updating: "%{what} 업데이트 중"
 Build.Task.Title: "빌드: %{name}"
 Build.Task.Starting: "빌드 시작 중"
