@@ -507,6 +507,7 @@ type Editors = HashMap<gpui::EntityId, Weak<dyn EditorUndo>>;
 pub struct UndoService {
     histories: Arc<Mutex<HashMap<DocumentId, Weak<dyn HistoryView>>>>,
     editors: Arc<Mutex<Editors>>,
+    contents: crate::open_contents::OpenContentsRegistry,
 }
 
 impl UndoService {
@@ -565,6 +566,24 @@ impl UndoService {
     pub fn editor(&self, panel: gpui::EntityId) -> Option<Arc<dyn EditorUndo>> {
         let editors = self.editors.lock().unwrap_or_else(|p| p.into_inner());
         editors.get(&panel).and_then(Weak::upgrade)
+    }
+
+    /// Take the open copy of `document` that an editor shows. The service keeps
+    /// no hold of `open`: the editor does, so it ends with the editor.
+    pub fn register_contents(
+        &self,
+        document: &DocumentId,
+        open: &Arc<dyn crate::open_contents::OpenContents>,
+    ) {
+        self.contents.register(document, open);
+    }
+
+    /// The open copies of `document`, one for each editor that handed one over.
+    pub fn contents(
+        &self,
+        document: &DocumentId,
+    ) -> Vec<Arc<dyn crate::open_contents::OpenContents>> {
+        self.contents.of(document)
     }
 
     /// `document`'s history as the host sees it, while any view holds it.

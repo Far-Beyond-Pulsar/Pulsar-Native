@@ -89,6 +89,8 @@ pub const SHARED_DYLIBS: bool = cfg!(feature = "shared-dylibs");
 pub mod actions;
 #[cfg(feature = "editor")]
 pub mod ai;
+#[cfg(feature = "editor")]
+pub mod asset_contents;
 pub mod asset_events;
 #[cfg(feature = "editor")]
 pub mod asset_payload;
@@ -114,6 +116,8 @@ pub mod llm;
 #[cfg(feature = "editor")]
 pub mod menus;
 pub mod metadata;
+#[cfg(feature = "editor")]
+pub mod open_contents;
 #[cfg(feature = "editor")]
 pub mod panel_restore;
 #[cfg(feature = "editor")]
@@ -143,6 +147,8 @@ pub mod world_settings;
 pub use actions::*;
 #[cfg(feature = "editor")]
 pub use ai::*;
+#[cfg(feature = "editor")]
+pub use asset_contents::*;
 pub use asset_events::*;
 #[cfg(feature = "editor")]
 pub use asset_payload::*;
@@ -163,6 +169,8 @@ pub use import_companion::*;
 #[cfg(feature = "editor")]
 pub use menus::*;
 pub use metadata::*;
+#[cfg(feature = "editor")]
+pub use open_contents::{OpenContents, OpenContentsState};
 #[cfg(feature = "editor")]
 pub use panel_restore::*;
 #[cfg(feature = "editor")]

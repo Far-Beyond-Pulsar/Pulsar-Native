@@ -30,7 +30,9 @@ use std::time::{Duration, Instant};
 use futures::channel::oneshot;
 use gpui::*;
 use plugin_editor_api::undo::lock;
-use plugin_editor_api::{DocumentId, SharedHistory, UndoEntry, UndoService};
+use plugin_editor_api::{
+    DocumentId, OpenContents, OpenContentsState, SharedHistory, UndoEntry, UndoService,
+};
 use ui::collab::{share_model, Change, ModelShare, SharedModel};
 use ui::confirm::{ConfirmHost, Confirmation};
 use ui::input::InputState;
@@ -328,6 +330,10 @@ pub struct Document<K, A> {
     /// The running look at a file that may have changed.
     looking: Option<Task<()>>,
     _watching: Vec<Task<()>>,
+    /// This document as tools reach it, once handed over ([`Self::adopt_undo`]).
+    open: Option<Arc<dyn OpenContents>>,
+    /// This document's own entity, for the hand-over.
+    this: WeakEntity<Self>,
 }
 
 impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
@@ -371,6 +377,8 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
             in_gesture: false,
             looking: None,
             _watching: Vec::new(),
+            open: None,
+            this: cx.weak_entity(),
         };
         if doc.path.is_some() {
             doc.unread = true;
@@ -582,11 +590,53 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
         self.path.is_some() && self.unreadable.is_none() && self.loading.is_none()
     }
 
-    /// Share this file's history with every other view of it.
+    /// Share this file's history with every other view of it, and hand the
+    /// document to tools ([`UndoService::register_contents`]).
     pub fn adopt_undo(&mut self, service: &UndoService) {
         if let Some(path) = &self.path {
-            service.adopt(&DocumentId::for_path(path), &self.history);
+            let document = DocumentId::for_path(path);
+            service.adopt(&document, &self.history);
+            let open = self.open.get_or_insert_with(|| {
+                Arc::new(Handle {
+                    document: self.this.clone(),
+                })
+            });
+            service.register_contents(&document, open);
         }
+    }
+
+    /// The text [`Self::save`] would write. `Err` while there is nothing to
+    /// tell: the file is being read, or could not be.
+    fn contents(&self) -> Result<String, String> {
+        if self.loading.is_some() || self.unread {
+            return Err("the editor is still reading the file; try again".to_owned());
+        }
+        if let Some(error) = &self.unreadable {
+            return Err(format!("the editor could not read the file: {error}"));
+        }
+        Ok(K::to_text(&self.asset))
+    }
+
+    /// Put `contents` in place of the asset as one undo step, if the document
+    /// still holds `expected`.
+    fn replace_contents(
+        &mut self,
+        expected: &str,
+        contents: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if self.contents()? != expected {
+            return Err("the file has changed in its editor since it was read".to_owned());
+        }
+        let (asset, _) = K::parse(contents)?;
+        // A step of its own: nothing folds into it, and it folds into nothing.
+        lock(&self.history).seal();
+        self.edit(REPLACE_LABEL, None, cx, |current| *current = asset);
+        lock(&self.history).seal();
+        // The text boxes show what was put in, as they do others' edits.
+        self.remote_revision += 1;
+        cx.notify();
+        Ok(())
     }
 
     // ── Editing ────────────────────────────────────────────────────────────
@@ -881,6 +931,32 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
     /// Throw away unsaved changes and read the file again.
     pub fn revert(&mut self, cx: &mut Context<Self>) {
         self.load(true, cx);
+    }
+}
+
+/// The name of the undo step that a tool's replacement makes.
+pub const REPLACE_LABEL: &str = "Replace contents";
+
+/// A document handed to tools.
+struct Handle<K, A> {
+    document: WeakEntity<Document<K, A>>,
+}
+
+impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> OpenContents for Handle<K, A> {
+    fn state(&self, cx: &mut App) -> Result<OpenContentsState, String> {
+        let document = self.document.upgrade().ok_or("the editor has closed")?;
+        let document = document.read(cx);
+        Ok(OpenContentsState {
+            text: document.contents()?,
+            unsaved: document.is_dirty(),
+        })
+    }
+
+    fn replace(&self, expected: &str, contents: &str, cx: &mut App) -> Result<(), String> {
+        let document = self.document.upgrade().ok_or("the editor has closed")?;
+        document.update(cx, |document, cx| {
+            document.replace_contents(expected, contents, cx)
+        })
     }
 }
 
