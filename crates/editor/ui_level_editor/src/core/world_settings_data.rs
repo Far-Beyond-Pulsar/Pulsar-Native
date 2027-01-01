@@ -183,6 +183,106 @@ impl WorldSettingsData {
     }
 }
 
+/// What one edit of World Settings changed, for the level's undo history:
+/// the keys of the level file it wrote, each with its value before and after.
+/// Undo and redo leave every other key as it is, such as the cell size the
+/// engine picked since.
+#[derive(Clone, Debug)]
+pub struct WorldSettingsChange {
+    keys: Vec<KeyChange>,
+    /// The typing run it was made in: the changes of one run are one step.
+    pub(crate) run: Option<u64>,
+}
+
+#[derive(Clone, Debug)]
+struct KeyChange {
+    key: String,
+    before: Option<Value>,
+    after: Option<Value>,
+}
+
+impl WorldSettingsChange {
+    /// What changed from `before` to `after`; `None` when nothing did.
+    pub(crate) fn between(
+        before: &WorldSettingsData,
+        after: &WorldSettingsData,
+        run: Option<u64>,
+    ) -> Option<Self> {
+        let (before, after) = (before.as_keys(), after.as_keys());
+        let mut names: Vec<&String> = before.keys().chain(after.keys()).collect();
+        names.sort_unstable();
+        names.dedup();
+        let keys: Vec<KeyChange> = names
+            .into_iter()
+            .filter(|key| before.get(*key) != after.get(*key))
+            .map(|key| KeyChange {
+                key: key.clone(),
+                before: before.get(key).cloned(),
+                after: after.get(key).cloned(),
+            })
+            .collect();
+        (!keys.is_empty()).then_some(Self { keys, run })
+    }
+
+    /// Take the change back in `settings`; `false` when they cannot be read.
+    pub(crate) fn undo(&self, settings: &mut WorldSettingsData) -> bool {
+        self.put(settings, |change| &change.before)
+    }
+
+    /// Make the change in `settings` again.
+    pub(crate) fn redo(&self, settings: &mut WorldSettingsData) -> bool {
+        self.put(settings, |change| &change.after)
+    }
+
+    /// Take in `next`, made right after this one in the same typing run.
+    pub(crate) fn merge(&mut self, next: &Self) -> bool {
+        if self.run.is_none() || self.run != next.run {
+            return false;
+        }
+        for change in &next.keys {
+            match self.keys.iter_mut().find(|it| it.key == change.key) {
+                Some(known) => known.after.clone_from(&change.after),
+                None => self.keys.push(change.clone()),
+            }
+        }
+        true
+    }
+
+    fn put(
+        &self,
+        settings: &mut WorldSettingsData,
+        value: fn(&KeyChange) -> &Option<Value>,
+    ) -> bool {
+        let mut keys = settings.as_keys();
+        for change in &self.keys {
+            match value(change) {
+                Some(value) => keys.insert(change.key.clone(), value.clone()),
+                None => keys.remove(&change.key),
+            };
+        }
+        match serde_json::from_value(Value::Object(keys)) {
+            Ok(restored) => {
+                *settings = restored;
+                true
+            }
+            Err(error) => {
+                tracing::error!(%error, "World Settings could not be restored");
+                false
+            }
+        }
+    }
+}
+
+impl WorldSettingsData {
+    /// The settings as the level file has them, by key.
+    fn as_keys(&self) -> Map<String, Value> {
+        match serde_json::to_value(self) {
+            Ok(Value::Object(keys)) => keys,
+            _ => Map::new(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

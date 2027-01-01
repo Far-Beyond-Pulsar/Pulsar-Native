@@ -5,7 +5,9 @@
 //! moment and applied after the restore, as one undo step.
 //!
 //! The level's undo history is put aside for the Play, so that what is edited
-//! during it cannot be undone into the level afterwards.
+//! during it cannot be undone into the level afterwards. World Settings are
+//! not put back by Stop, so the steps that changed them during the Play join
+//! the history again.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -97,8 +99,17 @@ impl SceneDomain {
         if epoch != self.level_epoch {
             return;
         }
-        *lock(&self.history) = history;
-        lock(&self.history).seal();
+        let played = std::mem::replace(&mut *lock(&self.history), history);
+        {
+            let mut history = lock(&self.history);
+            history.seal();
+            for edit in played.undo_entries() {
+                if let SceneEdit::Settings(change) = edit {
+                    history.push(SceneEdit::Settings(change.clone()));
+                }
+            }
+            history.seal();
+        }
         if !restored || keep.kept.is_empty() {
             return;
         }
@@ -230,6 +241,26 @@ mod tests {
         assert!(state.scene.undo());
         assert!(get_object_transform(&state.scene.world(), &id).is_none());
         assert!(!state.scene.can_undo());
+    }
+
+    #[test]
+    fn world_settings_changed_during_play_stay_and_can_be_undone() {
+        let mut state = LevelEditorState::new();
+        let scale = |state: &LevelEditorState| state.scene.world_settings.time_scale;
+        state
+            .scene
+            .edit_world_settings(None, |settings| settings.time_scale = 2.0);
+        state.scene.enter_play_mode();
+        state
+            .scene
+            .edit_world_settings(None, |settings| settings.time_scale = 3.0);
+        state.scene.exit_play_mode();
+
+        assert_eq!(scale(&state), 3.0);
+        assert!(state.scene.undo());
+        assert_eq!(scale(&state), 2.0);
+        assert!(state.scene.undo());
+        assert_eq!(scale(&state), 1.0);
     }
 
     #[test]

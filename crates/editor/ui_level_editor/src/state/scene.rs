@@ -9,7 +9,7 @@
 
 use crate::scene_edit::history::followed::Before;
 use crate::scene_edit::{self, ObjectId, SceneHistoryDelta, SceneHistorySnapshot, SceneObjectData};
-use crate::world_settings_data::WorldSettingsData;
+use crate::world_settings_data::{WorldSettingsChange, WorldSettingsData};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::lock::{WorldReadGuard, WorldWriteGuard};
 use engine_backend::scene::{SceneWorldExt as _, SharedScene};
@@ -173,6 +173,8 @@ pub enum SceneEdit {
     Scene(Box<SceneHistoryDelta>),
     /// A plugin's own undo step (a sculpt stroke: the edits it appended).
     Extension(Box<dyn crate::extend::ExtensionUndo>),
+    /// A change in World Settings ([`SceneDomain::edit_world_settings`]).
+    Settings(Box<WorldSettingsChange>),
 }
 
 impl UndoEntry for SceneEdit {
@@ -184,12 +186,17 @@ impl UndoEntry for SceneEdit {
                 .map(|label| label.text())
                 .unwrap_or_default(),
             SceneEdit::Extension(edit) => edit.label(),
+            SceneEdit::Settings(_) => {
+                scene_edit::history::UndoLabel::Key("LevelEditor.Undo.WorldSettings").text()
+            }
         }
     }
 
     fn merge(&mut self, next: &Self) -> bool {
-        let (SceneEdit::Scene(last), SceneEdit::Scene(next)) = (self, next) else {
-            return false;
+        let (last, next) = match (self, next) {
+            (SceneEdit::Scene(last), SceneEdit::Scene(next)) => (last, next),
+            (SceneEdit::Settings(last), SceneEdit::Settings(next)) => return last.merge(next),
+            _ => return false,
         };
         // The same objects, changed again by the same typing.
         if last.run.is_none() || last.run != next.run || last.overtaken {
@@ -204,7 +211,7 @@ impl UndoEntry for SceneEdit {
             SceneEdit::Scene(delta) => {
                 delta.before.estimated_bytes() + delta.after.estimated_bytes()
             }
-            SceneEdit::Extension(_) => 0,
+            SceneEdit::Extension(_) | SceneEdit::Settings(_) => 0,
         }
     }
 }
@@ -952,6 +959,35 @@ impl SceneDomain {
         Some((selection.set.len(), selection.truncated))
     }
 
+    /// Change the level's World Settings: the one way a person or a tool does.
+    /// What `edit` changes is one undo step, and the changes of one typing
+    /// `run` are one step together. `false` when it changed nothing.
+    ///
+    /// World Settings are not part of a shared session, whose participants
+    /// undo their own shared edits only: there this step is never taken back,
+    /// and goes with the rest of the history when the session ends.
+    pub fn edit_world_settings(
+        &mut self,
+        run: Option<u64>,
+        edit: impl FnOnce(&mut WorldSettingsData),
+    ) -> bool {
+        let before = self.world_settings.clone();
+        edit(&mut self.world_settings);
+        let Some(change) = WorldSettingsChange::between(&before, &self.world_settings, run) else {
+            return false;
+        };
+        {
+            let mut history = lock(&self.history);
+            history.push(SceneEdit::Settings(Box::new(change)));
+            if run.is_none() {
+                history.seal();
+            }
+        }
+        self.edit_count += 1;
+        self.bump_revision(true);
+        true
+    }
+
     /// Commit a plugin's own undo step (a sculpt stroke's appended edits,
     /// without capturing the terrain component). The level is unsaved from
     /// then on, so autosave keeps it and closing asks first.
@@ -1022,6 +1058,7 @@ impl SceneDomain {
         history
             .undo(|edit| match edit {
                 SceneEdit::Extension(edit) => edit.undo(self),
+                SceneEdit::Settings(change) => change.undo(&mut self.world_settings),
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();
                     let current = scene_edit::history::capture_history_subset(&self.world(), &ids);
@@ -1073,6 +1110,7 @@ impl SceneDomain {
         history
             .redo(|edit| match edit {
                 SceneEdit::Extension(edit) => edit.redo(self),
+                SceneEdit::Settings(change) => change.redo(&mut self.world_settings),
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();
                     let current = scene_edit::history::capture_history_subset(&self.world(), &ids);
@@ -1349,6 +1387,56 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    #[test]
+    fn a_change_in_world_settings_is_undone_and_redone() {
+        let mut scene = SceneDomain::default();
+        assert!(scene.edit_world_settings(None, |settings| settings.time_scale = 2.0));
+        assert!(scene.edit_world_settings(None, |settings| {
+            settings.render_pipeline = Some("g/a.rendergraph".into());
+            settings.set_value("a_flag", Some(serde_json::json!(true)));
+        }));
+        assert!(scene.has_unsaved_changes);
+        assert!(!scene.edit_world_settings(None, |settings| settings.time_scale = 2.0));
+        assert_eq!(
+            lock(scene.history()).undo_label(),
+            Some(rust_i18n::t!("LevelEditor.Undo.WorldSettings").to_string())
+        );
+
+        // What the engine writes on its own stays through an undo.
+        let picked = Some(serde_json::json!(8.0));
+        scene.world_settings.set_value("picked", picked.clone());
+        assert!(scene.undo());
+        assert_eq!(scene.world_settings.render_pipeline, None);
+        assert_eq!(scene.world_settings.value("a_flag"), None);
+        assert_eq!(scene.world_settings.time_scale, 2.0);
+        assert!(scene.undo());
+        assert_eq!(scene.world_settings.time_scale, 1.0);
+        assert_eq!(scene.world_settings.value("picked"), picked.as_ref());
+        assert!(!scene.can_undo());
+
+        assert!(scene.redo());
+        assert!(scene.redo());
+        assert_eq!(scene.world_settings.time_scale, 2.0);
+        assert_eq!(
+            scene.world_settings.render_pipeline.as_deref(),
+            Some("g/a.rendergraph")
+        );
+        assert!(scene.world_settings.value("a_flag").is_some());
+    }
+
+    #[test]
+    fn what_is_typed_in_one_go_is_one_undo_step() {
+        let mut scene = SceneDomain::default();
+        for (run, scale) in [(1, 3.0), (1, 30.0), (2, 4.0)] {
+            scene.edit_world_settings(Some(run), |settings| settings.time_scale = scale);
+        }
+        assert!(scene.undo());
+        assert_eq!(scene.world_settings.time_scale, 30.0);
+        assert!(scene.undo());
+        assert_eq!(scene.world_settings.time_scale, 1.0);
+        assert!(!scene.can_undo());
+    }
 
     #[test]
     fn a_level_has_its_tab_from_the_request_to_open_it() {
