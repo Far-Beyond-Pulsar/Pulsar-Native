@@ -431,6 +431,7 @@ fn levels_have_one_holder_that_moves_and_frames_reach_it() {
     });
 
     // The holder closes it: the other takes over.
+    let stale = c_role.port.clone();
     drop(b_lease);
     let c_role = role(&c_lease, |r| r.authority == r.me);
     assert!(c_role.generation > b_role.generation);
@@ -447,6 +448,17 @@ fn levels_have_one_holder_that_moves_and_frames_reach_it() {
     until("the holder to hear the host", || {
         c_role.port.take_frames().iter().any(|(from, _)| *from == 0)
     });
+
+    // A frame from before the holder moved is dropped. The one sent after it
+    // arrives on the same connection, so the stale one would be there by then.
+    stale.send(h_role.me, Lane::Reliable, b"stale");
+    c_role.port.send(h_role.me, Lane::Reliable, b"current");
+    let mut heard = Vec::new();
+    until("the host to hear the holder", || {
+        heard.extend(h_role.port.take_frames());
+        heard.iter().any(|(_, f)| f == b"current")
+    });
+    assert!(!heard.iter().any(|(_, f)| f == b"stale"), "{heard:?}");
 
     // Live-field bytes reach the host and come from the host.
     c.session

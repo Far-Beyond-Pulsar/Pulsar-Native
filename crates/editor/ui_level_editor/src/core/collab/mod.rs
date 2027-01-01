@@ -42,7 +42,7 @@ pub use shared::NetStats;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use collab::host::ConnId;
@@ -124,6 +124,30 @@ pub struct Pump {
     pub remote_moves: bool,
 }
 
+/// What the editor redraws after a pump.
+#[derive(Debug, Default, PartialEq)]
+pub struct Redraw {
+    /// The level editor itself. Its panels follow the level on their own.
+    pub editor: bool,
+    /// The text fields, which show the others' carets.
+    pub text_fields: bool,
+    /// Every window.
+    pub everything: bool,
+}
+
+impl Pump {
+    /// Another person's selection or caret redraws the level editor and the
+    /// text fields only. Their edits, other than moves, still redraw
+    /// everything.
+    pub fn redraw(&self) -> Redraw {
+        Redraw {
+            editor: self.remote_changed || self.presence_changed || self.views_changed,
+            text_fields: self.presence_changed,
+            everything: self.remote_changed && !self.moves_only,
+        }
+    }
+}
+
 /// Shortest gap between two "the scene changed" notices while objects move.
 const NOTICE_GAP: Duration = Duration::from_millis(100);
 
@@ -164,11 +188,31 @@ impl collab::host::Authenticator for TokenAuth {
     }
 }
 
-/// The process-wide wake for the UI's drain loop: the net thread sends into
-/// it (never blocking: one slot, a full slot already means "wake up").
-pub fn wake_channel() -> &'static (smol::channel::Sender<()>, smol::channel::Receiver<()>) {
-    static CH: OnceLock<(smol::channel::Sender<()>, smol::channel::Receiver<()>)> = OnceLock::new();
-    CH.get_or_init(|| smol::channel::bounded(1))
+/// Wakes one editor's drain loop: the net thread and whoever opens or closes
+/// a session send into it (never blocking: one slot, a full slot already means
+/// "wake up").
+#[derive(Clone)]
+pub struct CollabWake {
+    send: smol::channel::Sender<()>,
+    receive: smol::channel::Receiver<()>,
+}
+
+impl Default for CollabWake {
+    fn default() -> Self {
+        let (send, receive) = smol::channel::bounded(1);
+        Self { send, receive }
+    }
+}
+
+impl CollabWake {
+    pub fn wake(&self) {
+        let _ = self.send.try_send(());
+    }
+
+    /// Waits for the next [`Self::wake`], or takes one that waited.
+    pub async fn woken(&self) {
+        let _ = self.receive.recv().await;
+    }
 }
 
 /// A shared editing session over the level in `scene`.

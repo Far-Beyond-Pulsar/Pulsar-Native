@@ -310,6 +310,16 @@ impl Session {
         }
     }
 
+    /// Of `games` that were started otherwise: a server, the players' machines,
+    /// and what else goes on.
+    pub(super) fn of(games: Vec<TickLoop>) -> Self {
+        Self {
+            games,
+            due: Instant::now(),
+            network: ByHand::stop(),
+        }
+    }
+
     /// One tick of every machine and of the network's clock, no faster than
     /// real time. A machine that has too much to do makes all of it slower.
     pub(super) fn tick(&mut self) {

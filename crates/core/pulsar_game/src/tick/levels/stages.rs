@@ -260,7 +260,14 @@ impl TickLoop {
                 )
                 .owner("pulsar_game"),
                 move || {
-                    let _ = send.send(prepare(&content, &wanted, left, &sources, saves, shape));
+                    // Off the global pool: play goes on meanwhile, and the
+                    // tick would wait behind a level's reads there. Nor on the
+                    // background pool: the player waits for this level, and the
+                    // level it leaves may be baking far squares there.
+                    let prepared = editor_task_queue::pools::in_loading(|| {
+                        prepare(&content, &wanted, left, &sources, saves, shape)
+                    });
+                    let _ = send.send(prepared);
                 },
             );
             if let Err(error) = spawned {
@@ -282,6 +289,7 @@ impl TickLoop {
             layers,
             roles,
             pipeline,
+            hash,
         } = prepared;
         self.take_zone_of_level(part);
         let editor_camera = prepared.editor_camera();
@@ -362,6 +370,7 @@ impl TickLoop {
                 roles,
                 editor_camera,
                 saved,
+                hash,
             },
             hydration: Box::new(hydration.taking_ids()),
         };
@@ -374,6 +383,7 @@ impl TickLoop {
             roles,
             editor_camera,
             saved,
+            hash,
         } = incoming;
         {
             let mut store = self.scene_store.write_in_turn();
@@ -403,6 +413,7 @@ impl TickLoop {
         }
         self.set_world_roles(roles);
         self.levels.current = Some(level.clone());
+        self.levels.hash = hash;
         self.levels.active = true;
         if let Some(driver) = &self.scripts {
             let mut driver = driver

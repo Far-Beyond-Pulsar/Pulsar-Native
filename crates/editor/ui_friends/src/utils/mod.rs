@@ -1,6 +1,5 @@
-//! Types of the friends window, and avatar fetching.
+//! Types of the friends window.
 
-pub(crate) mod avatar;
 pub mod types;
 
 pub use types::*;

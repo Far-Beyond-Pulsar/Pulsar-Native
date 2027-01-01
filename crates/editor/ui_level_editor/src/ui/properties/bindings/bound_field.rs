@@ -6,6 +6,7 @@
 
 use gpui::{prelude::*, *};
 use pulsar_reflection::prims::style;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use ui::{
     h_flex,
@@ -18,6 +19,12 @@ use super::field_bindings::{
     BoolFieldBinding, FieldBinding, NumberFieldBinding, StringFieldBinding,
 };
 use engine_backend::scene::SharedScene;
+
+/// A new typing run.
+fn next_run() -> u64 {
+    static RUNS: AtomicU64 = AtomicU64::new(1);
+    RUNS.fetch_add(1, Ordering::Relaxed)
+}
 
 // ============================================================================
 // Number Bound Field - For numeric fields
@@ -32,6 +39,9 @@ pub struct NumberBoundField {
     scene_db: SharedScene,
     /// The user typed into the field since it last gained focus.
     user_edited: bool,
+    /// The typing under way, from its first change until Enter or leaving
+    /// the field. Its changes are one undo step.
+    run: Option<u64>,
     _subscription: Subscription,
     _step_subscription: Subscription,
 }
@@ -57,7 +67,6 @@ impl NumberBoundField {
         }
 
         // Subscribe to input events for bidirectional sync
-
         let subscription = cx.subscribe_in(
             &input,
             window,
@@ -75,6 +84,7 @@ impl NumberBoundField {
                         }
                         this.user_edited = true;
                         // Parse and update on every keystroke, but don't reformat yet
+                        let run = *this.run.get_or_insert_with(next_run);
                         this.input.update(cx, |state, _cx| {
                             let text = state.text().to_string();
                             if let Ok(value) = this.binding.from_string(&text) {
@@ -93,25 +103,37 @@ impl NumberBoundField {
                                     // whole-object constructor's `set()`
                                     // still calls `db.update_object`
                                     // directly, which is NOT undo-tracked.
-                                    this.binding.set(&this.object_id, value, &this.scene_db);
+                                    let changed = this.binding.set_in_run(
+                                        &this.object_id,
+                                        value,
+                                        Some(run),
+                                        &this.scene_db,
+                                    );
+                                    // The panel draws what is held.
+                                    if changed {
+                                        window.refresh();
+                                    }
                                 }
                             }
                         });
                     }
                     // Enter commits a snapped field as leaving it does.
-                    InputEvent::PressEnter { .. } if this.binding.snap_step().is_some() => {
-                        if std::mem::take(&mut this.user_edited) {
+                    InputEvent::PressEnter { .. } => {
+                        if this.binding.snap_step().is_some()
+                            && std::mem::take(&mut this.user_edited)
+                        {
                             this.commit(window, cx);
                         }
+                        this.run = None;
                     }
                     InputEvent::Blur => {
                         // Focusing and leaving without typing must not
                         // write the displayed (rounded) text into the scene.
-                        if !std::mem::take(&mut this.user_edited) {
-                            return;
+                        if std::mem::take(&mut this.user_edited) {
+                            // On blur, parse, update, and reformat to canonical form
+                            this.commit(window, cx);
                         }
-                        // On blur, parse, update, and reformat to canonical form
-                        this.commit(window, cx);
+                        this.run = None;
                     }
                     _ => {}
                 }
@@ -125,6 +147,8 @@ impl NumberBoundField {
             move |this, _state, event: &NumberInputEvent, window, cx| {
                 match event {
                     NumberInputEvent::Step { action, fine } => {
+                        // Each step is its own undo step.
+                        this.run = None;
                         this.input.update(cx, |state, cx| {
                             let text = state.text().to_string();
                             if let Ok(mut value) = this.binding.from_string(&text) {
@@ -140,7 +164,15 @@ impl NumberBoundField {
 
                                 if this.binding.validate(&value).is_ok() {
                                     // Update scene database
-                                    this.binding.set(&this.object_id, value, &this.scene_db);
+                                    let changed = this.binding.set_in_run(
+                                        &this.object_id,
+                                        value,
+                                        None,
+                                        &this.scene_db,
+                                    );
+                                    if changed {
+                                        window.refresh();
+                                    }
                                     // Update display
                                     let formatted = this.binding.to_string(&value);
                                     state.set_value(&formatted, window, cx);
@@ -159,6 +191,7 @@ impl NumberBoundField {
             object_id,
             scene_db,
             user_edited: false,
+            run: None,
             _subscription: subscription,
             _step_subscription: step_subscription,
         }
@@ -172,11 +205,36 @@ impl NumberBoundField {
             if let Ok(value) = self.binding.from_string(&text) {
                 let value = snap_to_step(value, self.binding.snap_step());
                 if self.binding.validate(&value).is_ok() {
-                    self.binding.set(&self.object_id, value, &self.scene_db);
+                    let changed =
+                        self.binding
+                            .set_in_run(&self.object_id, value, self.run, &self.scene_db);
+                    if changed {
+                        window.refresh();
+                    }
                     let formatted = self.binding.to_string(&value);
                     state.set_value(&formatted, window, cx);
                 }
             }
+        });
+    }
+
+    /// Show `value` even in a focused field, and drop what was typed: the
+    /// hold the text stood for has ended.
+    pub fn reset(&mut self, value: f64, window: &mut Window, cx: &mut App) {
+        self.user_edited = false;
+        self.run = None;
+        let text = self.binding.to_string(&value);
+        // Typed back to the object's own value: nothing to put back, and the
+        // typing goes on.
+        let typed = self.input.read(cx).text().to_string();
+        if self.binding.from_string(&typed).ok() == self.binding.from_string(&text).ok() {
+            return;
+        }
+        if self.input.read(cx).focus_handle(cx).is_focused(window) {
+            window.blur();
+        }
+        self.input.update(cx, |state, cx| {
+            state.set_value(&text, window, cx);
         });
     }
 

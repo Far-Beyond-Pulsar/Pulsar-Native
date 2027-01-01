@@ -23,6 +23,32 @@ pub struct LevelPart {
 }
 
 impl PreparedLevelFile {
+    /// This level without the objects `ids` and what is in them.
+    pub fn without(&self, ids: &HashSet<&str>) -> Self {
+        if ids.is_empty() {
+            return self.clone();
+        }
+        let mut gone = HashSet::new();
+        let mut objects = Vec::new();
+        // Parents come before children.
+        for object in &self.file.objects {
+            let parent = object.parent.as_deref();
+            if ids.contains(object.id.as_str()) || parent.is_some_and(|it| gone.contains(it)) {
+                gone.insert(object.id.as_str());
+            } else {
+                objects.push(object.clone());
+            }
+        }
+        let components = objects.iter().filter_map(|object| {
+            let records = self.file.components.get(&object.id)?;
+            Some((object.id.clone(), records.clone()))
+        });
+        let components = Value::Object(components.collect());
+        let mut level = self.clone();
+        level.file = Arc::new(part_of(&self.file, objects, components));
+        level
+    }
+
     /// The object `id` of this level, with all that is in it.
     pub fn part(&self, id: &str) -> Option<LevelPart> {
         let mut root = self.file.objects.iter().find(|obj| obj.id == id)?.clone();

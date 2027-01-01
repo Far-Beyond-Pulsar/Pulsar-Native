@@ -12,7 +12,6 @@
 //! - **Health Checks** - Kubernetes-ready liveness and readiness probes
 //! - **Metrics** - Prometheus metrics for observability
 //! - **Telemetry** - OpenTelemetry tracing support
-//! - **Persistence** - PostgreSQL for session snapshots
 //!
 //! ## Architecture
 //!
@@ -42,19 +41,15 @@
 //! - [`metrics`] - Prometheus metrics
 //! - [`health`] - Health check endpoints
 //! - [`telemetry`] - OpenTelemetry integration
-//! - [`persistence`] - Database and S3 storage
 
 pub mod auth;
 pub mod config;
-pub mod crdt;
 pub mod health;
 pub mod http_server;
 pub mod limits;
 pub mod logging;
 pub mod metrics;
-pub mod nat;
 pub mod notifications;
-pub mod persistence;
 pub mod rendezvous;
 pub mod session;
 pub mod simple_test_server;
@@ -64,13 +59,11 @@ pub mod transport;
 // Re-export commonly used types
 pub use auth::AuthService;
 pub use config::Config;
-pub use crdt::{ORSet, RGASeq};
 pub use health::HealthChecker;
 pub use metrics::METRICS;
-pub use persistence::PersistenceLayer;
 pub use pulsar_multiplayer_core::session::Role;
 pub use session::SessionStore;
-pub use transport::{QuicServer, TcpSimultaneousOpen};
+pub use transport::QuicServer;
 
 #[cfg(test)]
 pub(crate) fn init_test_crypto() {

@@ -134,12 +134,18 @@ impl Merge {
         self.speech.entry(by).or_default().push(speech);
     }
 
-    /// Players at another gateway say something.
+    /// Players at another gateway say something. Where they are is known here
+    /// too, and in a flying planet's way further than when they said it.
     pub(super) fn take_speech(&mut self, speech: Vec<(u16, Speech)>) {
         let speech = speech.into_iter().map(|(zone, mut speech)| {
             // 0 is no character.
             let net = self.number(Zone(zone), speech.speaks.net);
             speech.speaks.net = net.unwrap_or(0);
+            let spot = net.and_then(|net| self.objects.get(&net)?.spot);
+            let at = spot.and_then(|spot| self.grounds.in_world(spot));
+            if speech.at.is_some() && at.is_some() {
+                speech.at = at;
+            }
             speech
         });
         let order = Order::Speech(speech.collect());
@@ -161,13 +167,14 @@ impl Merge {
     pub(super) fn take_players(
         &mut self,
         zone: Zone,
-        views: Vec<(u32, [f64; 3])>,
+        views: Vec<(u32, Spot)>,
         stood: Vec<(u32, crate::net::protocol::Stood)>,
     ) {
-        for (player, place) in views {
+        for (player, spot) in views {
+            let place = self.spot(zone, spot);
             let player = self.here(player).and_then(|p| self.players.get_mut(&p));
             if let Some(player) = player {
-                player.view = Some(place);
+                player.view = place.or(player.view);
             }
         }
         for (player, mut stood) in stood {
