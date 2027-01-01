@@ -507,6 +507,27 @@ pub(crate) fn add_installed(descriptor: PluginDescriptor) {
     reactivate_for_installed();
 }
 
+/// The plugins a project suggests to its team: `plugins` of `[recommended]` in
+/// its `Pulsar.toml`, each once. A suggestion only: nothing is turned on by it.
+pub fn recommended_plugins(project_file: &str) -> Vec<String> {
+    let Ok(table) = toml::from_str::<toml::Table>(project_file) else {
+        return Vec::new();
+    };
+    let listed = table
+        .get("recommended")
+        .and_then(|recommended| recommended.get("plugins"))
+        .and_then(toml::Value::as_array);
+    let mut seen = BTreeSet::new();
+    listed
+        .into_iter()
+        .flatten()
+        .filter_map(toml::Value::as_str)
+        .filter(|id| !id.is_empty() && seen.insert(*id))
+        .take(64)
+        .map(str::to_owned)
+        .collect()
+}
+
 /// A project's `[plugins]` list: the plugins it names, enabled or not.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProjectPlugins {

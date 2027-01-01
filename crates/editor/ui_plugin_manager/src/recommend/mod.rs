@@ -9,7 +9,7 @@ mod answers;
 mod notice;
 
 pub use answers::{Answered, Answers};
-pub use notice::file_opened;
+pub use notice::{file_opened, project_opened};
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -150,6 +150,41 @@ pub fn turn_on(project: &Path, ids: &[String]) -> Result<(), String> {
     .map_err(|error| error.to_string())?
 }
 
+/// Those of the project's `recommended` plugins to offer when it opens: the
+/// installed ones that are off and can be on, but for those this user left
+/// unchecked before.
+pub fn recommended_and_off(
+    recommended: Vec<String>,
+    listed: &ProjectPlugins,
+    unchecked: &BTreeSet<String>,
+    resolve: impl Fn(ProjectPlugins) -> Resolution,
+) -> Vec<String> {
+    let running = resolve(listed.clone());
+    recommended
+        .into_iter()
+        .filter(|id| !unchecked.contains(id) && !running.is_enabled(id))
+        .filter(|id| resolve(listed.clone().with(&[id], true)).is_enabled(id))
+        .collect()
+}
+
+/// Apply the answer to the project's recommendations: turn the `checked` on,
+/// and remember the `unchecked`, so that they are not offered again here.
+/// Blocks.
+pub fn apply(
+    project: &Path,
+    answers: &Answers,
+    checked: &[String],
+    unchecked: &[String],
+) -> Result<(), String> {
+    if !checked.is_empty() {
+        turn_on(project, checked)?;
+    }
+    answers.change(project, |answered| {
+        answered.unchecked.retain(|id| !checked.contains(id));
+        answered.unchecked.extend(unchecked.iter().cloned());
+    })
+}
+
 /// A plugin to suggest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
@@ -235,6 +270,49 @@ mod tests {
         assert_eq!(first_time(&mut asked, one, ids()), ids());
         assert!(first_time(&mut asked, one, ids()).is_empty());
         assert_eq!(first_time(&mut asked, Path::new("/two"), ids()), ids());
+    }
+
+    #[test]
+    fn what_a_project_recommends_is_offered_until_it_is_on_or_left_unchecked() {
+        let installed = [
+            "id = \"p.a\"\nname = \"A\"\nroot = \"a\"\nenabled_by_default = false",
+            "id = \"p.b\"\nname = \"B\"\nroot = \"b\"\nenabled_by_default = false",
+            "id = \"p.on\"\nname = \"On\"\nroot = \"on\"",
+        ]
+        .map(|source| PluginDescriptor::parse(source).unwrap());
+        let resolve = |list| pulsar_plugins::resolve(&installed, &list);
+        let project = tempfile::tempdir().unwrap();
+        let file = project.path().join(PROJECT_FILE);
+        let text = "[recommended]\nplugins = [\"p.a\", \"p.b\", \"p.on\", \"p.none\", \"p.a\"]\n";
+        engine_fs::virtual_fs::write_file(&file, text.as_bytes()).unwrap();
+        let answers = Answers::at(project.path().join("answers.json"));
+        let offered = || {
+            let text = engine_fs::virtual_fs::read_to_string(&file).unwrap();
+            recommended_and_off(
+                pulsar_plugins::recommended_plugins(&text),
+                &ProjectPlugins::parse(&text).unwrap(),
+                &answers.of(project.path()).unchecked,
+                resolve,
+            )
+        };
+        assert_eq!(offered(), ["p.a", "p.b"]);
+        apply(
+            project.path(),
+            &answers,
+            &["p.a".to_owned()],
+            &["p.b".to_owned()],
+        )
+        .unwrap();
+        assert!(offered().is_empty());
+        // One added to the list later is offered, and only that one.
+        let text = engine_fs::virtual_fs::read_to_string(&file).unwrap();
+        answers
+            .change(project.path(), |answered| {
+                answered.unchecked.remove("p.b");
+            })
+            .unwrap();
+        assert!(text.contains("\"p.a\" = true"), "{text}");
+        assert_eq!(offered(), ["p.b"]);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! never interrupts typing.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::{
@@ -12,6 +13,7 @@ use pulsar_language::LanguageRegistry;
 use rust_i18n::t;
 use ui::{
     button::{Button, ButtonVariants as _},
+    checkbox::Checkbox,
     h_flex,
     notification::Notification,
     v_flex, ActiveTheme as _, ContextModal as _, Sizable as _,
@@ -22,6 +24,124 @@ use super::{Answers, Offer};
 
 /// Marks the messages, so that a newer one about a file replaces the older.
 struct FileNotice;
+
+/// Marks the message of a project's recommendations.
+struct ProjectNotice;
+
+/// A project was opened. Offer, in one message, what it recommends and does not
+/// have on. Closing it changes nothing.
+pub fn project_opened<V: 'static>(window: &mut Window, cx: &mut Context<V>) {
+    super::forget_asked();
+    let Some(project) = engine_state::get_project_path().map(PathBuf::from) else {
+        return;
+    };
+    let handle = window.window_handle();
+    let looked_at = project.clone();
+    cx.in_task(
+        TaskDescription::new(
+            t!("Recommend.Task").to_string(),
+            "packages",
+            TaskDuration::Short,
+        ),
+        move |_| {
+            let file = looked_at.join(pulsar_plugins::PROJECT_FILE);
+            let text = engine_fs::virtual_fs::read_to_string(&file).unwrap_or_default();
+            let recommended = pulsar_plugins::recommended_plugins(&text);
+            if recommended.is_empty() {
+                return Vec::new();
+            }
+            let listed = engine_state::project_plugins(&looked_at)
+                .unwrap_or_else(pulsar_plugins::ProjectPlugins::of_unreadable);
+            let unchecked = Answers::user().of(&looked_at).unchecked;
+            super::recommended_and_off(recommended, &listed, &unchecked, |list| {
+                pulsar_plugins::resolve_for_project(&looked_at, list)
+            })
+        },
+        move |_, ids, cx| {
+            let offers = super::offers(&super::ask_about(&project, ids));
+            if !offers.is_empty() {
+                push_project(handle, project, offers, cx);
+            }
+        },
+    )
+    .detach();
+}
+
+fn push_project(handle: AnyWindowHandle, project: PathBuf, offers: Vec<Offer>, cx: &mut App) {
+    // What comes with Pulsar, or is here already, starts checked.
+    let checked = Arc::new(Mutex::new(vec![true; offers.len()]));
+    let _ = handle.update(cx, |_, window, cx| {
+        let notice = Notification::info(t!("Recommend.Project.Explain").to_string())
+            .id::<ProjectNotice>()
+            .title(t!("Recommend.Project.Title").to_string())
+            .autohide(false)
+            .content(move |_, cx| project_content(&project, &offers, &checked, cx));
+        window.push_notification(notice, cx);
+    });
+}
+
+fn project_content(
+    project: &Path,
+    offers: &[Offer],
+    checked: &Arc<Mutex<Vec<bool>>>,
+    cx: &mut Context<Notification>,
+) -> AnyElement {
+    let now = checked
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let rows = offers.iter().zip(now).enumerate().map(|(n, (offer, on))| {
+        let checked = checked.clone();
+        let mut label = offer.name.clone();
+        if offer.comes_with_pulsar {
+            label = format!("{label} · {}", t!("Recommend.ComesWithPulsar"));
+        }
+        Checkbox::new(("recommended", n))
+            .label(label)
+            .checked(on)
+            .on_click(cx.listener(move |_, on: &bool, _, cx| {
+                let mut checked = checked.lock().unwrap_or_else(PoisonError::into_inner);
+                if let Some(slot) = checked.get_mut(n) {
+                    *slot = *on;
+                }
+                cx.notify();
+            }))
+    });
+    let (project, offers, checked) = (project.to_owned(), offers.to_vec(), checked.clone());
+    v_flex()
+        .gap_2()
+        .pt_2()
+        .children(rows)
+        .child(
+            h_flex()
+                .gap_2()
+                .justify_end()
+                .child(
+                    Button::new("recommended-not-now")
+                        .xsmall()
+                        .ghost()
+                        .label(t!("Recommend.NotNow").to_string())
+                        .on_click(cx.listener(|notice, _, window, cx| notice.dismiss(window, cx))),
+                )
+                .child(
+                    Button::new("recommended-apply")
+                        .xsmall()
+                        .primary()
+                        .label(t!("Recommend.Apply").to_string())
+                        .on_click(cx.listener(move |notice, _, window, cx| {
+                            notice.dismiss(window, cx);
+                            let checked = checked.lock().unwrap_or_else(PoisonError::into_inner);
+                            let (on, off): (Vec<_>, Vec<_>) =
+                                offers.iter().zip(checked.iter()).partition(|(_, on)| **on);
+                            let take = |rows: Vec<(&Offer, &bool)>| -> Vec<Offer> {
+                                rows.into_iter().map(|(offer, _)| offer.clone()).collect()
+                            };
+                            answer(project.clone(), take(on), take(off), window, cx);
+                        })),
+                ),
+        )
+        .into_any_element()
+}
 
 /// A file of the open project was opened. Suggest a plugin that is off and
 /// would bring the editor or the language server it is missing.
@@ -112,7 +232,7 @@ fn content(project: &Path, offers: &[Offer], cx: &mut Context<Notification>) -> 
                     .label(t!("Recommend.Yes").to_string())
                     .on_click(cx.listener(move |notice, _, window, cx| {
                         notice.dismiss(window, cx);
-                        accept(yes_in.clone(), yes.clone(), window, cx);
+                        answer(yes_in.clone(), vec![yes.clone()], Vec::new(), window, cx);
                     })),
             )
             .child(
@@ -157,10 +277,13 @@ fn refuse(project: PathBuf, id: String) {
     );
 }
 
-/// Turn the plugin on in a task, and say how that went.
-fn accept(project: PathBuf, offer: Offer, window: &mut Window, cx: &mut App) {
+/// Turn the `on` plugins on in a task, remember the `off` ones, and say how
+/// that went.
+fn answer(project: PathBuf, on: Vec<Offer>, off: Vec<Offer>, window: &mut Window, cx: &mut App) {
     let (done, heard) = smol::channel::bounded(1);
-    let id = offer.id.clone();
+    let ids =
+        |offers: &[Offer]| -> Vec<String> { offers.iter().map(|offer| offer.id.clone()).collect() };
+    let (turn, leave) = (ids(&on), ids(&off));
     editor_task_queue::global().submit(
         TaskDescription::new(
             t!("Recommend.Task").to_string(),
@@ -168,12 +291,17 @@ fn accept(project: PathBuf, offer: Offer, window: &mut Window, cx: &mut App) {
             TaskDuration::Short,
         ),
         move |_| {
-            let turned = super::turn_on(&project, &[id]);
+            let turned = super::apply(&project, &Answers::user(), &turn, &leave);
             let _ = done.send_blocking(turned.clone());
             turned
         },
     );
-    let name = SharedString::from(offer.name);
+    let name = on
+        .iter()
+        .map(|offer| offer.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let name = SharedString::from(name);
     window
         .spawn(cx, async move |cx| {
             let Ok(turned) = heard.recv().await else {
@@ -181,6 +309,9 @@ fn accept(project: PathBuf, offer: Offer, window: &mut Window, cx: &mut App) {
             };
             let _ = cx.update(|window, cx| {
                 crate::packages::changed();
+                if name.is_empty() && turned.is_ok() {
+                    return;
+                }
                 let notice = match turned {
                     Ok(()) => {
                         Notification::success(t!("Recommend.TurnedOn", name = name).to_string())
