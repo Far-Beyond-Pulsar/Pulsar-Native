@@ -269,7 +269,7 @@ impl ClusterView {
             count(running),
             count(u64::from(slots))
         ))
-        .child(format!("{} jobs queued", count(waiting)))
+        .child(format!("Queued: {}", count(waiting)))
         .when(ended > 0, |bar| {
             bar.child(format!(
                 "Cache {}% hits in this editor's builds",
