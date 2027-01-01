@@ -4082,6 +4082,7 @@ dependencies = [
  "scenedb_api",
  "serde",
  "serde_json",
+ "sysinfo",
  "tempfile",
  "thiserror 2.0.27",
  "tokio",
