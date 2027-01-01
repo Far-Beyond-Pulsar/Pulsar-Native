@@ -462,7 +462,7 @@ impl ManualToolPanel {
         };
 
         if tool_name == "open_file_in_default_editor" {
-            let Some(path) = first_file_path.clone() else {
+            let Some(path) = first_file_path else {
                 self.result_text = "Missing required field: file_path".to_string();
                 cx.notify();
                 return;
@@ -514,7 +514,7 @@ impl ManualToolPanel {
 
         let ctx = agent_chat_tools::make_tool_context(
             workspace_root,
-            first_file_path.clone().map(PathBuf::from),
+            first_file_path.map(PathBuf::from),
             agent_chat_tools::PulsarToolExtras {
                 plugin_bridge,
                 open_file_request: None,

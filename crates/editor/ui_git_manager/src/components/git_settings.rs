@@ -126,7 +126,7 @@ impl GitSettingsForm {
 
 impl Render for GitSettingsForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let form = cx.entity().clone();
+        let form = cx.entity();
         let auto_fetch = self.auto_fetch;
         let identity_error = self.load_errors.identity.clone();
         let auto_fetch_error = self.load_errors.auto_fetch.clone();
@@ -293,7 +293,7 @@ impl Render for GitSettingsForm {
                             .label("Add Hook")
                             .disabled(hooks_disabled)
                             .on_click({
-                                let form = form.clone();
+                                let form = form;
                                 move |_, window, cx| {
                                     form.update(cx, |this, cx| add_hook(this, window, cx));
                                 }

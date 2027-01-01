@@ -113,7 +113,7 @@ impl Render for TextureSrcEditor {
         };
         let picker = self.picker.clone();
         let control = AssetPicker::control(
-            picker.clone(),
+            picker,
             format!("texture-asset-picker-{}-{}", self.id_prefix, self.prop_name),
             Corner::BottomLeft,
             Button::new(format!(

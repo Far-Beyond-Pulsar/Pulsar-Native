@@ -540,7 +540,7 @@ fn remove_index_prefix(index: &mut git2::Index, rel: &Path) -> Result<()> {
             let path = String::from_utf8_lossy(&entry.path).into_owned();
             path == prefix || path.starts_with(&needle)
         })
-        .map(|entry| entry.path.clone())
+        .map(|entry| entry.path)
         .collect();
     for path in doomed {
         let text = String::from_utf8(path)?;

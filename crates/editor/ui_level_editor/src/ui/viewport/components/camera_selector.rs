@@ -130,7 +130,7 @@ where
                 .child(format!("{:.1}", current_speed)),
         )
         .child({
-            let input_clone = input_state.clone();
+            let input_clone = input_state;
             Button::new("speed_up")
                 .icon(IconName::Plus)
                 .small()

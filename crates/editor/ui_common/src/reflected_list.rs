@@ -263,7 +263,7 @@ pub fn collapsible_item_card<V: 'static>(
             "Remove",
             ListEdit::Remove(index),
         ));
-    let toggle = toggle.clone();
+    let toggle = toggle;
     let header = h_flex()
         .id(SharedString::from(format!("{id}-{index}-header")))
         .w_full()

@@ -216,7 +216,7 @@ fn graph_row(gm: &mut GitManager, commit: GraphCommit, cx: &mut Context<GitManag
                 .font_family(tokens::MONO)
                 .text_xs()
                 .text_color(muted_fg)
-                .child(commit.short_hash.clone()),
+                .child(commit.short_hash),
         )
         .into_any_element()
 }

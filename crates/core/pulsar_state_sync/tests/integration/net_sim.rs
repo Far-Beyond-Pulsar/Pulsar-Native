@@ -352,7 +352,7 @@ fn string_keys_are_defined_once_and_then_cost_an_index() {
 #[test]
 fn interpolation_is_smooth_through_jitter_and_settles_exactly() {
     let s = Schema::transform();
-    let mut it = Interp::<u64>::new(s.clone(), InterpConfig::default());
+    let mut it = Interp::<u64>::new(s, InterpConfig::default());
     let mut rng = Rng(8);
     // An object moving 6 units/s along x, sampled at 60 Hz; arrival times jittered by up to 12 ms.
     let dt = 16_667u64;

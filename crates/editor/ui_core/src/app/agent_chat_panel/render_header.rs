@@ -157,7 +157,7 @@ impl AgentChatPanel {
             .icon(IconName::Ellipsis)
             .tooltip("Chat actions")
             .popup_menu_with_anchor(Corner::TopRight, {
-                let p = panel.clone();
+                let p = panel;
                 move |menu, _window, _cx| {
                     let menu = menu.menu_handler(
                         if show_system_prompt {

@@ -71,7 +71,7 @@ impl AgentChatPanel {
             .flex_1()
             .child(
                 v_virtual_list(
-                    cx.entity().clone(),
+                    cx.entity(),
                     "agent-chat-messages-virtual-list",
                     display_item_sizes,
                     move |this, range: std::ops::Range<usize>, window, cx: &mut Context<Self>| {
@@ -99,7 +99,7 @@ impl AgentChatPanel {
             .child(
                 canvas(
                     {
-                        let panel = cx.entity().clone();
+                        let panel = cx.entity();
                         move |bounds, _, cx| {
                             panel.update(cx, |p, cx| {
                                 let scroll = &p.messages_scroll_handle;
@@ -189,7 +189,7 @@ impl AgentChatPanel {
             return div().h(px(0.)).into_any_element();
         }
 
-        let panel = cx.entity().clone();
+        let panel = cx.entity();
 
         let row = match item {
             DisplayItem::ToolCallGroup {
