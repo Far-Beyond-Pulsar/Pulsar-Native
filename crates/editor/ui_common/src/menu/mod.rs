@@ -45,6 +45,14 @@ pub struct OpenProjectSettingsPage {
     pub page: String,
 }
 
+/// Open the editor settings on the page titled `page`; the settings UI handles
+/// it.
+#[derive(gpui::Action, Clone, PartialEq, Eq, serde::Deserialize)]
+#[action(namespace = menu, no_json)]
+pub struct OpenEditorSettingsPage {
+    pub page: String,
+}
+
 /// Open the Sketchfab Viewer window from a host menu such as the content drawer.
 #[derive(gpui::Action, Clone, PartialEq, Eq, serde::Deserialize)]
 #[action(namespace = menu, no_json)]

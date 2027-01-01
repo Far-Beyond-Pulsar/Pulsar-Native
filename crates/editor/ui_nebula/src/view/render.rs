@@ -2,6 +2,23 @@
 
 use super::*;
 
+/// The way to the cluster, when one is configured.
+fn cluster_button(_cx: &mut Context<SessionView>) -> Option<Button> {
+    #[cfg(feature = "cluster")]
+    if pulsar_nebula::cluster_available() {
+        return Some(
+            Button::new("nebula-cluster-open")
+                .small()
+                .outline()
+                .icon(IconName::Server)
+                .label("Cluster")
+                .tooltip("Show the configured cluster")
+                .on_click(_cx.listener(|_, _, _, cx| cx.emit(SessionEvent::Cluster))),
+        );
+    }
+    None
+}
+
 impl SessionView {
     pub(super) fn build_title(&self, build: &queries::BuildInfo) -> String {
         match build.jobs {
@@ -48,14 +65,7 @@ impl SessionView {
             let failures = (tab == Tab::Alerts)
                 .then(|| self.model.builds.iter().map(|b| b.failed + b.skipped).sum())
                 .filter(|&n: &u32| n > 0);
-            Button::new(title)
-                .small()
-                .ghost()
-                .selected(self.tab == tab)
-                .label(match failures {
-                    Some(n) => format!("{title} ({})", count(u64::from(n))),
-                    None => title.to_owned(),
-                })
+            tab_button(title, self.tab == tab, failures.map(|n| n as usize))
                 .on_click(cx.listener(move |v, _, _, cx| v.show_tab(tab, cx)))
         });
         chrome::toolbar(cx)
@@ -76,6 +86,7 @@ impl SessionView {
                     .label(rust_i18n::t!("Nebula.OpenSession").to_string())
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SessionEvent::Open))),
             )
+            .children(cluster_button(cx))
             .child(chrome::divider(cx))
             .children(tabs)
             .child(div().flex_1())

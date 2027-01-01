@@ -27,6 +27,8 @@ pulsar_movie = { workspace = true }
 pulsar_platforms = { workspace = true }
 # What a failed build or a crashed game tells the Problems panel.
 pulsar_findings = { workspace = true }
+# Its cargo builds are Nebula jobs, on a cluster when one is configured.
+pulsar_nebula = { workspace = true }
 # The build tools (`build_start`, `build_status`, ...) it registers, and the UI-thread bridge they use.
 pulsar_mcp = { workspace = true }
 pulsar_plugins = { workspace = true }

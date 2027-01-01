@@ -25,9 +25,15 @@ ignored = ["engine_class_derive", "pulsar_reflection"]
 # loads the plugins it needs from their libraries (tools/plugin_builder).
 default = ["scripting", "link-plugins"]
 scripting = []
+# Cook textures and write the pak set on a Nebula cluster when one is configured
+# (`NEBULA_COORDINATORS`, `NEBULA_SUBMIT_KEY`, or the editor's settings).
+cluster = ["pulsar_nebula/cluster"]
 link-plugins = ["dep:installed_plugins", "installed_plugins/editor"]
 
 [dependencies]
+# Cooking and packing run as Nebula jobs, here or on a cluster.
+pulsar_nebula = { workspace = true }
+pulsar_cook_builders = { workspace = true }
 # A level in one file or many.
 level_files = { workspace = true }
 pulsar_content = { workspace = true }
@@ -87,6 +93,11 @@ plugin_manager = { workspace = true }
 editor_task_queue = { workspace = true }
 
 [dev-dependencies]
+# The cluster test starts a Nebula cluster in its own process.
+nebula-agent = { workspace = true }
+nebula-coordinator = { workspace = true }
+nebula-net = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync"] }
 # The packaged-game test (`tests/packaged_physics.rs`) watches the threads and the clock.
 editor_task_queue = { workspace = true }
 # `#[pulsar_game::class]` writes code that names these three.
