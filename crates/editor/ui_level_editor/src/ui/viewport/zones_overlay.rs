@@ -237,7 +237,7 @@ mod tests {
             zone: zone.into(),
             to_world: DMat4::IDENTITY,
             min: [-256.0, 0.0, 0.0],
-            max: [256.0, 256.0, 32.0],
+            max: [256.0, 256.0, 64.0],
         };
         let view = ZoneView {
             zones: vec!["east".into(), "west".into()],
