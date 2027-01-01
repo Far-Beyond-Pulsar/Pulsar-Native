@@ -8,7 +8,7 @@ use parking_lot::Mutex;
 use pulsar_nebula::proto::{BuildId, Event, EventKind, Graph, JobId, MachineId, Outcome};
 use pulsar_nebula::Observer;
 
-use super::watch::{LaneJob, HISTORY_NS};
+use super::watch::{stage_of, LaneJob, HISTORY_NS};
 use crate::view::style::unit_of;
 
 /// How a job's output says why it was not given to the cluster.
@@ -32,10 +32,14 @@ pub struct Progress {
 
 #[derive(Default)]
 struct Build {
-    /// Its number and the title of its first job.
+    /// The title of its first job, numbered when an earlier build has it too.
     name: String,
+    /// That title alone.
+    title: String,
+    first_ns: u64,
     jobs: usize,
     ended: usize,
+    cached: usize,
     running: HashMap<JobId, (MachineId, LaneJob)>,
     done: Vec<(JobId, MachineId, LaneJob)>,
     last_ns: u64,
@@ -73,8 +77,8 @@ pub struct Here(Mutex<Inner>);
 #[derive(Default)]
 struct Inner {
     builds: HashMap<BuildId, Build>,
-    /// How many builds there have been.
-    count: usize,
+    /// How many builds there have been of each title.
+    named: HashMap<String, usize>,
 }
 
 static HERE: OnceLock<Arc<Here>> = OnceLock::new();
@@ -130,6 +134,52 @@ impl Here {
     }
 }
 
+/// A build of this editor, for finding its jobs among the cluster's: the
+/// cluster may be told the build's title, but not which of several builds with
+/// that title a job is part of.
+#[derive(Clone, Debug)]
+pub struct Named {
+    pub title: String,
+    pub name: String,
+    pub first_ns: u64,
+}
+
+impl Here {
+    /// The builds, oldest first.
+    pub fn named(&self) -> Vec<Named> {
+        let inner = self.0.lock();
+        let builds = inner.builds.values().map(|b| Named {
+            title: b.title.clone(),
+            name: b.name.clone(),
+            first_ns: b.first_ns,
+        });
+        let mut builds: Vec<_> = builds.collect();
+        builds.sort_by_key(|b| b.first_ns);
+        builds
+    }
+
+    /// How many jobs ended, and how many of those the cache answered.
+    pub fn ended(&self) -> (usize, usize) {
+        let inner = self.0.lock();
+        let of = |count: fn(&Build) -> usize| inner.builds.values().map(count).sum();
+        (of(|b| b.ended), of(|b| b.cached))
+    }
+}
+
+/// Give the cluster's jobs of a build of this editor the name that the build
+/// has here.
+pub fn rename(builds: &[Named], jobs: &mut HashMap<(String, String), Vec<LaneJob>>) {
+    for job in jobs.values_mut().flatten() {
+        let of = builds
+            .iter()
+            .rev()
+            .find(|b| b.title == job.build && b.first_ns <= job.since_ns);
+        if let Some(build) = of {
+            job.build.clone_from(&build.name);
+        }
+    }
+}
+
 impl Observer for Here {
     fn event(&self, id: BuildId, graph: &Graph, event: &Event) {
         let mut inner = self.0.lock();
@@ -138,13 +188,19 @@ impl Observer for Here {
             inner
                 .builds
                 .retain(|_, b| !b.running.is_empty() || b.last_ns >= old);
-            inner.count += 1;
-            let first = graph.jobs().first().map_or("Build", |job| &job.title);
-            let name = format!("#{} {first}", inner.count);
+            let title = graph.jobs().first().map_or("Build", |job| &job.title);
+            let count = inner.named.entry(title.to_owned()).or_default();
+            *count += 1;
+            let name = match *count {
+                1 => title.to_owned(),
+                count => format!("{title} #{count}"),
+            };
             inner.builds.insert(
                 id,
                 Build {
                     name,
+                    title: title.to_owned(),
+                    first_ns: event.at_ns,
                     ..Default::default()
                 },
             );
@@ -160,10 +216,12 @@ impl Observer for Here {
                 lane,
                 index,
             } => {
-                let title = graph.jobs().get(event.job.0 as usize);
+                let spec = graph.jobs().get(event.job.0 as usize);
+                let (title, work) = spec.map_or(("", ""), |job| (&job.title, &job.kind));
                 let job = LaneJob {
                     build: build.name.clone(),
-                    title: title.map_or_else(String::new, |job| job.title.clone()),
+                    title: title.to_owned(),
+                    stage: stage_of(work, title),
                     kind: *lane,
                     index: *index,
                     since_ns: event.at_ns,
@@ -189,6 +247,7 @@ impl Observer for Here {
             }
             EventKind::Finished(outcome) => {
                 build.ended += 1;
+                build.cached += usize::from(matches!(outcome, Outcome::Cached));
                 if let Some((machine, mut job)) = build.running.remove(&event.job) {
                     job.end(event.at_ns, matches!(outcome, Outcome::Failed(_)));
                     if build.done.len() < KEPT_JOBS {
@@ -248,6 +307,7 @@ pub fn merge(
         if let Some(told) = known {
             told.build = job.build;
             told.title = job.title;
+            told.stage = job.stage;
             continue;
         }
         let of = if job.end_ns.is_some() {
@@ -324,8 +384,8 @@ mod tests {
         assert_eq!(titles, ["Crate: serde", "Crate: syn"]);
         let syn = units.iter().find(|u| u.job.title == "Crate: syn").unwrap();
         assert_eq!(syn.job.kept.as_deref(), Some("a build script"));
-        assert_eq!(here.name(id).as_deref(), Some("#1 cargo build"));
-        let progress = here.progress("#1 cargo build");
+        assert_eq!(here.name(id).as_deref(), Some("cargo build"));
+        let progress = here.progress("cargo build");
         assert_eq!(progress, Some(Progress { jobs: 2, ended: 1 }));
     }
 
@@ -333,11 +393,12 @@ mod tests {
     fn a_job_the_cluster_told_too_is_drawn_once_as_part_of_its_build() {
         let job = |build: &str, start: u64, end: Option<u64>| LaneJob {
             build: build.to_owned(),
-            title: if build.starts_with('#') {
+            title: if build == "cargo build" {
                 "Crate: ab-glyph 0.2.1".to_owned()
             } else {
                 build.to_owned()
             },
+            stage: "Compiling".to_owned(),
             kind: LaneKind::Cpu,
             index: 2,
             since_ns: start,
@@ -357,17 +418,17 @@ mod tests {
         let units = vec![
             Unit {
                 machine: Some("windows-1".into()),
-                job: job("#1 cargo build", 95, Some(210)),
+                job: job("cargo build", 95, Some(210)),
             },
             Unit {
                 machine: None,
-                job: job("#1 cargo build", 95, None),
+                job: job("cargo build", 95, None),
             },
         ];
         let here = merge(units, &mut lanes, &mut past, 500);
         assert_eq!(here.len(), 1);
         let builds: Vec<_> = past[&key].iter().map(|j| j.build.as_str()).collect();
-        assert_eq!(builds, ["#1 cargo build", "rustc other"]);
+        assert_eq!(builds, ["cargo build", "rustc other"]);
         // The cluster's own time stands.
         assert_eq!(past[&key][0].since_ns, 100);
     }

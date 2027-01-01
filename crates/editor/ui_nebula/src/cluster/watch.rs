@@ -39,6 +39,8 @@ pub struct LaneJob {
     pub build: String,
     /// The job's title ([`job_name`]).
     pub title: String,
+    /// The part of a build it is, as the colours tell it ([`stage_of`]).
+    pub stage: String,
     pub kind: LaneKind,
     pub index: u32,
     pub since_ns: u64,
@@ -50,6 +52,24 @@ pub struct LaneJob {
     pub step: Option<Step>,
     /// Why it was not given to the cluster, when that is known.
     pub kept: Option<String>,
+}
+
+/// The part of a build that a job is, by its kind ("cook.texture"; "" when it
+/// is not known) and its title.
+pub fn stage_of(kind: &str, title: &str) -> String {
+    let (kind, _) = kind.split_once('.').unwrap_or((kind, ""));
+    let (named, _) = title.split_once(": ").unwrap_or(("", title));
+    match (kind, named) {
+        (_, "Link") => "Linking",
+        ("cook" | "bake", _) | (_, "Cook") => "Cooking",
+        ("pack", _) | (_, "Pack") => "Packing",
+        ("rust" | "cargo" | "crate", _) => "Compiling",
+        (_, "Crate" | "Proc macro" | "Build script" | "Compile") => "Compiling",
+        _ if title.starts_with("rustc ") || title.starts_with("cargo ") => "Compiling",
+        (_, "") => "Other",
+        (_, named) => named,
+    }
+    .to_owned()
 }
 
 impl LaneJob {
@@ -89,6 +109,9 @@ pub struct Snapshot {
     pub here: Vec<LaneJob>,
     /// How busy each core of this machine is, 0 to 100.
     pub here_cores: Vec<u8>,
+    /// How many of this editor's jobs ended, and how many of those the cache
+    /// answered.
+    pub here_ended: (usize, usize),
     /// The output of the wanted build: job titles and lines.
     pub log: Vec<(String, String)>,
 }
@@ -183,6 +206,7 @@ impl Runs {
 /// A run as the lanes draw it.
 fn lane_job(run: &LaneRun) -> LaneJob {
     LaneJob {
+        stage: stage_of("", &run.title),
         build: run.label.clone(),
         title: if run.title.is_empty() {
             job_name(&[], run.job)
@@ -192,7 +216,7 @@ fn lane_job(run: &LaneRun) -> LaneJob {
         kind: run.lane,
         index: run.index,
         since_ns: run.start_ns,
-        run_ns: None,
+        run_ns: run.run_ns,
         end_ns: run.end_ns,
         failed: run.succeeded == Some(false),
         step: None,
@@ -424,6 +448,21 @@ mod tests {
         assert_eq!(runs.told.len(), 1);
         runs.forget_before(31);
         assert!(runs.told.is_empty());
+    }
+
+    #[test]
+    fn a_job_is_a_part_of_its_build_by_its_kind_or_its_title() {
+        for (kind, title, stage) in [
+            ("cook.texture", "Texture: wall.png", "Cooking"),
+            ("pack.content", "Pack the content", "Packing"),
+            ("cargo.build", "cargo build", "Compiling"),
+            ("", "rustc syn", "Compiling"),
+            ("cargo.unit", "Link: my_game", "Linking"),
+            ("", "Lightmap: Courtyard", "Lightmap"),
+            ("", "something", "Other"),
+        ] {
+            assert_eq!(stage_of(kind, title), stage, "{kind} {title}");
+        }
     }
 
     #[test]

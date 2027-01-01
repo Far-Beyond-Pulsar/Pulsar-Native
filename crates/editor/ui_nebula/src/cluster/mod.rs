@@ -8,13 +8,15 @@ mod render;
 mod watch;
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::*;
 use pulsar_nebula::proto::BuildId;
 use ui::scroll::ScrollbarState;
+use ui::IconName;
+use ui_common::chrome::Severity;
 
 use crate::view::style::SERIES;
 use crate::view::{now_ns, SessionEvent};
@@ -35,13 +37,13 @@ enum Tab {
     Log,
 }
 
-const TABS: [(Tab, &str); 6] = [
-    (Tab::Overview, "Overview"),
-    (Tab::Lanes, "Build lanes"),
-    (Tab::Statistics, "Statistics"),
-    (Tab::Plugins, "Plugins"),
-    (Tab::Alerts, "Alerts"),
-    (Tab::Log, "Log"),
+const TABS: [(Tab, &str, IconName); 6] = [
+    (Tab::Overview, "Overview", IconName::LayoutDashboard),
+    (Tab::Lanes, "Build lanes", IconName::AlignLeft),
+    (Tab::Statistics, "Statistics", IconName::GraphUp),
+    (Tab::Plugins, "Plugins", IconName::Puzzle),
+    (Tab::Alerts, "Alerts", IconName::TriangleAlert),
+    (Tab::Log, "Log", IconName::Journal),
 ];
 
 /// Follow this editor's builds from now on, for the lanes.
@@ -64,8 +66,9 @@ pub(crate) struct ClusterView {
     shown_ns: u64,
     /// The last time the lanes show, when they are zoomed in; else now.
     window_end: Option<u64>,
-    /// The colour of each build on the lanes, as a place in the series.
-    colors: BTreeMap<String, usize>,
+    /// The colour of each build on the lanes and of each of its stages, as a
+    /// place in the series.
+    colors: BTreeMap<(String, String), usize>,
     /// The build the lanes point out, when one is picked.
     picked: Option<String>,
     /// The lanes of this machine are closed.
@@ -183,6 +186,10 @@ impl ClusterView {
             }
         };
         let now = now_ns();
+        let builds = here::here().named();
+        here::rename(&builds, &mut snapshot.jobs);
+        here::rename(&builds, &mut snapshot.past);
+        snapshot.here_ended = here::here().ended();
         let units = here::here().units(now.saturating_sub(watch::HISTORY_NS));
         snapshot.here = here::merge(units, &mut snapshot.jobs, &mut snapshot.past, now);
         snapshot.here_cores = cores;
@@ -211,24 +218,38 @@ impl ClusterView {
         }
     }
 
-    /// Give each build on the lanes a colour that it keeps while it is there,
-    /// the one that fewest others have.
+    /// Give each stage of each build on the lanes a colour that it keeps while
+    /// it is there, the one that fewest others have.
     fn color_builds(&mut self, snapshot: &Snapshot) {
         let jobs = snapshot.past.values().chain(snapshot.jobs.values());
-        let jobs = jobs.chain(std::iter::once(&snapshot.here));
-        let shown: HashSet<&str> = jobs.flatten().map(model::part_of).collect();
+        let jobs = jobs.chain(std::iter::once(&snapshot.here)).flatten();
+        let shown: BTreeSet<(&str, &str)> = jobs
+            .map(|job| (model::part_of(job), job.stage.as_str()))
+            .collect();
         self.colors
-            .retain(|build, _| shown.contains(build.as_str()));
-        if self.picked.as_deref().is_some_and(|p| !shown.contains(p)) {
-            self.picked = None;
-        }
-        for build in shown {
-            if !self.colors.contains_key(build) {
-                let used = |at: &usize| self.colors.values().filter(|c| *c == at).count();
-                let color = (0..SERIES.len()).min_by_key(used).unwrap_or(0);
-                self.colors.insert(build.to_owned(), color);
+            .retain(|(build, stage), _| shown.contains(&(build.as_str(), stage.as_str())));
+        if let Some(picked) = self.picked.as_deref() {
+            if !shown.iter().any(|(build, _)| *build == picked) {
+                self.picked = None;
             }
         }
+        for (build, stage) in shown {
+            let key = (build.to_owned(), stage.to_owned());
+            if !self.colors.contains_key(&key) {
+                let used = |at: &usize| self.colors.values().filter(|c| *c == at).count();
+                let color = (0..SERIES.len()).min_by_key(used).unwrap_or(0);
+                self.colors.insert(key, color);
+            }
+        }
+    }
+
+    /// How many errors the cluster has, for the title.
+    pub(crate) fn errors(&self) -> usize {
+        let known = self.snapshot.as_deref().filter(|_| self.reached);
+        model::alerts(known, self.lost.as_deref())
+            .iter()
+            .filter(|(severity, _)| matches!(severity, Severity::Error))
+            .count()
     }
 
     /// Point out one build on the lanes, or none when it was pointed out.

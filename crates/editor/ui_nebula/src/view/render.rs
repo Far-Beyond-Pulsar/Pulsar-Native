@@ -61,12 +61,17 @@ impl SessionView {
                     )
                 })
             });
-        let tabs = TABS.map(|(tab, title)| {
+        let tabs = TABS.map(|(tab, title, icon)| {
             let failures = (tab == Tab::Alerts)
                 .then(|| self.model.builds.iter().map(|b| b.failed + b.skipped).sum())
                 .filter(|&n: &u32| n > 0);
-            tab_button(title, self.tab == tab, failures.map(|n| n as usize))
-                .on_click(cx.listener(move |v, _, _, cx| v.show_tab(tab, cx)))
+            tab_button(
+                (title, icon),
+                self.tab == tab,
+                failures.map(|n| n as usize),
+                cx,
+            )
+            .on_click(cx.listener(move |v, _, _, cx| v.show_tab(tab, cx)))
         });
         chrome::toolbar(cx)
             .overflow_hidden()
@@ -397,7 +402,9 @@ impl Render for SessionView {
             Tab::Alerts => self.alerts(cx),
             Tab::Log => self.log(cx),
         };
-        let status = self.status_bar(cx).into_any_element();
+        // The cluster's lanes have a status bar of their own.
+        let status = (self.tab != Tab::Lanes || !self.has_cluster_lanes())
+            .then(|| self.status_bar(cx).into_any_element());
         let tooltip = self.tooltip(cx);
         v_flex()
             .id("nebula-session")
@@ -415,7 +422,7 @@ impl Render for SessionView {
             )
             .child(toolbar)
             .child(div().flex_1().min_h_0().child(body))
-            .child(status)
+            .children(status)
             .when_some(tooltip, |view, tooltip| view.child(tooltip))
     }
 }

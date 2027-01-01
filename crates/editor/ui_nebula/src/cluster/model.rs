@@ -633,6 +633,7 @@ mod tests {
         LaneJob {
             build: "b".to_owned(),
             title: title.to_owned(),
+            stage: "Compiling".to_owned(),
             kind: LaneKind::Cpu,
             index: 0,
             since_ns: start,

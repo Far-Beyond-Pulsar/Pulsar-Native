@@ -81,12 +81,12 @@ pub(crate) enum Tab {
     Log,
 }
 
-const TABS: [(Tab, &str); 5] = [
-    (Tab::Overview, "Overview"),
-    (Tab::Lanes, "Build lanes"),
-    (Tab::Statistics, "Statistics"),
-    (Tab::Alerts, "Alerts"),
-    (Tab::Log, "Log"),
+const TABS: [(Tab, &str, IconName); 5] = [
+    (Tab::Overview, "Overview", IconName::LayoutDashboard),
+    (Tab::Lanes, "Build lanes", IconName::AlignLeft),
+    (Tab::Statistics, "Statistics", IconName::GraphUp),
+    (Tab::Alerts, "Alerts", IconName::TriangleAlert),
+    (Tab::Log, "Log", IconName::Journal),
 ];
 
 /// The job the side panel describes.
@@ -174,14 +174,30 @@ impl Focusable for SessionView {
 }
 
 /// A tab of the toolbar, with how many things it has to say.
-pub(crate) fn tab_button(title: &'static str, selected: bool, says: Option<usize>) -> Button {
+pub(crate) fn tab_button(
+    (title, icon): (&'static str, IconName),
+    selected: bool,
+    says: Option<usize>,
+    cx: &App,
+) -> Button {
+    let theme = cx.theme();
+    let (fill, ink) = (theme.danger, theme.danger_foreground);
     Button::new(title)
         .small()
         .ghost()
+        .icon(icon)
         .selected(selected)
-        .label(match says {
-            Some(n) => format!("{title} ({})", count(n as u64)),
-            None => title.to_owned(),
+        .label(title)
+        .when_some(says, |tab, n| {
+            tab.child(
+                div()
+                    .px_1()
+                    .rounded_full()
+                    .bg(fill)
+                    .text_color(ink)
+                    .text_xs()
+                    .child(count(n as u64)),
+            )
         })
 }
 

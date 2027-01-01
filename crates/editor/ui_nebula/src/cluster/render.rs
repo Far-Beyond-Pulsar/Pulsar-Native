@@ -125,9 +125,9 @@ fn heat_key() -> Div {
         .flex_none()
         .gap_1()
         .text_xs()
-        .child("Core idle")
+        .child("Idle")
         .children(steps.map(|load| div().size_2().rounded_sm().bg(heat(load))))
-        .child("full")
+        .child("Full")
 }
 
 /// A time before now, in the largest units that say it shortly.
@@ -220,9 +220,9 @@ fn page(id: &'static str, content: Div) -> AnyElement {
 
 impl ClusterView {
     fn toolbar(&self, alerts: usize, cx: &mut Context<Self>) -> Div {
-        let tabs = TABS.map(|(tab, title)| {
+        let tabs = TABS.map(|(tab, title, icon)| {
             let count = (tab == Tab::Alerts && alerts > 0).then_some(alerts);
-            tab_button(title, self.tab == tab, count)
+            tab_button((title, icon), self.tab == tab, count, cx)
                 .on_click(cx.listener(move |v, _, _, cx| v.show_tab(tab, cx)))
         });
         chrome::toolbar(cx)
@@ -251,11 +251,33 @@ impl ClusterView {
             return bar.child("Cluster");
         };
         let status = &snapshot.status;
-        bar.child(match &status.cell {
-            Some(cell) => format!("Cell {cell}"),
-            None if !status.cells.is_empty() => "Root of the cells".to_owned(),
-            None => "Cluster".to_owned(),
+        let here = pulsar_nebula::local().lanes();
+        let agents: Vec<_> = snapshot.statuses().flat_map(|(_, s)| &s.agents).collect();
+        let alive = agents.iter().filter(|a| a.alive);
+        let busy = snapshot.here.iter().filter(|j| j.end_ns.is_none()).count();
+        let slots = here.cpu + here.gpu + alive.clone().map(|a| lanes_of(a)).sum::<u32>();
+        let running = busy as u64 + alive.clone().map(|a| u64::from(a.running)).sum::<u64>();
+        let waiting: u64 = snapshot.statuses().map(|(_, s)| s.waiting_jobs).sum();
+        let (ended, cached) = snapshot.here_ended;
+        bar.child(format!(
+            "{} of {} agents online",
+            count(alive.count() as u64),
+            count(agents.len() as u64)
+        ))
+        .child(format!(
+            "{} of {} lanes building",
+            count(running),
+            count(u64::from(slots))
+        ))
+        .child(format!("{} jobs queued", count(waiting)))
+        .when(ended > 0, |bar| {
+            bar.child(format!(
+                "Cache {}% hits in this editor's builds",
+                cached * 100 / ended
+            ))
         })
+        .child(div().flex_1())
+        .children(status.cell.as_ref().map(|cell| format!("Cell {cell}")))
         .child(format!(
             "Leader {}",
             status.leader.as_deref().unwrap_or("none")
@@ -491,7 +513,8 @@ impl ClusterView {
         if job.failed {
             return palette.bad;
         }
-        let at = self.colors.get(part_of(job)).copied().unwrap_or(0);
+        let key = (part_of(job).to_owned(), job.stage.clone());
+        let at = self.colors.get(&key).copied().unwrap_or(0);
         rgb(SERIES[at % SERIES.len()]).into()
     }
 
@@ -690,8 +713,9 @@ impl ClusterView {
             .child(heat_key().text_color(muted))
             .child(div().flex_1())
             .child(div().text_xs().text_color(muted).truncate().child(said));
-        // A session has no other place to say it.
-        let lost = self.lost.as_ref().filter(|_| self.embedded);
+        // Once it was reached, the cluster view says it above every tab.
+        let lost = self.lost.as_ref();
+        let lost = lost.filter(|_| self.embedded || !self.reached);
         let lost = lost.map(|why| {
             let said = format!("No contact with the cluster: {why}");
             chrome::message(Severity::Error, said, cx)
@@ -754,24 +778,41 @@ impl ClusterView {
     fn legend(&self, cx: &mut Context<Self>) -> Div {
         let muted = cx.theme().muted_foreground;
         let bad = Palette::new(cx.theme()).bad;
-        let builds: Vec<_> = self
-            .colors
-            .iter()
+        // The stages of a build follow one another in the map.
+        let mut parts: Vec<(&str, Vec<(&str, usize)>)> = Vec::new();
+        for ((build, stage), color) in &self.colors {
+            match parts.last_mut().filter(|(last, _)| last == build) {
+                Some((_, stages)) => stages.push((stage, *color)),
+                None => parts.push((build, vec![(stage, *color)])),
+            }
+        }
+        let builds: Vec<_> = parts
+            .into_iter()
             .enumerate()
-            .map(|(n, (build, color))| {
-                let picked = self.picked.as_deref() == Some(build.as_str());
-                let name = build.clone();
+            .map(|(n, (build, stages))| {
+                let picked = self.picked.as_deref() == Some(build);
+                let name = build.to_owned();
                 h_flex()
                     .id(("nebula-lane-build", n))
                     .flex_none()
-                    .gap_1()
+                    .gap_2()
                     .px_1()
                     .rounded_sm()
                     .cursor_pointer()
                     .when(picked, |el| el.bg(cx.theme().accent))
                     .hover(|s| s.bg(cx.theme().list_hover))
-                    .child(div().size_2().rounded_sm().bg(rgb(SERIES[*color])))
-                    .child(div().text_color(cx.theme().foreground).child(build.clone()))
+                    .child(
+                        div()
+                            .font_medium()
+                            .text_color(cx.theme().foreground)
+                            .child(build.to_owned()),
+                    )
+                    .children(stages.into_iter().map(|(stage, color)| {
+                        h_flex()
+                            .gap_1()
+                            .child(div().size_2().rounded_sm().bg(rgb(SERIES[color])))
+                            .child(stage.to_owned())
+                    }))
                     .tooltip(move |window, cx| {
                         let said = if picked {
                             "Show every build alike"
@@ -1175,7 +1216,11 @@ impl Render for ClusterView {
         let background = cx.theme().background;
         let snapshot = self.snapshot.clone();
         if let (true, Some(snapshot)) = (self.embedded, &snapshot) {
-            return self.lanes(snapshot, cx);
+            return v_flex()
+                .size_full()
+                .child(div().flex_1().min_h_0().child(self.lanes(snapshot, cx)))
+                .child(self.status_bar(cx))
+                .into_any_element();
         }
         let known = snapshot.as_deref().filter(|_| self.reached);
         let said = alerts(known, self.lost.as_deref());
