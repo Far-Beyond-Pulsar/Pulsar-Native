@@ -4,6 +4,7 @@ use crate::clock::Instant;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::mpsc::TryRecvError;
+use std::task::Poll;
 use std::time::Duration;
 
 use pulsar_scene::format::{SceneFile, SceneObject};
@@ -189,6 +190,10 @@ pub struct LevelStreaming {
     /// The cells asked of the store for the units that outlasted them. The grid
     /// may have asked for one too: it is read once.
     pub(super) late: HashSet<usize>,
+    /// The cells asked for by who looks at them in a later call, so that no
+    /// tick waits for the disk ([`Self::poll_objects_of`]); `true`: it cannot
+    /// be read.
+    asked_ahead: HashMap<usize, bool>,
     /// The cells to ask for next for that: at most [`LATE_AT_ONCE`] are in
     /// `late` and `arrived`.
     pub(super) late_next: BTreeSet<usize>,
@@ -245,6 +250,7 @@ impl LevelStreaming {
             awaited: Vec::new(),
             unshown: Vec::new(),
             late: HashSet::new(),
+            asked_ahead: HashMap::new(),
             late_next: BTreeSet::new(),
             arrived: Vec::new(),
             started: Instant::now(),
@@ -604,7 +610,7 @@ impl LevelStreaming {
                 self.stay_for_good(cell);
                 continue;
             };
-            if !self.reading.contains_key(&cell) {
+            if !self.reading.contains_key(&cell) && self.asked_ahead.get(&cell) != Some(&false) {
                 store.ask(cell, extent);
             }
             self.late.insert(cell);
@@ -688,7 +694,8 @@ impl LevelStreaming {
     fn let_go(&mut self, cell: usize) {
         let is_asked_for =
             self.reading.contains_key(&cell) || self.arrived.iter().any(|(late, _)| *late == cell);
-        let is_asked_for = is_asked_for || self.is_held(cell);
+        let is_asked_for =
+            is_asked_for || self.is_held(cell) || self.asked_ahead.contains_key(&cell);
         let is_out = self.grid.state(cell) == ChunkState::Out;
         let of = &mut self.plan.cells[cell];
         if of.stored.is_some() && is_out && !is_asked_for {
@@ -879,7 +886,7 @@ impl LevelStreaming {
             return Some(Arc::clone(file));
         }
         let extent = self.plan.cells[cell].stored?;
-        if !self.reading.contains_key(&cell) && !self.late.contains(&cell) {
+        if !self.is_asked(cell) {
             self.plan.store.as_ref()?.ask(cell, extent);
         }
         loop {
@@ -892,6 +899,38 @@ impl LevelStreaming {
                 return found;
             }
         }
+    }
+
+    /// [`Self::objects_of`] without waiting for the disk: `Pending` while the
+    /// cell is read, `None` for one that cannot be. Ask again in a later call;
+    /// what was read stays until then.
+    pub(super) fn poll_objects_of(&mut self, cell: usize) -> Poll<Option<Arc<SceneFile>>> {
+        self.take_read(false);
+        if let Some(file) = &self.plan.cells[cell].file {
+            let file = Arc::clone(file);
+            self.asked_ahead.remove(&cell);
+            self.lent.push(cell);
+            return Poll::Ready(Some(file));
+        }
+        if self.asked_ahead.get(&cell) == Some(&true) {
+            self.asked_ahead.remove(&cell);
+            return Poll::Ready(None);
+        }
+        let (Some(extent), Some(store)) = (self.plan.cells[cell].stored, &self.plan.store) else {
+            return Poll::Ready(None);
+        };
+        if !self.is_asked(cell) {
+            store.ask(cell, extent);
+        }
+        self.asked_ahead.insert(cell, false);
+        Poll::Pending
+    }
+
+    /// Whether the store is still to answer for `cell`.
+    fn is_asked(&self, cell: usize) -> bool {
+        self.reading.contains_key(&cell)
+            || self.late.contains(&cell)
+            || self.asked_ahead.get(&cell) == Some(&false)
     }
 
     fn let_go_of_lent(&mut self) {
@@ -1227,12 +1266,13 @@ impl LevelStreaming {
                 let cell = self.grid.cell(chunk);
                 self.unreadable.remove(&cell);
                 let of = &self.plan.cells[cell];
-                if let (None, Some(extent), Some(store)) = (&of.file, of.stored, &self.plan.store) {
+                if let (None, Some(extent), true) = (&of.file, of.stored, self.plan.store.is_some())
+                {
                     // Reported when it is read.
-                    self.reading.insert(cell, chunk);
-                    if !self.late.contains(&cell) {
+                    if let (false, Some(store)) = (self.is_asked(cell), &self.plan.store) {
                         store.ask(cell, extent);
                     }
+                    self.reading.insert(cell, chunk);
                     return;
                 }
                 (chunk, Did::Done)
@@ -1256,7 +1296,7 @@ impl LevelStreaming {
             }
             Order::Release(chunk) => {
                 let cell = self.grid.cell(chunk);
-                let is_held = self.is_held(cell);
+                let is_held = self.is_held(cell) || self.asked_ahead.contains_key(&cell);
                 let of = &mut self.plan.cells[cell];
                 if of.stored.is_some() && !is_held {
                     of.file = None;
@@ -1314,7 +1354,7 @@ impl LevelStreaming {
 
     /// Take in the cells that were read; `wait` for one if there is none.
     fn take_read(&mut self, mut wait: bool) {
-        while self.awaits_disk() {
+        while self.awaits_disk() || self.asked_ahead.values().any(|failed| !failed) {
             let Some(store) = &self.plan.store else {
                 return;
             };
@@ -1323,8 +1363,10 @@ impl LevelStreaming {
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
                     let ended = "the thread that reads the level's cells ended";
+                    let ahead = self.asked_ahead.iter().filter(|(_, failed)| !**failed);
                     let asked = self.reading.keys().chain(&self.late);
-                    let left: Vec<usize> = asked.copied().collect();
+                    let asked = asked.chain(ahead.map(|(cell, _)| cell));
+                    let left: HashSet<usize> = asked.copied().collect();
                     for cell in left {
                         self.was_read(cell, Err(ended.to_owned()));
                     }
@@ -1334,14 +1376,19 @@ impl LevelStreaming {
         }
     }
 
-    /// The store has answered for `cell`. Only [`Self::objects_of`] may have
-    /// asked for it: then there is nothing to do but to say what went wrong.
+    /// The store has answered for `cell`. Only [`Self::objects_of`] and
+    /// [`Self::poll_objects_of`] may have asked for it: then there is nothing to
+    /// do but to keep it for the latter and to say what went wrong.
     fn was_read(&mut self, cell: usize, objects: Result<Arc<SceneFile>, String>) {
         if let Err(error) = &objects {
             self.failed(cell, error);
         }
         let is_late = self.late.remove(&cell);
         let chunk = self.reading.remove(&cell);
+        if let Some(failed) = self.asked_ahead.get_mut(&cell) {
+            *failed = objects.is_err();
+            self.plan.cells[cell].file = objects.as_ref().ok().cloned();
+        }
         if chunk.is_none() && !is_late {
             return;
         }
