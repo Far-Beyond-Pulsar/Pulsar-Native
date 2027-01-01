@@ -4,6 +4,8 @@
 //! each row by its content, so a long description or a big contribution
 //! group never overlaps the next section, and every section spans the pane.
 
+use std::path::PathBuf;
+
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use pulsar_project::external::State;
@@ -18,6 +20,7 @@ use ui_common::tokens;
 use super::plugin_card::render_plugin_icon;
 use crate::license_window::{megabytes, LicenseWindow, VendorFiles};
 use crate::model::{Entry, EntryKind, Extensions, Group, RowState};
+use crate::report;
 use crate::screen::PluginManagerWindow;
 use ui_common::PulsarWindowExt as _;
 
@@ -47,7 +50,8 @@ pub fn detail_rows(entry: &Entry) -> Vec<DetailRow> {
     if !entry.description.is_empty() {
         rows.push(DetailRow::Description);
     }
-    if !entry.facts.links.is_empty() {
+    // The links, and "Copy details" for an issue.
+    if entry.kind != EntryKind::Engine {
         rows.push(DetailRow::Links);
     }
     if !entry.problems.is_empty() {
@@ -99,6 +103,27 @@ pub fn render_detail_row(
                     .tooltip(link.url.clone())
                     .on_click(move |_, _, cx| cx.open_url(&url))
             }))
+            .child({
+                let entry = entry.clone();
+                Button::new("plugin-copy-details")
+                    .small()
+                    .icon(IconName::Copy)
+                    .label("Copy details")
+                    .tooltip(
+                        "Copy the plugin, versions, system and problems to paste into an issue",
+                    )
+                    .on_click(move |_, _, cx| {
+                        let text = report::issue_details(
+                            &entry,
+                            &report::Host::this(),
+                            dirs::home_dir().as_deref(),
+                            engine_state::get_project_path()
+                                .map(PathBuf::from)
+                                .as_deref(),
+                        );
+                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    })
+            })
             .into_any_element(),
         DetailRow::Readme(ix) => match entry.readme.get(ix) {
             Some(block) => TextView::markdown(
