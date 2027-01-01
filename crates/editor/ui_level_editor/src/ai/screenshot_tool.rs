@@ -265,11 +265,12 @@ pub(crate) fn request_screenshot(
     }
     // A viewport that is not being redrawn (a minimised or covered window)
     // does not see the request until it is. Ask for a frame; the answer does
-    // not matter, the viewport may already be drawing continuously.
-    let _ = ui_common::ui_call::call(Duration::from_secs(2), |cx| cx.refresh_windows());
-
+    // not matter, the viewport may already be drawing continuously. Ask for as
+    // long as the request waits: a redraw given up on is not made later.
     let started = Instant::now();
-    match answer.recv_timeout(plan.timeout) {
+    let _ = ui_common::ui_call::call(plan.timeout, |cx| cx.refresh_windows());
+
+    match answer.recv_timeout(plan.timeout.saturating_sub(started.elapsed())) {
         Ok(result) => result,
         Err(RecvTimeoutError::Timeout) => {
             let mut state = state.write();
