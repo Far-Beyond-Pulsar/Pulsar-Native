@@ -15179,11 +15179,16 @@ dependencies = [
  "engine_fs",
  "helio_textures",
  "image",
+ "nebula-agent",
+ "nebula-coordinator",
+ "nebula-net",
  "nebula-proto",
  "pulsar_content",
  "pulsar_nebula",
+ "rayon",
  "serde",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
