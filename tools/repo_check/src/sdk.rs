@@ -26,8 +26,10 @@ const GAME: &[&str] = &["pulsar_game", "scenedb_impl", "profiling_impl"];
 const INSTALLED: &str = "installed_plugins";
 const DEFAULT: &str = "default";
 
-/// Directories of a package that the SDK leaves out.
-const LEFT_OUT: &[&str] = &["target", "tests", "benches", "examples"];
+/// Directories of a package that the SDK leaves out (`pulsar_project::sdk`).
+const LEFT_OUT: &[&str] = &["target", "tests", "benches", "examples", "regression"];
+/// The files that the SDK leaves out of a package's `docs/`.
+const PICTURES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "mp4"];
 
 /// Packages by name, each with the features that are on.
 type Linked<'a> = BTreeMap<&'a str, BTreeSet<&'a str>>;
@@ -249,10 +251,17 @@ impl Source {
 }
 
 /// Whether the SDK's copy of the package at `directory` has `file`.
-fn copied(directory: &Path, file: &Path) -> bool {
+/// `left_out` is the root manifest's `sdk-left-out`.
+fn copied(directory: &Path, file: &Path, left_out: &[PathBuf]) -> bool {
     file.strip_prefix(directory).is_ok_and(|inside| {
         let first = inside.iter().next().unwrap_or_default();
+        let picture = first == "docs"
+            && inside.extension().is_some_and(|extension| {
+                PICTURES.iter().any(|p| extension.eq_ignore_ascii_case(p))
+            });
         !LEFT_OUT.iter().any(|left_out| first == *left_out)
+            && !picture
+            && !left_out.iter().any(|entry| file.starts_with(entry))
     })
 }
 
@@ -262,13 +271,14 @@ fn editor_only(descriptor: &str) -> Result<bool> {
     Ok(descriptor.get("editor_only").and_then(toml::Value::as_bool) == Some(true))
 }
 
-fn sdk_files(root: &Path) -> Result<Vec<PathBuf>> {
+/// The paths of the root manifest's `[workspace.metadata.pulsar] <key>`.
+fn listed_paths(root: &Path, key: &str) -> Result<Vec<PathBuf>> {
     let manifest: toml::Table = toml::from_str(&disk::read(&root.join("Cargo.toml"))?)?;
     let listed = ["workspace", "metadata", "pulsar"]
         .iter()
         .try_fold(&manifest, |table, key| table.get(*key)?.as_table())
-        .and_then(|pulsar| pulsar.get("sdk-files")?.as_array())
-        .ok_or("the root Cargo.toml has no [workspace.metadata.pulsar] sdk-files")?;
+        .and_then(|pulsar| pulsar.get(key)?.as_array())
+        .ok_or_else(|| format!("the root Cargo.toml has no [workspace.metadata.pulsar] {key}"))?;
     Ok(listed
         .iter()
         .filter_map(|file| file.as_str())
@@ -287,7 +297,8 @@ fn sources(
     let top = package.directory();
     let enter = |d: &Path| {
         let name = d.file_name().unwrap_or_default().to_string_lossy();
-        !name.starts_with('.') && copied(top, d) && !others.contains(d)
+        // What `sdk-left-out` names is still read: a source there would be missed.
+        !name.starts_with('.') && copied(top, d, &[]) && !others.contains(d)
     };
     let mut sources = (disk::files(top, &enter)?.into_iter())
         .filter(|file| file.extension().is_some_and(|e| e == "rs"))
@@ -333,14 +344,17 @@ pub fn run(root: &Path) -> Result<bool> {
         .filter_map(|(name, on)| Some((*by_name.get(name)?, on)))
         .collect();
     let directories = packages.iter().map(Package::directory).collect();
-    let listed = sdk_files(root)?;
+    let listed = listed_paths(root, "sdk-files")?;
+    let left_out = listed_paths(root, "sdk-left-out")?;
     let patterns = Patterns::new()?;
     let mut missing = BTreeSet::new();
     for (package, on) in &linked {
         for source in sources(package, on, &directories, &patterns)? {
             for file in source.embedded(package.directory(), &patterns) {
                 let has = listed.iter().any(|entry| file.starts_with(entry))
-                    || linked.iter().any(|(p, _)| copied(p.directory(), &file));
+                    || linked
+                        .iter()
+                        .any(|(p, _)| copied(p.directory(), &file, &left_out));
                 if !has {
                     let name = |path: &Path| {
                         disk::relative(path, root).unwrap_or_else(|| path.display().to_string())
@@ -359,7 +373,7 @@ pub fn run(root: &Path) -> Result<bool> {
         println!("error: {file}");
     }
     if !missing.is_empty() {
-        println!("List them in the root Cargo.toml, [workspace.metadata.pulsar] sdk-files: without them no game compiles (docs/public/docs/engine-dev/building/game-build.md, \"Known problems\").");
+        println!("List them in the root Cargo.toml, [workspace.metadata.pulsar] sdk-files, or take them off sdk-left-out: without them no game compiles (docs/public/docs/engine-dev/building/game-build.md, \"Known problems\").");
     }
     Ok(missing.is_empty())
 }

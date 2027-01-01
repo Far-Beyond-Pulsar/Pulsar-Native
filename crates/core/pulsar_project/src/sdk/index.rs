@@ -66,6 +66,12 @@ pub struct SdkIndex {
     /// (`include_str!` and the like): the engine workspace's
     /// `[workspace.metadata.pulsar] sdk-files`, relative to the SDK root.
     pub files: Vec<String>,
+    /// Files and directories inside packages that no game's build reads, such
+    /// as what only the editor half of a plugin embeds: the engine
+    /// workspace's `[workspace.metadata.pulsar] sdk-left-out`, relative to
+    /// the SDK root.
+    #[serde(default)]
+    pub left_out: Vec<String>,
     /// The Rust version the engine pins (`rust-toolchain.toml`'s channel),
     /// which a game is built with too.
     pub toolchain: Option<String>,
@@ -102,6 +108,14 @@ impl SdkIndex {
     pub fn fingerprint(&self) -> String {
         let json = serde_json::to_vec(self).expect("the index serializes");
         hash::sha256_hex(&json)
+    }
+
+    /// [`SdkIndex::left_out`] inside the package at `dir`, relative to it.
+    pub fn left_out_of(&self, dir: &str) -> Vec<&str> {
+        self.left_out
+            .iter()
+            .filter_map(|path| path.strip_prefix(dir)?.strip_prefix('/'))
+            .collect()
     }
 
     pub fn package_by_name(&self, name: &str) -> Option<&SdkPackage> {
@@ -211,13 +225,15 @@ impl SdkIndex {
             }
         }
 
-        let files = sdk_files(root, &manifest)?;
+        let files = listed_paths(root, &manifest, "sdk-files")?;
+        let left_out = listed_paths(root, &manifest, "sdk-left-out")?;
         let lock = read(&root.join("Cargo.lock"))?;
         let toolchain = toolchain_channel(root)?;
         Ok(Self {
             engine: engine_version(root)?,
             toolchain,
             files,
+            left_out,
             format: INDEX_FORMAT,
             packages,
             crates,
@@ -264,13 +280,13 @@ fn toolchain_channel(root: &Path) -> Result<Option<String>, SdkError> {
         .map(str::to_owned))
 }
 
-/// `[workspace.metadata.pulsar] sdk-files`, each checked to exist.
-fn sdk_files(root: &Path, manifest: &toml::Table) -> Result<Vec<String>, SdkError> {
+/// The paths of `[workspace.metadata.pulsar] <key>`, each checked to exist.
+fn listed_paths(root: &Path, manifest: &toml::Table, key: &str) -> Result<Vec<String>, SdkError> {
     let listed = manifest
         .get("workspace")
         .and_then(|w| w.get("metadata"))
         .and_then(|m| m.get("pulsar"))
-        .and_then(|p| p.get("sdk-files"))
+        .and_then(|p| p.get(key))
         .and_then(toml::Value::as_array);
     let mut files = Vec::new();
     for entry in listed.into_iter().flatten() {
@@ -278,11 +294,11 @@ fn sdk_files(root: &Path, manifest: &toml::Table) -> Result<Vec<String>, SdkErro
             .as_str()
             .and_then(crate::paths::normalize_rel)
             .filter(|rel| !rel.is_empty())
-            .ok_or_else(|| format!("`sdk-files` entry {entry} is not a path in the engine"))?;
+            .ok_or_else(|| format!("`{key}` entry {entry} is not a path in the engine"))?;
         let path = crate::paths::join(root, &relative);
         if !is_file(&path) && !is_dir(&path) {
             return Err(SdkError::Message(format!(
-                "`sdk-files` lists {relative}, which the engine does not have"
+                "`{key}` lists {relative}, which the engine does not have"
             )));
         }
         files.push(relative);

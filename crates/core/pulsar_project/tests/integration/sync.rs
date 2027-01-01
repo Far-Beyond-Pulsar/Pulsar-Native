@@ -147,10 +147,17 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
         render["dependencies"]["render_core"]["path"].as_str(),
         Some("../render_core")
     );
+    assert!(
+        sdk.join("crates/pulsar_game/docs/sky.md").is_file(),
+        "a page can be a crate's documentation"
+    );
     for absent in [
         "crates/pulsar_game/tests",
         "crates/pulsar_game/target",
         "crates/pulsar_game/.git",
+        "crates/pulsar_game/regression",
+        "crates/pulsar_game/docs/images",
+        "crates/pulsar_game/editor_fonts",
         "plugins/lights/editor",
         "crates/unused_editor",
         "plugins/tool",

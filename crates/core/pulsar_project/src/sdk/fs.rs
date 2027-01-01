@@ -116,13 +116,31 @@ pub struct Found {
     pub path: PathBuf,
 }
 
+/// The folders at the top of a package that no build reads: `tests/`, `benches/`
+/// and `examples/` (their targets are removed from the mirrored manifest), and
+/// `regression/` (the pictures a rendering is compared with).
+const LEFT_OUT_FOLDERS: [&str; 4] = ["tests", "benches", "examples", "regression"];
+/// The files that are left out of a package's `docs/`. Its pages stay, for a
+/// crate can embed one as its documentation.
+const PICTURES: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "mp4"];
+
+/// Whether `rel` (relative to a package, forward slashes) is a picture of the
+/// package's documentation.
+fn documentation_picture(rel: &str) -> bool {
+    rel.starts_with("docs/")
+        && Path::new(rel)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| PICTURES.iter().any(|p| extension.eq_ignore_ascii_case(p)))
+}
+
 /// The files of the package at `dir` a build can need: everything except
 /// build output and version control (`target/`, dot-directories and
-/// dot-files at any depth), the package's `tests/`, `benches/` and
-/// `examples/` (their targets are removed from the mirrored manifest), and
-/// nested packages (a directory with its own `Cargo.toml`, mirrored on its
-/// own when the game uses it).
-pub fn walk_package(dir: &Path) -> Result<Vec<Found>, SdkError> {
+/// dot-files at any depth), the folders of [`LEFT_OUT_FOLDERS`], the pictures
+/// of its `docs/`, nested packages (a directory with its own `Cargo.toml`,
+/// mirrored on its own when the game uses it), and `left_out`: paths relative
+/// to the package that the engine says a game does not need.
+pub fn walk_package(dir: &Path, left_out: &[&str]) -> Result<Vec<Found>, SdkError> {
     let mut found = Vec::new();
     let mut stack = vec![(dir.to_path_buf(), String::new())];
     while let Some((current, rel)) = stack.pop() {
@@ -139,17 +157,19 @@ pub fn walk_package(dir: &Path) -> Result<Vec<Found>, SdkError> {
             } else {
                 format!("{rel}/{name}")
             };
+            if left_out.contains(&child.as_str()) {
+                continue;
+            }
             // Follows links: a linked file is mirrored as its content.
             let meta = std::fs::metadata(&path).map_err(|e| SdkError::io(&path, e))?;
             if meta.is_dir() {
                 let skipped = name == "target"
-                    || (rel.is_empty()
-                        && matches!(name.as_str(), "tests" | "benches" | "examples"))
+                    || (rel.is_empty() && LEFT_OUT_FOLDERS.contains(&name.as_str()))
                     || path.join("Cargo.toml").is_file();
                 if !skipped {
                     stack.push((path, child));
                 }
-            } else if meta.is_file() {
+            } else if meta.is_file() && !documentation_picture(&child) {
                 found.push(Found { rel: child, path });
             }
         }
