@@ -53,8 +53,15 @@ fn warn_taken(name: &str, kept: &PluginId, left_out: &PluginId) {
 /// The path a host passes to a tool when its caller named no file. It is inside
 /// `project`, so that the bridge's file system check allows it, and no file is
 /// made there: a tool that takes a path can tell it from a file that was named.
+/// It is a full path also when the editor was given a relative one for
+/// `project`, so nobody reads it as a path in the project. The path of a cloud
+/// project is full as it is.
 pub fn no_file_named(project: &Path) -> PathBuf {
-    project.join(".pulsar").join("mcp-call")
+    let path = project.join(".pulsar").join("mcp-call");
+    if engine_fs::virtual_fs::is_cloud_path(project) {
+        return path;
+    }
+    std::path::absolute(&path).unwrap_or(path)
 }
 
 /// Bridges between plugin system and AI tool system
@@ -348,6 +355,20 @@ mod tests {
             file_types: vec![],
             execute: None,
         }
+    }
+
+    #[test]
+    fn a_call_without_a_file_has_a_full_path_in_a_relative_project() {
+        let relative = no_file_named(Path::new("demo"));
+        assert!(relative.is_absolute());
+        let full = std::env::current_dir().unwrap().join("demo");
+        assert_eq!(relative, no_file_named(&full));
+    }
+
+    #[test]
+    fn a_call_without_a_file_stays_in_a_cloud_project() {
+        let project = Path::new("cloud+pulsar://host/workspace/environment");
+        assert!(no_file_named(project).starts_with(project));
     }
 
     #[test]
