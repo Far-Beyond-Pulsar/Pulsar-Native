@@ -115,10 +115,10 @@ fn settle(cx: &mut TestAppContext) {
 fn changed_under(cx: &mut TestAppContext, name: &str) -> (PathBuf, Entity<Document<Number, u32>>) {
     cx.executor().allow_parking();
     let path = temp(name);
-    std::fs::write(&path, r#"{"value":1}"#).unwrap();
+    engine_fs::virtual_fs::write_file(&path, br#"{"value":1}"#).unwrap();
     let doc = open(cx, path.clone());
     doc.update(cx, |d, cx| d.edit("set", None, cx, |v| *v = 2));
-    std::fs::write(&path, r#"{"value":7}"#).unwrap();
+    engine_fs::virtual_fs::write_file(&path, br#"{"value":7}"#).unwrap();
     (path, doc)
 }
 
@@ -152,7 +152,7 @@ fn a_save_over_a_changed_file_writes_nothing_and_asks(cx: &mut TestAppContext) {
 fn keep_mine_writes_over_the_version_asked_about_only(cx: &mut TestAppContext) {
     let (path, doc) = changed_under(cx, "mine");
     assert!(save(cx, &doc).is_err());
-    std::fs::write(&path, r#"{"value":8}"#).unwrap();
+    engine_fs::virtual_fs::write_file(&path, br#"{"value":8}"#).unwrap();
     doc.update(cx, |d, cx| d.keep_mine(cx));
     settle(cx);
     assert_eq!(read(&path), r#"{"value":8}"#, "a newer version asks again");
@@ -201,9 +201,9 @@ fn saves_one_after_another_do_not_ask(cx: &mut TestAppContext) {
 fn only_a_document_with_nothing_unsaved_follows_the_file(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let path = temp("follow");
-    std::fs::write(&path, r#"{"value":1}"#).unwrap();
+    engine_fs::virtual_fs::write_file(&path, br#"{"value":1}"#).unwrap();
     let doc = open(cx, path.clone());
-    std::fs::write(&path, r#"{"value":5}"#).unwrap();
+    engine_fs::virtual_fs::write_file(&path, br#"{"value":5}"#).unwrap();
     doc.update(cx, |d, cx| d.look_again(cx));
     settle(cx);
     doc.read_with(cx, |d, _| {
@@ -211,7 +211,7 @@ fn only_a_document_with_nothing_unsaved_follows_the_file(cx: &mut TestAppContext
     });
 
     // Half written: what is shown stays.
-    std::fs::write(&path, r#"{"val"#).unwrap();
+    engine_fs::virtual_fs::write_file(&path, br#"{"val"#).unwrap();
     doc.update(cx, |d, cx| d.look_again(cx));
     settle(cx);
     doc.read_with(cx, |d, _| {
@@ -219,7 +219,7 @@ fn only_a_document_with_nothing_unsaved_follows_the_file(cx: &mut TestAppContext
     });
 
     doc.update(cx, |d, cx| d.edit("set", None, cx, |v| *v = 6));
-    std::fs::write(&path, r#"{"value":9}"#).unwrap();
+    engine_fs::virtual_fs::write_file(&path, br#"{"value":9}"#).unwrap();
     doc.update(cx, |d, cx| d.look_again(cx));
     settle(cx);
     doc.read_with(cx, |d, _| {

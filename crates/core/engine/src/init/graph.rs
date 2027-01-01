@@ -427,6 +427,7 @@ mod tests {
             project_path: None,
             level: None,
             skip_compatibility_notice: true,
+            trust_project: false,
             uri_command: None,
         });
         let failed = graph.execute(&mut context);

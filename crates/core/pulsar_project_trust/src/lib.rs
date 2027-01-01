@@ -1,7 +1,9 @@
-//! Which projects' own native code the user allowed on this machine: the
+//! Which projects the user trusts on this machine. Two lists: the projects
+//! they agreed to open in the editor ([`ProjectTrust::user_opening`]), and
+//! those whose own native code they allowed ([`ProjectTrust::user`]): the
 //! plugins in `extensions/` and the libraries in `native/`.
 //!
-//! The list is kept in the user's app data, outside every project, so a
+//! A list is kept in the user's app data, outside every project, so a
 //! project that is opened or cloned never allows itself. The editor writes it
 //! (`pulsar_project::local_plugins::TrustStore`); a game reads it before it
 //! loads a library of its project.
@@ -15,10 +17,13 @@ use serde::{Deserialize, Serialize};
 /// The trust file, in the user's app data.
 pub const TRUST_FILE: &str = "project_plugin_trust.json";
 
+/// The file of the projects the user agreed to open, beside [`TRUST_FILE`].
+pub const OPEN_TRUST_FILE: &str = "trusted_projects.json";
+
 /// Projects remembered; the oldest is forgotten past it.
 const TRUST_LIMIT: usize = 512;
 
-/// What [`TRUST_FILE`] holds.
+/// What a trust file holds.
 #[derive(Default, Serialize, Deserialize)]
 pub struct TrustList {
     /// Project folders, canonical, oldest first.
@@ -30,6 +35,8 @@ pub struct TrustList {
 #[derive(Clone, Debug)]
 pub struct ProjectTrust {
     file: PathBuf,
+    /// Whether a project that is on a server can be listed too.
+    cloud: bool,
 }
 
 impl ProjectTrust {
@@ -40,17 +47,29 @@ impl ProjectTrust {
 
     /// One kept in `file`.
     pub fn at(file: PathBuf) -> Self {
-        Self { file }
+        Self { file, cloud: false }
     }
 
-    /// Whether the user allowed the native code of the project at
-    /// `project_root`.
+    /// The projects the user agreed to open.
+    pub fn user_opening() -> Self {
+        Self::opening_at(pulsar_install_layout::appdata_dir().join(OPEN_TRUST_FILE))
+    }
+
+    /// A list of projects to open, kept in `file`: unlike [`Self::at`], it
+    /// also lists cloud projects, by their address.
+    pub fn opening_at(file: PathBuf) -> Self {
+        Self { file, cloud: true }
+    }
+
+    /// Whether the project at `project_root` is on the list.
     pub fn allows(&self, project_root: &Path) -> bool {
-        key(project_root).is_some_and(|key| self.read().allowed.contains(&key))
+        self.key(project_root)
+            .is_some_and(|key| self.read().allowed.contains(&key))
     }
 
     pub fn allow(&self, project_root: &Path) -> Result<(), String> {
-        let key = key(project_root)
+        let key = self
+            .key(project_root)
             .ok_or_else(|| format!("{} is not a local folder", project_root.display()))?;
         let mut list = self.read();
         list.allowed.retain(|allowed| *allowed != key);
@@ -61,12 +80,24 @@ impl ProjectTrust {
     }
 
     pub fn revoke(&self, project_root: &Path) -> Result<(), String> {
-        let Some(key) = key(project_root) else {
+        let Some(key) = self.key(project_root) else {
             return Ok(());
         };
         let mut list = self.read();
         list.allowed.retain(|allowed| *allowed != key);
         self.write(&list)
+    }
+
+    /// A project's identity: its canonical folder, or a cloud project's
+    /// address if this list takes those.
+    fn key(&self, project_root: &Path) -> Option<String> {
+        if virtual_fs::is_cloud_path(project_root) {
+            return self
+                .cloud
+                .then(|| project_root.to_string_lossy().into_owned());
+        }
+        let canonical = LocalFsProvider::new().canonicalize(project_root).ok()?;
+        Some(canonical.to_string_lossy().into_owned())
     }
 
     /// An unreadable or damaged file allows nothing.
@@ -86,19 +117,21 @@ impl ProjectTrust {
     }
 }
 
-/// A local project's identity: its canonical folder. `None` for one that is
-/// not on this disk.
-fn key(project_root: &Path) -> Option<String> {
-    if virtual_fs::is_cloud_path(project_root) {
-        return None;
-    }
-    let canonical = LocalFsProvider::new().canonicalize(project_root).ok()?;
-    Some(canonical.to_string_lossy().into_owned())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_list_of_projects_to_open_takes_cloud_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let cloud = Path::new("cloud+pulsar://example.invalid/workspace/project");
+        let native = ProjectTrust::at(dir.path().join(TRUST_FILE));
+        assert!(native.allow(cloud).is_err() && !native.allows(cloud));
+        let opening = ProjectTrust::opening_at(dir.path().join(OPEN_TRUST_FILE));
+        assert!(!opening.allows(cloud));
+        opening.allow(cloud).unwrap();
+        assert!(opening.allows(cloud));
+    }
 
     #[test]
     fn a_project_is_allowed_by_the_user_alone() {
