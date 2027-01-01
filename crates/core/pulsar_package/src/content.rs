@@ -442,6 +442,7 @@ impl Cook<'_> {
             if self.options.server && client_only::is_plugin_file(&rel) {
                 continue;
             }
+            let bytes = current_prefab(self.project, &rel, bytes);
             let bytes = as_shipped(&mut self.report.warnings, &rel, bytes);
             self.files.insert(rel, bytes);
         }
@@ -460,6 +461,7 @@ impl Cook<'_> {
                 .map_err(|error| PackageError::Cook(format!("{rel}: {error:#}")))?;
             let file = if std::str::from_utf8(&bytes).is_ok() {
                 // Held, so the check for machine paths reads it.
+                let bytes = current_prefab(self.project, &rel, bytes);
                 ShippedFile::held(as_shipped(&mut self.report.warnings, &rel, bytes))
             } else {
                 ShippedFile::on_disk(&path, &bytes)
@@ -1731,6 +1733,27 @@ mod name_tests {
 }
 #[cfg(test)]
 mod record_tests;
+/// `bytes` of the file `rel`, or for a class's prefab saved in an older form,
+/// that prefab as this engine saves it. A packaged game cannot write its files,
+/// so it would migrate an old one again at every load, with new ids for the
+/// slots that had none. A prefab that cannot be read ships as it is.
+fn current_prefab(project: &Path, rel: &str, bytes: Vec<u8>) -> Vec<u8> {
+    let path = project.join(rel);
+    if path
+        .file_name()
+        .is_none_or(|name| name != pulsar_class::PREFAB_FILE)
+    {
+        return bytes;
+    }
+    match path.parent().map(pulsar_class::PrefabAsset::read_migrated) {
+        Some(Ok(load)) if load.needs_repair() => match serde_json::to_value(&load.prefab) {
+            Ok(value) => json_bytes(&value),
+            Err(_) => bytes,
+        },
+        _ => bytes,
+    }
+}
+
 #[cfg(test)]
 mod asset_dependency_tests {
     use super::*;
@@ -2192,5 +2215,21 @@ mod asset_dependency_tests {
 
         assert_eq!(assets.assets.len(), DEPTH);
         assert!(assets.unresolved.is_empty());
+    }
+
+    #[test]
+    fn an_old_prefab_of_a_package_ships_in_the_current_form() {
+        let project = tempfile::tempdir().unwrap();
+        let class = project.path().join("Door.class");
+        std::fs::create_dir_all(&class).unwrap();
+        let old = br#"{"prefab_version":1,"name":"Door","components":[{"class_name":"Nothing","enabled":true,"data":{}}]}"#;
+        std::fs::write(class.join("prefab.json"), old).unwrap();
+
+        let shipped = current_prefab(project.path(), "Door.class/prefab.json", old.to_vec());
+        let shipped: serde_json::Value = serde_json::from_slice(&shipped).unwrap();
+        assert!(shipped["components"][0]["slot_id"].is_string());
+        // Anything else is left alone.
+        let other = current_prefab(project.path(), "Door.class/class.json", old.to_vec());
+        assert_eq!(other, old);
     }
 }
