@@ -240,6 +240,10 @@ pub struct Stand {
     pub velocity: [f32; 2],
     /// Upward speed, metres per second.
     pub vertical: f32,
+    /// The speed it keeps in the air besides what it walks by, x and z as if
+    /// it stood level, metres per second: what is left of a jump once up has
+    /// turned under it, or of the platform it left. Zero on the ground.
+    pub drift: [f32; 2],
     pub grounded: bool,
     /// The capsule's height.
     pub height: f32,
@@ -259,6 +263,7 @@ impl Stand {
             && self.is_turned_as(other)
             && (0..2).all(|axis| near(self.velocity[axis], other.velocity[axis], SAME_SPEED))
             && near(self.vertical, other.vertical, SAME_SPEED)
+            && (0..2).all(|axis| near(self.drift[axis], other.drift[axis], SAME_SPEED))
             && near(self.height, other.height, SAME_PLACE)
             && self.grounded == other.grounded
     }

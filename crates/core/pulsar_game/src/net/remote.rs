@@ -576,6 +576,7 @@ mod tests {
         let right = layout(0.002, 50.0).fingerprint();
         assert!(joins(PROTOCOL, 0.002, right));
         assert!(!joins(PROTOCOL + 1, 0.002, right));
+        assert!(!joins(PROTOCOL - 1, 0.002, right), "an older server");
         assert!(!joins(PROTOCOL, 0.004, right), "another step");
         assert!(!joins(PROTOCOL, 0.0, right), "no step at all");
         assert!(!joins(PROTOCOL, 0.002, right ^ 1));
