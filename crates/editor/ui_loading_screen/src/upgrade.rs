@@ -17,10 +17,15 @@ use crate::LoadingScreen;
 
 type OnComplete = Arc<dyn Fn(PathBuf, &mut gpui::App) + Send + Sync>;
 
-/// Open the loading screen for the project at `path`, after the engine version
-/// check. With `skip_notice` (scripted runs) the backup is made without asking,
-/// and a backup that fails quits.
-pub fn open_checked(path: PathBuf, on_complete: OnComplete, skip_notice: bool, cx: &mut gpui::App) {
+/// The engine version check, then the loading screen ([`crate::open_checked`]
+/// comes first). With `skip_notice` (scripted runs) the backup is made without
+/// asking, and a backup that fails quits.
+pub(crate) fn check_version(
+    path: PathBuf,
+    on_complete: OnComplete,
+    skip_notice: bool,
+    cx: &mut gpui::App,
+) {
     // A cloud project lives on its server: there is nothing here to copy.
     if engine_fs::is_cloud_path(&path) {
         LoadingScreen::open((path, on_complete), cx);

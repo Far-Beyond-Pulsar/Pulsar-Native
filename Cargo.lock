@@ -22685,6 +22685,7 @@ dependencies = [
  "pulsar_language",
  "pulsar_lsp",
  "pulsar_project",
+ "pulsar_project_trust",
  "pulsar_settings",
  "serde",
  "serde_json",

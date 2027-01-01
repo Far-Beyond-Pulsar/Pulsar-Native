@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+pulsar_project_trust = { workspace = true }
 editor_task_queue = { workspace = true }
 # The credits of the enabled plugins.
 ui_about.workspace = true

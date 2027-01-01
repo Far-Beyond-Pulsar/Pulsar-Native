@@ -111,7 +111,7 @@ else
   start=(env -u LD_LIBRARY_PATH -u DYLD_LIBRARY_PATH)
 fi
 cd "$root"
-"${start[@]}" "./$entry" --verbose --skip-compatibility-notice --project-path "$opened" > "$log" 2>&1 &
+"${start[@]}" "./$entry" --verbose --skip-compatibility-notice --trust-project --project-path "$opened" > "$log" 2>&1 &
 editor=$!
 
 # The editor's data folder (`ProjectDirs::from("com", "Pulsar", "Pulsar_Engine")`).

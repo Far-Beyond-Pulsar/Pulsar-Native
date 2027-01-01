@@ -41,7 +41,9 @@ pub use script::{
     CheckContext, CompileDiagnostic, ComponentEventMetadata, CookOptimization, DiagnosticSeverity,
     NativeRegistry, ScriptLanguage,
 };
-pub use settings::{server_settings_schema, ServerSettings, StartSetting, TraceLevel};
+pub use settings::{
+    server_launch_schema, server_settings_schema, ServerSettings, StartSetting, TraceLevel,
+};
 pub use spec::{
     CommandContext, CommandResult, InstallContext, LanguageServerSpec, LocateContext, LocateError,
     ProgressEvent, ProgressKind, ProgressText, QuickFix, QuickFixEdit, ReadinessRule, RootStrategy,
@@ -174,13 +176,35 @@ macro_rules! submit_test_language {
     };
 }
 
-/// The standard settings group every language server gets (D10), derived from
-/// the registrations: `enabled`, `path`, `args`, `initialization_options`,
-/// `trace`, `start`, `idle_stop_minutes`. Registered under the language's own
-/// plugin while it is enabled; the plugin adds nothing for it. A server with
-/// a [`ServerAlternative`] also gets the `server` dropdown, and launch
-/// settings for each alternative.
+/// The standard settings groups every language server gets (D10), derived from
+/// the registrations. Registered under the language's own plugin while it is
+/// enabled; the plugin adds nothing for them.
+///
+/// The project's group holds `enabled`, `trace`, `start` and
+/// `idle_stop_minutes`, and for a server with a [`ServerAlternative`] the
+/// `server` dropdown.
 fn server_settings_groups() -> Vec<pulsar_settings::plugin::SettingsGroup> {
+    // rust-analyzer and other servers read a file of their own name anywhere
+    // in the project as their configuration, hence the suffix.
+    groups_of(
+        Some("server"),
+        server_settings_schema,
+        "completion, diagnostics and navigation",
+    )
+}
+
+/// The person's group: `path`, `args` and `initialization_options`, for the
+/// server and each alternative. Editor settings, so no project sets them.
+fn server_launch_groups() -> Vec<pulsar_settings::plugin::SettingsGroup> {
+    groups_of(None, server_launch_schema, "how it is launched")
+}
+
+/// One group for every registered server.
+fn groups_of(
+    file_suffix: Option<&'static str>,
+    schema: fn(&str, &str, &[&ServerAlternative]) -> pulsar_config::NamespaceSchema,
+    about: &'static str,
+) -> Vec<pulsar_settings::plugin::SettingsGroup> {
     let mut seen = std::collections::HashSet::new();
     pulsar_plugins::all_registered::<Language>()
         .filter_map(|language| {
@@ -191,16 +215,14 @@ fn server_settings_groups() -> Vec<pulsar_settings::plugin::SettingsGroup> {
             Some(pulsar_settings::plugin::SettingsGroup {
                 origin: language.origin,
                 id: spec.id,
-                // rust-analyzer and other servers read a file of their own
-                // name anywhere in the project as their configuration.
-                file_suffix: Some("server"),
+                file_suffix,
                 schema: Arc::new(move || {
                     let alternatives: Vec<_> =
                         alternative::alternatives_of(language.origin, spec.id).collect();
-                    server_settings_schema(
+                    schema(
                         spec.display_name,
                         &format!(
-                            "The {} language server: completion, diagnostics and navigation for {} files",
+                            "The {} language server for {} files: {about}",
                             spec.display_name, language.display_name
                         ),
                         &alternatives,
@@ -216,6 +238,14 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         id: "language.servers",
         groups: server_settings_groups,
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    pulsar_settings::plugin::EditorSettingsGroups {
+        origin: pulsar_plugins::engine_origin!(),
+        id: "language.launch",
+        groups: server_launch_groups,
     }
 }
 

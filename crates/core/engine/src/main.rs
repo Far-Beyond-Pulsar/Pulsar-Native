@@ -221,6 +221,9 @@ fn main() {
     let parsed = args::parse_args();
     let project_path = parsed.project_path.clone();
     let skip_notice = parsed.skip_compatibility_notice;
+    if let Some(path) = project_path.as_ref().filter(|_| parsed.trust_project) {
+        ui_loading_screen::trust_for_this_run(path.clone());
+    }
 
     // Create initialization context
     let mut init_ctx = InitContext::new(parsed);
