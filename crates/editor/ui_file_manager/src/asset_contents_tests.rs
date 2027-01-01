@@ -312,3 +312,37 @@ fn a_write_while_a_save_runs_stays_unsaved(cx: &mut TestAppContext) {
     });
     assert_eq!(project.on_disk(), written(5));
 }
+
+#[gpui::test]
+fn a_write_during_a_drag_is_refused(cx: &mut TestAppContext) {
+    let project = Project::new();
+    let doc = project.open(cx);
+    let before = doc.read_with(cx, |doc, _| doc.snapshot());
+    doc.update(cx, |doc, cx| doc.live(cx, |value| *value = 5));
+    let seen = project.read(cx)["revision"].clone();
+    let error = project.write(cx, &seen, 7).unwrap_err();
+    assert!(error.contains("dragging"), "{error}");
+    doc.update(cx, |doc, cx| {
+        doc.commit_gesture(before, "set", cx);
+        doc.undo(cx);
+        assert_eq!(*doc.asset(), 1);
+    });
+}
+
+#[gpui::test]
+fn a_write_is_refused_while_the_editor_asks_about_the_disk(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let project = Project::new();
+    let doc = project.open(cx);
+    doc.update(cx, |doc, cx| doc.edit("set", None, cx, |value| *value = 5));
+    std::fs::write(&project.file, written(3)).unwrap();
+    doc.update(cx, |doc, cx| doc.save(cx));
+    ui_common::document_io::wait_for_writes();
+    cx.run_until_parked();
+    assert!(doc.read_with(cx, |doc, _| doc.changed_on_disk()));
+
+    let seen = project.read(cx)["revision"].clone();
+    let error = project.write(cx, &seen, 7).unwrap_err();
+    assert!(error.contains("changed on disk"), "{error}");
+    doc.read_with(cx, |doc, _| assert_eq!(*doc.asset(), 5));
+}

@@ -625,6 +625,16 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
         contents: &str,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        if self.in_gesture {
+            return Err("the person is dragging in the editor; try again".to_owned());
+        }
+        if self.theirs.is_some() {
+            return Err(
+                "the file changed on disk and the editor is asking about it; \
+                 the person has to answer first"
+                    .to_owned(),
+            );
+        }
         if self.contents()? != expected {
             return Err("the file has changed in its editor since it was read".to_owned());
         }
