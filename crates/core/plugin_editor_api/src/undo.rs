@@ -61,11 +61,14 @@ pub struct Redo;
 /// Bind [`Undo`] and [`Redo`] to the platform's keys. The host calls this
 /// once; editors only handle the actions.
 pub fn bind_undo_keys(cx: &mut gpui::App) {
+    // Not in a text field: a binding with no context ties with the field's own
+    // on depth, and being bound later it would win and undo the document.
+    let outside_text = Some("!Input");
     cx.bind_keys([
-        gpui::KeyBinding::new("secondary-z", Undo, None),
-        gpui::KeyBinding::new("secondary-shift-z", Redo, None),
+        gpui::KeyBinding::new("secondary-z", Undo, outside_text),
+        gpui::KeyBinding::new("secondary-shift-z", Redo, outside_text),
         #[cfg(not(target_os = "macos"))]
-        gpui::KeyBinding::new("ctrl-y", Redo, None),
+        gpui::KeyBinding::new("ctrl-y", Redo, outside_text),
     ]);
 }
 

@@ -283,8 +283,10 @@ fn entry(id: &str, value: &toml::Value) -> Result<Entry> {
     })
 }
 
-/// `descriptor` with each of `plugins` set to `true` under `[plugins]`.
-pub(crate) fn turn_on(descriptor: &str, plugins: &[String]) -> Result<String> {
+/// `descriptor`, the text of a `Pulsar.toml`, with each of `plugins` turned on
+/// or off under `[plugins]`. Everything else stays as the person wrote it: what
+/// stands above and beside a changed value, and how the lines end.
+pub fn switch_plugins(descriptor: &str, plugins: &[String], enabled: bool) -> Result<String> {
     if plugins.is_empty() {
         return Ok(descriptor.to_owned());
     }
@@ -296,9 +298,26 @@ pub(crate) fn turn_on(descriptor: &str, plugins: &[String]) -> Result<String> {
         return refused(format!("write `[plugins]` in {DESCRIPTOR} as a table"));
     };
     for plugin in plugins {
-        table.insert(plugin, Item::Value(Value::from(true)));
+        // In place: inserting would drop the comments above the entry.
+        if let Some(old) = table.get_mut(plugin).and_then(Item::as_value_mut) {
+            let mut value = Value::from(enabled);
+            *value.decor_mut() = old.decor().clone();
+            *old = value;
+        } else {
+            table.insert(plugin, toml_edit::value(enabled));
+        }
     }
-    Ok(document.to_string())
+    let text = document.to_string();
+    // toml_edit ends every line with a line feed alone, except in a string of
+    // several lines.
+    let is_crlf = descriptor
+        .split_once('\n')
+        .is_some_and(|(first, _)| first.ends_with('\r'));
+    Ok(if is_crlf {
+        text.replace("\r\n", "\n").replace('\n', "\r\n")
+    } else {
+        text
+    })
 }
 
 /// `descriptor` with its `[packages]` saying `entries`. Everything else, and
@@ -353,6 +372,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_switch_changes_one_value_and_nothing_else() {
+        let text = "# mine\n[project]\nname = \"A\"\nabout = \"\"\"one\ntwo\"\"\"\n\n[plugins]\n\n# off until the bug is fixed\n\
+                    'a.b' = false # today\n\n# last\n\"c.d\" = true\n";
+        let on = |text: &str| switch_plugins(text, &["a.b".to_owned()], true).unwrap();
+        assert_eq!(on(text), text.replace("= false", "= true"));
+        let windows = text.replace('\n', "\r\n");
+        assert_eq!(on(&windows), windows.replace("= false", "= true"));
+        let added = switch_plugins(&windows, &["e.f".to_owned()], false).unwrap();
+        assert_eq!(added, format!("{windows}\"e.f\" = false\r\n"));
+    }
+
+    #[test]
     fn what_the_person_wrote_stays() {
         let text = "# mine\n[project]\nname = \"A\"\n\n[packages]\n# keep\n\"acme.rocks\" = { github = \"acme/rocks\", version = \"1.0.0\" }\n";
         let mut list = entries(text).unwrap();
@@ -373,10 +404,12 @@ mod tests {
     }
 
     #[test]
-    fn turning_a_plugin_on_keeps_the_rest() {
-        let text = "# mine\n[plugins]\n\"pulsar.ui\" = false\n\"pulsar.water\" = false\n";
-        let written = turn_on(text, &["pulsar.ui".into()]).unwrap();
-        assert!(written.starts_with("# mine\n"), "{written}");
+    fn turning_a_plugin_on_or_off_keeps_the_rest() {
+        let text = "# mine\n[plugins]\n\"pulsar.ui\" = false # why\n\"pulsar.water\" = false\n";
+        let written = switch_plugins(text, &["pulsar.ui".into()], true).unwrap();
+        assert_eq!(written, text.replacen("false", "true", 1));
+        let back = switch_plugins(&written, &["pulsar.ui".into()], false).unwrap();
+        assert_eq!(back, text);
         let list = pulsar_plugins::ProjectPlugins::parse(&written).unwrap();
         assert_eq!(list.listed.get("pulsar.ui"), Some(&true));
         assert_eq!(list.listed.get("pulsar.water"), Some(&false));

@@ -75,9 +75,9 @@ struct ColorResidency;
 impl ColorResidency {
     fn set(value: &str) -> Self {
         engine_state::register_default_settings();
-        helio_component::texture_groups::register_settings(global_config());
+        helio_textures::texture_groups::register_settings(global_config());
         global_config()
-            .owner_handle(NS_PROJECT, helio_component::texture_groups::OWNER)
+            .owner_handle(NS_PROJECT, helio_textures::texture_groups::OWNER)
             .expect("registered above")
             .set("color_residency", value)
             .expect("a project setting");
@@ -88,7 +88,7 @@ impl ColorResidency {
 impl Drop for ColorResidency {
     fn drop(&mut self) {
         if let Some(handle) =
-            global_config().owner_handle(NS_PROJECT, helio_component::texture_groups::OWNER)
+            global_config().owner_handle(NS_PROJECT, helio_textures::texture_groups::OWNER)
         {
             let _ = handle.set("color_residency", "whole");
         }
@@ -319,7 +319,7 @@ fn a_tiled_group_draws_what_the_whole_texture_draws() {
         "the whole texture's checker does not show: contrast {whole_contrast}"
     );
     assert_eq!(
-        helio_component::texture_tiles::stats().textures,
+        helio_textures::texture_tiles::stats().textures,
         0,
         "nothing asked to be tiled"
     );
@@ -330,11 +330,11 @@ fn a_tiled_group_draws_what_the_whole_texture_draws() {
     let _residency = ColorResidency::set("tiled");
     let state = level(&dir, "tiled", 0x711e_0002);
     let tiled = render((&device, &queue), &state, "tiled", |luma| {
-        !helio_component::texture_tiles::loading()
+        !helio_textures::texture_tiles::loading()
             && contrast(luma) > whole_contrast * 0.8
             && mean_difference(&whole, luma) < 6.0
     });
-    let stats = helio_component::texture_tiles::stats();
+    let stats = helio_textures::texture_tiles::stats();
     eprintln!(
         "contrast: whole {whole_contrast:.1}, tiled {:.1}; mean difference {:.2}; {stats:?}",
         contrast(&tiled),

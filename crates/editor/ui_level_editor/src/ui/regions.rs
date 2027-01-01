@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use engine_backend::scene::sublevel_display::DisplayRegions;
 use gpui::{App, BackgroundExecutor, Window};
 use level_files::Region;
 use plugin_editor_api::undo::lock;
@@ -89,6 +90,21 @@ pub(crate) fn close(
     match closed {
         Ok(()) => remember(state, cx),
         Err(busy) => window.push_notification(Notification::warning(busy.text()), cx),
+    }
+    window.refresh();
+}
+
+/// Leave the regions `closed` of the sublevel `display` closed, or say why not.
+pub(crate) fn choose_sublevel(
+    state: &StateArc,
+    display: &DisplayRegions,
+    closed: BTreeSet<Region>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let chosen = state.write().scene.choose_sublevel_regions(display, closed);
+    if let Err(busy) = chosen {
+        window.push_notification(Notification::warning(busy.text()), cx);
     }
     window.refresh();
 }

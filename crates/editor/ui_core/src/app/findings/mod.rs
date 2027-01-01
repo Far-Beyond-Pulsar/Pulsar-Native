@@ -13,6 +13,7 @@ mod device;
 mod editor;
 mod performance;
 mod project;
+mod project_watch;
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -21,9 +22,8 @@ use gpui::Context;
 
 /// How often the collectors run.
 const TICK: Duration = Duration::from_secs(1);
-/// The project collector reads the whole plugin catalog, and the device
-/// settings rarely change: every few ticks.
-const PROJECT_EVERY: u32 = 5;
+/// The device settings rarely change: every few ticks.
+const DEVICE_EVERY: u32 = 5;
 
 /// Run the collectors for the app's lifetime.
 pub(crate) fn watch<T: 'static>(cx: &mut Context<T>) {
@@ -31,8 +31,10 @@ pub(crate) fn watch<T: 'static>(cx: &mut Context<T>) {
         let mut performance = performance::Performance::default();
         let mut plugin_sources = BTreeSet::new();
         let mut tick = 0u32;
+        let mut project_watch = project_watch::ProjectWatch::new();
         loop {
-            let run_project = tick.is_multiple_of(PROJECT_EVERY);
+            let run_device = tick.is_multiple_of(DEVICE_EVERY);
+            let run_project = project_watch.due();
             tick = tick.wrapping_add(1);
             let previous = std::mem::take(&mut plugin_sources);
             let (next_performance, next_sources) = cx
@@ -42,8 +44,10 @@ pub(crate) fn watch<T: 'static>(cx: &mut Context<T>) {
                     pulsar_findings::publish(crash::SOURCE, crash::collect());
                     let findings = performance.collect();
                     pulsar_findings::publish(performance::SOURCE, findings);
-                    if run_project {
+                    if run_device {
                         pulsar_findings::publish(device::SOURCE, device::collect());
+                    }
+                    if run_project {
                         pulsar_findings::publish(project::SOURCE, project::collect());
                         pulsar_findings::publish(project::SETTINGS, project::settings());
                         pulsar_findings::publish(project::PACKAGES, project::packages());

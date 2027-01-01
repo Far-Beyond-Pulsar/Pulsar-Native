@@ -9,11 +9,12 @@
 //! external client use one set of tools with one behaviour.
 //!
 //! The bridge runs a tool against a file: the level or asset it acts on. A call
-//! may pass `file_path` for that; without it the tool acts on the editor that is
+//! may pass `file_path` for that (a relative one is a file in the open project);
+//! without it the tool acts on the editor that is
 //! open (the level editor picks its only open level), which is what a call that
 //! names no file means in the chat panel too.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use pulsar_mcp::{Annotations, ToolInfo, ToolProvider, ToolResult};
@@ -45,6 +46,25 @@ fn file_context() -> PathBuf {
     engine_state::get_project_path()
         .map(|root| PathBuf::from(root).join(".pulsar").join("mcp-call"))
         .unwrap_or_default()
+}
+
+/// The file a call's `file_path` names: a relative path is one in the open
+/// project, as the chat panel reads it, and it must exist there. A mistyped one
+/// would otherwise name no level, and the tool would act on the only open one.
+/// The bridge's file-system check still refuses a path that leaves the project.
+fn named_file(path: &str, project: Option<&Path>) -> Result<PathBuf, String> {
+    match project {
+        // An empty path names no file.
+        Some(root) if !path.is_empty() && Path::new(path).is_relative() => {
+            let file = root.join(path);
+            if engine_fs::virtual_fs::exists(&file).unwrap_or(false) {
+                Ok(file)
+            } else {
+                Err(format!("'{path}' is not in the project"))
+            }
+        }
+        _ => Ok(PathBuf::from(path)),
+    }
 }
 
 impl ToolProvider for AiTools {
@@ -81,7 +101,7 @@ impl ToolProvider for AiTools {
                     properties.entry("file_path").or_insert_with(|| {
                         json!({
                             "type": "string",
-                            "description": "Optional: the level or asset file this call is for (to pick one of several open editors). Omit to act on the open editor."
+                            "description": "Optional: the level or asset file this call is for (to pick one of several open editors), as a full path or one relative to the project. Omit to act on the open editor."
                         })
                     });
                 }
@@ -117,7 +137,11 @@ impl ToolProvider for AiTools {
             });
         let file = match arguments.get("file_path").and_then(Value::as_str) {
             Some(path) if !declared => {
-                let path = PathBuf::from(path);
+                let project = engine_state::get_project_path().map(PathBuf::from);
+                let path = match named_file(path, project.as_deref()) {
+                    Ok(path) => path,
+                    Err(error) => return Some(ToolResult::error(error)),
+                };
                 if let Some(object) = arguments.as_object_mut() {
                     object.remove("file_path");
                 }
@@ -147,6 +171,26 @@ pub(crate) fn install() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_relative_file_path_is_in_the_project() {
+        let project = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert_eq!(
+            named_file("src/lib.rs", Some(project)),
+            Ok(project.join("src/lib.rs"))
+        );
+        assert!(named_file("src/lbi.rs", Some(project)).is_err());
+        let full = std::env::temp_dir().join("elsewhere.level");
+        assert_eq!(
+            named_file(full.to_str().expect("a UTF-8 temp dir"), Some(project)),
+            Ok(full)
+        );
+        assert_eq!(named_file("", Some(project)), Ok(PathBuf::new()));
+        assert_eq!(
+            named_file("town.level", None),
+            Ok(PathBuf::from("town.level"))
+        );
+    }
 
     #[test]
     fn effects_are_read_from_the_verb() {

@@ -121,6 +121,6 @@ gain in. The rules, the limits and how to fix each are in
   context belongs in commits and pull requests. A TODO is
   `TODO(#NNNN): what and why`;
 - no `println!` in libraries (use `tracing`); no `Result<_, String>` in
-  public APIs (use `pulsar_error`);
+  public APIs (use a `thiserror` type or `anyhow`);
 - no bare `.unwrap()` in non-test code: use `?` or `expect("why this cannot fail")`;
 - prefer `foo.rs` plus `foo/` over `foo/mod.rs` for new modules.

@@ -28,7 +28,7 @@ mod split;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use engine_fs::virtual_fs;
 use serde_json::Value;
 
@@ -42,7 +42,8 @@ pub use object::{is_unique_id, Descriptor};
 pub use one_file::FileVersion;
 pub use outside::{Changed, Outside, Stamps, Unsaved};
 pub use regions::{
-    read_in_part, regions_of, ClosedRegions, ReadFiles, ReadInPart, ReadSome, Region, RegionSize,
+    heads_cache, read_in_part, read_only, region_size, regions_of, ClosedRegions, ReadFiles,
+    ReadInPart, ReadSome, Region, RegionSize,
 };
 pub use split::{Saved, SplitLevel};
 
@@ -216,8 +217,10 @@ pub(crate) fn header_was_read() {
 
 /// [`read`] for who holds the level's lock or has waited for a save already.
 fn read_files(path: &Path) -> Result<Read> {
-    let text = virtual_fs::read_file(path)?;
-    let mut level: Value = serde_json::from_slice(&text)?;
+    let text =
+        virtual_fs::read_file(path).with_context(|| format!("reading {}", path.display()))?;
+    let mut level: Value = serde_json::from_slice(&text)
+        .with_context(|| format!("{} is not valid JSON", path.display()))?;
     if !is_split(&level) {
         let problems = one_file::put_right(&text, &mut level);
         return Ok(Read {

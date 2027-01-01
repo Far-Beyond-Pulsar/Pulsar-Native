@@ -19,7 +19,7 @@
 //! | `attach` | sharing host runtimes with a library through its exported symbols |
 //! | `details` | plugin listings for the plugin manager window |
 //! | `catalog` | installed plugins and their linked contributions |
-//! | `contributions` | built-in registration, statusbar, scripts, components, `drain_*` |
+//! | `contributions` | built-in registration, scripts, components, `drain_*` |
 //! | `editors` | creating editors and new files |
 //! | `ai_tools` | AI tool bridges and tool execution |
 //! | `global` | the process-wide manager and lock-free file-type lookup |
@@ -145,7 +145,6 @@ pub struct PluginDetails {
     pub file_types: Vec<String>,
     pub editors: Vec<String>,
     pub components: Vec<String>,
-    pub statusbar_buttons: Vec<String>,
     pub ai_tools: Vec<String>,
 }
 
@@ -191,7 +190,6 @@ struct LoadedPlugin {
 /// - Maintaining registries of file types and editors
 /// - Creating editor instances on demand
 /// - Managing built-in editors (same trait interface, no DLL loading)
-/// - Managing statusbar buttons registered by plugins
 ///
 /// # Safety
 ///
@@ -230,12 +228,6 @@ pub struct PluginManager {
     /// the app's entities alive past the app.
     editor_services: WeakEditorServices,
 
-    /// Statusbar buttons registered by all plugins
-    /// Stored with plugin ownership tracking for proper cleanup
-    statusbar_buttons: Vec<(PluginId, StatusbarButtonDefinition)>,
-
-    /// Component factories from plugins, collected at load time.
-    /// Each entry is (class_name, factory).
     plugin_component_registrations: Vec<(String, plugin_editor_api::ComponentFactory)>,
 }
 
@@ -263,7 +255,6 @@ impl PluginManager {
             project_root: None,
             editor_settings: EditorSettingsSnapshot::default(),
             editor_services: WeakEditorServices::default(),
-            statusbar_buttons: Vec::new(),
             plugin_component_registrations: Vec::new(),
         }
     }
