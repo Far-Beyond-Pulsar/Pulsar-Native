@@ -83,7 +83,8 @@ pub fn init(verbose: bool) -> LogGuard {
 
     // Earlier runs' logs and the other per-user folders, off this thread.
     let appdata = appdata_dir.to_path_buf();
-    // Before any sweep: the limits the user chose.
+    // Before any sweep: the declared folders, then the limits the user chose.
+    disk_locations::register();
     engine_fs::disk_budget::load_limits(&appdata);
     editor_task_queue::spawn_named(
         editor_task_queue::ThreadSpec::new(

@@ -8,7 +8,7 @@
 //! Content browser does, instead of a second editor.
 //!
 //! `query_open_editors` and `activate_open_editor` list those tabs and switch
-//! between them, and `query_available_file_types` and `create_file_of_type` make a
+//! between them, `close_open_editor` closes one, and `query_available_file_types` and `create_file_of_type` make a
 //! new file. The chat has the same four tools and keeps its own entries, so that
 //! its approval rules hold; both run `open_editors` and
 //! `agent_chat_tools::file_types`.
@@ -210,6 +210,38 @@ fn activate_open_editor(arguments: &str) -> ToolResult {
         activated
             .and_then(|activated| activated)
             .map(|()| json!({ "ok": true, "index": index, "activated": true })),
+    )
+}
+
+fn close_open_editor(arguments: &str) -> ToolResult {
+    let Some(index) = arguments_of(arguments)
+        .get("index")
+        .and_then(Value::as_u64)
+        .and_then(|index| usize::try_from(index).ok())
+    else {
+        return ToolResult::error(
+            "`index` is required: a tab's index from query_open_editors, 0 or more",
+        );
+    };
+    let closed = ui_common::ui_call::call(Duration::from_secs(10), move |cx| {
+        let (window, dock) = {
+            let target = cx
+                .try_global::<OpenTarget>()
+                .ok_or_else(|| "the editor window is not ready".to_owned())?;
+            (target.window, target.dock.clone())
+        };
+        let before = open_editors::center_tabs(&dock, cx).len();
+        cx.update_window(window, |_root, window, cx| {
+            open_editors::close(&dock, index, window, cx)
+        })
+        .map_err(|error| error.to_string())??;
+        open_editors::refresh_snapshot(&dock, cx);
+        Ok(open_editors::center_tabs(&dock, cx).len() < before)
+    });
+    answer(
+        closed
+            .and_then(|closed: Result<bool, String>| closed)
+            .map(|closed| json!({ "ok": true, "index": index, "closed": closed })),
     )
 }
 
@@ -623,6 +655,18 @@ pulsar_plugins::inventory::submit! {
         input_schema: r#"{"type":"object","properties":{"index":{"type":"integer","minimum":0,"description":"The tab's index from query_open_editors."}},"required":["index"]}"#,
         annotations: Annotations::WRITES_IDEMPOTENT,
         call: activate_open_editor,
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    McpToolRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "close_open_editor",
+        title: "Close an editor tab",
+        description: "Close the open editor tab with this index from query_open_editors, as its close button does. A tab with unsaved changes asks the person first and the answer has `closed: false`; nothing is discarded by this call. The last tab stays open. Call query_open_editors just before: an index is a position.",
+        input_schema: r#"{"type":"object","properties":{"index":{"type":"integer","minimum":0,"description":"The tab's index from query_open_editors."}},"required":["index"]}"#,
+        annotations: Annotations::WRITES,
+        call: close_open_editor,
     }
 }
 
@@ -1046,6 +1090,16 @@ mod tests {
             );
         }
         assert_eq!(active_file(&tabs, cx).as_deref(), Some(files[0].as_path()));
+
+        assert!(call_tool(cx, "close_open_editor", json!({ "index": 2 })).is_error);
+        let closed = call_tool(cx, "close_open_editor", json!({ "index": 1 }));
+        assert_eq!(structured(&closed)["closed"], true);
+        assert_eq!(tab_files(&tabs, cx), [Some(files[0].clone())]);
+        assert!(
+            call_tool(cx, "close_open_editor", json!({ "index": 0 })).is_error,
+            "the last tab stays"
+        );
+        assert_eq!(tab_files(&tabs, cx), [Some(files[0].clone())]);
     }
 
     /// A stand-in for what an editor hands over: a list of edits, the last

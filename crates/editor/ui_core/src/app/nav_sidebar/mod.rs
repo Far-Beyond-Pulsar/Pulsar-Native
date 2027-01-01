@@ -1064,20 +1064,11 @@ impl PulsarApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let list = self.center_tab_list(cx);
-        if list.len() <= 1 {
+        // The last tab and a tab that cannot be closed stay; the sidebar says
+        // nothing about either.
+        if open_editors::close(&self.state.dock_area, index, window, cx).is_err() {
             return;
         }
-        let Some(open) = list.into_iter().nth(index) else {
-            return;
-        };
-        if !open.panel.closable(cx) {
-            return;
-        }
-        // With unsaved changes, the group asks first.
-        open.tabs.update(cx, |tabs, cx| {
-            tabs.close_panels(vec![open.panel.clone()], window, cx)
-        });
         self.refresh_open_editor_snapshot(cx);
         cx.notify();
     }

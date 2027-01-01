@@ -7,6 +7,7 @@ use super::commit_list::render_commit_list;
 use super::diff::render_diff_panel;
 use crate::{DesktopTab, GitManager};
 use gpui::*;
+use rust_i18n::t;
 use ui::{ActiveTheme as _, h_flex, v_flex};
 
 const SIDEBAR_WIDTH: f32 = 340.0;
@@ -107,13 +108,13 @@ fn render_tabs(gm: &mut GitManager, cx: &mut Context<GitManager>) -> impl IntoEl
             if changes > 0 {
                 format!("Changes ({})", changes)
             } else {
-                "Changes".to_string()
+                t!("Changes.Title").to_string()
             },
             DesktopTab::Changes,
         ))
         .child(tab(
             "tab-history",
-            "History".to_string(),
+            t!("Tabs.History").to_string(),
             DesktopTab::History,
         ))
 }

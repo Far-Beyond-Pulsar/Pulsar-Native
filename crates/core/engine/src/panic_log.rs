@@ -33,7 +33,10 @@ fn log(panic: &PanicHookInfo<'_>) {
     static SEEN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     let thread = std::thread::current();
     let thread = thread.name().unwrap_or("<unnamed>");
-    let panic = panic.to_string();
+    let panic = named(
+        panic.to_string(),
+        wgpu::wgt::allocation_owner::current().as_deref(),
+    );
     let wanted = wants_backtrace(
         &mut SEEN.lock().unwrap_or_else(PoisonError::into_inner),
         &panic,
@@ -43,6 +46,17 @@ fn log(panic: &PanicHookInfo<'_>) {
         tracing::error!(target: TARGET, "thread '{thread}' {panic}\nstack backtrace:\n{backtrace}");
     } else {
         tracing::error!(target: TARGET, "thread '{thread}' {panic}");
+    }
+}
+
+/// A panic raised while a thread worked for one owner of the frame (a render
+/// graph node or a scene derivation, as in the video memory report) names it:
+/// a rejected binding panics in the device's one error handler, which does not
+/// know whose it was.
+fn named(panic: String, owner: Option<&str>) -> String {
+    match owner {
+        Some(owner) => format!("{panic}\nwhile working for {owner}"),
+        None => panic,
     }
 }
 
@@ -59,7 +73,7 @@ fn wants_backtrace(seen: &mut BTreeSet<String>, panic: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{wants_backtrace, MAX_BACKTRACES, MAX_BACKTRACES_PER_PLACE};
+    use super::{named, wants_backtrace, MAX_BACKTRACES, MAX_BACKTRACES_PER_PLACE};
     use engine_fs::disk_budget::CappedLog;
     use std::collections::BTreeSet;
     use std::path::Path;
@@ -67,6 +81,18 @@ mod tests {
 
     /// Set to a log's path in the process that panics.
     const CHILD_LOG: &str = "PULSAR_PANIC_LOG_TEST";
+
+    #[test]
+    fn a_panic_under_an_owner_names_it() {
+        let _owner = wgpu::wgt::allocation_owner::root_scope("Helio/helio.pass.sky");
+        let owner = wgpu::wgt::allocation_owner::current();
+        let panic = named("panicked at x:\nwgpu error".into(), owner.as_deref());
+        assert!(
+            panic.ends_with("while working for Helio/helio.pass.sky"),
+            "{panic}"
+        );
+        assert_eq!(named("as it was".into(), None), "as it was");
+    }
 
     fn fail(wheel: &str) {
         panic!("the {wheel} wheel came off");

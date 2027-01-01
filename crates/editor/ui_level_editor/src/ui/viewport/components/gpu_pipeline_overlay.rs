@@ -9,6 +9,7 @@
 //! scheduler holds while it draws. With nothing new, the last profile stays on
 //! screen, at the same size.
 
+use rust_i18n::t;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -139,9 +140,9 @@ where
 
 /// Pass, its CPU time, its GPU time.
 const COLUMNS: &[Column] = &[
-    Column::left("Pass", 210.0),
-    Column::right("CPU", 65.0),
-    Column::right("GPU", 65.0),
+    Column::left(|| t!("LevelEditor.GPU.Pass").into(), 210.0),
+    Column::right(|| "CPU".into(), 65.0),
+    Column::right(|| "GPU".into(), 65.0),
 ];
 
 impl Render for GpuPipelineOverlay {

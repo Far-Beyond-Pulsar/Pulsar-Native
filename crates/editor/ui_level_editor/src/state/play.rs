@@ -107,6 +107,13 @@ pub struct PieControl {
     /// One for each read not yet answered, here or on the game's thread, by
     /// its [`PlayInspect::cancel`]: their number is limited.
     pub inspect_calls: Vec<Weak<AtomicBool>>,
+    /// A camera flight a tool asked of the running game (`viewport_flight`
+    /// with `camera` `"play"`), which the game's thread takes once its tab is
+    /// on screen. One that is dropped here ends the tool's wait.
+    pub pending_flight: Option<engine_backend::subsystems::render::camera_flight::CameraFlight>,
+    /// The editor camera when the running game was started, where its free
+    /// camera began: what a relative flight is measured from.
+    pub start_view: Option<engine_backend::subsystems::render::EditorCameraState>,
 }
 
 /// A read of the running game (`level_editor_play_inspect`), answered on the

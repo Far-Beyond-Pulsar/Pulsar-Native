@@ -106,7 +106,7 @@ impl ObjectHeaderSection {
                         .changed
                     },
                 ),
-                "Name",
+                t!("LevelEditor.Properties.Name"),
                 object_id.clone(),
                 scene_db.clone(),
                 window,
@@ -124,7 +124,7 @@ impl ObjectHeaderSection {
                     },
                     move |id, layer, _db| set_layer(&mut state_arc.write(), id, &layer),
                 ),
-                "Layer",
+                t!("LevelEditor.Properties.Layer"),
                 object_id.clone(),
                 scene_db.clone(),
                 window,
@@ -158,7 +158,7 @@ impl ObjectHeaderSection {
                         execute_command(&mut state, SceneCommand::UpdateObject { data }).changed
                     },
                 ),
-                "Always Loaded",
+                t!("LevelEditor.Properties.AlwaysLoaded"),
                 object_id.clone(),
                 scene_db.clone(),
                 window,
