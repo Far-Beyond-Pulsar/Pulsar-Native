@@ -5,9 +5,9 @@
 
 rust_i18n::i18n!("locales", fallback = "en");
 
+mod asset_contents;
 pub mod components;
 pub mod configurator;
-mod asset_contents;
 mod handlers;
 mod mcp;
 mod picker;
