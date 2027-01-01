@@ -98,11 +98,7 @@ impl SessionView {
                     .label("Fit")
                     .tooltip("Show the whole build (F)")
                     .disabled(self.tab != Tab::Lanes)
-                    .on_click(cx.listener(|v, _, _, cx| {
-                        v.following = true;
-                        v.fit();
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(|v, _, _, cx| v.show_all(cx))),
             )
     }
 
