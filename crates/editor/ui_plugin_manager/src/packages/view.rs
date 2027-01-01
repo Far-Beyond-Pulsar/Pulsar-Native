@@ -615,10 +615,24 @@ impl PluginManagerWindow {
     }
 
     fn render_listing(&self, n: usize, listing: &Listing, cx: &mut Context<Self>) -> AnyElement {
-        let mut from = vec![listing.id.clone(), listing.repository.clone()];
-        if !listing.author.is_empty() {
-            from.push(listing.author.clone());
+        let mut from = Vec::new();
+        if let Some(version) = &listing.version {
+            from.push(version.to_string());
         }
+        from.extend(listing.released.clone());
+        from.extend([listing.author.clone(), listing.id.clone()]);
+        if let Some(has_code) = listing.has_code {
+            let kind = if has_code {
+                t!("Packages.Browse.Code")
+            } else {
+                t!("Packages.Browse.Content")
+            };
+            from.push(kind.into_owned());
+        }
+        let too_new = listing
+            .version
+            .as_ref()
+            .filter(|_| listing.needs_newer_engine(&package_manager::engine_version()));
         let packages = &self.packages.overview.packages;
         if packages.iter().any(|package| package.id == listing.id) {
             from.push(t!("Packages.Browse.InProject").into_owned());
@@ -632,15 +646,20 @@ impl PluginManagerWindow {
             .rounded_md()
             .border_1()
             .border_color(cx.theme().border)
+            .child(listing_icon(listing, cx))
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
                     .gap_1()
                     .child(heading(listing.name.clone(), cx))
-                    .child(text_line(from.join(" · "), cx))
                     .when(!listing.description.is_empty(), |this| {
                         this.child(text_line(listing.description.clone(), cx))
+                    })
+                    .child(text_line(from.join(" · "), cx))
+                    .when_some(too_new, |this, version| {
+                        let text = t!("Packages.Browse.NeedsNewer", version = version.to_string());
+                        this.child(warning_line(text.into_owned(), cx))
                     }),
             )
             .child(
@@ -1581,6 +1600,39 @@ pub(crate) fn state_label(row: &PackageRow) -> String {
         PackageState::Update(version) => t!("Packages.State.Update", version = version),
     }
     .into_owned()
+}
+
+/// A listing's icon, framed like a plugin's in the list.
+fn listing_icon(listing: &Listing, cx: &App) -> AnyElement {
+    let frame = div()
+        .size_11()
+        .flex_shrink_0()
+        .rounded_lg()
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .justify_center();
+    match &listing.icon {
+        Some((format, bytes)) => {
+            let image = Image::from_bytes(ui_common::image_format(*format), bytes.clone());
+            frame
+                .child(
+                    img(std::sync::Arc::new(image))
+                        .size_full()
+                        .object_fit(ObjectFit::Contain),
+                )
+                .into_any_element()
+        }
+        None => frame
+            .border_1()
+            .border_color(cx.theme().border)
+            .child(
+                Icon::new(IconName::Box)
+                    .size(tokens::ICON_LARGE)
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .into_any_element(),
+    }
 }
 
 fn heading(text: String, cx: &App) -> AnyElement {

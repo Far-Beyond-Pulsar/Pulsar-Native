@@ -192,3 +192,6 @@ Packages.Browse.Empty: "У списку ще немає пакетів. Паке
 Packages.Browse.NothingFound: "У списку немає пакетів із такими словами."
 Packages.Browse.More: "Ще %{count}. Введіть текст, щоб їх знайти."
 Packages.Browse.InProject: "у цьому проєкті"
+Packages.Browse.NeedsNewer: "%{version} потребує новішої версії Pulsar"
+Packages.Browse.Code: "Містить код"
+Packages.Browse.Content: "Лише вміст"

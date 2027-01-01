@@ -192,3 +192,6 @@ Packages.Browse.Empty: "NO PAKIJEZ IN TEH LIST YET. ADD OTHER WANS BY THEIR REPO
 Packages.Browse.NothingFound: "NO PAKIJ HAZ DEEZ WERDZ."
 Packages.Browse.More: "%{count} MOAR. TYPE 2 FIND DEM."
 Packages.Browse.InProject: "IN DIS PROJECT"
+Packages.Browse.NeedsNewer: "%{version} NEEDZ NEWER PULSAR"
+Packages.Browse.Code: "HAZ CODE"
+Packages.Browse.Content: "JUST STUFFS"

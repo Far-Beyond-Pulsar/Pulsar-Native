@@ -1034,7 +1034,7 @@ mod tests {
                 author: String::new(),
                 repository: "acme/packs".into(),
                 folder: Some("rocks".into()),
-                tags: Vec::new(),
+                ..Default::default()
             }],
             ..Default::default()
         };

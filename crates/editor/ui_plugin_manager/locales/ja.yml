@@ -192,3 +192,6 @@ Packages.Browse.Empty: "まだパッケージは登録されていません。�
 Packages.Browse.NothingFound: "この語を含むパッケージは一覧にありません。"
 Packages.Browse.More: "ほかに %{count} 件あります。入力して絞り込んでください。"
 Packages.Browse.InProject: "このプロジェクトにあります"
+Packages.Browse.NeedsNewer: "%{version} には新しい Pulsar が必要です"
+Packages.Browse.Code: "コードを含む"
+Packages.Browse.Content: "コンテンツのみ"

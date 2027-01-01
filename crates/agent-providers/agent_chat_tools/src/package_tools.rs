@@ -526,7 +526,7 @@ mod tests {
             author: "Acme".into(),
             repository: "acme/packs".into(),
             folder: Some(format!("pack{n}")),
-            tags: Vec::new(),
+            ..Default::default()
         };
         let registry = Registry {
             packages: (0..FOUND + 2).map(listing).collect(),

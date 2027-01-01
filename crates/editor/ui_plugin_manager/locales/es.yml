@@ -193,3 +193,6 @@ Packages.Browse.Empty: "Todavía no hay paquetes en la lista. Uno que no esté e
 Packages.Browse.NothingFound: "Ningún paquete de la lista tiene esas palabras."
 Packages.Browse.More: "%{count} más. Escribe para encontrarlos."
 Packages.Browse.InProject: "en este proyecto"
+Packages.Browse.NeedsNewer: "%{version} necesita un Pulsar más reciente"
+Packages.Browse.Code: "Tiene código"
+Packages.Browse.Content: "Solo contenido"

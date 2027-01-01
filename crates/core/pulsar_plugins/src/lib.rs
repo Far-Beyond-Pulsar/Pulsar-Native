@@ -89,6 +89,10 @@ pub struct PluginDescriptor {
     /// Web pages about it, shown with it ([`Link`]).
     #[serde(default)]
     pub links: Vec<Link>,
+    /// What it handles, for those who cannot run it: the package registry
+    /// reads this from the file ([`Contributes`]).
+    #[serde(default)]
+    pub contributes: Contributes,
     /// Whether a project that does not name it has it.
     #[serde(default = "enabled_by_default")]
     pub enabled_by_default: bool,
@@ -125,6 +129,16 @@ pub struct PluginDescriptor {
 
 fn enabled_by_default() -> bool {
     true
+}
+
+/// `contributes` of a descriptor. A registration says the same to the engine;
+/// this is for readers of the file alone.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Contributes {
+    /// The file extensions it handles, without a dot (`["json", "jsonc"]`).
+    #[serde(default)]
+    pub extensions: Vec<String>,
 }
 
 impl PluginDescriptor {

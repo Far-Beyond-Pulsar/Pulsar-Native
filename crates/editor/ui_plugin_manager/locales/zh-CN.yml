@@ -192,3 +192,6 @@ Packages.Browse.Empty: "列表中还没有包。不在列表中的包可通过�
 Packages.Browse.NothingFound: "列表中没有包含这些词的包。"
 Packages.Browse.More: "还有 %{count} 个。输入文字即可查找。"
 Packages.Browse.InProject: "已在此项目中"
+Packages.Browse.NeedsNewer: "%{version} 需要更新版本的 Pulsar"
+Packages.Browse.Code: "包含代码"
+Packages.Browse.Content: "仅内容"

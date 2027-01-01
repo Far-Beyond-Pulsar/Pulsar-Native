@@ -1,17 +1,23 @@
 //! The packages listed in the registry, so that one can be found without
 //! knowing its repository.
 //!
-//! The registry is a folder of a public repository, [`REGISTRY`]: a file
-//! `packages/<name>.json` for each package. It is read over git into the
-//! download cache. A listing only says where a package is: what is added comes
+//! The registry is a public repository, [`REGISTRY`]. A person adds a file
+//! `packages/<name>.json` that says where a package is, and a workflow of that
+//! repository reads the rest from the newest release of each and writes one
+//! file, `index.json`. That file is read over git into the download cache.
+//! Without it, the files of `packages/` are read. A listing only says where a
+//! package is: what is added comes
 //! from the package's own repository, checked like any other
 //! ([`crate::plan_add`]). Being listed does not mean that anyone reviewed the
 //! package.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use base64::Engine as _;
 use engine_fs::virtual_fs;
 use git2::{Oid, Repository};
+use pulsar_plugins::IconFormat;
+use semver::Version;
 use serde::Deserialize;
 
 use crate::id::{check_folder, check_package_id, GitHubRepo};
@@ -23,6 +29,10 @@ use crate::{refused, Context, Error, Result};
 pub const REGISTRY: &str = "Far-Beyond-Pulsar/Plugins";
 /// The folder of it that lists packages.
 const FOLDER: &str = "packages";
+/// The file of it that the workflow writes, with everything about each package.
+const INDEX: &str = "index.json";
+/// The largest index that is read, in bytes.
+const MAX_INDEX: usize = 16 * 1024 * 1024;
 /// How long what was read is used before GitHub is asked again.
 const KEEP: Duration = Duration::from_secs(60 * 60);
 /// Beside the cached repository's own files: the commit that was last read. When
@@ -32,25 +42,99 @@ const LAST_READ: &str = "pulsar-last-read";
 const MAX_LISTINGS: usize = 10_000;
 /// The largest file that is a listing, in bytes.
 const MAX_LISTING: usize = 16 * 1024;
+/// The largest icon of a listing, in bytes.
+const MAX_ICON: usize = 32 * 1024;
+/// The most extensions or withdrawn versions of one listing.
+const MAX_VALUES: usize = 64;
 /// The most characters of a listing's name or author, and of its description.
 const MAX_NAME: usize = 100;
 const MAX_DESCRIPTION: usize = 500;
 
+/// What a package is for, from a short fixed list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Category {
+    Languages,
+    Rendering,
+    Gameplay,
+    Assets,
+    EditorTools,
+}
+
+impl Category {
+    pub const ALL: [Category; 5] = [
+        Category::Languages,
+        Category::Rendering,
+        Category::Gameplay,
+        Category::Assets,
+        Category::EditorTools,
+    ];
+
+    /// How `categories` in `pulsar-package.toml` names it.
+    pub fn key(self) -> &'static str {
+        match self {
+            Category::Languages => "languages",
+            Category::Rendering => "rendering",
+            Category::Gameplay => "gameplay",
+            Category::Assets => "assets",
+            Category::EditorTools => "editor-tools",
+        }
+    }
+
+    fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|category| category.key() == key)
+    }
+}
+
+/// Web pages about a package, each an `https://` address.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Links {
+    pub documentation: Option<String>,
+    pub homepage: Option<String>,
+    pub repository: Option<String>,
+    pub issues: Option<String>,
+}
+
 /// A package as the registry lists it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Listing {
     pub id: String,
     pub name: String,
     pub description: String,
+    /// Who publishes it: the owner of the repository.
     pub author: String,
     /// `owner/repository`.
     pub repository: String,
     /// The folder of the repository that holds it.
     pub folder: Option<String>,
     pub tags: Vec<String>,
+    /// The newest release that is not withdrawn. This and everything below is
+    /// unknown for a listing that the workflow has not filled in.
+    pub version: Option<Version>,
+    /// The date of that release, `2027-01-31`.
+    pub released: Option<String>,
+    /// The oldest engine that release works with.
+    pub engine: Option<Version>,
+    pub license: String,
+    /// Whether it has plugins, which are native code, or content only.
+    pub has_code: Option<bool>,
+    pub categories: Vec<Category>,
+    /// The file extensions its plugins handle, in lower case, without a dot.
+    pub extensions: Vec<String>,
+    pub links: Links,
+    /// Its icon: PNG, JPEG or WebP.
+    pub icon: Option<(IconFormat, Vec<u8>)>,
+    /// The id of the package to use instead: this one is deprecated.
+    pub replaced_by: Option<String>,
+    /// Releases that are not offered to projects that do not have them.
+    pub withdrawn: Vec<Version>,
 }
 
 impl Listing {
+    /// Whether the newest release does not work with the engine `running`.
+    pub fn needs_newer_engine(&self, running: &Version) -> bool {
+        self.engine.as_ref().is_some_and(|engine| engine > running)
+    }
+
     /// The request that adds its newest release.
     pub fn request(&self) -> AddRequest {
         AddRequest {
@@ -72,6 +156,17 @@ impl Listing {
         .into_iter()
         .chain(&self.tags)
         .map(|text| text.to_lowercase())
+        // With the dot, so that both `json` and `.json` find it.
+        .chain(
+            self.extensions
+                .iter()
+                .map(|extension| format!(".{extension}")),
+        )
+        .chain(
+            self.categories
+                .iter()
+                .map(|category| category.key().to_owned()),
+        )
         .collect::<Vec<_>>()
         .join("\n");
         words.iter().all(|word| text.contains(word))
@@ -167,36 +262,40 @@ fn listings(ctx: &Context<'_>, repository: &Repository, commit: Oid) -> Result<R
         .find_commit(commit)
         .and_then(|commit| commit.tree())
         .map_err(git)?;
-    let mut read = Registry::default();
-    let folder = root
-        .get_name(FOLDER)
-        .and_then(|entry| repository.find_tree(entry.id()).ok());
-    let Some(folder) = folder else {
-        return Ok(read);
-    };
-    if folder.len() > MAX_LISTINGS {
-        return refused("the registry lists more packages than this engine reads");
-    }
     let odb = repository.odb().map_err(git)?;
-    for entry in folder.iter() {
-        ctx.checkpoint()?;
-        let Some(file) = entry.name().ok().filter(|name| name.ends_with(".json")) else {
-            continue;
-        };
-        let listing = odb
-            .read_header(entry.id())
+    // A file of at most `most` bytes.
+    let blob = |id: Oid, most: usize| {
+        odb.read_header(id)
             .ok()
-            .filter(|(size, _)| *size <= MAX_LISTING)
-            .and_then(|_| repository.find_blob(entry.id()).ok())
+            .filter(|(size, _)| *size <= most)
+            .and_then(|_| repository.find_blob(id).ok())
             .ok_or_else(|| Error::Refused("it is no file, or too large".to_owned()))
-            .and_then(|blob| parse(blob.content()));
-        match listing {
-            Ok(listing) if read.packages.iter().any(|other| other.id == listing.id) => {
-                read.problems
-                    .push(format!("{file}: `{}` is listed already", listing.id));
-            }
-            Ok(listing) => read.packages.push(listing),
-            Err(why) => read.problems.push(format!("{file}: {why}")),
+    };
+    let mut read = Registry::default();
+    if let Some(index) = root.get_name(INDEX) {
+        let index = blob(index.id(), MAX_INDEX)
+            .and_then(|blob| index_entries(blob.content()))
+            .or_else(|why| refused(format!("the registry's {INDEX}: {why}")))?;
+        for (n, entry) in index.into_iter().enumerate() {
+            ctx.checkpoint()?;
+            let of = entry.get("id").and_then(|id| id.as_str());
+            let of = of.map_or_else(|| format!("entry {n}"), |id| line(id, MAX_NAME));
+            add(&mut read, &of, listing_of(entry));
+        }
+    } else if let Some(folder) = root
+        .get_name(FOLDER)
+        .and_then(|entry| repository.find_tree(entry.id()).ok())
+    {
+        if folder.len() > MAX_LISTINGS {
+            return refused("the registry lists more packages than this engine reads");
+        }
+        for entry in folder.iter() {
+            ctx.checkpoint()?;
+            let Some(file) = entry.name().ok().filter(|name| name.ends_with(".json")) else {
+                continue;
+            };
+            let listing = blob(entry.id(), MAX_LISTING).and_then(|blob| parse(blob.content()));
+            add(&mut read, file, listing);
         }
     }
     read.packages
@@ -204,8 +303,32 @@ fn listings(ctx: &Context<'_>, repository: &Repository, commit: Oid) -> Result<R
     Ok(read)
 }
 
-/// A listing's file. Fields that this engine does not know are left alone, so
-/// that a later one can add some.
+fn add(read: &mut Registry, of: &str, listing: Result<Listing>) {
+    match listing {
+        Ok(listing) if read.packages.iter().any(|other| other.id == listing.id) => {
+            read.problems
+                .push(format!("{of}: `{}` is listed already", listing.id));
+        }
+        Ok(listing) => read.packages.push(listing),
+        Err(why) => read.problems.push(format!("{of}: {why}")),
+    }
+}
+
+fn index_entries(data: &[u8]) -> Result<Vec<serde_json::Value>> {
+    #[derive(Deserialize)]
+    struct Index {
+        packages: Vec<serde_json::Value>,
+    }
+    let index: Index =
+        serde_json::from_slice(data).map_err(|error| Error::Refused(error.to_string()))?;
+    if index.packages.len() > MAX_LISTINGS {
+        return refused("it lists more packages than this engine reads");
+    }
+    Ok(index.packages)
+}
+
+/// A listing, as its file or the index writes it. Fields that this engine does
+/// not know are left alone, so that a later one can add some.
 #[derive(Deserialize)]
 struct File {
     id: String,
@@ -216,14 +339,66 @@ struct File {
     #[serde(default)]
     description: String,
     #[serde(default)]
-    author: String,
-    #[serde(default)]
     tags: Vec<String>,
+    #[serde(default)]
+    version: Option<String>,
+    #[serde(default)]
+    released: Option<String>,
+    #[serde(default)]
+    engine: Option<String>,
+    #[serde(default)]
+    license: Option<String>,
+    #[serde(default)]
+    has_code: Option<bool>,
+    #[serde(default)]
+    categories: Vec<String>,
+    #[serde(default)]
+    contributes: Contributes,
+    #[serde(default)]
+    links: FileLinks,
+    #[serde(default)]
+    icon: Option<FileIcon>,
+    #[serde(default)]
+    replaced_by: Option<String>,
+    #[serde(default)]
+    withdrawn: Vec<String>,
+}
+
+#[derive(Default, Deserialize)]
+struct Contributes {
+    #[serde(default)]
+    extensions: Vec<String>,
+}
+
+#[derive(Default, Deserialize)]
+struct FileLinks {
+    #[serde(default)]
+    documentation: Option<String>,
+    #[serde(default)]
+    homepage: Option<String>,
+    #[serde(default)]
+    repository: Option<String>,
+    #[serde(default)]
+    issues: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct FileIcon {
+    format: String,
+    /// Base64.
+    data: String,
 }
 
 fn parse(data: &[u8]) -> Result<Listing> {
+    let value = serde_json::from_slice(data).map_err(|error| Error::Refused(error.to_string()))?;
+    listing_of(value)
+}
+
+/// The listing `value` writes. What is wrong with an optional field leaves out
+/// only that.
+fn listing_of(value: serde_json::Value) -> Result<Listing> {
     let file: File =
-        serde_json::from_slice(data).map_err(|error| Error::Refused(error.to_string()))?;
+        serde_json::from_value(value).map_err(|error| Error::Refused(error.to_string()))?;
     check_package_id(&file.id)?;
     let repository = GitHubRepo::parse(&file.repo_url)?.to_string();
     if let Some(folder) = &file.folder {
@@ -233,15 +408,97 @@ fn parse(data: &[u8]) -> Result<Listing> {
     if name.is_empty() {
         return refused("it has no name");
     }
+    let version = |text: &String| Version::parse(text).ok();
+    let https = |link: Option<String>| link.filter(|link| is_https(link));
+    let mut categories: Vec<Category> = file
+        .categories
+        .iter()
+        .filter_map(|key| Category::from_key(key))
+        .collect();
+    categories.sort();
+    categories.dedup();
     Ok(Listing {
-        id: file.id,
         name,
         description: line(&file.description, MAX_DESCRIPTION),
-        author: line(&file.author, MAX_NAME),
+        author: repository.split('/').next().unwrap_or_default().to_owned(),
         repository,
         folder: file.folder,
         tags: file.tags.iter().map(|tag| line(tag, MAX_NAME)).collect(),
+        version: file.version.as_ref().and_then(version),
+        released: file.released.filter(|date| is_date(date)),
+        engine: file.engine.as_ref().and_then(version),
+        license: line(file.license.as_deref().unwrap_or_default(), MAX_NAME),
+        has_code: file.has_code,
+        categories,
+        extensions: file
+            .contributes
+            .extensions
+            .iter()
+            .filter_map(|text| extension(text))
+            .take(MAX_VALUES)
+            .collect(),
+        links: Links {
+            documentation: https(file.links.documentation),
+            homepage: https(file.links.homepage),
+            repository: https(file.links.repository),
+            issues: https(file.links.issues),
+        },
+        icon: file.icon.and_then(icon),
+        replaced_by: file
+            .replaced_by
+            .filter(|other| *other != file.id && check_package_id(other).is_ok()),
+        withdrawn: file
+            .withdrawn
+            .iter()
+            .filter_map(version)
+            .take(MAX_VALUES)
+            .collect(),
+        id: file.id,
     })
+}
+
+/// An address a button may open: nothing but a web page over HTTPS.
+fn is_https(link: &str) -> bool {
+    let rest = link.strip_prefix("https://").unwrap_or_default();
+    !rest.is_empty()
+        && !rest.starts_with('/')
+        && link.len() <= MAX_DESCRIPTION
+        && !link.contains(|c: char| c.is_whitespace() || c.is_control())
+}
+
+fn is_date(date: &str) -> bool {
+    date.len() == 10
+        && date.bytes().enumerate().all(|(n, byte)| match n {
+            4 | 7 => byte == b'-',
+            _ => byte.is_ascii_digit(),
+        })
+}
+
+fn extension(text: &str) -> Option<String> {
+    let text = text.trim_start_matches('.').to_ascii_lowercase();
+    let fits = !text.is_empty()
+        && text.len() <= 32
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b));
+    fits.then_some(text)
+}
+
+/// Raster images only: an SVG from a stranger can name other files.
+fn icon(icon: FileIcon) -> Option<(IconFormat, Vec<u8>)> {
+    let format = match icon.format.as_str() {
+        "png" => IconFormat::Png,
+        "jpeg" => IconFormat::Jpeg,
+        "webp" => IconFormat::Webp,
+        _ => return None,
+    };
+    if icon.data.len() > MAX_ICON.div_ceil(3) * 4 {
+        return None;
+    }
+    let data = base64::engine::general_purpose::STANDARD
+        .decode(icon.data)
+        .ok()?;
+    Some((format, data))
 }
 
 /// `text` on one line of at most `most` characters.
@@ -289,5 +546,45 @@ mod tests {
         assert!(listing("acme/packs", r#", "folder": "../up""#).is_err());
         assert!(parse(br#"{ "id": "../x", "name": "X", "repo_url": "a/b" }"#).is_err());
         assert_eq!(line(&"é".repeat(9), 4), "éééé…");
+    }
+
+    #[test]
+    fn a_filled_listing_says_its_release_and_is_found_by_a_file_type() {
+        let read = parse(
+            br#"{
+                "id": "acme.rocks", "name": "Rocks", "repo_url": "acme/packs",
+                "author": "someone else", "version": "1.4.0", "released": "2027-01-31",
+                "engine": "9.0.0", "has_code": false, "categories": ["assets", "cooking"],
+                "contributes": { "extensions": [".ROCK", "a b"] },
+                "links": { "documentation": "https://acme.invalid/d", "issues": "file:///x" },
+                "icon": { "format": "svg", "data": "PHN2Zy8+" },
+                "replaced_by": "acme.stones", "withdrawn": ["1.3.0", "soon"]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(read.author, "acme", "the owner, not a name in a file");
+        assert_eq!(read.version, Some(Version::new(1, 4, 0)));
+        assert_eq!(read.released.as_deref(), Some("2027-01-31"));
+        assert!(read.needs_newer_engine(&Version::new(1, 0, 0)));
+        assert!(!read.needs_newer_engine(&Version::new(9, 0, 0)));
+        assert_eq!(read.categories, [Category::Assets]);
+        assert_eq!(read.extensions, ["rock"]);
+        assert_eq!(
+            read.links.documentation.as_deref(),
+            Some("https://acme.invalid/d")
+        );
+        assert_eq!(read.links.issues, None);
+        assert_eq!(read.icon, None);
+        assert_eq!(read.replaced_by.as_deref(), Some("acme.stones"));
+        assert_eq!(read.withdrawn, [Version::new(1, 3, 0)]);
+
+        let registry = Registry {
+            packages: vec![read],
+            ..Registry::default()
+        };
+        for text in ["rock", ".rock", "assets"] {
+            assert_eq!(registry.search(text).len(), 1, "{text}");
+        }
+        assert!(registry.search(".json").is_empty());
     }
 }

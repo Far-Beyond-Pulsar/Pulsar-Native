@@ -192,3 +192,6 @@ Packages.Browse.Empty: "Noch sind keine Pakete in der Liste. Ein Paket, das nich
 Packages.Browse.NothingFound: "Kein Paket der Liste enthält diese Wörter."
 Packages.Browse.More: "%{count} weitere. Tippe, um sie zu finden."
 Packages.Browse.InProject: "in diesem Projekt"
+Packages.Browse.NeedsNewer: "%{version} braucht ein neueres Pulsar"
+Packages.Browse.Code: "Enthält Code"
+Packages.Browse.Content: "Nur Inhalte"
