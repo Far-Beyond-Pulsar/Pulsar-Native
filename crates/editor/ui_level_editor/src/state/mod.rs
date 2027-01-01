@@ -47,7 +47,7 @@ pub use hierarchy::HierarchyDomain;
 pub use overlays::OverlayDomain;
 pub use play::{
     GameScreenshotRequest, PieControl, PieStartRequest, PlayDomain, PlayInput, PlayInputOutcome,
-    PlayStep, MAX_PIE_PROBLEMS,
+    PlayInspect, PlayStep, MAX_PIE_PROBLEMS,
 };
 pub use scene::{SceneDomain, SceneEdit};
 

@@ -32,6 +32,7 @@ mod frame_times;
 mod game_thread;
 #[cfg(test)]
 mod input_tests;
+mod inspecting;
 mod playback;
 mod pump;
 mod running;

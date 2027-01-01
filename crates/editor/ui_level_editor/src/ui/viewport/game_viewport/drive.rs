@@ -88,6 +88,7 @@ impl GameViewport {
         }
         self.check_on_game(surface.is_device_lost());
         self.play_input();
+        self.send_inspects();
     }
 
     /// Take the stop flag and the pending start from the shared play state.
@@ -166,6 +167,12 @@ impl GameViewport {
         self.release();
         let mut state = self.shared_state.write();
         state.play.pie.active = false;
+        // Not taken by the game that just ended: a later one is not asked.
+        for call in state.play.pie.pending_inspects.drain(..) {
+            let _ = call
+                .reply
+                .send(Err("the game stopped before it was read".into()));
+        }
         state.play.pie.pending_asset_updates.clear();
         state.play.pie.loaded_artifact = None;
         state.play.pie.supports_control = false;

@@ -450,6 +450,22 @@ pub unsafe extern "C" fn pulsar_pie_events_snapshot(out: *mut u8, capacity: usiz
     .unwrap_or(0)
 }}
 
+/// A question of the editor's to the running game (JSON); see `pie_request`.
+///
+/// # Safety
+/// `request`/`len` must be a valid range, and `reply` callable with `userdata`.
+#[no_mangle]
+pub unsafe extern "C" fn pulsar_pie_request(
+    request: *const u8,
+    len: usize,
+    userdata: *mut std::ffi::c_void,
+    reply: pulsar_pie_abi::ReplyFn,
+) {{
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {{
+        embed::pie_request(request, len, userdata, reply)
+    }}));
+}}
+
 /// Simulation control for the editor's pause and step buttons.
 #[no_mangle]
 pub extern "C" fn pulsar_pie_control(command: u32, arg: u64) -> u64 {{

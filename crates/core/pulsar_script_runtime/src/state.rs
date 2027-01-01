@@ -132,6 +132,17 @@ pub fn value_to_json(value: &Value) -> Result<serde_json::Value, String> {
     value_to_json_with(value, &|_| Err("an entity cannot be saved".to_owned()))
 }
 
+/// [`value_to_json`] for showing a value: each entity in it, that of a
+/// component reference too, is written as `entity_name` says.
+pub fn value_to_json_naming(
+    value: &Value,
+    entity_name: &dyn Fn(Entity) -> serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    value_to_json_with(value, &|held| match held {
+        Held::Entity(entity) | Held::Component(entity) => Ok(entity_name(entity)),
+    })
+}
+
 /// [`value_to_json`], with `entity_name` writing the entities.
 fn value_to_json_with(
     value: &Value,
