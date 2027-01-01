@@ -30,6 +30,7 @@ use std::collections::{BTreeMap, HashMap};
 
 pub mod apply_class;
 pub(crate) mod arrival;
+pub(crate) mod bounds;
 pub mod classes;
 pub mod clipboard;
 pub mod collab;

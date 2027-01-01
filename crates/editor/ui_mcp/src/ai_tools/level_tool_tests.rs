@@ -13,6 +13,7 @@ use super::annotations_of;
 
 const READ: &[&str] = &[
     "level_editor_describe_component_class",
+    "level_editor_find_surface",
     "level_editor_get_camera",
     "level_editor_get_class_instance",
     "level_editor_get_components",
