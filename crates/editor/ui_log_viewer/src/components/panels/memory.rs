@@ -1,6 +1,5 @@
 //! Memory panel — system memory stats (cache, pools, committed) + engine allocation breakdown.
 
-use crate::utils::memory_tracking::SharedMemoryTracker;
 use crate::utils::performance_metrics::SharedPerformanceMetrics;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -19,11 +18,7 @@ pub struct MemoryBreakdownPanel {
 }
 
 impl MemoryBreakdownPanel {
-    pub fn new(
-        _memory_tracker: SharedMemoryTracker,
-        metrics: SharedPerformanceMetrics,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(metrics: SharedPerformanceMetrics, cx: &mut Context<Self>) -> Self {
         Self {
             focus_handle: cx.focus_handle(),
             scroll_handle: ui::VirtualListScrollHandle::new(),

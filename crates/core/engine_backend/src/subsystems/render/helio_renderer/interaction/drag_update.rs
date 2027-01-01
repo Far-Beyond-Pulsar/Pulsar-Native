@@ -162,9 +162,9 @@ fn snap(drag: &DragState, next: &mut TransformValue) {
                 }
             };
             if drag.basis.abs_diff_eq(Mat3::IDENTITY, 1e-6) {
-                for axis in 0..3 {
-                    next.position[axis] = if dragged[axis] {
-                        round(next.position[axis])
+                for (axis, value) in next.position.iter_mut().enumerate() {
+                    *value = if dragged[axis] {
+                        round(*value)
                     } else {
                         drag.initial.position[axis]
                     };

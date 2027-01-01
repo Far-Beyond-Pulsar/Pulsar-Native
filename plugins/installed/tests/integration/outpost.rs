@@ -81,7 +81,7 @@ impl Run {
         } {
             let store = game.scene_store.write();
             let mut pose = store.world.get::<Transform>(pawn).unwrap().load();
-            self.player_height = f64::from(pose.position[1]);
+            self.player_height = pose.position[1];
             pose.position[0] = to[0] as _;
             pose.position[2] = to[1] as _;
             hierarchy_transform::set_world_transform(&store.world, pawn, pose);

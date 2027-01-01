@@ -2170,7 +2170,9 @@ fn a_captures_warm_up_frames_smooth_its_edges() {
     };
     let first = capture(1);
     let settled = capture(90);
-    println!("edge pixels: {viewport} in the viewport, {first} in a capture's first frame, {settled} once it has settled");
+    println!(
+        "edge pixels: {viewport} in the viewport, {first} in a capture's first frame, {settled} once it has settled"
+    );
     assert!(
         viewport * 4 > first * 5,
         "the viewport's edges are smoother than one frame's: {viewport}, {first}"
@@ -3459,7 +3461,7 @@ fn sprites_draw_in_2d_over_the_3d_scene() {
     {
         let mut world = state.scene.world_mut();
         assert_eq!(
-            world.asset_source_changed(&helio_component::texture_assets::texture_source_for_file(
+            world.asset_source_changed(&helio_textures::texture_assets::texture_source_for_file(
                 &image
             )),
             1

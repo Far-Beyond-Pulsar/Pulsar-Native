@@ -260,7 +260,14 @@ impl TickLoop {
                 )
                 .owner("pulsar_game"),
                 move || {
-                    let _ = send.send(prepare(&content, &wanted, left, &sources, saves, shape));
+                    // Off the global pool: play goes on meanwhile, and the
+                    // tick would wait behind a level's reads there. Nor on the
+                    // background pool: the player waits for this level, and the
+                    // level it leaves may be baking far squares there.
+                    let prepared = editor_task_queue::pools::in_loading(|| {
+                        prepare(&content, &wanted, left, &sources, saves, shape)
+                    });
+                    let _ = send.send(prepared);
                 },
             );
             if let Err(error) = spawned {

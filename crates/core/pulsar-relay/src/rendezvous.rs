@@ -24,9 +24,9 @@ use axum::{
 use futures_util::{SinkExt, StreamExt};
 use std::net::IpAddr;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
-use tracing::{debug, error, info, warn};
+use tracing::{debug, error, info, warn, Instrument};
 use uuid::Uuid;
 
 use pulsar_multiplayer_core::session::Role;
@@ -34,6 +34,11 @@ use pulsar_multiplayer_core::session::Role;
 use crate::limits::Limits;
 use crate::metrics::METRICS;
 use peer_discovery::{PeerSession, RendezvousSession};
+
+/// The span of one signaling connection. The join fills in the session.
+fn connection_span() -> tracing::Span {
+    tracing::info_span!("signaling_connection", session_id = tracing::field::Empty)
+}
 
 /// What a connection needs to create a session: who asks, if that is known, and
 /// how often one may.
@@ -70,7 +75,11 @@ impl RendezvousCoordinator {
         ws: WebSocketUpgrade,
         creation: Creation,
     ) -> Response {
-        ws.on_upgrade(move |socket| coordinator.handle_socket(socket, creation))
+        ws.on_upgrade(move |socket| {
+            coordinator
+                .handle_socket(socket, creation)
+                .instrument(connection_span())
+        })
     }
 
     async fn handle_socket(self: Arc<Self>, socket: WebSocket, creation: Creation) {
@@ -120,7 +129,7 @@ impl RendezvousCoordinator {
                     match serde_json::from_str::<ClientMessage>(&text) {
                         Ok(client_msg) => {
                             let result = self
-                                .handle_client_message(
+                                .handle_timed(
                                     client_msg,
                                     tx.clone(),
                                     &creation,
@@ -168,6 +177,27 @@ impl RendezvousCoordinator {
         }
 
         send_task.abort();
+    }
+
+    /// [`Self::handle_client_message`], with the time it took in the metrics.
+    async fn handle_timed(
+        &self,
+        msg: ClientMessage,
+        tx: mpsc::Sender<ServerMessage>,
+        creation: &Creation,
+        peer_id: &mut Option<String>,
+        session_id: &mut Option<String>,
+    ) -> Result<()> {
+        let operation = msg.kind();
+        let started = Instant::now();
+        let result = self
+            .handle_client_message(msg, tx, creation, peer_id, session_id)
+            .await;
+        METRICS
+            .rendezvous_latency
+            .with_label_values(&[operation])
+            .observe(started.elapsed().as_secs_f64());
+        result
     }
 
     /// The session and peer a message says it comes from: `None` for the
@@ -450,6 +480,7 @@ impl RendezvousCoordinator {
         session.add_peer(peer);
         *peer_id = Some(pid.clone());
         *session_id = Some(sid.clone());
+        tracing::Span::current().record("session_id", sid.as_str());
 
         info!(session = %sid, peer = %pid, "Peer joined session");
 
@@ -1229,5 +1260,81 @@ mod collab_frame_tests {
             .relay_collab_frame("s", "a", None, 0, big)
             .await
             .is_err());
+    }
+}
+
+#[cfg(test)]
+mod observability_tests {
+    use super::*;
+    use crate::auth::AuthService;
+    use crate::config::Config;
+    use opentelemetry::trace::TracerProvider as _;
+    use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider};
+    use tracing_subscriber::layer::SubscriberExt as _;
+
+    fn coordinator() -> RendezvousCoordinator {
+        let config = Config::default();
+        RendezvousCoordinator::new(Arc::new(AuthService::new(&config).unwrap()), config)
+    }
+
+    fn creation() -> Creation {
+        Creation {
+            limits: Arc::new(Limits::for_sessions()),
+            client: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_session_reaches_the_collector_as_a_span_and_log_lines_do_not() {
+        let exporter = InMemorySpanExporter::default();
+        let provider = SdkTracerProvider::builder()
+            .with_simple_exporter(exporter.clone())
+            .build();
+        let subscriber =
+            tracing_subscriber::registry().with(crate::telemetry::layer(provider.tracer("test")));
+        let _default = tracing::subscriber::set_default(subscriber);
+
+        let (tx, _rx) = mpsc::channel(8);
+        let join = ClientMessage::Join {
+            session_id: "traced".into(),
+            peer_id: "host".into(),
+            join_token: String::new(),
+            display_name: None,
+            avatar_url: None,
+            github_login: None,
+        };
+        coordinator()
+            .handle_timed(join, tx, &creation(), &mut None, &mut None)
+            .instrument(connection_span())
+            .await
+            .unwrap();
+
+        let spans = exporter.get_finished_spans().unwrap();
+        let span = spans
+            .iter()
+            .find(|span| span.name == "signaling_connection")
+            .expect("the connection's span");
+        assert!(span
+            .attributes
+            .iter()
+            .any(|a| a.key.as_str() == "session_id" && a.value.as_str() == "traced"));
+        assert!(span.events.is_empty(), "log lines may hold addresses");
+    }
+
+    #[tokio::test]
+    async fn a_message_is_timed() {
+        let count = || {
+            METRICS
+                .rendezvous_latency
+                .with_label_values(&["ping"])
+                .get_sample_count()
+        };
+        let before = count();
+        let (tx, _rx) = mpsc::channel(8);
+        coordinator()
+            .handle_timed(ClientMessage::Ping, tx, &creation(), &mut None, &mut None)
+            .await
+            .unwrap();
+        assert!(count() > before);
     }
 }
