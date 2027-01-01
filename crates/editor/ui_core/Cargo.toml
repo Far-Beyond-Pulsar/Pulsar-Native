@@ -24,6 +24,9 @@ ui_common.workspace = true
 graphy-gpui = { workspace = true, features = ["gpui"] }
 ui_types_common.workspace = true
 ui_level_editor.workspace = true
+# Handed to the level editor, which does not depend on it.
+ui_build.workspace = true
+pulsar_platforms.workspace = true
 # The content drawer is a VR panel.
 ui_vr = { workspace = true }
 ui_multiplayer.workspace = true

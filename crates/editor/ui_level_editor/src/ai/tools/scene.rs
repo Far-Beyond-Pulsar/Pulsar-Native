@@ -138,7 +138,7 @@ pub fn level_editor_play_control(
         "stop" => {
             // A game Play started in a window of its own leaves the editor in edit mode.
             if engine_state::playback::playback().get().game_running {
-                ui_build::stop_game();
+                crate::play_build::stop_game();
             } else {
                 if state_arc.read().scene.is_edit_mode() {
                     bail!("Play-In-Editor is not running");

@@ -74,7 +74,6 @@ pulsar_content = { workspace = true }
 pulsar_game = { workspace = true }
 # The PIE events panel reads the game's event hub snapshot (#924).
 pulsar_events.workspace = true
-ui_build.workspace = true
 pulsar_platforms.workspace = true
 # M3-alpha Task 2 (audit follow-up): `prims-gpui` is required here —
 # `level_editor/ui/properties/object_type_fields/property_renderer.rs`
