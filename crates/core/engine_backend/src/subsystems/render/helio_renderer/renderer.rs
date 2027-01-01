@@ -2110,6 +2110,30 @@ impl HelioRenderer {
         Some(origin + direction.normalize_or_zero().as_dvec3() * f64::from(distance))
     }
 
+    /// The side of the surface under a viewport pixel that faces the camera,
+    /// without the object being placed (`ignore_id`) and what is under it.
+    /// `None` over empty space. Reads every object's box once: ask at a
+    /// release, not each frame.
+    pub fn editor_placement_normal(
+        &self,
+        norm_x: f32,
+        norm_y: f32,
+        ignore_id: Option<&str>,
+    ) -> Option<[f64; 3]> {
+        let (origin, direction) = self.build_pick_ray(norm_x, norm_y);
+        let direction = direction.as_dvec3().try_normalize()?;
+        let store = self.scene_store.read_traced();
+        let world = &store.world;
+        let placed = ignore_id.and_then(|id| world.entity_for(id));
+        let mut own: Vec<_> = placed.into_iter().collect();
+        if let Some(placed) = placed {
+            own.extend(world.descendants_of(Some(placed)));
+        }
+        let surfaces = crate::scene::pick::Surfaces::collect(world, &|it| own.contains(&it));
+        let (_, normal) = surfaces.cast_with_normal(world, origin, direction)?;
+        Some(normal.to_array())
+    }
+
     /// World-space placement target on the editor's ground plane (y = 0).
     /// Uses the same perspective/orthographic camera ray as object picking so
     /// drag placement stays aligned with the pixel under the pointer.

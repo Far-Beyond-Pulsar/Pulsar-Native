@@ -44,6 +44,30 @@ impl LevelEditorPanel {
         self.toggle_named_view("Wireframe", cx);
     }
 
+    pub(in crate::ui::panel) fn on_toggle_bounds(
+        &mut self,
+        _: &ToggleBounds,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        {
+            let mut state = self.shared_state.write();
+            state.editor.show_bounds = !state.editor.show_bounds;
+            state.scene.bump_revision(false);
+        }
+        self.notify_tool_views(cx);
+    }
+
+    pub(in crate::ui::panel) fn on_toggle_isolation(
+        &mut self,
+        _: &ToggleIsolation,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        crate::core::scene_edit::view_aids::toggle_isolation(&mut self.shared_state.write());
+        self.notify_tool_views(cx);
+    }
+
     /// Unlit is the renderer's albedo view.
     pub(in crate::ui::panel) fn on_toggle_lighting(
         &mut self,

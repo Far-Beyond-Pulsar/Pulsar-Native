@@ -6,6 +6,8 @@
 //! It travels as a state ([`super::states`]) that belongs to no plugin. In a
 //! world in zones nobody is told: each server has its own scenery there.
 
+use std::collections::HashSet;
+
 use engine_backend::scene::level_streaming::{LevelStreaming, UnitNow};
 use serde::{Deserialize, Serialize};
 
@@ -33,8 +35,24 @@ const LONGEST: usize = pulsar_net::reliable::MAX_MESSAGE - 1024;
 pub(super) struct Told {
     next_us: u64,
     pub news: Vec<(Piece, Near)>,
-    /// It was logged that something is too long to be told.
-    said_too_long: bool,
+    /// The units it was logged of that they are too long to be told.
+    too_long: HashSet<String>,
+}
+
+impl Told {
+    /// Whether the `length` bytes of `unit` can be sent; once per unit, it is
+    /// logged that they cannot.
+    fn fits(&mut self, unit: &str, length: usize) -> bool {
+        let fits = length <= LONGEST;
+        if !fits && self.too_long.insert(unit.to_owned()) {
+            tracing::warn!(
+                "What play changed in {unit} and what is under it is {length} bytes, and at most \
+                 {LONGEST} can be sent: players keep what they were last told of it, or what \
+                 their level has"
+            );
+        }
+        fits
+    }
 }
 
 /// What is told of a unit.
@@ -58,7 +76,7 @@ impl Server {
         }
         profiling::profile_scope!("net::look_at_scenery");
         self.scenery.news.clear();
-        let replicated: std::collections::HashSet<&str> = (self.objects.values())
+        let replicated: HashSet<&str> = (self.objects.values())
             .map(|it| it.stable_id.as_str())
             .collect();
         let shared = game.share_scenery(anew, AT_ONCE, &|id| replicated.contains(id));
@@ -78,15 +96,7 @@ impl Server {
                     continue;
                 }
             };
-            if bytes.len() > LONGEST {
-                if !std::mem::replace(&mut self.scenery.said_too_long, true) {
-                    tracing::warn!(
-                        "Players do not see what play changed in {} and what is under it: it is \
-                         {} bytes, and at most {LONGEST} can be sent",
-                        told.unit,
-                        bytes.len()
-                    );
-                }
+            if !self.scenery.fits(&told.unit, bytes.len()) {
                 continue;
             }
             let piece = Piece {
@@ -117,4 +127,49 @@ impl TickLoop {
 /// The same on every machine and in every version.
 fn key_of(unit: &str) -> u64 {
     twox_hash::XxHash3_128::oneshot(unit.as_bytes()) as u64
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    #[derive(Clone, Default)]
+    struct Log(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn each_unit_too_long_to_be_told_is_logged_once() {
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let mut told = Told::default();
+        tracing::subscriber::with_default(subscriber, || {
+            assert!(told.fits("small", LONGEST));
+            for unit in ["gate", "gate", "wall", "gate", "wall"] {
+                assert!(!told.fits(unit, LONGEST + 1));
+            }
+        });
+        let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        let lines: Vec<&str> = log.lines().collect();
+        assert_eq!(lines.len(), 2, "{log}");
+        assert!(
+            lines[0].contains("gate") && lines[1].contains("wall"),
+            "{log}"
+        );
+    }
 }
