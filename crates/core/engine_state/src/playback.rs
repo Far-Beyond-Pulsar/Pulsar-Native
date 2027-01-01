@@ -105,8 +105,6 @@ pub enum PlayPhase {
 /// compare snapshots to decide whether to redraw.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlaybackState {
-    /// Simulation time scale (1.0 = real time).
-    pub time_scale: f32,
     /// Target frame rate for the game loop (0 = uncapped).
     pub target_fps: u32,
     pub multiplayer: MultiplayerSettings,
@@ -123,7 +121,6 @@ pub struct PlaybackState {
 impl Default for PlaybackState {
     fn default() -> Self {
         Self {
-            time_scale: 1.0,
             target_fps: 60,
             multiplayer: MultiplayerSettings::default(),
             game_running: false,

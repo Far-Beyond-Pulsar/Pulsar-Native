@@ -247,8 +247,12 @@ impl LevelEditorPanel {
         let (Some(project), Some(level)) = (engine_state::get_project_path(), level) else {
             return;
         };
-        if let Some(camera) = camera_bookmarks::get(project.as_ref(), &level, slot) {
-            self.fly_editor_camera_to(&camera);
+        match camera_bookmarks::get(project.as_ref(), &level, slot) {
+            Some(camera) => self.fly_editor_camera_to(&camera),
+            None => window.push_notification(
+                Notification::info(format!("No camera bookmark {slot} in this level")),
+                cx,
+            ),
         }
     }
 
