@@ -14947,6 +14947,7 @@ dependencies = [
  "ui_loading_screen",
  "ui_log_viewer",
  "ui_mcp",
+ "ui_nebula",
  "ui_scene_inspector",
  "ui_vram_map",
  "urlencoding",
@@ -22368,6 +22369,29 @@ dependencies = [
  "tracing",
  "ui",
  "ui_avatar",
+]
+
+[[package]]
+name = "ui_nebula"
+version = "0.1.0"
+dependencies = [
+ "editor_task_queue",
+ "engine_fs",
+ "engine_state",
+ "gpui-ce",
+ "image",
+ "inventory",
+ "profiling_store",
+ "pulsar_nebula",
+ "pulsar_plugins",
+ "rust-i18n",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "ui",
+ "ui_common",
+ "ui_gpu_canvas",
+ "window_manager",
 ]
 
 [[package]]

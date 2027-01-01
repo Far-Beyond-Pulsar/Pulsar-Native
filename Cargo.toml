@@ -827,6 +827,7 @@ pulsar_dialog_embed    = { path = "crates/core/pulsar_dialog_embed" }
 pulsar_studio_client  = { path = "crates/core/pulsar_studio_client" }
 ui_problems           = { path = "crates/editor/ui_problems" }
 ui_flamegraph         = { path = "crates/editor/ui_flamegraph" }
+ui_nebula             = { path = "crates/editor/ui_nebula" }
 ui_gpu_canvas         = { path = "crates/editor/ui_gpu_canvas" }
 ui_vram_map           = { path = "crates/editor/ui_vram_map" }
 ui_scene_inspector    = { path = "crates/editor/ui_scene_inspector" }
