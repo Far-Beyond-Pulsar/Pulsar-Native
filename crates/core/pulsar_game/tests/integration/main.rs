@@ -11,4 +11,5 @@ mod net_bots;
 mod rust_class;
 #[cfg(feature = "client")]
 mod session_lifecycle;
+mod tick_stall;
 mod web_dependencies;

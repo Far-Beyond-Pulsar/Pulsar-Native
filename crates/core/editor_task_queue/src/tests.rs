@@ -994,3 +994,23 @@ fn the_timeline_shows_what_a_task_waited_behind_and_who_submitted_it() {
         .windows(2)
         .all(|pair| pair[0].submitted <= pair[1].submitted));
 }
+
+#[test]
+fn the_observer_hears_how_long_a_job_waited() {
+    static HEARD: std::sync::Mutex<Vec<Duration>> = std::sync::Mutex::new(Vec::new());
+    crate::observe_queue_waits(|wait| {
+        // Other tests' jobs are taken too.
+        if wait.category == "observed" {
+            HEARD.lock().unwrap().push(wait.waited);
+        }
+    });
+    let (queue, _blocker, release) = queue_with_blocked_short_worker();
+    let description = TaskDescription::new("waits", "observed", TaskDuration::Short);
+    let waiting = queue.submit(description, |_| Ok(()));
+    std::thread::sleep(Duration::from_millis(50));
+    release.send(()).unwrap();
+    wait_for(&queue, waiting, TaskStatus::Succeeded);
+    let heard = HEARD.lock().unwrap();
+    assert_eq!(heard.len(), 1);
+    assert!(heard[0] >= Duration::from_millis(50), "{:?}", heard[0]);
+}

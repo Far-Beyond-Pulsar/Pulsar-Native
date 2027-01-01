@@ -12,7 +12,7 @@ use super::states;
 use crate::logs::Piece;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 22;
+pub(super) const PROTOCOL: u32 = 23;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -113,6 +113,7 @@ pub(super) struct Stood {
     stance: Option<[f32; 4]>,
     velocity: [f32; 2],
     vertical: f32,
+    drift: [f32; 2],
     grounded: bool,
     height: f32,
     sinks: f32,
@@ -126,6 +127,7 @@ impl Stood {
             stance,
             velocity,
             vertical,
+            drift,
             grounded,
             height,
             sinks,
@@ -138,6 +140,7 @@ impl Stood {
             stance,
             velocity,
             vertical,
+            drift,
             grounded,
             height,
             sinks,
@@ -151,6 +154,7 @@ impl Stood {
             stance: self.stance,
             velocity: self.velocity,
             vertical: self.vertical,
+            drift: self.drift,
             grounded: self.grounded,
             height: self.height,
             sinks: self.sinks,

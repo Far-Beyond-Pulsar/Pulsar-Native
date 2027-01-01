@@ -308,6 +308,31 @@ fn whoever_plays_twice_plays_once() {
     assert_eq!(count(&games[0], "Hero"), 2);
 }
 
+/// A player whose game speaks an older protocol than the server is turned
+/// away, and told why.
+#[test]
+fn a_player_of_an_older_build_is_told_of_it() {
+    let project = project();
+    let mut games = session(project.path());
+    let super::Side::Client(client) = &mut games[2].net.as_mut().expect("joined").side else {
+        panic!("a client");
+    };
+    client.forge(&ClientMessage::Player {
+        protocol: super::protocol::PROTOCOL - 1,
+        proof: Vec::new(),
+    });
+    run_until(&mut games, "it is turned away", |g| {
+        let side = g[2].net.as_deref().map(|net| &net.side);
+        let Some(super::Side::Client(client)) = side else {
+            return false;
+        };
+        client.gone() == Some(super::failure::OTHER_VERSION)
+    });
+    run_until(&mut games, "the server lets it go", |g| {
+        g[0].net_status().peers == 1
+    });
+}
+
 #[test]
 fn a_player_cannot_become_another_one() {
     let project = project();

@@ -86,6 +86,7 @@ actions!(
         ToggleWireframe,
         ToggleBounds,
         ToggleIsolation,
+        KeepPlayChanges,
         ToggleLighting,
         TogglePerformanceOverlay,
         ToggleCameraModeSelector,

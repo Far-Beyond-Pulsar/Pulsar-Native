@@ -8,9 +8,12 @@
 //! * A [`write`] marks nothing as saved until the file has it. Edits made while
 //!   it was being written leave the document unsaved.
 
+use std::hash::{Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use gpui::{Context, Task, Window};
+use gpui::{App, Context, Task, WeakEntity, Window};
+use smol::channel::bounded;
 
 /// Run `read` on the file at `path` off the UI thread, after the writes of it
 /// asked for before, then hand what it returned to `apply`. Keep the returned
@@ -59,6 +62,95 @@ pub fn write<V: 'static>(
         view.update(cx, |view, cx| done(view, written, cx));
     })
     .detach();
+}
+
+/// [`write`], for a caller that waits to hear how it went: a panel's
+/// `save_tab`. `done` has run when the task ends. Dropping the task does not
+/// stop the write.
+pub fn write_then<V: 'static>(
+    cx: &mut Context<V>,
+    path: PathBuf,
+    work: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
+    done: impl FnOnce(&mut V, &Result<(), String>, &mut Context<V>) + 'static,
+) -> Task<Result<(), String>> {
+    let (answer, answered) = bounded(1);
+    write(cx, path, work, move |view, written, cx| {
+        done(view, &written, cx);
+        let _ = answer.try_send(written);
+    });
+    cx.foreground_executor().spawn(async move {
+        answered
+            .recv()
+            .await
+            .unwrap_or_else(|_| Err("the save did not finish".to_owned()))
+    })
+}
+
+/// A `save_tab` for a view whose save is one of its own methods: `save` runs
+/// as soon as the caller's update of the view is over, since a view cannot be
+/// given its own context from inside one.
+pub fn save_later<V: 'static>(
+    view: WeakEntity<V>,
+    cx: &mut App,
+    save: impl FnOnce(&mut V, &mut Context<V>) -> Task<Result<(), String>> + 'static,
+) -> Task<Result<(), String>> {
+    cx.spawn(async move |cx| {
+        let save = view.update(cx, save).map_err(|error| error.to_string())?;
+        save.await
+    })
+}
+
+/// What a file held when a view last read or wrote it, for an editor that does
+/// not follow its file: a save asked for on the person's behalf, as quitting
+/// does, must not silently replace what someone else wrote since.
+///
+/// Clones share what they know, so the write job can [`check`](Self::check) and
+/// [`note`](Self::note) off the UI thread.
+#[derive(Clone, Debug, Default)]
+pub struct Seen(Arc<Mutex<Option<u64>>>);
+
+impl Seen {
+    fn hash(bytes: &[u8]) -> u64 {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        bytes.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// The file holds `bytes`: they were read from it or written to it.
+    pub fn note(&self, bytes: &[u8]) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Self::hash(bytes));
+    }
+
+    /// Read the file at `path` and remember what it holds, if it can be read.
+    /// Blocks.
+    pub fn note_file(&self, path: &Path) {
+        if let Ok(bytes) = engine_fs::virtual_fs::read_file(path) {
+            self.note(&bytes);
+        }
+    }
+
+    /// Fails when the file at `path` holds neither what was last noted nor
+    /// `writing`. A file that is not there passes: the save makes it again.
+    /// Blocks.
+    pub fn check(&self, path: &Path, writing: &[u8]) -> Result<(), String> {
+        match engine_fs::virtual_fs::read_file(path) {
+            Ok(current) => {
+                let seen = *self.0.lock().unwrap_or_else(PoisonError::into_inner);
+                if current == writing || seen == Some(Self::hash(&current)) {
+                    Ok(())
+                } else {
+                    Err(changed_on_disk())
+                }
+            }
+            Err(_) if !engine_fs::virtual_fs::exists(path).unwrap_or(true) => Ok(()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+}
+
+/// Why a save refused to replace a file someone else wrote.
+pub fn changed_on_disk() -> String {
+    rust_i18n::t!("DocumentIo.ChangedOnDisk").into_owned()
 }
 
 /// [`read`], for a view that needs its window to take what was read.
@@ -121,4 +213,26 @@ pub fn loading_view(cx: &gpui::App) -> gpui::AnyElement {
         .text_color(cx.theme().muted_foreground)
         .child("Loading…")
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Seen;
+
+    #[test]
+    fn a_file_changed_since_it_was_seen_is_not_replaced() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("asset.json");
+        let seen = Seen::default();
+        // Not there yet: the save makes it.
+        assert!(seen.check(&file, b"mine").is_ok());
+        std::fs::write(&file, b"read").unwrap();
+        // There, and never seen: someone else made it.
+        assert!(seen.check(&file, b"mine").is_err());
+        seen.note_file(&file);
+        assert!(seen.check(&file, b"mine").is_ok());
+        std::fs::write(&file, b"theirs").unwrap();
+        assert!(seen.check(&file, b"mine").is_err());
+        assert!(seen.check(&file, b"theirs").is_ok());
+    }
 }

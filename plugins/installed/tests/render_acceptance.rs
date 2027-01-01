@@ -51,6 +51,8 @@ mod portal_see_through;
 mod portal_views;
 #[path = "render_acceptance/see_through_blur.rs"]
 mod see_through_blur;
+#[path = "render_acceptance/session_pressure.rs"]
+mod session_pressure;
 
 const SIZE: u32 = 256;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;

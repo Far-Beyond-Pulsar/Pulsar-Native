@@ -38,6 +38,9 @@ const MIN_SIDE: u32 = 16;
 /// A JPEG is encoded from the whole frame in memory (4 bytes a pixel).
 const MAX_JPEG_PIXELS: u64 = 64 * 1024 * 1024;
 const DEFAULT_TIMEOUT_SECS: u64 = 120;
+/// How long a viewport has to take a request while Play runs. One on screen
+/// takes it on its next frame.
+const PLAY_PICKUP: Duration = Duration::from_secs(10);
 
 static NEXT_NAME: AtomicU64 = AtomicU64::new(1);
 
@@ -234,6 +237,17 @@ pub(crate) fn request_screenshot(
     state: &EditorState,
     plan: &ScreenshotPlan,
 ) -> Result<McpScreenshotOutcome, String> {
+    request_screenshot_within(state, plan, PLAY_PICKUP)
+}
+
+/// [`request_screenshot`], giving a viewport `play_pickup` to take the request
+/// while Play runs: the Game tab opens in front of the level's viewport, which
+/// then draws no frame, and a caller should not wait out its whole timeout.
+fn request_screenshot_within(
+    state: &EditorState,
+    plan: &ScreenshotPlan,
+    play_pickup: Duration,
+) -> Result<McpScreenshotOutcome, String> {
     let (reply, answer) = mpsc::channel();
     {
         let mut state = state.write();
@@ -270,7 +284,25 @@ pub(crate) fn request_screenshot(
     let started = Instant::now();
     let _ = ui_common::ui_call::call(plan.timeout, |cx| cx.refresh_windows());
 
-    match answer.recv_timeout(plan.timeout.saturating_sub(started.elapsed())) {
+    let left = plan.timeout.saturating_sub(started.elapsed());
+    let mut received = answer.recv_timeout(left.min(play_pickup));
+    if matches!(received, Err(RecvTimeoutError::Timeout)) && left > play_pickup {
+        {
+            let mut state = state.write();
+            let playing = state.play.pie.active || state.play.pie.pending_start.is_some();
+            if playing && state.build.pending_mcp_screenshot.take().is_some() {
+                state.build.screenshot_processing = false;
+                return Err(
+                    "the level's viewport is not drawing while Play runs (the Game tab is \
+                     in front of it): pass `camera` \"play\" for a picture of the game, or \
+                     stop Play first"
+                        .into(),
+                );
+            }
+        }
+        received = answer.recv_timeout(left - play_pickup);
+    }
+    match received {
         Ok(result) => result,
         Err(RecvTimeoutError::Timeout) => {
             let mut state = state.write();
@@ -373,7 +405,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "viewport_screenshot",
         title: "Screenshot the level viewport",
-        description: "Render the Level Editor's viewport as an image file: the same high resolution, tiled, scene-time-frozen frame as Tools > High res screenshot, with no dialog. Returns the written path, size, format, byte count and the time taken. Width and height default to 2560 x 1440 and are clamped to 16 to 16384 per side (the result says what was used). The grid, the transform gizmo and the editor's overlay lines (curves, volume bounds) are hidden by default so they do not appear in the picture; set hide_grid, hide_gizmos or hide_overlays to false to keep one. The extension of `path` picks the format: .png or .jpg/.jpeg. The level must be open with a viewport that has drawn a frame. Fails with a reason when no viewport is open, one screenshot is already running, the device is lost or the file cannot be written. With camera \"play\" it is the frame of the running game (Play-in-Editor) as the player sees it, at the size of the Game tab, whether that tab is in front or not; it fails at once when no game is running.",
+        description: "Render the Level Editor's viewport as an image file: the same high resolution, tiled, scene-time-frozen frame as Tools > High res screenshot, with no dialog. Returns the written path, size, format, byte count and the time taken. Width and height default to 2560 x 1440 and are clamped to 16 to 16384 per side (the result says what was used). The grid, the transform gizmo and the editor's overlay lines (curves, volume bounds) are hidden by default so they do not appear in the picture; set hide_grid, hide_gizmos or hide_overlays to false to keep one. The extension of `path` picks the format: .png or .jpg/.jpeg. The level must be open with a viewport that has drawn a frame. While Play runs the Game tab is usually in front of that viewport, and the call then fails after 10 s: use camera \"play\". Fails with a reason when no viewport is open, one screenshot is already running, the device is lost or the file cannot be written. With camera \"play\" it is the frame of the running game (Play-in-Editor) as the player sees it, at the size of the Game tab, whether that tab is in front or not; it fails at once when no game is running.",
         input_schema: r#"{"type":"object","properties":{"camera":{"type":"string","enum":["editor","play"],"description":"editor (default): the level viewport through the editor's camera. play: the running game through its own camera, at the Game tab's size; width, height and the hide_ flags do not apply."},"path":{"type":"string","description":"Where to write the image: an absolute path (parent folders are created) ending in .png, .jpg or .jpeg, or a path relative to the project. Omitted: <project>/.pulsar/screenshots/shot-<time>-<n>.png."},"width":{"type":"integer","description":"Image width in pixels. Default 2560. Clamped to 16..16384.","minimum":1},"height":{"type":"integer","description":"Image height in pixels. Default 1440. Clamped to 16..16384.","minimum":1},"viewport":{"type":"string","description":"Which level's viewport: the path of an open .level file. Omitted: the only open level (an error listing them when several are open)."},"hide_grid":{"type":"boolean","description":"Leave the editor's ground grid out. Default true."},"hide_gizmos":{"type":"boolean","description":"Leave the transform gizmo out. Default true."},"hide_overlays":{"type":"boolean","description":"Leave the editor's world-space overlay lines out (curves, volume bounds). Default true."},"jpeg_quality":{"type":"integer","description":"JPEG quality 1..100 for a .jpg path. Default 90.","minimum":1,"maximum":100},"timeout_seconds":{"type":"integer","description":"How long to wait for the render. Default 120, at most 1800.","minimum":1,"maximum":1800}}}"#,
         annotations: Annotations::WRITES,
         call: viewport_screenshot,
@@ -560,6 +592,51 @@ mod tests {
         let state = state.read();
         assert!(state.build.pending_mcp_screenshot.is_none());
         assert!(!state.build.screenshot_processing);
+    }
+
+    #[test]
+    fn a_viewport_behind_the_game_is_said_at_once() {
+        let state = editor((1280, 720));
+        state.write().play.pie.active = true;
+        let started = Instant::now();
+        let error = request_screenshot_within(
+            &state,
+            &test_plan(Duration::from_secs(30)),
+            Duration::from_millis(50),
+        )
+        .unwrap_err();
+        assert!(error.contains("`camera` \"play\""), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let state = state.read();
+        assert!(state.build.pending_mcp_screenshot.is_none());
+        assert!(!state.build.screenshot_processing);
+    }
+
+    #[test]
+    fn a_viewport_still_on_screen_during_play_answers() {
+        let state = editor((1280, 720));
+        state.write().play.pie.active = true;
+        let viewport = {
+            let state = state.clone();
+            std::thread::spawn(move || loop {
+                let request = state.write().build.pending_mcp_screenshot.take();
+                if let Some(request) = request {
+                    // Slower than the pickup time: taken is enough.
+                    std::thread::sleep(Duration::from_millis(600));
+                    let _ = request.reply.send(Err("drawn".into()));
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            })
+        };
+        let error = request_screenshot_within(
+            &state,
+            &test_plan(Duration::from_secs(30)),
+            Duration::from_millis(300),
+        )
+        .unwrap_err();
+        viewport.join().unwrap();
+        assert_eq!(error, "drawn");
     }
 
     #[test]

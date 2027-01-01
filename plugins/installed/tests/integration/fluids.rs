@@ -22,6 +22,7 @@ use installed_plugins::physics_plugin::wait_idle;
 use installed_plugins::voxel_plugin::voxel_component::{
     runtime::wait_for_voxel_worlds, VoxelTerrainComponent, VoxelTerrainLayersComponent,
 };
+use pulsar_content::ContentRoot;
 use pulsar_events::{EventHub, FlushPoint};
 use pulsar_liquids::Liquids;
 use pulsar_scenedb::{component_id, Entity, World};
@@ -160,6 +161,68 @@ fn a_pond_held_by_colliders_drains_when_a_wall_goes() {
             .iter()
             .all(|surface| surface.is_some_and(|surface| (surface - expected).abs() < 0.02))
     });
+}
+
+/// The same basin as triangle meshes, each block a scaled cube mesh: the pond
+/// stands in it, and drains when a wall goes.
+#[test]
+fn a_pond_held_by_mesh_colliders_drains_when_a_wall_goes() {
+    let _session = session();
+    let project = tempfile::tempdir().unwrap();
+    let cube = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../vendor/meshes/component/primitives/SM_Cube.mesh"
+    );
+    std::fs::copy(cube, project.path().join("cube.mesh")).unwrap();
+    let content = ContentRoot::project(project.path());
+    pulsar_game::standalone::prepare_engine(&content).unwrap();
+    pulsar_content::set_current(Some(content));
+    let shape = engine_backend::scene::asset_geometry::asset_geometry("cube.mesh").unwrap();
+    let half = f64::from(shape.vertices[0][1].abs());
+
+    let mut world = World::new();
+    let mut wall = Entity::DANGLING;
+    for (index, (middle, extents)) in basin::blocks().into_iter().enumerate() {
+        wall = basin::place(
+            &mut world,
+            &format!("Mesh block {index}"),
+            middle,
+            "ColliderComponent",
+            // (Boxes this small would hold nothing: it is the mesh that does.)
+            &[
+                ("shape", json!("TriangleMesh")),
+                ("mesh", json!("cube.mesh")),
+                ("half_extents", json!([0.01, 0.01, 0.01])),
+            ],
+        );
+        world.get_mut::<Transform>(wall).unwrap().get_mut().scale =
+            extents.map(|e| (e / half) as f32);
+    }
+    basin::place(
+        &mut world,
+        "Pond",
+        [0.0, 1.5, 0.0],
+        "FluidBodyComponent",
+        &[("size", json!([8.0, 8.0])), ("depth", json!(3.0))],
+    );
+    let mut level = Level::new(world);
+    level.play_until("the basin fills", fills_the_basin);
+    level.play_until("it lies still", |simulation| {
+        simulation.world().stats().tiles == 0
+    });
+    // Nothing is outside the walls.
+    level.play(2.0);
+    level.play_until("the walls hold it", |simulation| {
+        fills_the_basin(simulation) && surface(simulation, [15.0, 0.5, 0.0]).is_none()
+    });
+
+    level.world.despawn_tree(wall);
+    level.play_until("the water comes to rest on the floor", |simulation| {
+        let world = simulation.world();
+        assert!(world.balance().is_empty(), "off by {:?}", world.balance());
+        surface(simulation, [15.0, 0.5, 0.0]).is_some() && world.stats().awake == 0
+    });
+    pulsar_content::set_current(None);
 }
 
 /// A crate half as heavy as water, dropped in the pond, floats half under, lifts
