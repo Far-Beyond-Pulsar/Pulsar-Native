@@ -289,6 +289,7 @@ impl TickLoop {
             layers,
             roles,
             pipeline,
+            hash,
         } = prepared;
         self.take_zone_of_level(part);
         let editor_camera = prepared.editor_camera();
@@ -369,6 +370,7 @@ impl TickLoop {
                 roles,
                 editor_camera,
                 saved,
+                hash,
             },
             hydration: Box::new(hydration.taking_ids()),
         };
@@ -381,6 +383,7 @@ impl TickLoop {
             roles,
             editor_camera,
             saved,
+            hash,
         } = incoming;
         {
             let mut store = self.scene_store.write_in_turn();
@@ -410,6 +413,7 @@ impl TickLoop {
         }
         self.set_world_roles(roles);
         self.levels.current = Some(level.clone());
+        self.levels.hash = hash;
         self.levels.active = true;
         if let Some(driver) = &self.scripts {
             let mut driver = driver

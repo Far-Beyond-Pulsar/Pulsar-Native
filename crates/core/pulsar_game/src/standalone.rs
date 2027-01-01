@@ -989,6 +989,41 @@ mod tests {
         );
     }
 
+    /// The engine's default level, then what the project chose, then what
+    /// the launch names (`--play-level`): each wins over the ones before it.
+    #[test]
+    fn the_launch_wins_over_the_project_and_the_project_over_the_engine() {
+        pulsar_settings::register_all_settings(engine_state::settings::global_config());
+        let project = tempfile::tempdir().unwrap();
+        let write = |file: &str, text: &str| {
+            let path = project.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        for level in ["default", "chosen", "launched"] {
+            write(&format!("scenes/{level}.level"), "{}");
+        }
+        let starts = |launched: Option<&str>| {
+            let content = ContentRoot::project(project.path());
+            let mut game = TickLoop::new(TickMode::default(), 1);
+            if let Some(level) = launched {
+                game.start_from_level(level, project.path().join(level));
+            }
+            start_game(&mut game, &content)
+        };
+
+        assert_eq!(starts(None).as_deref(), Some("scenes/default.level"));
+        write(
+            "Pulsar/project.json",
+            r#"{ "startup_level": "scenes/chosen.level" }"#,
+        );
+        assert_eq!(starts(None).as_deref(), Some("scenes/chosen.level"));
+        assert_eq!(
+            starts(Some("scenes/launched.level")).as_deref(),
+            Some("scenes/launched.level")
+        );
+    }
+
     #[test]
     fn launch_options_parse() {
         assert_eq!(
