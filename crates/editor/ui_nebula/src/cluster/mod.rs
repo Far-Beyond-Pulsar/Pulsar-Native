@@ -6,6 +6,7 @@ mod model;
 mod render;
 mod watch;
 
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -18,6 +19,8 @@ use watch::{Snapshot, Wants, Watch};
 
 /// How long the watch waits between two askings.
 const REFRESH: Duration = Duration::from_millis(700);
+/// The most machines whose lanes are opened without being asked to.
+const OPENED: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tab {
@@ -45,6 +48,10 @@ pub(crate) struct ClusterView {
     /// Why the last asking failed.
     lost: Option<String>,
     wants: Wants,
+    /// The machines that were opened without being asked to, once each.
+    offered: HashSet<(String, String)>,
+    /// How far back the lanes look.
+    shown_ns: u64,
     /// The label of the build whose output is shown.
     log_of: String,
     tree_scroll: UniformListScrollHandle,
@@ -102,6 +109,8 @@ impl ClusterView {
             snapshot: None,
             lost: None,
             wants: Wants::default(),
+            offered: HashSet::new(),
+            shown_ns: watch::HISTORY_NS,
             log_of: String::new(),
             tree_scroll: UniformListScrollHandle::new(),
             tree_scrollbar: ScrollbarState::default(),
@@ -115,11 +124,37 @@ impl ClusterView {
     fn heard(&mut self, said: Result<Snapshot, String>, cx: &mut Context<Self>) {
         match said {
             Ok(snapshot) => {
+                self.open_machines(&snapshot);
                 self.snapshot = Some(Rc::new(snapshot));
                 self.lost = None;
             }
             Err(why) => self.lost = Some(why),
         }
+        cx.notify();
+    }
+
+    /// Open the lanes of a machine when it is first seen, so the lanes show
+    /// what the cluster did without a click. Only the first few: a large
+    /// cluster is asked about what its user opens.
+    fn open_machines(&mut self, snapshot: &Snapshot) {
+        for (cell, status) in snapshot.statuses() {
+            // A root lists no agents of its own; a cell's are by its name.
+            let cell = if status.cells.is_empty() && snapshot.status.cells.is_empty() {
+                ""
+            } else {
+                cell
+            };
+            for agent in &status.agents {
+                let key = (cell.to_owned(), agent.name.clone());
+                if self.offered.len() < OPENED && self.offered.insert(key.clone()) {
+                    self.wants.machines.insert(key);
+                }
+            }
+        }
+    }
+
+    fn show_span(&mut self, shown_ns: u64, cx: &mut Context<Self>) {
+        self.shown_ns = shown_ns;
         cx.notify();
     }
 
