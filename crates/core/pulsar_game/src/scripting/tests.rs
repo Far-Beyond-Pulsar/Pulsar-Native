@@ -1630,6 +1630,79 @@ mod pie_session {
         session.shutdown();
     }
 
+    /// A class edited into something that cannot be loaded while the game
+    /// plays keeps running its old code; the next good one takes over.
+    /// Two games in one process, each with its own project and world, whose
+    /// class has the same id: neither runs the other's code or counts on the
+    /// other's variables.
+    #[test]
+    fn two_games_in_one_process_share_no_script_state() {
+        const GUID: &str = "counter-two-games-guid";
+        let game = |step: i64| {
+            let project = project();
+            let module = counter_module(step);
+            write_class(project.path(), "Counter", GUID, Some(module), None);
+            let level = level(project.path(), &[("c1", None, Some((GUID, "Counter")))]);
+            let store = editor_world(project.path(), &level);
+            let (session, _log) = start(project.path(), &store);
+            (project, session)
+        };
+        let (_first_project, mut first) = game(1);
+        let (_second_project, mut second) = game(10);
+        let id = instance_id_for("c1", &GUID.into());
+
+        first.tick();
+        first.tick();
+        assert_eq!(var(&first, &id, "count"), Some(Value::Int(2)));
+        assert_ne!(var(&second, &id, "count"), Some(Value::Int(20)));
+        second.tick();
+        first.tick();
+        assert_eq!(var(&first, &id, "count"), Some(Value::Int(3)));
+        assert_eq!(var(&second, &id, "count"), Some(Value::Int(10)));
+    }
+
+    #[test]
+    fn a_class_that_does_not_load_during_play_keeps_its_old_code() {
+        const GUID: &str = "counter-broken-guid";
+        let project = counter_project_with(GUID);
+        let level = level(project.path(), &[("c1", None, Some((GUID, "Counter")))]);
+        let store = editor_world(project.path(), &level);
+        let (mut session, _log) = start(project.path(), &store);
+        session.tick();
+        session.tick();
+        let id = instance_id_for("c1", &GUID.into());
+        assert_eq!(var(&session, &id, "count"), Some(Value::Int(2)));
+
+        let dir = project.path().join("src/classes/Counter");
+        let edit = |session: &mut PieSession, module: &Module| {
+            store_module(project.path(), &dir, GUID, module);
+            session.asset_updated(
+                AssetUpdated::new(AssetKind::Blueprint)
+                    .with_id(GUID)
+                    .with_path(dir.clone()),
+            );
+            session.tick();
+        };
+        let mut broken = counter_module(10);
+        broken
+            .imports
+            .push(import("nope::missing", vec![], Type::Unit));
+        edit(&mut session, &broken);
+        assert_eq!(
+            var(&session, &id, "count"),
+            Some(Value::Int(3)),
+            "the old code still runs, on the old values"
+        );
+        assert!(
+            !session.take_problems().is_empty(),
+            "and the failure is said"
+        );
+
+        edit(&mut session, &counter_module(10));
+        assert_eq!(var(&session, &id, "count"), Some(Value::Int(13)));
+        session.shutdown();
+    }
+
     /// Pause stops the simulation, step runs single frames, resume goes on.
     #[test]
     fn pause_step_and_resume() {

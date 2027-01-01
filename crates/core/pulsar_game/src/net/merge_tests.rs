@@ -71,7 +71,15 @@ impl Test {
         let mut merge = Merge::new(1, &settings, [A, B].into_iter());
         for (zone, start) in [(A, true), (B, false)] {
             let level = Some("a.level".to_owned());
-            merge.hear_zone(zone, ZoneSays::Begin { level, start }, 0);
+            merge.hear_zone(
+                zone,
+                ZoneSays::Begin {
+                    level,
+                    hash: None,
+                    start,
+                },
+                0,
+            );
         }
         assert_eq!(merge.take_says().len(), 2, "it asks each for its logs");
         let orders = merge.publish(0);
@@ -304,7 +312,11 @@ fn a_zone_that_begins_again_has_what_it_had() {
     assert!(news.gone.is_empty());
     let level = Some("a.level".to_owned());
     let start = false;
-    let begin = ZoneSays::Begin { level, start };
+    let begin = ZoneSays::Begin {
+        level,
+        hash: None,
+        start,
+    };
     test.merge.hear_zone(B, begin, test.now);
     let joined = GatewaySays::Joined {
         player: HER,
@@ -335,7 +347,11 @@ fn a_player_whose_zone_comes_back_without_their_character_has_none() {
     test.send(with_her(1), News::default());
     test.merge.lost(A);
     let (level, start) = (Some("a.level".to_owned()), true);
-    let begin = ZoneSays::Begin { level, start };
+    let begin = ZoneSays::Begin {
+        level,
+        hash: None,
+        start,
+    };
     test.merge.hear_zone(A, begin, test.now);
     let news = test.send(News::default(), News::default());
     assert!(news.gone.is_empty() && news.mail.is_empty(), "it has time");
@@ -494,6 +510,7 @@ fn an_unload_is_not_missed_while_a_zone_is_away() {
         merge.lost(A);
         let begin = ZoneSays::Begin {
             level: Some("a.level".to_owned()),
+            hash: None,
             start: true,
         };
         let back = east(LayerState::On, 1, &["door", "lamp"], &[]);
@@ -714,8 +731,15 @@ fn a_gateway_that_was_cut_off_hears_that_a_thing_left() {
     test.send(whole(at(1, 5)), News::default());
     test.merge.lost(A);
     let (level, start) = (Some("a.level".to_owned()), true);
-    test.merge
-        .hear_zone(A, ZoneSays::Begin { level, start }, test.now);
+    test.merge.hear_zone(
+        A,
+        ZoneSays::Begin {
+            level,
+            hash: None,
+            start,
+        },
+        test.now,
+    );
     let nowhere = Placed {
         net: 1,
         on: 0,

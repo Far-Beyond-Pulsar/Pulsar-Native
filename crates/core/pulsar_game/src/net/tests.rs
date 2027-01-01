@@ -575,3 +575,34 @@ mod values {
         });
     }
 }
+
+/// A player whose level file holds something else than the server's is not let
+/// play in it.
+#[test]
+fn a_player_with_another_version_of_the_level_leaves() {
+    use super::{standing, SessionState};
+
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = tempfile::tempdir().expect("a folder");
+    write_level(project.path(), "a.level", 10.0);
+    let before = pulsar_content::current();
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+
+    let mut server = game();
+    server.request_level("a.level");
+    server.tick_once();
+    let address = server
+        .host(([127, 0, 0, 1], 0).into(), None)
+        .expect("listens")
+        .to_string();
+    write_level(project.path(), "a.level", 11.0);
+    let mut client = game();
+    client.connect(&address, None).expect("connects");
+    let mut games = vec![server, client];
+    run_until(&mut games, "the player leaves", |g| {
+        standing(&g[1].scene_store.read_traced().world).state == SessionState::Lost
+    });
+    pulsar_content::set_current(before);
+}

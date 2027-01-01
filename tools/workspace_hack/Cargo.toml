@@ -389,6 +389,7 @@ proc-macro2 = { version = "=1.0.113", default-features = false, features = ["def
 profiling = { version = "=1.0.18", default-features = false, features = ["default", "procmacros", "profiling-procmacros"] }
 profiling-procmacros = { version = "=1.0.18", default-features = false, features = [] }
 psm = { version = "=0.1.32", default-features = false, features = [] }
+pulldown-cmark = { version = "=0.13.6", default-features = false, features = [] }
 pulsar_boundary = { path = "../../crates/external/pulsar-profiling/crates/pulsar_boundary", default-features = false, features = [] }
 pulsar_reflection = { path = "../../crates/external/pulsar-reflection/crates/pulsar_reflection", default-features = false, features = ["default", "prims-core", "prims-glam", "prims-gpui", "prims-std"] }
 pulsar_reflection_codegen = { path = "../../crates/external/pulsar-reflection/crates/pulsar_reflection_codegen", default-features = false, features = [] }
@@ -1428,6 +1429,7 @@ proc-macro2 = { version = "=1.0.113", default-features = false, features = ["def
 profiling = { version = "=1.0.18", default-features = false, features = ["default", "procmacros", "profiling-procmacros"] }
 profiling-procmacros = { version = "=1.0.18", default-features = false, features = [] }
 psm = { version = "=0.1.32", default-features = false, features = [] }
+pulldown-cmark = { version = "=0.13.6", default-features = false, features = [] }
 pulsar_boundary = { path = "../../crates/external/pulsar-profiling/crates/pulsar_boundary", default-features = false, features = [] }
 pulsar_reflection = { path = "../../crates/external/pulsar-reflection/crates/pulsar_reflection", default-features = false, features = ["default", "prims-core", "prims-glam", "prims-gpui", "prims-std"] }
 pulsar_reflection_codegen = { path = "../../crates/external/pulsar-reflection/crates/pulsar_reflection_codegen", default-features = false, features = [] }

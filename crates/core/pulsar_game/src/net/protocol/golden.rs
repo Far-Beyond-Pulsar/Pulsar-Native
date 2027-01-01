@@ -42,6 +42,7 @@ fn server_messages() -> Vec<(&'static str, ServerMessage)> {
                 protocol: PROTOCOL,
                 player: 300,
                 level: Some("levels/a".into()),
+                hash: None,
                 since: 70_000,
                 position_step: 0.002,
                 cell_size: 50.0,
@@ -61,6 +62,7 @@ fn server_messages() -> Vec<(&'static str, ServerMessage)> {
             ServerMessage::Level {
                 tick: 300,
                 level: None,
+                hash: None,
             },
         ),
         (

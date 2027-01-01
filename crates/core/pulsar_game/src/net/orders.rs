@@ -35,6 +35,8 @@ pub(super) enum Order {
     Level {
         tick: u32,
         level: Option<String>,
+        /// [`TickLoop::level_hash`](crate::tick::TickLoop::level_hash) of it.
+        hash: Option<u64>,
         /// Of a server of one zone: who is new in the world begins in it.
         start: bool,
     },
