@@ -5,6 +5,8 @@ edition = "2021"
 
 [dependencies]
 editor_task_queue = { workspace = true }
+# The credits of the enabled plugins.
+ui_about.workspace = true
 gpui-ce.workspace = true
 ui.workspace = true
 ui_common.workspace = true

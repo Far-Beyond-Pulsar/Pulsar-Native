@@ -8,8 +8,9 @@
 //! Must not depend on: engine runtime state or any other editor feature crate.
 //! It is a static, read-only window; strings come from `ui_common::translate`.
 pub mod components;
+pub mod credits;
 mod handlers;
 mod screen;
 mod utils;
 
-pub use screen::{AboutWindow, create_about_window};
+pub use screen::{create_about_window, AboutWindow};
