@@ -36,6 +36,7 @@ smallvec.workspace = true
 [dev-dependencies]
 engine_fs = { workspace = true, features = ["remote"] }
 tempfile.workspace = true
+gpui-ce = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

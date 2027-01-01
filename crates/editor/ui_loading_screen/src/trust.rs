@@ -33,7 +33,17 @@ pub fn trust_for_this_run(path: PathBuf) {
 /// then check the engine version and load. With `skip_notice` (scripted runs,
 /// where nobody can answer) an untrusted project is not opened, and the editor
 /// quits.
-pub fn open_checked(path: PathBuf, on_complete: OnComplete, skip_notice: bool, cx: &mut gpui::App) {
+///
+/// The returned task ends once the next window is open: closing the app's last
+/// window quits it, so a caller that closes its own window does it after the
+/// task, and any other detaches it.
+#[must_use]
+pub fn open_checked(
+    path: PathBuf,
+    on_complete: OnComplete,
+    skip_notice: bool,
+    cx: &mut gpui::App,
+) -> gpui::Task<()> {
     let trusted = cx.background_executor().spawn({
         let path = path.clone();
         async move {
@@ -52,25 +62,30 @@ pub fn open_checked(path: PathBuf, on_complete: OnComplete, skip_notice: bool, c
     });
     cx.spawn(async move |cx| {
         let trusted = trusted.await;
-        cx.update(|cx| match trusted {
-            Ok(true) => check_version(path, on_complete, skip_notice, cx),
+        let next = cx.update(|cx| match trusted {
+            Ok(true) => Some(check_version(path, on_complete, skip_notice, cx)),
             Ok(false) if skip_notice => {
                 tracing::error!(
                     "the project was not opened: it is not trusted on this computer. \
                      Open it once and choose to trust it, or pass --trust-project with --project-path"
                 );
                 cx.quit();
+                None
             }
             Ok(false) => {
                 TrustNotice::open((path, on_complete), cx);
+                None
             }
             Err(error) => {
                 tracing::error!(%error, "the project was not opened");
                 cx.quit();
+                None
             }
         });
+        if let Some(next) = next {
+            next.await;
+        }
     })
-    .detach();
 }
 
 /// Whether `path` opens without asking. Allowing a project's native code is a
@@ -108,19 +123,26 @@ impl TrustNotice {
         });
         cx.spawn_in(window, async move |this, cx| {
             let saved = saved.await;
-            this.update_in(cx, |this, window, cx| match saved {
-                Ok(()) => {
-                    check_version(this.path.clone(), this.on_complete.clone(), false, cx);
-                    window.remove_window();
-                }
+            let opened = this.update_in(cx, |this, _, cx| match saved {
+                Ok(()) => Some(check_version(
+                    this.path.clone(),
+                    this.on_complete.clone(),
+                    false,
+                    cx,
+                )),
                 Err(error) => {
                     tracing::warn!(%error, "the trusted project was not saved");
                     this.saving = false;
                     this.error = Some(error.into());
                     cx.notify();
+                    None
                 }
-            })
-            .ok();
+            });
+            // This can be the only window: it goes once the next one is open.
+            if let Ok(Some(opened)) = opened {
+                opened.await;
+                cx.update(|window, _| window.remove_window()).ok();
+            }
         })
         .detach();
     }

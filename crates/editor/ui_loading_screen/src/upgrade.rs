@@ -20,16 +20,21 @@ type OnComplete = Arc<dyn Fn(PathBuf, &mut gpui::App) + Send + Sync>;
 /// The engine version check, then the loading screen ([`crate::open_checked`]
 /// comes first). With `skip_notice` (scripted runs) the backup is made without
 /// asking, and a backup that fails quits.
+///
+/// The window opens only once the project's version has been read. The
+/// returned task ends then: closing the app's last window quits it, so a caller
+/// that closes its own window does it after the task, and any other detaches it.
+#[must_use]
 pub(crate) fn check_version(
     path: PathBuf,
     on_complete: OnComplete,
     skip_notice: bool,
     cx: &mut gpui::App,
-) {
+) -> gpui::Task<()> {
     // A cloud project lives on its server: there is nothing here to copy.
     if engine_fs::is_cloud_path(&path) {
         LoadingScreen::open((path, on_complete), cx);
-        return;
+        return gpui::Task::ready(());
     }
     let compared = cx.background_executor().spawn({
         let path = path.clone();
@@ -72,7 +77,6 @@ pub(crate) fn check_version(
             }
         }
     })
-    .detach();
 }
 
 fn in_task<T>(name: &str, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
