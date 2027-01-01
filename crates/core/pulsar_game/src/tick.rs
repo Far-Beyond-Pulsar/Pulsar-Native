@@ -1190,7 +1190,7 @@ impl TickLoop {
         self.control.set_load_progress(None);
         self.pace_sublevels(false);
         // What the player saved is on disk before the game is gone.
-        self.poll_save_jobs(true);
+        self.finish_save_jobs(saves::SAVE_LIMIT);
         let game_instance = self.scripts.as_ref().and_then(|driver| {
             let running = driver
                 .lock()

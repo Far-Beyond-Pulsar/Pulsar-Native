@@ -154,6 +154,8 @@ struct State {
     cursor_free: AtomicBool,
     cursor_held: AtomicBool,
     quit: AtomicBool,
+    /// Set by a signal to the process, for a game that is a program of its own.
+    told_to_stop: std::sync::OnceLock<Arc<AtomicBool>>,
     in_background: AtomicBool,
     ejected: AtomicBool,
     spectating: AtomicBool,
@@ -337,6 +339,15 @@ impl GameControl {
     /// Whether the game asked to end.
     pub fn quit_requested(&self) -> bool {
         self.0.quit.load(Ordering::SeqCst)
+            || (self.0.told_to_stop.get()).is_some_and(|stop| stop.load(Ordering::SeqCst))
+    }
+
+    /// End the game, as [`request_quit`](Self::request_quit) does, when the
+    /// process is told to stop (Ctrl+C, a terminate signal). Only for a game
+    /// that is the whole program, not one inside an editor.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn quit_on_stop_signals(&self) {
+        self.0.told_to_stop.get_or_init(crate::stop_signal::watch);
     }
 
     pub fn request_quit(&self) {

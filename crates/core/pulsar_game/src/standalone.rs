@@ -559,6 +559,8 @@ pub fn run_with(
     });
     if options.headless {
         let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, threads);
+        #[cfg(not(target_arch = "wasm32"))]
+        game.control().quit_on_stop_signals();
         setup(&mut game).map_err(|e| format!("Level setup failed: {e}"))?;
         if let Some(net) = options.net.clone() {
             game.set_net_launch(net);
@@ -663,6 +665,8 @@ fn run_windowed(
         return Ok(None);
     };
     let mut game = TickLoop::new(TickMode::default(), threads);
+    #[cfg(not(target_arch = "wasm32"))]
+    game.control().quit_on_stop_signals();
     setup(&mut game).map_err(|e| format!("Level setup failed: {e}"))?;
     if let Some(net) = net {
         game.set_net_launch(net);
