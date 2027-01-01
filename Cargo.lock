@@ -9089,6 +9089,7 @@ dependencies = [
  "pulsar_traits",
  "pulsar_treads",
  "pulsar_world_registry",
+ "quasar-audio",
  "quasar-voice",
  "render_bps_plugin",
  "rust_plugin",
