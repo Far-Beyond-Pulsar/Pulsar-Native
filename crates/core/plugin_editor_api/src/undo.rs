@@ -450,6 +450,7 @@ pub fn lock<E>(history: &Mutex<History<E>>) -> std::sync::MutexGuard<'_, History
 #[derive(Clone, Default)]
 pub struct UndoService {
     histories: Arc<Mutex<HashMap<DocumentId, Weak<dyn HistoryView>>>>,
+    contents: crate::open_contents::OpenContentsRegistry,
 }
 
 impl UndoService {
@@ -494,6 +495,24 @@ impl UndoService {
         let view: Arc<dyn HistoryView> = history.clone();
         histories.insert(document.clone(), Arc::downgrade(&view));
         true
+    }
+
+    /// Take the open copy of `document` that an editor shows. The service keeps
+    /// no hold of `open`: the editor does, so it ends with the editor.
+    pub fn register_contents(
+        &self,
+        document: &DocumentId,
+        open: &Arc<dyn crate::open_contents::OpenContents>,
+    ) {
+        self.contents.register(document, open);
+    }
+
+    /// The open copies of `document`, one for each editor that handed one over.
+    pub fn contents(
+        &self,
+        document: &DocumentId,
+    ) -> Vec<Arc<dyn crate::open_contents::OpenContents>> {
+        self.contents.of(document)
     }
 
     /// `document`'s history as the host sees it, while any view holds it.

@@ -42,7 +42,9 @@ tracing.workspace = true
 # Plugin system
 plugin_editor_api = { workspace = true, features = ["editor"] }
 pulsar_plugins = { workspace = true }
-# The import tools (`mcp.rs`).
+# Which type a file is, and the host's undo service (`asset_contents.rs`).
+plugin_manager = { workspace = true }
+# The import tools (`mcp.rs`) and the file contents tools.
 pulsar_mcp = { workspace = true }
 
 # Utilities
@@ -65,6 +67,8 @@ windows = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 [dev-dependencies]
 # The tests' stand-in model importer (`asset_import::ImporterRegistration`).
 inventory = { workspace = true }
+# An open editor for the file contents tools' tests.
+ui_asset_editor = { workspace = true }
 tempfile = { workspace = true }
 # Headless `TestAppContext` windows for the import-action test
 # (`utils/import_state.rs`). Test binaries only.
