@@ -111,9 +111,11 @@ impl ImportDb {
         let file = path(project_root);
         let mut db = match virtual_fs::exists(&file) {
             Ok(true) => virtual_fs::read_file(&file)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-                .unwrap_or_default(),
+                .and_then(|bytes| Ok(serde_json::from_slice(&bytes)?))
+                .unwrap_or_else(|error| {
+                    tracing::warn!("{} cannot be read: {error:#}", file.display());
+                    Self::default()
+                }),
             _ => Self::default(),
         };
         let migration = migrate_legacy_options(project_root, &mut db);

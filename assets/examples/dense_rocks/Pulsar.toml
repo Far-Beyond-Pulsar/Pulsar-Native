@@ -1,0 +1,7 @@
+# Pulsar project: Dense Rocks, about 39 million source triangles, to check virtual geometry and streaming.
+# Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/dense_rocks
+[project]
+name = "Dense Rocks"
+version = "0.1.0"
+
+[plugins]

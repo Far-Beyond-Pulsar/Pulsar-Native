@@ -186,7 +186,7 @@ impl LevelEditorPanel {
                 plugin_manager::global()?
                     .try_read()
                     .and_then(|manager| manager.get_file_type_for_path(path).cloned())
-                    .map(|file_type| file_type.icon.clone())
+                    .map(|file_type| file_type.icon)
             });
         }
         cached.file = file;
@@ -241,6 +241,19 @@ impl Panel for LevelEditorPanel {
 
     fn tab_unsaved(&self, _cx: &App) -> bool {
         self.tab_decoration().unsaved
+    }
+
+    fn can_save_tab(&self, _cx: &App) -> bool {
+        true
+    }
+
+    fn save_tab(&mut self, window: &mut Window, cx: &mut App) -> ui::dock::SaveTab {
+        crate::ui::save::save_for_close(
+            self.shared_state.clone(),
+            self.current_editor_camera_state(),
+            window,
+            cx,
+        )
     }
 
     fn set_active(&mut self, active: bool, _window: &mut Window, cx: &mut App) {
@@ -433,6 +446,9 @@ impl Render for LevelEditorPanel {
             // View operations
             .on_action(cx.listener(Self::on_toggle_grid))
             .on_action(cx.listener(Self::on_toggle_wireframe))
+            .on_action(cx.listener(Self::on_toggle_bounds))
+            .on_action(cx.listener(Self::on_toggle_isolation))
+            .on_action(cx.listener(Self::on_keep_play_changes))
             .on_action(cx.listener(Self::on_toggle_lighting))
             .on_action(cx.listener(Self::on_toggle_performance_overlay))
             .on_action(cx.listener(Self::on_toggle_camera_mode_selector))

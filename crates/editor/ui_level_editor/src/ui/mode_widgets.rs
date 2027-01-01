@@ -3,6 +3,7 @@
 //! (`ui/toolbar/mod.rs`).
 
 use gpui::*;
+use rust_i18n::t;
 use std::sync::Arc;
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -28,11 +29,13 @@ pub fn active_mode_widgets(
         camera: CameraFrame::default(),
         viewport: ViewportFrame::default(),
     };
-    state
-        .editor
-        .tool_mode_registry
-        .selected()
-        .toolbar_controls(&ctx)
+    let registry = &state.editor.tool_mode_registry;
+    registry
+        .active_ids(state)
+        .into_iter()
+        .filter_map(|id| registry.mode(id))
+        .flat_map(|mode| mode.toolbar_controls(&ctx))
+        .collect()
 }
 
 /// Render one mode's widget list as a toolbar strip.
@@ -127,7 +130,7 @@ where
                             .child(
                                 Button::new(format!("{id}_dec"))
                                     .icon(IconName::Minus)
-                                    .tooltip("Decrease")
+                                    .tooltip(t!("LevelEditor.Camera.Decrease"))
                                     .small()
                                     .ghost()
                                     .disabled(value <= min)
@@ -156,7 +159,7 @@ where
                             .child(
                                 Button::new(format!("{id}_inc"))
                                     .icon(IconName::Plus)
-                                    .tooltip("Increase")
+                                    .tooltip(t!("LevelEditor.Camera.Increase"))
                                     .small()
                                     .ghost()
                                     .disabled(value >= max)

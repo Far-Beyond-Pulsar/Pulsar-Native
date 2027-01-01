@@ -251,7 +251,7 @@ fn restore_verifies_the_files_and_needs_no_network_when_they_are_cached() {
     // A lock whose hash is not that of the commit's files is refused.
     let lock = world.text("Pulsar.lock");
     let at = lock.find("sha256 = \"").unwrap() + "sha256 = \"".len();
-    let mut wrong = lock.clone();
+    let mut wrong = lock;
     wrong.replace_range(at..at + 64, &"0".repeat(64));
     std::fs::write(world.project().join("Pulsar.lock"), wrong).unwrap();
     assert!(matches!(

@@ -186,6 +186,8 @@ pub struct ServerStats {
     pub busy: Duration,
     /// The socket's totals.
     pub traffic: pulsar_net::game::Traffic,
+    /// Players not let in so far.
+    pub turned_away: u64,
 }
 
 /// What one player's connection has to carry.

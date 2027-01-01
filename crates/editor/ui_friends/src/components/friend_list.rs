@@ -126,7 +126,7 @@ pub fn render_friend_row(
                     RelationStatus::PendingOutbound => {
                         render_pending_outbound_state(cx).into_any_element()
                     }
-                    RelationStatus::Mutual => render_mutual_actions(cx).into_any_element(),
+                    RelationStatus::Mutual => gpui::Empty.into_any_element(),
                 }),
         )
         .child(div().w_full().h(px(1.)).bg(border_col.opacity(0.4)).mx_4())
@@ -285,7 +285,7 @@ pub fn render_pending_inbound_actions(
                 )
                 .tooltip("Decline")
                 .on_click({
-                    let uname = username.clone();
+                    let uname = username;
                     cx.listener(move |this, _, _, cx| {
                         crate::handlers::on_decline_request(this, &uname, cx);
                     })
@@ -308,15 +308,6 @@ pub fn render_pending_outbound_state(cx: &mut Context<FriendsScreen>) -> impl In
                     .font_weight(FontWeight::MEDIUM)
                     .child("Pending"),
             ),
-    )
-}
-
-pub fn render_mutual_actions(_cx: &mut Context<FriendsScreen>) -> impl IntoElement {
-    h_flex().gap_1().child(
-        Button::new("friend-actions")
-            .ghost()
-            .icon(Icon::new(IconName::ArrowRight).size(tokens::ICON_BUTTON))
-            .tooltip("Inspect project"),
     )
 }
 

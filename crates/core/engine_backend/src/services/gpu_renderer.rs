@@ -246,6 +246,14 @@ impl GpuRenderer {
             .and_then(|renderer| renderer.graph_texture_bytes())
     }
 
+    /// The render graph's passes, textures and times, once the renderer is
+    /// built.
+    pub fn graph_timeline(&self) -> Option<helio_core::GraphTimelineData> {
+        self.helio_renderer
+            .as_ref()
+            .and_then(|renderer| renderer.graph_timeline())
+    }
+
     /// Render one frame directly into a `WgpuSurfaceHandle` back-buffer view.
     pub fn render_frame_to_surface(
         &mut self,
@@ -609,6 +617,19 @@ impl GpuRenderer {
         self.helio_renderer
             .as_ref()
             .and_then(|renderer| renderer.editor_placement_position(norm_x, norm_y, ignore_id))
+    }
+
+    /// The side of the surface under a viewport pixel
+    /// (`HelioRenderer::editor_placement_normal`).
+    pub fn editor_placement_normal(
+        &self,
+        norm_x: f32,
+        norm_y: f32,
+        ignore_id: Option<&str>,
+    ) -> Option<[f64; 3]> {
+        self.helio_renderer
+            .as_ref()
+            .and_then(|renderer| renderer.editor_placement_normal(norm_x, norm_y, ignore_id))
     }
 
     /// Where to put something new that nobody gave a place

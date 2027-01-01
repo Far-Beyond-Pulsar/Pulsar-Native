@@ -2,72 +2,67 @@
 
 # Mission Control Panel
 MissionControl.Title: "Mission Control"
-MissionControl.System: "System"
 MissionControl.GPU: "GPU"
 MissionControl.Memory: "Memory"
 MissionControl.Resources: "Resources"
-MissionControl.Advanced: "Advanced"
+MissionControl.Loading: "Loading Mission Control..."
 
 # Log Drawer
-LogDrawer.Filter: "Filter"
-LogDrawer.Search: "Search..."
 LogDrawer.All: "All"
 LogDrawer.Info: "Info"
-LogDrawer.Warning: "Warning"
 LogDrawer.Error: "Error"
 LogDrawer.Debug: "Debug"
 LogDrawer.Trace: "Trace"
 LogDrawer.Clear: "Clear"
-LogDrawer.Timestamp: "Timestamp"
 LogDrawer.Level: "Level"
 LogDrawer.Message: "Message"
-LogDrawer.Source: "Source"
+LogDrawer.Errors: "Errors"
+LogDrawer.Warnings: "Warnings"
+LogDrawer.Line: "Line"
+LogDrawer.LineNumber: "Line %{number}"
+LogDrawer.SearchLogs: "Search logs..."
+LogDrawer.ClearSearch: "Clear Search"
+LogDrawer.JumpToLatest: "Jump to Latest"
+LogDrawer.Counts: "%{shown} shown | %{buffered} buffered | %{seen} seen | %{dropped} dropped"
+LogDrawer.LoadingTable: "Loading table..."
+LogDrawer.EntryDetails: "Log Entry Details"
+LogDrawer.Characters: "Characters"
+LogDrawer.Utf8Bytes: "UTF-8 bytes"
+LogDrawer.BufferedRows: "Buffered rows"
+LogDrawer.FilterActive: "Filter active"
+LogDrawer.Yes: "yes"
+LogDrawer.No: "no"
+LogDrawer.FullMessage: "Full Log Message"
 
 # Logs Panel
 LogsPanel.Title: "Logs"
-LogsPanel.NoEntries: "No log entries"
 
 # System Info Panel
 SystemInfo.Title: "System Information"
 SystemInfo.OS: "OS"
 SystemInfo.CPU: "CPU"
-SystemInfo.RAM: "RAM"
 SystemInfo.Process: "Process"
+SystemInfo.TabTitle: "System Info"
 
 # GPU Metrics Panel
-GpuMetrics.Title: "GPU Metrics"
-GpuMetrics.Adapter: "Adapter"
 GpuMetrics.Driver: "Driver"
 GpuMetrics.VRAM: "VRAM"
-GpuMetrics.Temperature: "Temperature"
-GpuMetrics.Utilization: "Utilization"
 
 # Resource Monitor
-ResourceMonitor.Title: "Resource Monitor"
 ResourceMonitor.CPUUsage: "CPU Usage"
 ResourceMonitor.MemoryUsage: "Memory Usage"
-ResourceMonitor.DiskIO: "Disk I/O"
-ResourceMonitor.Network: "Network"
-
-# Memory Breakdown
-MemoryBreakdown.Title: "Memory Breakdown"
-MemoryBreakdown.Allocations: "Allocations"
-MemoryBreakdown.Fragmentation: "Fragmentation"
+ResourceMonitor.Heading: "System Resources"
+ResourceMonitor.GpuVramUsed: "GPU VRAM Used"
+ResourceMonitor.NetworkIn: "Network In"
+ResourceMonitor.NetworkOut: "Network Out"
+ResourceMonitor.DiskRead: "Disk Read"
+ResourceMonitor.DiskWrite: "Disk Write"
 
 # Advanced Metrics
 AdvancedMetrics.Title: "Advanced Metrics"
-AdvancedMetrics.FrameTime: "Frame Time"
-AdvancedMetrics.DrawCalls: "Draw Calls"
-AdvancedMetrics.TriangleCount: "Triangle Count"
 
 # Caller Sites
-CallerSites.Title: "Caller Sites"
-CallerSites.Function: "Function"
-CallerSites.Allocations: "Allocations"
-CallerSites.Bytes: "Bytes"
+CallerSites.TabTitle: "Callers"
 
-# Performance Metrics
-Performance.FPS: "FPS"
-Performance.MinFPS: "Min FPS"
-Performance.MaxFPS: "Max FPS"
-Performance.AvgFPS: "Avg FPS"
+# Memory Explorer
+MemoryExplorer.TabTitle: "Memory Explorer"

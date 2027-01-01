@@ -2,72 +2,67 @@
 
 # Mission Control Panel
 MissionControl.Title: "Центр управління"
-MissionControl.System: "Система"
 MissionControl.GPU: "GPU"
 MissionControl.Memory: "Пам'ять"
 MissionControl.Resources: "Ресурси"
-MissionControl.Advanced: "Розширені"
+MissionControl.Loading: "Завантаження центру керування..."
 
 # Log Drawer
-LogDrawer.Filter: "Фільтр"
-LogDrawer.Search: "Пошук..."
 LogDrawer.All: "Все"
 LogDrawer.Info: "Інформація"
-LogDrawer.Warning: "Попередження"
 LogDrawer.Error: "Помилка"
 LogDrawer.Debug: "Налагодження"
 LogDrawer.Trace: "Трасування"
 LogDrawer.Clear: "Очистити"
-LogDrawer.Timestamp: "Час"
 LogDrawer.Level: "Рівень"
 LogDrawer.Message: "Повідомлення"
-LogDrawer.Source: "Джерело"
+LogDrawer.Errors: "Помилки"
+LogDrawer.Warnings: "Попередження"
+LogDrawer.Line: "Рядок"
+LogDrawer.LineNumber: "Рядок %{number}"
+LogDrawer.SearchLogs: "Пошук у журналах..."
+LogDrawer.ClearSearch: "Очистити пошук"
+LogDrawer.JumpToLatest: "Перейти до найновіших"
+LogDrawer.Counts: "Показано: %{shown} | у буфері: %{buffered} | отримано: %{seen} | відкинуто: %{dropped}"
+LogDrawer.LoadingTable: "Завантаження таблиці..."
+LogDrawer.EntryDetails: "Подробиці запису журналу"
+LogDrawer.Characters: "Символи"
+LogDrawer.Utf8Bytes: "Байти UTF-8"
+LogDrawer.BufferedRows: "Рядків у буфері"
+LogDrawer.FilterActive: "Фільтр увімкнено"
+LogDrawer.Yes: "так"
+LogDrawer.No: "ні"
+LogDrawer.FullMessage: "Повне повідомлення журналу"
 
 # Logs Panel
 LogsPanel.Title: "Журнали"
-LogsPanel.NoEntries: "Немає записів журналу"
 
 # System Info Panel
 SystemInfo.Title: "Інформація про систему"
 SystemInfo.OS: "ОС"
 SystemInfo.CPU: "CPU"
-SystemInfo.RAM: "RAM"
 SystemInfo.Process: "Процес"
+SystemInfo.TabTitle: "Про систему"
 
 # GPU Metrics Panel
-GpuMetrics.Title: "Метрики GPU"
-GpuMetrics.Adapter: "Адаптер"
 GpuMetrics.Driver: "Драйвер"
 GpuMetrics.VRAM: "VRAM"
-GpuMetrics.Temperature: "Температура"
-GpuMetrics.Utilization: "Використання"
 
 # Resource Monitor
-ResourceMonitor.Title: "Монітор ресурсів"
 ResourceMonitor.CPUUsage: "Використання CPU"
 ResourceMonitor.MemoryUsage: "Використання пам'яті"
-ResourceMonitor.DiskIO: "Введення/Виведення диска"
-ResourceMonitor.Network: "Мережа"
-
-# Memory Breakdown
-MemoryBreakdown.Title: "Розподіл пам'яті"
-MemoryBreakdown.Allocations: "Виділення"
-MemoryBreakdown.Fragmentation: "Фрагментація"
+ResourceMonitor.Heading: "Системні ресурси"
+ResourceMonitor.GpuVramUsed: "Використано VRAM GPU"
+ResourceMonitor.NetworkIn: "Мережа: вхідні"
+ResourceMonitor.NetworkOut: "Мережа: вихідні"
+ResourceMonitor.DiskRead: "Читання з диска"
+ResourceMonitor.DiskWrite: "Запис на диск"
 
 # Advanced Metrics
 AdvancedMetrics.Title: "Розширені метрики"
-AdvancedMetrics.FrameTime: "Час кадру"
-AdvancedMetrics.DrawCalls: "Виклики малювання"
-AdvancedMetrics.TriangleCount: "Кількість трикутників"
 
 # Caller Sites
-CallerSites.Title: "Місця викликів"
-CallerSites.Function: "Функція"
-CallerSites.Allocations: "Виділення"
-CallerSites.Bytes: "Байти"
+CallerSites.TabTitle: "Викликачі"
 
-# Performance Metrics
-Performance.FPS: "FPS"
-Performance.MinFPS: "Мін. FPS"
-Performance.MaxFPS: "Макс. FPS"
-Performance.AvgFPS: "Сер. FPS"
+# Оглядач пам'яті
+MemoryExplorer.TabTitle: "Оглядач пам'яті"

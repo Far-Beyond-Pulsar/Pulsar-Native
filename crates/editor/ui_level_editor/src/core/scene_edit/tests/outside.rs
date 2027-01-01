@@ -336,7 +336,7 @@ fn a_file_taken_into_a_closed_region_is_not_deleted() {
         assert!(update_object(world, object));
     });
     assert_eq!(report(&editor, &[]).conflicts.len(), 1);
-    let take = Choice::Take(vec![id.clone()]);
+    let take = Choice::Take(vec![id]);
     assert_eq!(report(&editor, &[take]), Report::default());
     assert_eq!(editor.id("start-0"), None);
     editor.save();

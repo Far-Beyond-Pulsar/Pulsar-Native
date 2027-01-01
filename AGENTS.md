@@ -122,6 +122,7 @@ plugin"). A test that needs plugins belongs to
 just check        cargo check
 just build        cargo build -p pulsar_engine
 just test         this repository's tests, as CI runs them (just test-all: the submodules' too)
+just test-affected   only the tests your change can affect, in one build (`--dry-run` names them first)
 just clippy       lint this repository's crates, as CI does (just clippy-all: the submodules' too)
 just arch         the gates: core and editor depend on no plugin or tool and name no kind; file access; plugins use each other through contracts; a game has every file its crates embed; editor panels follow the design system; shaders read buffers as Rust lays them out
 just submodule-init   git submodule update --init --recursive
@@ -144,9 +145,9 @@ main, re-pin the submodule to that main commit, then merge the Pulsar PR (see
 
 Before adding a cache, log, database, recording or any folder under `.pulsar/`
 or the app data, read [`docs/public/docs/engine-dev/foundations/disk-usage.md`](docs/public/docs/engine-dev/foundations/disk-usage.md): declare
-the folder with its limit (`engine_fs::disk_budget`), write logs through
+the folder with its limit (`crates/core/disk_locations`), write logs through
 `CappedLog`, cap SQLite write-ahead logs, and do not log per file or per loop
-pass. The gate `engine_fs/tests/disk_budget_gate.rs` fails otherwise; do not
+pass. The gate `disk_locations/tests/declared_folders.rs` fails otherwise; do not
 add to its allow list to get past it.
 
 ## Disk and target directories

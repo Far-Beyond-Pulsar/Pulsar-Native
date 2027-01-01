@@ -4,7 +4,7 @@
 //! own axes, the level's axes beside them, and the way to the origin of the
 //! space it is in.
 
-use engine_backend::scene::debug_tables::{frame_views, key_text, FrameView};
+use engine_backend::scene::debug_tables::{frame_at_place, frame_views, key_text, FrameView};
 use engine_backend::scene::{frames, SceneWorldExt as _};
 use engine_backend::subsystems::render::helio_renderer::{
     OverlayDepth, OverlayLabel, OverlayLine, ToolOverlay,
@@ -67,8 +67,11 @@ pub(super) fn add_to(overlay: &mut ToolOverlay, world: &World, selected: Option<
     let level = [DVec3::X, DVec3::Y, DVec3::Z];
     axes(DVec3::ZERO, level, 1.0, 2.0);
     let views = frame_views(world);
+    // The frame whose pull the camera is in is drawn heavier.
+    let here = frame_at_place(world, eye);
     for view in &views {
-        axes(view.origin, view.axes, 1.0, 2.0);
+        let width = if Some(view.owner) == here { 4.0 } else { 2.0 };
+        axes(view.origin, view.axes, 1.0, width);
     }
     let object = selected.and_then(|id| world.entity_for(id));
     let at = object.and_then(|object| frames::world_pose_of(world, object));
@@ -86,11 +89,23 @@ pub(super) fn add_to(overlay: &mut ToolOverlay, world: &World, selected: Option<
     }
     overlay.labels.push(label(DVec3::ZERO, "Level".into()));
     for view in &views {
-        let text = match view.space {
+        let mut text = match view.space {
             Some(space) => format!("{} ({space})", view.name),
             None => view.name.clone(),
         };
+        if Some(view.owner) == here {
+            text += ": camera here";
+        }
         overlay.labels.push(label(view.origin, text));
+    }
+}
+
+/// Which planet's pull the camera is in.
+fn camera_line(world: &World, eye: DVec3, views: &[FrameView]) -> String {
+    let here = frame_at_place(world, eye);
+    match views.iter().find(|view| Some(view.owner) == here) {
+        Some(view) => format!("Camera: in the pull of {}", view.name),
+        None => "Camera: in no planet's pull".into(),
     }
 }
 
@@ -134,13 +149,15 @@ fn metres(at: DVec3) -> String {
 }
 
 fn panel(context: &OverlayContext, cx: &mut App) -> AnyElement {
-    let (views, selected) = {
+    let (views, selected, camera) = {
         let state = context.state.read();
         let selected = state.scene.selected_object();
+        let eye = state.editor.view_eye.map(DVec3::from_array);
         let world = state.scene.world();
         let views = frame_views(&world);
+        let camera = eye.map(|eye| camera_line(&world, eye, &views));
         let selected = selected.map(|id| selected_lines(&world, &id, &views));
-        (views, selected.unwrap_or_default())
+        (views, selected.unwrap_or_default(), camera)
     };
     let theme = cx.theme();
     let (foreground, muted) = (theme.foreground, theme.muted_foreground);
@@ -170,6 +187,7 @@ fn panel(context: &OverlayContext, cx: &mut App) -> AnyElement {
                 .text_color(foreground)
                 .child("Coordinate Spaces"),
         )
+        .when_some(camera, |card, line| card.child(quiet(line)))
         .when(!selected.is_empty(), |card| {
             card.child(v_flex().children(selected.into_iter().map(quiet)))
         })
@@ -189,11 +207,65 @@ fn space_text(view: &FrameView) -> String {
 
 #[cfg(test)]
 mod tests {
-    use engine_backend::scene::frames::{make_frame, sync_spaces};
+    use engine_backend::scene::frames::{make_frame, sync_spaces, world_pose_of};
+    use engine_backend::scene::Name;
     use engine_backend::scene::{SpawnObject, TransformValue};
+    use pulsar_gravity::{GravityRegistration, Well};
 
-    use super::{add_to, frame_views, selected_lines, DVec3, ToolOverlay, World, LENGTH};
+    use super::{
+        add_to, camera_line, frame_views, selected_lines, DVec3, ToolOverlay, World, LENGTH,
+    };
     use engine_backend::scene::SceneWorldExt as _;
+
+    const PLANET: &str = "Overlay test planet";
+
+    pulsar_plugins::inventory::submit! {
+        GravityRegistration {
+            origin: pulsar_plugins::engine_origin!(),
+            name: "test.planet_of_the_spaces_overlay",
+            wells: |world, wells| {
+                for (object, name) in world.query::<&Name>() {
+                    let at = world_pose_of(world, object).filter(|_| name.0 == PLANET);
+                    wells.extend(at.map(|at| Well {
+                        object,
+                        centre: at.pose.position,
+                        radius: 100.0,
+                        pull: 9.81,
+                        reach: 200.0,
+                    }));
+                }
+            },
+        }
+    }
+
+    #[test]
+    fn the_frame_whose_pull_the_camera_is_in_is_marked() {
+        let mut world = World::new();
+        let planet = SpawnObject::new(PLANET).with_transform(TransformValue {
+            position: [1000.0, 0.0, 0.0],
+            ..TransformValue::default()
+        });
+        let planet = world.spawn_object(planet).unwrap();
+        make_frame(&mut world, planet).unwrap();
+        sync_spaces(&mut world);
+        let label = |eye| {
+            let mut overlay = ToolOverlay::default();
+            add_to(&mut overlay, &world, None, eye);
+            overlay.labels.last().unwrap().text.clone()
+        };
+        let near = DVec3::new(1150.0, 0.0, 0.0);
+        assert_eq!(label(near), format!("{PLANET} (1): camera here"));
+        assert_eq!(label(DVec3::ZERO), format!("{PLANET} (1)"));
+        let views = frame_views(&world);
+        assert_eq!(
+            camera_line(&world, near, &views),
+            format!("Camera: in the pull of {PLANET}")
+        );
+        assert_eq!(
+            camera_line(&world, DVec3::ZERO, &views),
+            "Camera: in no planet's pull"
+        );
+    }
 
     #[test]
     fn the_overlay_draws_every_space_and_the_way_to_the_selected_object() {

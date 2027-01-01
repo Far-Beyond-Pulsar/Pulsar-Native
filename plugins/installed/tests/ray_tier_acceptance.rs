@@ -23,7 +23,9 @@
 use engine_backend::scene::SceneWorldExt;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use installed_plugins as _;
-use installed_plugins::meshes_plugin::helio_mesh_api::PackedVertex;
+use installed_plugins::meshes_plugin::helio_mesh_api::{
+    CanopyVolume, CanopyVolumeSource, CanopyVolumes, PackedVertex,
+};
 use installed_plugins::meshes_plugin::meshes_component::components::{
     MeshAssetPath, MeshGeometryKey, StaticMeshComponent, StaticMeshMaterialSlot,
     StaticMeshMaterialSlots,
@@ -31,6 +33,7 @@ use installed_plugins::meshes_plugin::meshes_component::components::{
 use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{
     ImportedSurfaceMaterial, MeshSection,
 };
+use installed_plugins::sky_plugin::sky_component::AtmosphereComponent;
 use ui_level_editor::LevelEditorState;
 
 mod common;
@@ -1479,4 +1482,146 @@ fn what_a_step_of_the_render_scale_costs() {
             apart(&mean, &last),
         );
     }
+}
+
+// ── Double darkening ────────────────────────────────────────────────────────
+
+/// The crowns over the grove's floor, as a forest's owner describes them.
+struct Crowns;
+
+impl CanopyVolumeSource for Crowns {
+    fn revision(&self) -> u64 {
+        1
+    }
+    fn volumes_near(&self, _: [f64; 3], _: f32, out: &mut Vec<CanopyVolume>) {
+        out.push(CanopyVolume {
+            center: [0.0, 10.0, -6.0],
+            half_extents: [14.0, 4.0, 14.0],
+            density: 0.8,
+            crowns: 2.0,
+        });
+    }
+}
+
+/// A grey material whose own ambient occlusion is `ao`.
+fn occluded_graph(folder: &Path, ao: f32) -> String {
+    let mut graph = psgc::GraphDescription::new("ray tier occluded");
+    graph.add_node(graph_node("output", "fragment_output"));
+    for (id, values, pin) in [
+        ("grey", [0.5, 0.5, 0.5, 1.0], "base_color"),
+        ("ao", [ao, 0.0, 0.0, 1.0], "ambient_occlusion"),
+    ] {
+        let mut constant = graph_node(id, "constant_vec4");
+        for (name, value) in ["x", "y", "z", "w"].into_iter().zip(values) {
+            constant
+                .properties
+                .insert(name.into(), serde_json::json!(value.to_string()));
+        }
+        graph.add_node(constant);
+        if id == "ao" {
+            graph.add_node(graph_node("ao_r", "component_r"));
+            connect(&mut graph, id, "ao_r", "vec");
+            connect(&mut graph, "ao_r", "output", pin);
+        } else {
+            connect(&mut graph, id, "output", pin);
+        }
+    }
+    save_graph(folder, &graph)
+}
+
+/// The occlusion of a forest floor is counted once: the sky the crowns hide,
+/// by global illumination's rays or, without it, by the canopy's sky
+/// occlusion, never both; and the material's own occlusion multiplies what
+/// either leaves. Run by name, on its own (it changes the project's settings):
+/// `cargo test -p installed_plugins --test ray_tier_acceptance -- --ignored
+/// a_forest_floor`. `RAY_TIER_DUMP_DIR` gets the frames.
+#[test]
+#[ignore = "run by name: it changes the project's settings"]
+fn a_forest_floor_is_darkened_once() {
+    use engine_state::settings::{global_config, NS_PROJECT};
+
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let frames = Frames::new(device, queue);
+    let dir = assets();
+    shipped_pipeline();
+    pulsar_settings::register_all_settings(global_config());
+    let set = |owner: &str, key: &str, value: engine_state::settings::ConfigValue| {
+        global_config()
+            .owner_handle(NS_PROJECT, owner)
+            .expect("a registered settings owner")
+            .set(key, value)
+            .expect("set");
+    };
+    // Just in front of the eye, under the crowns.
+    let floor = Vec3::new(0.0, 0.1, 0.0);
+
+    // The indirect light on the floor, and whether the canopy's pass ran.
+    let measure = |gi: bool, canopy: f64, ao: f32| -> (f32, bool) {
+        set("gi", "enabled", gi.into());
+        set("ray_tracing", "canopy_sky_occlusion", canopy.into());
+        let material = occluded_graph(&dir.join(format!("ground-{ao}")), ao);
+        let state = LevelEditorState::new();
+        {
+            let mut world = state.scene.world_mut();
+            let half = Vec3::new(40.0, 0.1, 40.0);
+            place(
+                &mut world,
+                "ground",
+                [0.0, 0.0, 0.0],
+                mesh_box(0x0dd0_0001, Vec3::ZERO, half, &material, [0.5; 3]),
+            );
+            let crowns = world
+                .spawn_object(engine_backend::scene::SpawnObject::new("crowns"))
+                .expect("spawn");
+            world.insert(crowns, CanopyVolumes(std::sync::Arc::new(Crowns)));
+            // The sky whose light the crowns hide.
+            let sky = world
+                .spawn_object(engine_backend::scene::SpawnObject::new("sky"))
+                .expect("spawn");
+            pulsar_world_registry::attach_value(&mut world, sky, AtmosphereComponent::default())
+                .expect("the sky");
+            sun(&mut world, [-50.0, 160.0, 0.0]);
+        }
+        let mut renderer = renderer_for(&state);
+        renderer
+            .editor_mailbox()
+            .set_viewport_debug_mode(INDIRECT_VIEW);
+        let picture = frames.render(&mut renderer, 240);
+        dump(&format!("floor-gi{gi}-canopy{canopy}-ao{ao}"), &picture);
+        let ran = renderer.graph_members().contains(&"CanopySkyPass");
+        let light = mean_at(&picture, floor).element_sum() / 3.0;
+        eprintln!("gi {gi}, canopy {canopy}, ao {ao}: light {light:.4}, canopy pass {ran}");
+        (light, ran)
+    };
+
+    // With global illumination its rays meet the canopy: the pass is not built.
+    let (traced, ran) = measure(true, 1.0, 1.0);
+    assert!(!ran, "the crowns would darken the floor twice");
+    let (traced_off, _) = measure(true, 0.0, 1.0);
+    assert!(
+        (traced - traced_off).abs() <= 0.02 * traced_off.max(0.05),
+        "the canopy setting darkens a frame lit by rays: {traced} against {traced_off}"
+    );
+
+    // Without it the crowns darken the floor, and the material's occlusion
+    // takes the same share with them as without them.
+    let (under, ran) = measure(false, 1.0, 1.0);
+    assert!(ran);
+    let (open, _) = measure(false, 0.0, 1.0);
+    let (under_ao, _) = measure(false, 1.0, 0.5);
+    let (open_ao, _) = measure(false, 0.0, 0.5);
+    set("gi", "enabled", true.into());
+    set("ray_tracing", "canopy_sky_occlusion", 1.0.into());
+    assert!(under < 0.8 * open, "the crowns hide sky: {under} of {open}");
+    assert!(
+        open_ao < open,
+        "the material's occlusion shows: {open_ao} of {open}"
+    );
+    let (with, without) = (under_ao / under, open_ao / open);
+    assert!(
+        (with - without).abs() < 0.05,
+        "the material keeps {with} under the crowns and {without} in the open"
+    );
 }

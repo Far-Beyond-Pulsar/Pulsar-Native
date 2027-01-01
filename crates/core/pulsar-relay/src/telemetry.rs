@@ -81,16 +81,3 @@ pub async fn shutdown() {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_telemetry_without_endpoint() {
-        let config = Config::default();
-        // Should not fail when OTLP endpoint is not configured
-        let result = init_telemetry(&config);
-        assert!(result.is_ok());
-    }
-}

@@ -77,6 +77,34 @@ pub(super) fn activate_in(
     }
 }
 
+/// Close the tab at `index` of [`center_tabs`], as its tab strip would: the
+/// last tab and a tab that cannot be closed stay, and with unsaved changes the
+/// group asks the person first.
+pub(super) fn close(
+    dock: &Entity<DockArea>,
+    index: usize,
+    window: &mut Window,
+    cx: &mut App,
+) -> Result<(), String> {
+    let list = center_tabs(dock, cx);
+    let count = list.len();
+    let Some(open) = list.into_iter().nth(index) else {
+        return Err(format!(
+            "no open editor has index {index}; query_open_editors lists them"
+        ));
+    };
+    if count <= 1 {
+        return Err("the last open tab stays open".to_owned());
+    }
+    if !open.panel.closable(cx) {
+        return Err(format!("the tab with index {index} cannot be closed"));
+    }
+    open.tabs.update(cx, |tabs, cx| {
+        tabs.close_panels(vec![open.panel.clone()], window, cx)
+    });
+    Ok(())
+}
+
 #[derive(Clone, Debug)]
 pub struct OpenEditorInfo {
     pub index: usize,

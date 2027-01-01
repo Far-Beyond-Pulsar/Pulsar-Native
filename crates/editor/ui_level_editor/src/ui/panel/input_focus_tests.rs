@@ -1,14 +1,15 @@
-//! Keys typed into a text field of the level editor stay in the field.
+//! Keys typed into a text field of the level editor stay in the field: the
+//! hierarchy's search and the Inspector's own fields.
 
 use gpui::{px, size, AppContext as _, Focusable as _, TestAppContext, VisualTestContext};
 
 use super::LevelEditorPanel;
 use crate::commands::{execute_command, SceneCommand};
 use crate::scene_edit::{ObjectType, SceneObjectData, Transform};
-use crate::{HierarchyPanelWrapper, TransformTool};
+use crate::{HierarchyPanelWrapper, PropertiesPanelWrapper, TransformTool};
 
 #[gpui::test]
-fn typing_in_a_search_field_leaves_the_scene_alone(cx: &mut TestAppContext) {
+fn typing_in_a_text_field_leaves_the_scene_alone(cx: &mut TestAppContext) {
     cx.update(|cx| {
         ui::init(cx);
         // In the order the editor binds them.
@@ -90,6 +91,49 @@ fn typing_in_a_search_field_leaves_the_scene_alone(cx: &mut TestAppContext) {
     assert_eq!(state.read().scene.edit_count, edits, "nothing was edited");
     assert_eq!(state.read().scene.selected_object(), Some(id.clone()));
     assert_eq!(tool(), TransformTool::Scale);
+
+    // The same keys in the Inspector: its number fields are text fields too.
+    let properties = cx.read(|cx| {
+        editor.read(cx).side_panels[1]
+            .view()
+            .downcast::<PropertiesPanelWrapper>()
+            .expect("the inspector")
+    });
+    // Its sections are built by the next draw, which the panel's own frame
+    // pump asks for.
+    cx.update(|window, cx| {
+        properties.update(cx, |_, cx| cx.notify());
+        window.refresh();
+    });
+    cx.run_until_parked();
+    let position = cx.read(|cx| {
+        let section = properties.read(cx).transform_section.clone();
+        section
+            .expect("the selected object's transform")
+            .read(cx)
+            .position_inputs(cx)
+    });
+    let objects = || {
+        let state = state.read();
+        let world = state.scene.world();
+        crate::scene_edit::objects::get_all_objects(&world).len()
+    };
+    let before = objects();
+    for field in position {
+        cx.update(|window, cx| window.focus(&field.focus_handle(cx), cx));
+        cx.run_until_parked();
+        cx.simulate_input("qwex f123");
+        let typed = cx.read(|cx| field.read(cx).text().to_string());
+        assert!(typed.contains("123"), "the field has the keys: {typed}");
+        cx.simulate_keystrokes(
+            "end delete backspace alt-up escape secondary-a secondary-d secondary-x \
+             secondary-v secondary-z secondary-shift-z",
+        );
+        cx.run_until_parked();
+        assert_eq!(objects(), before, "nothing was added or removed");
+        assert_eq!(state.read().scene.selected_object(), Some(id.clone()));
+        assert_eq!(tool(), TransformTool::Scale);
+    }
 
     // Back on the editor, the same undo takes the added object away.
     cx.update(|window, cx| window.focus(&editor_focus, cx));

@@ -46,7 +46,7 @@ pub use changed::ChangedPart;
 pub use cooked::{cook, cooked_path, open_cooked};
 pub(super) use measured::REACH_KEY;
 pub use plan::{
-    heads, load_range_of, placeless, ClassStays, KeptGroup, KeptReason, StreamedCells,
+    heads, load_range_of, placeless, ClassStays, KeptGroup, KeptReason, PlannedCell, StreamedCells,
     StreamingReport, StreamingSettings,
 };
 pub(super) use plan::{part_of, BUILT_KEY};

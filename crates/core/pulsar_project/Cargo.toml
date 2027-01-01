@@ -8,8 +8,9 @@ description = "The one owner of every file the engine generates in a game projec
 [dependencies]
 # Every project file is read and written through the filesystem library.
 engine_fs = { workspace = true }
-# The project's packages from GitHub, whose plugins a game can be built with.
-package_manager = { workspace = true }
+# The project's packages from GitHub, whose plugins a game can be built with,
+# as `package_manager` hands them down.
+package_interface = { workspace = true }
 # Which plugins a project enables, from their descriptors.
 pulsar_plugins = { workspace = true }
 # Where an install keeps its exported SDK.
@@ -31,6 +32,8 @@ tracing = { workspace = true }
 urlencoding = { workspace = true }
 
 [dev-dependencies]
+# Makes the packages the tests build with.
+package_manager = { workspace = true }
 # Repositories of packages made for the tests.
 git2 = { workspace = true }
 tempfile = { workspace = true }

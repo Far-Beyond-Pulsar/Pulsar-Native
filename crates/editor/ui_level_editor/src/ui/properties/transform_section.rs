@@ -12,7 +12,9 @@ use ui::{h_flex, v_flex, ActiveTheme, IconName, Sizable};
 use ui_common::tokens;
 
 use super::bindings::bound_field::NumberBoundField;
-use crate::core::commands::{execute_command, SceneCommand, TransformField, TransformOnMany};
+use crate::core::commands::{
+    execute_command_in_run, SceneCommand, TransformField, TransformOnMany,
+};
 use crate::state::LevelEditorState;
 use crate::ui::selection::{mass_edit, MassEdit};
 use engine_backend::scene::SharedScene;
@@ -50,6 +52,7 @@ fn write_axis(
     field: TransformField,
     axis: usize,
     value: f64,
+    run: Option<u64>,
 ) -> bool {
     let MassEdit::All(peers) = mass_edit(state, id) else {
         let found = {
@@ -83,7 +86,7 @@ fn write_axis(
             rotation,
             scale,
         };
-        return execute_command(state, command).changed;
+        return execute_command_in_run(state, command, run).changed;
     };
     let edit = TransformOnMany {
         ids: std::iter::once(id.to_string()).chain(peers).collect(),
@@ -96,7 +99,7 @@ fn write_axis(
             transforms: vec![edit],
             properties: Vec::new(),
         };
-        return execute_command(state, command).changed;
+        return execute_command_in_run(state, command, run).changed;
     }
     // A value every object already has is nothing to hold.
     let unchanged = {
@@ -117,7 +120,8 @@ fn write_axis(
         let selection = state.scene.selected_objects();
         state.batch_preview.hold_move(selection, edit);
     }
-    false
+    // What is held changed, or may have.
+    true
 }
 
 /// Builds an `NumberFieldBinding` for one axis (x/y/z) of one transform
@@ -164,7 +168,7 @@ fn axis_binding(
                 TransformField::Scale => f64::from(t.scale[index]),
             })
         },
-        move |id, val, _db| write_axis(&mut state_arc.write(), id, field, index, val),
+        move |id, val, run, _db| write_axis(&mut state_arc.write(), id, field, index, val, run),
     );
     if field != TransformField::Position {
         return binding;
@@ -410,6 +414,11 @@ impl TransformSection {
         held_value(&self.state_arc, &self.object_id, FIELDS[at / 3], at % 3)
     }
 
+    #[cfg(test)]
+    pub(crate) fn shown_held(&self) -> [Option<f64>; 9] {
+        self.shown_held
+    }
+
     /// Show a value that became held, and put back the object's own where a
     /// hold ended (applied, discarded, or the preview switched off).
     fn follow_held(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -611,5 +620,147 @@ impl Render for TransformSection {
                     ),
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod play_tests {
+    use super::{write_axis, TransformField};
+    use crate::commands::{execute_command, SceneCommand};
+    use crate::scene_edit::{ObjectType, SceneObjectData, Transform};
+    use crate::state::LevelEditorState;
+    use pulsar_game::tick::TickLoop;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    const INTENSITY: &str = "intensity";
+
+    fn add_light(state: &mut LevelEditorState) -> String {
+        let data = SceneObjectData {
+            id: String::new(),
+            name: "Lamp".to_string(),
+            object_type: ObjectType::Empty,
+            transform: Transform::default(),
+            visible: true,
+            locked: false,
+            parent: None,
+            children: vec![],
+            scene_path: String::new(),
+            props: Default::default(),
+            component_instances: None,
+        };
+        let added = SceneCommand::AddObject {
+            data,
+            parent_id: None,
+        };
+        let id = execute_command(state, added).affected_ids.remove(0);
+        let light = serde_json::to_value(
+            installed_plugins::lights_plugin::lights_component::LightComponent::default(),
+        )
+        .unwrap();
+        let mut world = state.scene.world_mut();
+        crate::scene_edit::components::add_component(
+            &mut world,
+            &id,
+            "LightComponent".to_string(),
+            light,
+        );
+        id
+    }
+
+    fn transform(state: &LevelEditorState, id: &str) -> Transform {
+        crate::scene_edit::objects::get_object_transform(&state.scene.world(), id)
+            .expect("the object stays")
+    }
+
+    fn intensity(state: &LevelEditorState, id: &str) -> f32 {
+        let world = state.scene.world();
+        *crate::scene_edit::components::read_live_component_property(
+            &world,
+            id,
+            "LightComponent",
+            0,
+            INTENSITY,
+        )
+        .expect("the property is readable")
+        .downcast_ref::<f32>()
+        .expect("intensity is a number")
+    }
+
+    /// The real tick loop, on a thread of its own and on the editor's scene
+    /// as a Play shares it, writes an object while the Inspector reads it and
+    /// types into it. Neither sees half of the other's write or loses it.
+    #[test]
+    fn the_inspector_reads_and_edits_beside_the_running_game() {
+        const ROUNDS: u64 = 200;
+        let mut state = LevelEditorState::new();
+        let id = add_light(&mut state);
+        state.scene.enter_play_mode();
+
+        let mut game = TickLoop::with_scene_store(
+            Arc::clone(&state.scene.scene),
+            pulsar_game::TickMode::Fixed {
+                dt: Duration::from_micros(500),
+            },
+            1,
+        );
+        let ticks = Arc::new(AtomicU64::new(0));
+        // What the game last found in the numbers the Inspector types.
+        let heard = Arc::new(AtomicU64::new(0));
+        let (counting, hearing, object) = (ticks.clone(), heard.clone(), id.clone());
+        game.schedule.add_system("turns the lamp", move |world, _| {
+            let tick = counting.load(Ordering::Acquire) + 1;
+            let angle = (tick % 90) as f32;
+            crate::scene_edit::objects::set_transform(
+                world,
+                &object,
+                None,
+                Some([0.0, angle, angle]),
+                None,
+            );
+            let typed = crate::scene_edit::objects::get_object_transform(world, &object)
+                .map_or(0.0, |now| now.position[0]);
+            hearing.store(typed as u64, Ordering::Release);
+            counting.store(tick, Ordering::Release);
+        });
+        let running = game.running_flag.clone();
+        let looping = std::thread::spawn(move || game.run_blocking());
+
+        let patience = Instant::now() + Duration::from_secs(60);
+        let wait_until = |done: &dyn Fn() -> bool| {
+            while !done() {
+                assert!(Instant::now() < patience, "the game stopped ticking");
+                std::thread::yield_now();
+            }
+        };
+        wait_until(&|| ticks.load(Ordering::Acquire) > 0);
+        let first = ticks.load(Ordering::Acquire);
+
+        for round in 1..=ROUNDS {
+            let value = round as f64;
+            write_axis(&mut state, &id, TransformField::Position, 0, value, None);
+            let light = SceneCommand::SetComponentProperty {
+                id: id.clone(),
+                class_name: "LightComponent".to_string(),
+                component_index: 0,
+                prop_name: INTENSITY.to_string(),
+                value: Box::new(round as f32),
+            };
+            assert!(execute_command(&mut state, light).changed);
+
+            let now = transform(&state, &id);
+            assert_eq!(now.position[0], value, "the game keeps what was typed");
+            assert_eq!(now.rotation[1], now.rotation[2], "half a tick was read");
+            assert_eq!(intensity(&state, &id), round as f32);
+        }
+        wait_until(&|| heard.load(Ordering::Acquire) == ROUNDS);
+        assert!(ticks.load(Ordering::Acquire) > first, "the game ran on");
+
+        running.store(false, Ordering::SeqCst);
+        looping.join().expect("the loop ends");
+        state.scene.exit_play_mode();
+        assert_eq!(transform(&state, &id).position[0], 0.0);
+        assert_eq!(transform(&state, &id).rotation, [0.0; 3]);
     }
 }

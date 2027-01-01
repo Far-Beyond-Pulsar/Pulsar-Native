@@ -24,6 +24,11 @@
 //!
 //! `cargo test -p installed_plugins --test pipelines_on_device`. A device takes
 //! the first error of a build only: fix it and run again.
+//!
+//! With `PULSAR_NOOP_DEVICE=1` the device is wgpu's do-nothing backend, for a
+//! machine without a graphics card: every module is parsed and validated and
+//! every pipeline checked against its layouts, but no platform compiler runs
+//! and no shader is translated.
 
 #![expect(clippy::disallowed_methods)]
 
@@ -54,6 +59,11 @@ const PATIENCE: Duration = Duration::from_secs(270);
 
 /// Frames drawn after that, once around the scene.
 const STEADY_FRAMES: usize = 48;
+/// Frames in a row with nothing compiling and nothing asked for before a scene
+/// counts as built. What a readback reveals comes a few frames late (draw
+/// segments; the water's plane, which builds the reflection's view and that
+/// view's pipelines), so one quiet frame can be followed by more to build.
+const SETTLED_FRAMES: usize = 16;
 
 /// The errors the engine logs: a bundle compiled off the frame that is refused
 /// is logged by its job and drawn without.
@@ -84,6 +94,23 @@ fn device(ray_queries: bool) -> Option<(Arc<wgpu::Device>, Arc<wgpu::Queue>)> {
     let mut descriptor = helio_core::wgpu_instance_descriptor();
     if cfg!(windows) {
         descriptor.backends = wgpu::Backends::DX12;
+    }
+    if std::env::var_os("PULSAR_NOOP_DEVICE").is_some() {
+        descriptor.backends = wgpu::Backends::NOOP;
+        descriptor.backend_options.noop = wgpu::NoopBackendOptions::enabled();
+        // It reports no limits at all, where wgpu needs real ones: those of a
+        // desktop graphics card.
+        descriptor.backend_options.noop.limits = Some(wgpu::Limits {
+            max_bind_groups: 8,
+            max_buffer_size: 1 << 31,
+            max_storage_buffer_binding_size: 1 << 31,
+            max_uniform_buffer_binding_size: 1 << 16,
+            max_texture_dimension_1d: 16384,
+            max_texture_dimension_2d: 16384,
+            max_texture_dimension_3d: 2048,
+            max_texture_array_layers: 2048,
+            ..wgpu::Limits::unlimited()
+        });
     }
     let instance = wgpu::Instance::new(descriptor);
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -211,6 +238,7 @@ fn refused(
     );
     let started = Instant::now();
     let mut found = Vec::new();
+    let mut settled = 0;
     loop {
         let quiet = renderer.renderer.pipeline_status().is_ready()
             && !renderer.renderer.pipeline_change_pending()
@@ -232,7 +260,12 @@ fn refused(
             found.push(format!("`{id}`: {reason}\n{}", details.join("\n")));
             break;
         }
-        if quiet && helio_core::compile::started() == asked {
+        settled = if quiet && helio_core::compile::started() == asked {
+            settled + 1
+        } else {
+            0
+        };
+        if settled == SETTLED_FRAMES {
             break;
         }
         if started.elapsed() > PATIENCE {
