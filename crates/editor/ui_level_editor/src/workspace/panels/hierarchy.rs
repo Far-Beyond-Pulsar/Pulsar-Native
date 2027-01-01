@@ -74,6 +74,11 @@ impl HierarchyPanelWrapper {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn search_input(&self) -> Entity<InputState> {
+        self.search.clone()
+    }
+
     fn start_pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.pump_started {
             return;
@@ -226,7 +231,7 @@ impl Panel for HierarchyPanelWrapper {
     }
 
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "Hierarchy".into_any_element()
+        t!("LevelEditor.Panels.Hierarchy").to_string().into_any_element()
     }
 }
 

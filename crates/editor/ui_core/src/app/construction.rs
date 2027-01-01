@@ -9,11 +9,11 @@ use plugin_manager::PluginManager;
 use pulsar_lsp::LanguageServers;
 use std::path::{Path, PathBuf};
 use ui::dock::{DockArea, DockItem, TabPanel};
+use ui_common::failed_panel::build_or_placeholder;
 use ui_common::ui_tick::{self, UiTick};
 use ui_file_manager::FileManagerDrawer;
 use ui_level_editor::LevelEditorPanel;
 
-use super::failed_panel::build_or_placeholder;
 use ui_problems::ProblemsDrawer;
 use ui_type_debugger::TypeDebuggerDrawer;
 

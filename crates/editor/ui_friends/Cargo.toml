@@ -8,6 +8,8 @@ publish = false
 ignored = ["pulsar_auth"]
 
 [dependencies]
+# Profile pictures.
+ui_avatar = { workspace = true }
 editor_task_queue = { workspace = true }
 gpui-ce.workspace = true
 ui.workspace = true
@@ -16,9 +18,6 @@ friends_engine.workspace = true
 pulsar_auth.workspace = true
 tracing.workspace = true
 anyhow.workspace = true
-reqwest = { workspace = true, features = ["blocking", "rustls-no-provider"] }
-image.workspace = true
-smallvec.workspace = true
 smol.workspace = true
 
 [lints]

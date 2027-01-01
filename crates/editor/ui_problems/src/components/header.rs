@@ -2,6 +2,7 @@
 //! the severity filter, an active source filter, the search and the
 //! dismissed-findings toggle.
 
+use rust_i18n::t;
 use gpui::{prelude::*, *};
 use pulsar_findings::{Category, Severity};
 use ui::{
@@ -139,11 +140,12 @@ fn render_severity_filter(
 ) -> impl IntoElement {
     let current = drawer.filtered_severity.clone();
     let label = match &current {
-        None => "All severities",
-        Some(DiagnosticSeverity::Error) => "Errors",
-        Some(DiagnosticSeverity::Warning) => "Warnings",
-        Some(_) => "Info",
-    };
+        None => t!("Problems.Filter.All"),
+        Some(DiagnosticSeverity::Error) => t!("Problems.Filter.Errors"),
+        Some(DiagnosticSeverity::Warning) => t!("Problems.Filter.Warnings"),
+        Some(_) => t!("Problems.Filter.Information"),
+    }
+    .to_string();
     let view = cx.entity();
     Button::new("severity-filter")
         .small()
@@ -152,17 +154,17 @@ fn render_severity_filter(
         .dropdown_caret(true)
         .dropdown_menu_with_anchor(Corner::TopRight, move |menu, _, _| {
             [
-                ("All severities", None),
-                ("Errors", Some(DiagnosticSeverity::Error)),
-                ("Warnings", Some(DiagnosticSeverity::Warning)),
-                ("Info", Some(DiagnosticSeverity::Information)),
+                (t!("Problems.Filter.All"), None),
+                (t!("Problems.Filter.Errors"), Some(DiagnosticSeverity::Error)),
+                (t!("Problems.Filter.Warnings"), Some(DiagnosticSeverity::Warning)),
+                (t!("Problems.Filter.Information"), Some(DiagnosticSeverity::Information)),
             ]
             .into_iter()
             .fold(menu, |menu, (label, severity)| {
                 let view = view.clone();
                 let checked = severity == current;
                 menu.item(
-                    PopupMenuItem::new(label)
+                    PopupMenuItem::new(label.to_string())
                         .checked(checked)
                         .on_click(move |_, _, cx| {
                             let severity = severity.clone();

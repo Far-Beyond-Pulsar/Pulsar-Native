@@ -6,6 +6,7 @@
 //! (`pulsar_traits::RoleRegistration`), listing the implementers of its
 //! trait.
 
+use rust_i18n::t;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -360,15 +361,15 @@ impl WorldSettingsPanelImpl {
                 let auto_simulation = self.state.read().scene.world_settings.auto_simulation;
                 v_flex()
                     .gap_3()
-                    .child(self.render_numeric_row("Time Scale", &self.time_scale_input, "x", cx))
+                    .child(self.render_numeric_row(t!("LevelEditor.WorldSettings.TimeScale").to_string(), &self.time_scale_input, "x", cx))
                     .child(self.render_numeric_row(
-                        "Fixed Timestep",
+                        t!("LevelEditor.WorldSettings.FixedTimestep").to_string(),
                         &self.fixed_timestep_input,
                         "s",
                         cx,
                     ))
                     .child(self.render_toggle_row(
-                        "Auto Simulation",
+                        t!("LevelEditor.WorldSettings.AutoSimulation").to_string(),
                         auto_simulation,
                         ToggleSetting::AutoSimulation,
                         cx,
@@ -441,13 +442,13 @@ impl WorldSettingsPanelImpl {
                 .text_base()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(cx.theme().foreground)
-                .child("World Settings"),
+                .child(t!("LevelEditor.WorldSettings.Title").to_string()),
         )
     }
 
     fn render_numeric_row(
         &self,
-        label: &'static str,
+        label: impl Into<SharedString>,
         input: &Entity<InputState>,
         unit: &'static str,
         cx: &Context<WorldSettingsPanel>,
@@ -461,7 +462,7 @@ impl WorldSettingsPanelImpl {
                     .flex_1()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label),
+                    .child(label.into()),
             )
             .child(NumberInput::new(input).xsmall())
             .child(
@@ -528,11 +529,12 @@ impl WorldSettingsPanelImpl {
 
     fn render_toggle_row(
         &self,
-        label: &'static str,
+        label: impl Into<SharedString>,
         value: bool,
         field: ToggleSetting,
         cx: &mut Context<WorldSettingsPanel>,
     ) -> impl IntoElement {
+        let label: SharedString = label.into();
         let state = self.state.clone();
         h_flex()
             .w_full()
@@ -542,7 +544,7 @@ impl WorldSettingsPanelImpl {
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label),
+                    .child(label.clone()),
             )
             .child(
                 Button::new(format!("toggle-{label}"))
