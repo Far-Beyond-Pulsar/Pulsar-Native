@@ -283,12 +283,6 @@ members = [
     # probes' contract the voxel terrain traces; no SceneDB component, its
     # component crate holds its registrations) and the sky (atmosphere and
     # clouds; what others read of it is the frame's).
-    # Baked lighting (p24): the bake and the feature that renders it through
-    # the frame's contracts.
-    "plugins/vendor/bake",
-    "plugins/vendor/bake/api",
-    "plugins/vendor/bake/feature",
-    "plugins/vendor/bake/host",
     "plugins/vendor/gi",
     "plugins/vendor/gi/api",
     "plugins/vendor/gi/feature",
@@ -308,6 +302,7 @@ members = [
     # editor crate.
     "plugins/vendor/meshes",
     "plugins/vendor/meshes/api",
+    "plugins/vendor/meshes/feature/baked-visibility",
     "plugins/vendor/meshes/feature/forward",
     "plugins/vendor/meshes/feature/gbuffer",
     "plugins/vendor/meshes/feature/impostor",
@@ -357,6 +352,7 @@ members = [
     "plugins/vendor/materials/graph_editor",
     "plugins/vendor/lights",
     "plugins/vendor/lights/api",
+    "plugins/vendor/lights/feature/baked",
     "plugins/vendor/lights/feature/cull",
     "plugins/vendor/lights/feature/deferred",
     "plugins/vendor/lights/feature/direct",
@@ -666,7 +662,6 @@ foliage_component                  = { path = "plugins/vendor/foliage/component"
 foliage_plugin                     = { path = "plugins/vendor/foliage" }
 foliage_editor                     = { path = "plugins/vendor/foliage/editor" }
 # The lighting plugins, the same way.
-bake_plugin                        = { path = "plugins/vendor/bake" }
 gi_plugin                          = { path = "plugins/vendor/gi" }
 weather_sim                        = { path = "plugins/vendor/sky/weather" }
 sky_component                      = { path = "plugins/vendor/sky/component" }
@@ -920,6 +915,8 @@ pulsar_vr = { path = "crates/core/pulsar_vr" }
 pulsar_vr_overlay = { path = "crates/core/pulsar_vr_overlay" }
 pulsar_vr_runtime = { path = "crates/core/pulsar_vr_runtime" }
 ui_vr = { path = "crates/editor/ui_vr" }
+helio-pass-baked-light = { path = "plugins/vendor/lights/feature/baked" }
+helio-pass-baked-visibility = { path = "plugins/vendor/meshes/feature/baked-visibility" }
 helio-pass-forward-lit = { path = "plugins/vendor/meshes/feature/forward" }
 helio-pass-gbuffer = { path = "plugins/vendor/meshes/feature/gbuffer" }
 helio-pass-impostor = { path = "plugins/vendor/meshes/feature/impostor" }
@@ -958,9 +955,6 @@ helio-pass-debug-overlay = { path = "crates/renderer/helio/crates/passes/3d/heli
 helio-pass-perf-overlay = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-perf-overlay" }
 helio-pass-selection-outline = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-selection-outline" }
 helio-pass-editor-markers = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-editor-markers" }
-helio-bake = { path = "plugins/vendor/bake/feature" }
-helio-bake-api = { path = "plugins/vendor/bake/api" }
-helio-bake-host = { path = "plugins/vendor/bake/host" }
 helio-pass-deferred-light = { path = "plugins/vendor/lights/feature/deferred" }
 # Helio crates the voxel plugin's feature and hosts use.
 helio-xr = { path = "crates/renderer/helio/crates/helio-xr" }

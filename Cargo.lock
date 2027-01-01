@@ -1286,18 +1286,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bake_plugin"
-version = "0.1.1"
-dependencies = [
- "engine_backend",
- "helio",
- "helio-bake",
- "helio-feature-api",
- "plugin_editor_api",
- "pulsar_plugins",
-]
-
-[[package]]
 name = "base16ct"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3350,8 +3338,6 @@ dependencies = [
  "env_logger",
  "glam 0.33.12",
  "helio",
- "helio-bake",
- "helio-bake-host",
  "helio-feature-api",
  "helio-light-api",
  "helio-light-host",
@@ -5536,8 +5522,6 @@ dependencies = [
  "glam 0.33.12",
  "helio",
  "helio-asset-compat",
- "helio-bake",
- "helio-bake-host",
  "helio-capture",
  "helio-core",
  "helio-feature-api",
@@ -6359,63 +6343,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "helio-bake"
-version = "0.1.0"
-dependencies = [
- "bincode",
- "bytemuck",
- "getrandom 0.2.17",
- "glam 0.33.12",
- "half",
- "helio-bake-api",
- "helio-core",
- "helio-feature-api",
- "helio-frame-api",
- "log",
- "pollster 1.0.3",
- "pulsar_nebula",
- "serde",
- "thiserror 2.0.27",
- "twox-hash",
- "uuid",
- "wgpu",
-]
-
-[[package]]
-name = "helio-bake-api"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "helio-core",
- "helio-frame-api",
- "naga",
-]
-
-[[package]]
-name = "helio-bake-host"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "engine_fs",
- "glam 0.33.12",
- "helio",
- "helio-bake",
- "helio-components",
- "helio-core",
- "helio-feature-api",
- "helio-light-api",
- "helio-mats",
- "helio-mesh-api",
- "helio-mesh-host",
- "helio-presets",
- "log",
- "pollster 1.0.3",
- "scenedb_api",
- "uuid",
- "wgpu",
-]
-
-[[package]]
 name = "helio-cables-api"
 version = "0.1.0"
 dependencies = [
@@ -6639,6 +6566,7 @@ dependencies = [
  "helio-core",
  "helio-feature-api",
  "helio-light-api",
+ "helio-pass-baked-light",
  "helio-pass-billboard",
  "helio-pass-deferred-light",
  "helio-pass-light-cull",
@@ -6647,7 +6575,9 @@ dependencies = [
  "helio-pass-shadow-matrix",
  "helio-pass-tsr",
  "helio-presets",
+ "log",
  "pollster 1.0.3",
+ "pulsar_nebula",
  "scenedb_api",
  "wgpu",
 ]
@@ -6701,6 +6631,7 @@ dependencies = [
  "pulsar_scenedb_derive",
  "scenedb_api",
  "serde_json",
+ "uuid",
  "wgpu",
 ]
 
@@ -6712,12 +6643,15 @@ dependencies = [
  "glam 0.33.12",
  "helio",
  "helio-asset-compat",
+ "helio-components",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
+ "helio-light-api",
  "helio-light-host",
  "helio-mats",
  "helio-mesh-api",
+ "helio-pass-baked-visibility",
  "helio-pass-forward-lit",
  "helio-pass-gbuffer",
  "helio-pass-materials",
@@ -6730,8 +6664,11 @@ dependencies = [
  "helio-presets",
  "helio-vg-stream",
  "log",
+ "pollster 1.0.3",
+ "pulsar_nebula",
  "scenedb_api",
  "twox-hash",
+ "uuid",
  "wgpu",
 ]
 
@@ -6747,6 +6684,40 @@ dependencies = [
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
+ "wgpu",
+]
+
+[[package]]
+name = "helio-pass-baked-light"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.12",
+ "half",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "helio-mesh-api",
+ "log",
+ "pollster 1.0.3",
+ "pulsar_nebula",
+ "serde",
+ "uuid",
+ "wgpu",
+]
+
+[[package]]
+name = "helio-pass-baked-visibility"
+version = "0.1.0"
+dependencies = [
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "helio-mesh-api",
+ "log",
+ "pollster 1.0.3",
+ "pulsar_nebula",
+ "serde",
  "wgpu",
 ]
 
@@ -7005,7 +6976,6 @@ name = "helio-pass-gbuffer"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "helio-bake-api",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
@@ -7357,7 +7327,6 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam 0.33.12",
- "helio-bake-api",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
@@ -8949,7 +8918,6 @@ dependencies = [
  "asset_import",
  "asset_viewer_plugin",
  "audio_plugin",
- "bake_plugin",
  "blueprint_compiler",
  "blueprint_editor_plugin",
  "bytemuck",
@@ -9866,6 +9834,7 @@ dependencies = [
  "helio",
  "helio-feature-api",
  "helio-light-api",
+ "helio-pass-baked-light",
  "helio-pass-deferred-light",
  "helio-pass-light-cull",
  "helio-pass-light-direct",
@@ -9926,6 +9895,7 @@ dependencies = [
  "helio-graph-asset",
  "helio-light-api",
  "helio-mesh-api",
+ "helio-pass-baked-light",
  "helio-pass-object-batch",
  "helio-presets",
  "helio_component",
@@ -9940,6 +9910,7 @@ dependencies = [
  "pulsar_air",
  "pulsar_class",
  "pulsar_events",
+ "pulsar_nebula",
  "pulsar_plugins",
  "pulsar_scene",
  "pulsar_scene_model",
@@ -10675,8 +10646,6 @@ dependencies = [
  "glam 0.33.12",
  "helio",
  "helio-asset-compat",
- "helio-bake",
- "helio-bake-host",
  "helio-capture",
  "helio-controls",
  "helio-core",
@@ -10751,6 +10720,7 @@ dependencies = [
  "helio-light-api",
  "helio-mats",
  "helio-mesh-api",
+ "helio-pass-baked-visibility",
  "helio-pass-forward-lit",
  "helio-pass-gbuffer",
  "helio-pass-impostor",
@@ -10853,6 +10823,7 @@ dependencies = [
  "helio-graph-asset",
  "helio-mats",
  "helio-mesh-api",
+ "helio-pass-baked-visibility",
  "helio-pass-impostor",
  "helio-pass-mesh-rays",
  "helio-pass-object-batch",
@@ -10875,6 +10846,7 @@ dependencies = [
  "pulsar_class",
  "pulsar_content",
  "pulsar_mcp",
+ "pulsar_nebula",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -14226,8 +14198,6 @@ dependencies = [
  "env_logger",
  "glam 0.33.12",
  "helio",
- "helio-bake",
- "helio-bake-host",
  "helio-feature-api",
  "helio-light-api",
  "helio-light-host",
@@ -15248,6 +15218,9 @@ dependencies = [
 name = "pulsar_nebula"
 version = "0.1.0"
 dependencies = [
+ "bincode",
+ "engine_fs",
+ "getrandom 0.2.17",
  "inventory",
  "nebula",
  "nebula-proto",
@@ -15259,6 +15232,8 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "thiserror 2.0.27",
+ "wgpu",
 ]
 
 [[package]]
@@ -23365,8 +23340,6 @@ dependencies = [
  "half",
  "helio",
  "helio-asset-compat",
- "helio-bake",
- "helio-bake-host",
  "helio-capture",
  "helio-core",
  "helio-feature-api",

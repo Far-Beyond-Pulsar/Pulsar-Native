@@ -15,17 +15,23 @@
 //! [`Event`]: nebula_proto::Event
 //! [`JobSpec::kind`]: nebula_proto::JobSpec
 
+#[cfg(feature = "bake")]
+pub mod baking;
 mod build;
 mod builder;
 mod local;
 #[cfg(feature = "record")]
 pub mod record;
+mod store;
 
 pub use build::{Build, BuilderJob, JobContext, Status};
 pub use builder::{BuildFn, Builder, Resources, ResultStore, installed};
 /// For [`Builder`] registrations.
 pub use inventory;
 pub use local::{Lanes, Local, Observer, Report, local};
+#[cfg(feature = "disk")]
+pub use store::DirStore;
+pub use store::{ByteStore, NamedOutput};
 
 /// The bakers.
 #[cfg(feature = "bake")]

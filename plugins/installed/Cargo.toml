@@ -16,7 +16,6 @@ ai_plugin = { workspace = true, optional = true }
 skeletal_animation_plugin = { workspace = true }
 asset_viewer_plugin = { workspace = true, optional = true }
 audio_plugin = { workspace = true }
-bake_plugin = { workspace = true }
 blueprint_editor_plugin = { workspace = true, optional = true }
 cables_plugin = { workspace = true }
 camera_rigs_plugin = { workspace = true }
@@ -84,7 +83,6 @@ editor = [
     "skeletal_animation_plugin/editor",
     "dep:asset_viewer_plugin",
     "audio_plugin/editor",
-    "bake_plugin/editor",
     "dep:blueprint_editor_plugin",
     "cables_plugin/editor",
     "camera_rigs_plugin/editor",

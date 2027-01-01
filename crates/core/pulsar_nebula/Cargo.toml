@@ -6,12 +6,26 @@ publish = false
 description = "The engine's one way to Nebula, its build system: run a graph of jobs in CPU and GPU lanes, follow what happens, record it. Knows no object kind."
 
 [features]
-# The bakers (lightmaps, probes, visibility), re-exported as `bakers`.
-bake = ["dep:nebula", "nebula/light", "nebula/probe", "nebula/visibility"]
+# The bakers (lightmaps, probes, visibility), re-exported as `bakers`, and
+# what the plugins' bake builders share (`baking`).
+bake = [
+    "dep:nebula",
+    "nebula/light",
+    "nebula/probe",
+    "nebula/visibility",
+    "dep:bincode",
+    "dep:serde",
+    "dep:thiserror",
+    "dep:wgpu",
+]
+# `DirStore`: keep outputs in a directory, through the engine's file system.
+disk = ["dep:engine_fs"]
 # `record::Recorder`: write what builds do to a `.pprec` recording.
 record = ["dep:profiling", "dep:profiling_store", "dep:serde", "dep:serde_json"]
 
 [dependencies]
+bincode = { workspace = true, features = ["std", "serde"], optional = true }
+engine_fs = { workspace = true, optional = true }
 nebula = { workspace = true, optional = true }
 inventory = { workspace = true }
 nebula-proto = { workspace = true }
@@ -22,6 +36,13 @@ pulsar_plugins = { workspace = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 sha2 = { workspace = true }
+thiserror = { workspace = true, optional = true }
+wgpu = { workspace = true, optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Nebula generates UUIDs, which uses getrandom 0.2. Select its browser
+# implementation explicitly for wasm32-unknown-unknown.
+getrandom = { version = "0.2", features = ["js"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }
