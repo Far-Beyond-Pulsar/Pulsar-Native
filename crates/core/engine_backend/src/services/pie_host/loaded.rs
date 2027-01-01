@@ -35,7 +35,7 @@ impl Build {
     #[expect(clippy::disallowed_methods)]
     fn of(path: &Path) -> Result<Self, String> {
         let meta = std::fs::metadata(path)
-            .map_err(|_| format!("Game library not found: {}", path.display()))?;
+            .map_err(|error| format!("Cannot read the game library {}: {error}", path.display()))?;
         Ok(Self {
             path: path.to_path_buf(),
             len: meta.len(),
