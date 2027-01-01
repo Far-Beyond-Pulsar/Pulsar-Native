@@ -4,8 +4,13 @@
 //! `<appdata>/sessions/` and removes the file when it closes ([`finish`]). A
 //! marker nothing holds any more belongs to a run that crashed, was killed or
 //! lost power, and the next [`start`] turns it into a report folder below
-//! `<appdata>/crash-reports/`: a summary, the end of that run's log and, when
-//! the program wrote one to [`dump_path`], a native crash dump.
+//! `<appdata>/crash-reports/`: a summary, the end of that run's log and what
+//! the program wrote of a native crash ([`crash_files`]).
+//!
+//! A report names the GPU, backend and driver the run used, once the program
+//! says which ([`set_gpu`]).
+//! People attach a report's files to a public issue, so the log and the
+//! summary leave out the person's home folder ([`Private`]).
 //!
 //! A failure the program lives through, such as a lost GPU device, gets a
 //! report at once ([`record_incident`]).
@@ -23,6 +28,8 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+
+use crate::private_paths::Private;
 
 /// The summary in a report folder.
 pub const REPORT_FILE: &str = "report.txt";
@@ -70,10 +77,42 @@ pub struct Run {
     pub log: PathBuf,
 }
 
+/// The GPU a run draws with, as its reports name it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gpu {
+    /// The adapter's name.
+    pub name: String,
+    /// The graphics API: Vulkan, Direct3D 12, Metal.
+    pub backend: String,
+    /// The driver's name and version, or "unknown" when the system says neither.
+    pub driver: String,
+}
+
+impl Gpu {
+    /// `driver` and `driver_info` are what wgpu calls them; either may be empty.
+    pub fn new(name: &str, backend: &str, driver: &str, driver_info: &str) -> Self {
+        // One line each: the marker file and the report are read by line.
+        let line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let known = |text: String| {
+            if text.is_empty() {
+                "unknown".to_owned()
+            } else {
+                text
+            }
+        };
+        Self {
+            name: known(line(name)),
+            backend: known(line(backend)),
+            driver: known(line(&format!("{driver} {driver_info}"))),
+        }
+    }
+}
+
 /// The record of one run.
 struct Recorder {
     appdata: PathBuf,
     run: Run,
+    gpu: Option<Gpu>,
     id: String,
     /// The locked marker; `None` once finished, or when it could not be made.
     marker: Option<File>,
@@ -92,6 +131,7 @@ impl Recorder {
         let mut recorder = Recorder {
             appdata: appdata.to_path_buf(),
             run,
+            gpu: None,
             id,
             marker: None,
             incidents: BTreeSet::new(),
@@ -136,6 +176,26 @@ impl Recorder {
         Ok(marker)
     }
 
+    /// Keep `gpu` for this run's reports, the one a later run writes included.
+    fn set_gpu(&mut self, gpu: Gpu) {
+        if self.gpu.as_ref() == Some(&gpu) {
+            return;
+        }
+        if let Some(marker) = self.marker.as_mut() {
+            // A later line wins: a lost device can come back on another GPU.
+            let written = write!(
+                marker,
+                "gpu={}\nbackend={}\ndriver={}\n",
+                gpu.name, gpu.backend, gpu.driver
+            )
+            .and_then(|()| marker.flush());
+            if let Err(error) = written {
+                tracing::warn!("crash reports: could not record the GPU: {error}");
+            }
+        }
+        self.gpu = Some(gpu);
+    }
+
     /// Turn every marker nothing holds into a report.
     fn harvest(&mut self) {
         let Ok(entries) = fs::read_dir(self.sessions()) else {
@@ -176,30 +236,37 @@ impl Recorder {
             }
             return None;
         }
-        let field = |name: &str| {
+        let last = |name: &str| {
             text.lines()
+                .rev()
                 .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
-                .unwrap_or("unknown")
-                .to_owned()
         };
+        let field = |name: &str| last(name).unwrap_or("unknown").to_owned();
         let run = Run {
             stamp: field("stamp"),
             version: field("version"),
             log: PathBuf::from(field("log")),
         };
+        let gpu = last("gpu").map(|name| Gpu {
+            name: name.to_owned(),
+            backend: field("backend"),
+            driver: field("driver"),
+        });
         let id = path.file_stem()?.to_string_lossy().into_owned();
-        let dump = path.with_extension("dmp");
+        let crash = CrashFiles::beside(path);
         let report = write_report(
             &self.appdata.join("crash-reports").join(&id),
             &run,
+            gpu.as_ref(),
             ReportKind::UncleanExit,
             "The editor ended without closing",
-            Some(&dump),
+            Some(&crash),
         );
         drop(marker);
         match report {
             Ok(report) => {
                 let _ = fs::remove_file(path);
+                let _ = fs::remove_file(crash.text);
                 Some(report)
             }
             // The marker stays, so the next run tries again.
@@ -238,26 +305,59 @@ impl Recorder {
     }
 }
 
-/// Write the report of `run` into `folder`, moving `dump` in when it exists.
+/// What a run leaves of its own native crash, for the next one to report.
+#[derive(Clone, Debug)]
+pub struct CrashFiles {
+    text: PathBuf,
+    dump: PathBuf,
+}
+
+impl CrashFiles {
+    fn beside(marker: &Path) -> Self {
+        Self {
+            text: marker.with_extension("crash"),
+            dump: marker.with_extension("dmp"),
+        }
+    }
+
+    /// Write what the report's summary says of the crash.
+    pub fn write_text(&self, text: &str) -> io::Result<()> {
+        fs::write(&self.text, text)
+    }
+
+    /// Make the file for a dump.
+    pub fn create_dump(&self) -> io::Result<File> {
+        File::create(&self.dump)
+    }
+}
+
+/// Write the report of `run` into `folder`, with what it left of a `crash`.
 fn write_report(
     folder: &Path,
     run: &Run,
+    gpu: Option<&Gpu>,
     kind: ReportKind,
     what: &str,
-    dump: Option<&Path>,
+    crash: Option<&CrashFiles>,
 ) -> io::Result<Report> {
     fs::create_dir_all(folder)?;
+    let private = Private::of_this_user();
     let tail = tail_of(&run.log, LOG_TAIL_BYTES).unwrap_or_default();
+    let tail = private.without(&tail);
     fs::write(folder.join(LOG_FILE), &tail)?;
-    let dumped = dump.is_some_and(|dump| {
-        fs::metadata(dump).is_ok_and(|data| data.len() > 0)
-            && fs::rename(dump, folder.join(DUMP_FILE)).is_ok()
+    let dumped = crash.is_some_and(|crash| {
+        fs::metadata(&crash.dump).is_ok_and(|data| data.len() > 0)
+            && fs::rename(&crash.dump, folder.join(DUMP_FILE)).is_ok()
     });
+    let crash = crash
+        .and_then(|crash| fs::read(&crash.text).ok())
+        .filter(|text| !text.is_empty())
+        .map(|text| format!("\n{}", String::from_utf8_lossy(&text)));
     let tail = String::from_utf8_lossy(&tail);
     let panic = last_panic(&tail);
     let device_lost = tail.contains("GPU device lost");
 
-    let summary = if dumped {
+    let summary = if dumped || crash.is_some() {
         format!("{what}: it crashed")
     } else if panic.is_some() && kind == ReportKind::UncleanExit {
         format!("{what}, after a panic")
@@ -272,20 +372,29 @@ fn write_report(
          Run started: {stamp}\n\
          Engine version: {version}\n\
          System: {os} {arch}\n\
+         GPU: {gpu_name}\n\
+         Graphics backend: {backend}\n\
+         GPU driver: {driver}\n\
          Native crash dump: {dump}\n\
          GPU device lost: {lost}\n\
          Last panic logged: {panic}\n\n\
-         This report is on your computer only: nothing was sent. The log and the dump hold \
-         file paths and can hold data from your project, so look before you share them.\n",
+         This report is on your computer only: nothing was sent. In this file and the log, your \
+         home folder is written as ~. The log can still hold other paths and data from your \
+         project, and the dump holds what was in memory, so look before you share them.\n\
+         {crash}",
         stamp = run.stamp,
         version = run.version,
         os = std::env::consts::OS,
         arch = std::env::consts::ARCH,
+        gpu_name = gpu.map_or("unknown", |gpu| &gpu.name),
+        backend = gpu.map_or("unknown", |gpu| &gpu.backend),
+        driver = gpu.map_or("unknown", |gpu| &gpu.driver),
         dump = if dumped { DUMP_FILE } else { "none" },
         lost = if device_lost { "yes" } else { "no" },
         panic = panic.as_deref().unwrap_or("none"),
+        crash = crash.unwrap_or_default(),
     );
-    fs::write(folder.join(REPORT_FILE), text)?;
+    fs::write(folder.join(REPORT_FILE), private.without_in(&text))?;
     Ok(Report {
         folder: folder.to_path_buf(),
         kind,
@@ -300,6 +409,12 @@ fn tail_of(path: &Path, bytes: u64) -> io::Result<Vec<u8>> {
     file.seek(SeekFrom::Start(length.saturating_sub(bytes)))?;
     let mut tail = Vec::new();
     file.take(bytes).read_to_end(&mut tail)?;
+    // A cut can fall inside a path, which would then be left in: start at a
+    // whole line.
+    if length > bytes {
+        let whole = tail.iter().position(|byte| *byte == b'\n');
+        tail.drain(..whole.map_or(tail.len(), |end| end + 1));
+    }
     Ok(tail)
 }
 
@@ -322,8 +437,32 @@ fn recorder() -> MutexGuard<'static, Option<Recorder>> {
 /// Record this process's run below `appdata`, and write the reports of earlier
 /// runs that did not close. Reads and writes files: call once, at startup.
 pub fn start(appdata: &Path, run: Run) {
-    let started = Recorder::start(appdata, run);
-    *recorder() = Some(started);
+    let mut started = Recorder::start(appdata, run);
+    let mut slot = recorder();
+    if let Some(gpu) = gpu() {
+        started.set_gpu(gpu);
+    }
+    *slot = Some(started);
+}
+
+fn current_gpu() -> MutexGuard<'static, Option<Gpu>> {
+    static GPU: Mutex<Option<Gpu>> = Mutex::new(None);
+    GPU.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Say which GPU this process draws with. Kept whether or not the run is
+/// recorded ([`start`]), so a program with reports of its own can read it
+/// ([`gpu`]).
+pub fn set_gpu(gpu: Gpu) {
+    *current_gpu() = Some(gpu.clone());
+    if let Some(recorder) = recorder().as_mut() {
+        recorder.set_gpu(gpu);
+    }
+}
+
+/// The GPU last given to [`set_gpu`].
+pub fn gpu() -> Option<Gpu> {
+    current_gpu().clone()
 }
 
 /// The run closed as it should: it gets no report.
@@ -333,16 +472,11 @@ pub fn finish() {
     }
 }
 
-/// Where a native crash handler of this run writes its dump.
-pub fn dump_path() -> Option<PathBuf> {
+/// Where a native crash handler of this run writes what it caught.
+pub fn crash_files() -> Option<CrashFiles> {
     recorder()
         .as_ref()
-        .map(|recorder| recorder.marker_path().with_extension("dmp"))
-}
-
-/// Make the file a native crash handler writes its dump to.
-pub fn create_dump_file(path: &Path) -> io::Result<File> {
-    File::create(path)
+        .map(|recorder| CrashFiles::beside(&recorder.marker_path()))
 }
 
 /// Report a failure this run goes on after, once for each `what` (one line, in
@@ -360,7 +494,7 @@ pub fn record_survived_panic(what: &str) {
 }
 
 fn record(what: &str, kind: ReportKind) {
-    let (folder, run) = {
+    let (folder, run, gpu) = {
         let mut guard = recorder();
         let Some(recorder) = guard.as_mut() else {
             return;
@@ -368,7 +502,7 @@ fn record(what: &str, kind: ReportKind) {
         let Some(folder) = recorder.claim_incident(what, kind) else {
             return;
         };
-        (folder, recorder.run.clone())
+        (folder, recorder.run.clone(), recorder.gpu.clone())
     };
     let what = what.to_owned();
     editor_task_queue::spawn_named(
@@ -377,7 +511,7 @@ fn record(what: &str, kind: ReportKind) {
             editor_task_queue::ThreadRole::Io,
         )
         .owner("engine"),
-        move || match write_report(&folder, &run, kind, &what, None) {
+        move || match write_report(&folder, &run, gpu.as_ref(), kind, &what, None) {
             Ok(report) => {
                 if let Some(recorder) = recorder().as_mut() {
                     recorder.reports.push(report);
@@ -464,6 +598,60 @@ mod tests {
     }
 
     #[test]
+    fn a_report_names_the_gpu_of_the_run_that_ended() {
+        let appdata = tempfile::tempdir().expect("a temporary folder");
+        let mut first = Recorder::start(appdata.path(), run(appdata.path(), "first", ""));
+        first.set_gpu(Gpu::new("Old Card", "Vulkan", "vendor", "1.0"));
+        // The device was made again on another one.
+        first.set_gpu(Gpu::new("GeForce", "Direct3D 12", "", "560.94"));
+        drop(first);
+        let second = Recorder::start(appdata.path(), run(appdata.path(), "second", ""));
+        let report = second.reports[0].folder.join(REPORT_FILE);
+        let text = fs::read_to_string(report).expect("a summary");
+        assert!(
+            text.contains("GPU: GeForce\nGraphics backend: Direct3D 12\nGPU driver: 560.94\n"),
+            "{text}"
+        );
+        assert!(text.contains("Engine version: 1.2.3"), "{text}");
+    }
+
+    #[test]
+    fn what_a_driver_does_not_say_is_unknown() {
+        let gpu = Gpu::new("Card\nx", "Metal", "", "");
+        assert_eq!(gpu.name, "Card x");
+        assert_eq!(gpu.driver, "unknown");
+    }
+
+    #[test]
+    fn a_report_leaves_out_the_home_folder() {
+        let appdata = tempfile::tempdir().expect("a temporary folder");
+        let home = directories::BaseDirs::new()
+            .expect("a home folder")
+            .home_dir()
+            .display()
+            .to_string();
+        let log = format!("thread 'main' panicked at src/a.rs:1:2:\ncannot read {home}/a.level\n");
+        let first = Recorder::start(appdata.path(), run(appdata.path(), "first", &log));
+        drop(first);
+        let second = Recorder::start(appdata.path(), run(appdata.path(), "second", ""));
+        let folder = &second.reports[0].folder;
+        for file in [REPORT_FILE, LOG_FILE] {
+            let text = fs::read_to_string(folder.join(file)).expect("the file");
+            assert!(!text.contains(&home), "{text}");
+            assert!(text.contains("cannot read ~/a.level"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_long_log_is_cut_at_a_whole_line() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let path = folder.path().join("a.log");
+        fs::write(&path, "first line\nsecond\nthird\n").expect("the log is written");
+        assert_eq!(tail_of(&path, 10).expect("the tail"), b"third\n");
+        assert_eq!(tail_of(&path, 100).expect("all").len(), 24);
+    }
+
+    #[test]
     fn a_dump_moves_into_the_report() {
         let appdata = tempfile::tempdir().expect("a temporary folder");
         let first = Recorder::start(appdata.path(), run(appdata.path(), "first", ""));
@@ -478,6 +666,29 @@ mod tests {
         );
         assert!(report.folder.join(DUMP_FILE).exists());
         assert!(!dump.exists());
+    }
+
+    #[test]
+    fn what_a_crash_wrote_is_in_the_summary() {
+        let appdata = tempfile::tempdir().expect("a temporary folder");
+        let first = Recorder::start(appdata.path(), run(appdata.path(), "first", ""));
+        let crash = CrashFiles::beside(&first.marker_path());
+        crash
+            .write_text("Crash: SIGSEGV\n  0: editor+0x10\n")
+            .expect("the crash");
+        drop(first);
+        let second = Recorder::start(appdata.path(), run(appdata.path(), "second", ""));
+        let report = &second.reports[0];
+        assert_eq!(
+            report.summary,
+            "The editor ended without closing: it crashed"
+        );
+        let text = fs::read_to_string(report.folder.join(REPORT_FILE)).expect("a summary");
+        assert!(
+            text.ends_with("\n\nCrash: SIGSEGV\n  0: editor+0x10\n"),
+            "{text}"
+        );
+        assert!(!crash.text.exists());
     }
 
     #[test]

@@ -20,6 +20,7 @@ mod integration {
     mod game_loop;
     mod gameplay_framework;
     mod geometry;
+    mod health_multiplayer;
     mod level_streaming_physics;
     mod long_journey;
     mod long_road;
@@ -42,6 +43,7 @@ mod integration {
     mod outpost;
     mod overlap_events;
     mod planets_players;
+    mod planets_walk_zones;
     mod planets_zones;
     mod plugin_locales;
     mod random_world_blueprint;
@@ -57,10 +59,13 @@ mod integration {
     mod vehicles_bones;
     mod vehicles_multiplayer;
     mod vehicles_package;
+    mod vehicles_zones;
     mod voxel_asteroids;
     mod voxel_hidden;
+    mod voxel_kept;
     mod voxel_online;
     mod voxel_physics;
+    mod voxel_rocks_zones;
     mod voxel_saved;
     mod voxel_sea;
     mod voxel_worlds;

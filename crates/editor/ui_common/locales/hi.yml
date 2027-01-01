@@ -49,7 +49,6 @@ Window.Title.Documentation: "दस्तावेज़ीकरण"
 
 # Menus
 Menu.App.AboutApp: पल्सर इंजन के बारे में
-Menu.App.CheckUpdates: अपडेट की जाँच करें
 Menu.App.Preferences: प्राथमिकताएँ
 Menu.App.Settings: सेटिंग्स
 Menu.App.Hide: पल्सर छिपाएँ
@@ -58,13 +57,8 @@ Menu.App.ShowAll: सभी दिखाएँ
 Menu.App.QuitApp: पल्सर बंद करें
 
 Menu.File: फ़ाइल
-Menu.File.NewProject: नया प्रोजेक्ट
 Menu.File.OpenFolder: फ़ोल्डर खोलें
-Menu.File.OpenRecent: हाल की खोलें
 Menu.File.RecentProjects: हाल के प्रोजेक्ट
-Menu.File.ClearRecent: हाल की साफ़ करें
-Menu.File.SaveAll: सभी सहेजें
-Menu.File.CloseFolder: फ़ोल्डर बंद करें
 
 Menu.View: दृश्य
 Menu.View.FileExplorer: फ़ाइल एक्सप्लोरर
@@ -95,7 +89,6 @@ Menu.Tools.TypeDebugger: टाइप डिबगर
 Menu.Tools.Multiplayer: मल्टीप्लेयर
 
 Menu.Window: विंडो
-Menu.Window.NewWindow: नई विंडो
 Menu.Window.CloseWindow: विंडो बंद करें
 Menu.Window.Minimize: छोटा करें
 Menu.Window.Zoom: ज़ूम

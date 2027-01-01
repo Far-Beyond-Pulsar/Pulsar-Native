@@ -728,25 +728,21 @@ impl SessionView {
         // Debounced: a resize drag changes it on every mouse move.
         // Replacing the pending task drops its timer, so only the last
         // change is written.
-        self.layout_save = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SAVE_DELAY).await;
-            let _ = this.update(cx, |_, cx| {
-                cx.in_task(
-                    TaskDescription::new("Save profiler layout", "profiler", TaskDuration::Short),
-                    move |_| {
-                        let text =
-                            serde_json::to_string_pretty(&docks).map_err(|e| e.to_string())?;
-                        engine_fs::virtual_fs::write_file(&path, text.as_bytes())
-                            .map_err(|e| e.to_string())
-                    },
-                    |_: &mut Self, result: Result<(), String>, _| {
-                        if let Err(e) = result {
-                            tracing::warn!("profiler layout not saved: {e}");
-                        }
-                    },
-                )
-                .detach();
-            });
+        self.layout_save = Some(ui_common::after_pause(SAVE_DELAY, cx, move |_, cx| {
+            cx.in_task(
+                TaskDescription::new("Save profiler layout", "profiler", TaskDuration::Short),
+                move |_| {
+                    let text = serde_json::to_string_pretty(&docks).map_err(|e| e.to_string())?;
+                    engine_fs::virtual_fs::write_file(&path, text.as_bytes())
+                        .map_err(|e| e.to_string())
+                },
+                |_: &mut Self, result: Result<(), String>, _| {
+                    if let Err(e) = result {
+                        tracing::warn!("profiler layout not saved: {e}");
+                    }
+                },
+            )
+            .detach();
         }));
     }
 

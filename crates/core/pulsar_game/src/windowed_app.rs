@@ -379,7 +379,7 @@ impl GameWindow {
 
     /// The next swapchain image, or when this frame cannot be shown (the reason
     /// is logged) how long to hold the window back before trying again.
-    fn acquire_frame(&self) -> Result<wgpu::SurfaceTexture, Option<std::time::Duration>> {
+    fn acquire_frame(&mut self) -> Result<wgpu::SurfaceTexture, Option<std::time::Duration>> {
         // wgpu 30 replaced `Result<SurfaceTexture, SurfaceError>` with the
         // `CurrentSurfaceTexture` enum (see wgpui's
         // `platform/cross/renderer.rs` for the template this mirrors).
@@ -393,7 +393,14 @@ impl GameWindow {
         match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => Ok(t),
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+            wgpu::CurrentSurfaceTexture::Lost => {
+                // Reconfiguring does not bring a lost surface back. It is
+                // dropped, and `restore_surface` makes a new one.
+                tracing::warn!(window = self.handle.id(), "Surface lost, making another");
+                self.surface = None;
+                Err(Some(BLOCKED_FRAME))
+            }
+            wgpu::CurrentSurfaceTexture::Outdated => {
                 // The surface no longer matches its last known configuration.
                 // Reconfigure once and retry rather than dropping every later
                 // frame after a resize or compositor transition.
@@ -526,8 +533,10 @@ impl GameWindow {
         crate::latency::frame_stage(latency_frame, crate::latency::FrameStage::Sampled);
         // The sample's stages (lock, step, camera) are recorded by the caller.
         self.stats.restart();
-        let size = self.window.inner_size();
-        let aspect = size.width as f32 / size.height.max(1) as f32;
+        // The swapchain's size, not the window's: a minimised window has
+        // none, and a camera of no width has no projection.
+        let config = &self.surface_config;
+        let aspect = config.width as f32 / config.height.max(1) as f32;
 
         let frame = {
             profiling::profile_scope!("Game::prepare_frame");
@@ -662,6 +671,8 @@ pub struct PulsarApp {
     /// The entity the local player's view follows (possession sets it to the
     /// pawn); read by the camera selection.
     view_targets: crate::view_target::ViewTargets,
+    /// Told where the first window's free camera is, for the ticks.
+    free_view: crate::host_view::HostView,
     /// Mouse motion and key arrivals taken on the OS-side input thread; the
     /// tick drains the motion where it reads input ([`crate::pointer`]).
     pointer: Arc<crate::pointer::PointerSampler>,
@@ -679,6 +690,9 @@ pub struct PulsarApp {
     /// Whether the cursor is currently captured for mouse-look, or held for a
     /// drag: raw motion counts.
     cursor_captured: bool,
+    /// The window whose mouse-look the loss of focus ended: it starts again
+    /// when the focus comes back.
+    recapture: Option<WindowHandle>,
     /// [`GameControl::cursor_free`] as the cursor was last set up for.
     cursor_free: bool,
     /// Set while the cursor is held for the game ([`GameControl::cursor_held`]).
@@ -718,6 +732,7 @@ impl PulsarApp {
         let events = tick_loop.events.clone();
         let possession = tick_loop.possession_gate();
         let view_targets = tick_loop.view_targets();
+        let free_view = tick_loop.free_view();
         let control = tick_loop.control();
         let primary_window = initial_windows.first().map(|(handle, _)| *handle);
         let pacer = crate::frame_pacer::FramePacer::new();
@@ -741,12 +756,14 @@ impl PulsarApp {
             events,
             possession,
             view_targets,
+            free_view,
             pointer,
             late_look: pulsar_content::SimulationSettings::default().late_look,
             project_hdr: false,
             pacer,
             focused_window: None,
             cursor_captured: false,
+            recapture: None,
             cursor_free: false,
             held: None,
             last_cursor: None,
@@ -1189,6 +1206,12 @@ impl PulsarApp {
     }
 
     fn close_window(&mut self, handle: WindowHandle) {
+        // While the window is still known, so its cursor can be let go. Its
+        // later events are dropped, the releases among them.
+        if self.focused_window == Some(handle) {
+            self.release_cursor();
+            self.held_input.release_all(&self.events);
+        }
         let closed = match self.windows.remove(&handle) {
             Some(gw) => {
                 let (closed, panic) = gw.leave_device();
@@ -1208,9 +1231,6 @@ impl PulsarApp {
             self.bridge.remove_camera(handle);
             if self.focused_window == Some(handle) {
                 self.focused_window = None;
-                self.cursor_captured = false;
-                self.held = None;
-                self.control.set_cursor_held(false);
             }
             tracing::info!(id = handle.id(), "Window closed");
         }
@@ -1468,11 +1488,17 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 }
                 if focused {
                     self.focused_window = Some(handle);
-                    // Re-capture when regaining focus (if we were captured before).
-                    if self.cursor_captured && self.control.input_mode() == InputMode::Game {
+                    // Mouse-look goes on, unless a menu came up meanwhile.
+                    if self.recapture.take_if(|w| *w == handle).is_some()
+                        && click_captures(&self.control)
+                    {
                         self.capture_cursor(handle);
                     }
                 } else {
+                    // A cursor held for a drag is not mouse-look.
+                    if self.cursor_captured && self.held.is_none() {
+                        self.recapture = Some(handle);
+                    }
                     // Always release on blur — other apps need the cursor.
                     self.release_cursor();
                     // What is held may come up where this window cannot hear it.
@@ -1757,12 +1783,20 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 ));
         let work = GpuWork::new(self.gpu.loss(), &self.scene_store);
         let spectator = self.control.take_spectator_start();
-        for gw in self.windows.values_mut() {
+        for (handle, gw) in &mut self.windows {
             if let Some(start) = spectator {
                 gw.freecam.start_spectating(start);
             }
             gw.freecam.set_suspended(suspended);
             gw.freecam.fly(dt, &gw.renderer);
+            if self.primary_window == Some(*handle) {
+                let pushed = self
+                    .bridge
+                    .camera(*handle)
+                    .filter(|_| !self.control.is_spectating());
+                let camera = pushed.unwrap_or_else(|| gw.freecam.to_render_camera());
+                self.free_view.set(camera.pose());
+            }
             // A surface that could not be made on the way back to the
             // foreground: a redraw would only spin without it.
             if gw.surface.is_none() && now >= gw.next_redraw {

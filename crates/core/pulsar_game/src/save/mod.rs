@@ -16,6 +16,7 @@
 //! | [`report`] | what a save consists of ([`SaveReport`](report::SaveReport)) |
 //! | [`restore`] | the patch applied to a level file and its world |
 //! | [`sublevels`] | the levels shown inside the one that is saved |
+//! | [`logs`] | what a component keeps that grows without end, saved apart from it |
 //! | [`keep`] | a server's world, kept in a store as it is played |
 //! | [`natives`] | the `save::` functions scripts call |
 //! | [`session`] | what the running game knows of its saves (the natives read it) |
@@ -29,6 +30,7 @@ pub(crate) mod earlier;
 pub(crate) mod encode;
 pub mod format;
 pub(crate) mod keep;
+pub(crate) mod logs;
 pub(crate) mod natives;
 pub(crate) mod news;
 pub(crate) mod report;

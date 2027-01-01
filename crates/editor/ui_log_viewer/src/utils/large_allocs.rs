@@ -384,11 +384,11 @@ mod tests {
         let stack = vec![
             "alloc::raw_vec::RawVec<T>::finish_grow".to_string(),
             "alloc::vec::Vec<T>::resize".to_string(),
-            "helio_component::texture_assets::load_texture_asset (texture_assets.rs:210)"
+            "helio_textures::texture_assets::load_texture_asset (texture_assets.rs:210)"
                 .to_string(),
             "pulsar_scenedb::assets::pump".to_string(),
         ];
-        assert!(attribution(&stack).starts_with("helio_component::texture_assets"));
+        assert!(attribution(&stack).starts_with("helio_textures::texture_assets"));
         assert_eq!(attribution(&[]), "<no stack>");
 
         // `vec![0u8; n]` allocates through a std trait on a primitive.

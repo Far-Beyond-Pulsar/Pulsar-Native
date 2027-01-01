@@ -105,11 +105,16 @@ fn copy_player_data(from: &Path, to: &Path, levels: &mut Levels) -> anyhow::Resu
     copied
 }
 
+/// Where the input plugin keeps the keys a player chose.
+const KEYS_FILE: &str = "player_keys.json";
+
 fn copy_files(from: &Path, to: &Path, partial: &Path, levels: &mut Levels) -> anyhow::Result<()> {
-    let graphics = from.join(crate::player_graphics::FILE);
-    let kept = to.join(crate::player_graphics::FILE);
-    if virtual_fs::is_file(&graphics) && !virtual_fs::is_file(&kept) {
-        virtual_fs::copy(&graphics, &kept)?;
+    // The player's settings beside the saves: graphics and keys.
+    for name in [crate::player_graphics::FILE, KEYS_FILE] {
+        let (settings, kept) = (from.join(name), to.join(name));
+        if virtual_fs::is_file(&settings) && !virtual_fs::is_file(&kept) {
+            virtual_fs::copy(&settings, &kept)?;
+        }
     }
     let old = from.join(SAVES);
     if !virtual_fs::is_dir(&old) {
@@ -163,6 +168,7 @@ mod tests {
             level: level.into(),
             saved_at: 1,
             play_seconds: 2.0,
+            newer: false,
         };
         let data = SaveData {
             level: level.into(),
@@ -193,10 +199,12 @@ mod tests {
         std::fs::write(old.dir().join("language.txt"), "hi").unwrap();
         std::fs::write(old.dir().join("player.lock"), "").unwrap();
         std::fs::write(from.join(crate::player_graphics::FILE), "{}").unwrap();
+        std::fs::write(from.join(KEYS_FILE), "{}").unwrap();
         let before = virtual_fs::list_dir(old.dir()).unwrap().len();
 
         copy_player_data(&from, &to, &mut levels()).unwrap();
         assert_eq!(slots(&new), ["both", "mine"]);
+        assert!(to.join(KEYS_FILE).is_file());
         assert!(new.dir().join("mine.save.old").is_file());
         assert!(!new.dir().join("both.save.old").exists());
         assert!(new.dir().join("language.txt").is_file());

@@ -21,17 +21,20 @@
 #![cfg_attr(test, expect(clippy::disallowed_methods))]
 
 pub mod alternative;
+pub mod describe;
 pub mod lsp_edits;
 pub mod native;
 pub mod registry;
 pub mod script;
 pub mod settings;
 pub mod spec;
+pub mod starter;
 
 use std::path::Path;
 use std::sync::Arc;
 
 pub use alternative::ServerAlternative;
+pub use describe::{DescribedServer, ServerFile};
 pub use native::{NativeLanguage, NativeRoot, NativeSources};
 pub use registry::LanguageRegistry;
 pub use script::{
@@ -44,6 +47,7 @@ pub use spec::{
     ProgressEvent, ProgressKind, ProgressText, QuickFix, QuickFixEdit, ReadinessRule, RootStrategy,
     ServerCommand, ServerCommandSpec, ServerContext, ServerHooks, ServerInstaller, ServerSignal,
 };
+pub use starter::StarterSource;
 
 #[doc(hidden)]
 pub use pulsar_plugins;

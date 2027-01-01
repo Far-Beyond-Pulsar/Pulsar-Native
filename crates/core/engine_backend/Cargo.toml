@@ -72,6 +72,7 @@ pulsar_script_object_model.workspace = true
 # Shared scene loading — canonical implementation used by both engine and game
 pulsar_scene.workspace = true
 helio_component.workspace = true
+helio_textures.workspace = true
 helio-pass-postprocess = { workspace = true, optional = true }
 engine_fs.workspace = true
 # The project's content key, compiled into the generated game.
@@ -123,7 +124,7 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 default = ["render", "editor-ui", "pie"]
 # The renderer. What it needs of the crates below it is behind their `gpu`
 # features: a build without `render` (a dedicated server) has no wgpu.
-render     = ["dep:helio", "dep:helio-core", "dep:helio-presets", "dep:helio-scene-derivations", "dep:helio-graph-asset", "dep:pollster", "dep:helio-pass-postprocess", "dep:helio-scene-join", "dep:wgpu", "dep:bytemuck", "pulsar_scenedb/gpu", "pulsar_scene_model/gpu", "helio_component/gpu", "engine_state/gpu", "dep:helio-feature-api", "dep:helio-frame-api", "dep:ash", "dep:windows"]
+render     = ["dep:helio", "dep:helio-core", "dep:helio-presets", "dep:helio-scene-derivations", "dep:helio-graph-asset", "dep:pollster", "dep:helio-pass-postprocess", "dep:helio-scene-join", "dep:wgpu", "dep:bytemuck", "pulsar_scenedb/gpu", "pulsar_scene_model/gpu", "helio_component/gpu", "helio_textures/gpu", "engine_state/gpu", "dep:helio-feature-api", "dep:helio-frame-api", "dep:ash", "dep:windows"]
 # The live SceneDB inspector bridge (a shared-memory debug agent). Not part of `render`: only a debugging session needs it.
 scenedb-inspector = ["render", "dep:scenedb-inspector-agent"]
 editor-ui  = ["dep:gpui-ce", "dep:ui"]
@@ -145,7 +146,9 @@ ash = { workspace = true, optional = true }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `std::time` panics in a browser (the `clock` module).
 web-time = { workspace = true }
-tokio = { workspace = true, features = ["sync"] }
+# Named here, not inherited: the workspace turns every feature of tokio on,
+# sockets among them.
+tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [target.'cfg(windows)'.dependencies]
 # `services::gpu_clock` reads a DX12 queue's clock calibration, `services::card_memory` its adapter's memory.

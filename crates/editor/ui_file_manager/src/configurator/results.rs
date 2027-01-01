@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use asset_import::{ImportError, ImportOutcome, Written, STAGE_WAITING};
+use asset_import::{ImportError, ImportOutcome, Written};
 use editor_task_queue::{TaskId, TaskStatus};
 use ui::{Icon, IconName, Sizable as _};
 
@@ -155,9 +155,7 @@ impl ImportConfigurator {
             let Some(state) = open.get_mut(&task.id) else {
                 continue;
             };
-            let waiting = task.status == TaskStatus::Queued
-                || task.detail.is_none()
-                || task.detail.as_deref() == Some(STAGE_WAITING);
+            let waiting = task.status == TaskStatus::Queued || task.detail.is_none();
             let now = if waiting {
                 State::Waiting
             } else {

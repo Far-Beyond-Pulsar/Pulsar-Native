@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use pulsar_scene_model::frames::{FrameKey, LEVEL_FRAME};
 use pulsar_scenedb::cells::{Frame, Layout, Place, Publisher, State};
-use pulsar_scenedb::stream::FrameKey;
 use pulsar_state_sync::Schema;
 
 use super::orders::{Placed, Steps};
@@ -39,7 +39,8 @@ pub(super) enum Grid {
     /// Said to the gateways, which have the segments.
     Told {
         schema: Arc<Schema>,
-        known: HashMap<u32, Option<Steps>>,
+        /// With the key of what they are relative to.
+        known: HashMap<u32, Option<(u64, Steps)>>,
         placed: Vec<Placed>,
     },
 }
@@ -211,8 +212,7 @@ impl Grid {
         }
     }
 
-    /// Object `net` is at `lanes`, which are relative to `frame`. Gateways
-    /// are not told of frames: they take the lanes as they are.
+    /// Object `net` is at `lanes`, which are relative to `frame`.
     pub fn set(
         &mut self,
         net: u32,
@@ -233,8 +233,10 @@ impl Grid {
                     Err(Unplaced::Beyond { .. }) => None,
                     Err(_) => return checked,
                 };
-                if known.insert(net, lanes) != Some(lanes) {
-                    placed.push(Placed { net, lanes });
+                let now = lanes.map(|lanes| (frame.0, lanes));
+                if known.insert(net, now) != Some(now) {
+                    let on = now.map_or(LEVEL_FRAME.0, |(on, _)| on);
+                    placed.push(Placed { net, on, lanes });
                 }
                 checked
             }

@@ -10,11 +10,15 @@ use crate::logs::diary::{lines, pages, write};
 use crate::tick::TickLoop;
 
 /// Something that every zone has, which belongs to none.
-const WALL: &str = "wall";
+pub(super) const WALL: &str = "wall";
 
 /// The zones' level, whose wall has an empty diary.
 fn project_with_a_diary() -> Project {
-    let dir = land_project(1);
+    with_a_diary(land_project(1))
+}
+
+/// Give the wall in `dir` an empty diary.
+pub(super) fn with_a_diary(dir: Project) -> Project {
     let path = dir.path().join("test.level");
     let text = std::fs::read_to_string(&path).unwrap();
     let mut level: serde_json::Value = serde_json::from_str(&text).unwrap();

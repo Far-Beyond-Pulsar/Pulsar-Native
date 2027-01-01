@@ -11,7 +11,7 @@ use crate::utils::gpu_alloc_report::GpuReport;
 use crate::utils::large_allocs::LargeSnapshot;
 use crate::utils::process_memory::{describe_protection, ProcessMemory};
 use engine_backend::services::memory_owners::MemoryTable;
-use helio_component::texture_report::TextureSnapshot;
+use helio_textures::texture_report::TextureSnapshot;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -21,7 +21,7 @@ pub struct ReportInput<'a> {
     pub process: &'a ProcessMemory,
     /// What the plugins report they own (`engine_backend::services::memory_owners`).
     pub owners: &'a [MemoryTable],
-    /// Every shared GPU texture (`helio_component::texture_report`), when the
+    /// Every shared GPU texture (`helio_textures::texture_report`), when the
     /// export took the snapshot.
     pub textures: Option<&'a TextureSnapshot>,
     pub cache: pulsar_scenedb::ResidencyStats,
@@ -296,7 +296,7 @@ mod tests {
         let heap = LargeSnapshot {
             groups: vec![LargeGroup {
                 key: 1,
-                label: "helio_component::texture_assets::decode_rgba | odd".into(),
+                label: "helio_textures::texture_assets::decode_rgba | odd".into(),
                 stack: vec![
                     "alloc::vec::Vec::resize".into(),
                     "helio_component::decode_rgba".into(),

@@ -44,7 +44,8 @@ pub use keys::{frame_key, frame_key_of, frame_of, FrameKey, FramesRead, LEVEL_FR
 pub use pose::{
     convert, convert_pose, follow, frame_time, pass_time, pass_time_at_rest, pass_time_to,
     pass_time_to_at_rest, place_of, pose_at, pose_in_frame, pose_of, restart_time, set_pose,
-    set_pose_in_frame, set_time, world_pose_of, FramePose, FrameTime, ObjectPose, Place,
+    set_pose_in_frame, set_time, set_time_for, world_pose_of, FramePose, FrameTime, ObjectPose,
+    Place,
 };
 pub use record::{frame_records, keep_frames, FrameRecord, KeptFrames, KeptPose};
 pub use waiting::{

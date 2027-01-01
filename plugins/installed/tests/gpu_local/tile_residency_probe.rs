@@ -45,7 +45,7 @@ use std::sync::Arc;
 
 use engine_backend::scene::{attachments, hierarchy_transform, RuntimeLevel, Visibility};
 use glam::{Mat4, Vec3};
-use helio_component::cooked_texture::TextureUse;
+use helio_textures::cooked_texture::TextureUse;
 use installed_plugins::materials_plugin::materials_component::graph as material_graph;
 use installed_plugins::meshes_plugin::meshes_component::components::StaticMeshComponent;
 use installed_plugins::meshes_plugin::meshes_component::mesh_files::load_mesh_asset_upload;
@@ -676,14 +676,14 @@ fn tile_residency_probe() {
     let preset = env_s("TILE_PRESET", "high");
     let path_kind = env_s("TILE_PATH", "walk");
     let walk_speed = env_f("TILE_SPEED", 1.2) as f32;
-    // The built-in presets of `helio_component::texture_groups` (color, normal, data
+    // The built-in presets of `helio_textures::texture_groups` (color, normal, data
     // `max_size`; 0 is no limit): medium 2048/2048/1024, high 4096/4096/2048, ultra none.
     let caps: [u32; 3] = match preset.as_str() {
         "medium" => [2048, 2048, 1024],
         "ultra" => [0, 0, 0],
         _ => [4096, 4096, 2048],
     };
-    let coarse_size = helio_component::texture_groups::group_values("color")
+    let coarse_size = helio_textures::texture_groups::group_values("color")
         .coarse_size
         .max(1);
 
@@ -1046,7 +1046,9 @@ fn tile_residency_probe() {
     let mut want_a_hist: VecDeque<Vec<u8>> = VecDeque::new();
     let mut series: Vec<Series> = hold_values.iter().map(|_| Series::default()).collect();
     let mut stats_px: Vec<(f64, f64)> = Vec::new();
-    let mut csv = String::from("frame,hold,whole_all,whole_big,tileA_all,tileA_big,tileB_all,tileB_big,tileC_all,tileC_big,pagesA_big,pagesA_all\n");
+    let mut csv = String::from(
+        "frame,hold,whole_all,whole_big,tileA_all,tileA_big,tileB_all,tileB_big,tileC_all,tileC_big,pagesA_big,pagesA_all\n",
+    );
     let fill = vec![0xFFu8; need_size as usize];
     let run_start = std::time::Instant::now();
 
@@ -1340,7 +1342,12 @@ fn tile_residency_probe() {
         e.1 += t.chain[0];
     }
     eprintln!("TILE ===== RESULT project={project} level={level} path={path_kind} preset={preset}");
-    eprintln!("TILE textures={ntex} native_BC7_MB={:.1} (>=2048: {big_count} textures, {:.1} MB = {:.0}%)", mb(bytes_native as f64), mb(big_bytes as f64), 100.0 * big_bytes as f64 / bytes_native.max(1) as f64);
+    eprintln!(
+        "TILE textures={ntex} native_BC7_MB={:.1} (>=2048: {big_count} textures, {:.1} MB = {:.0}%)",
+        mb(bytes_native as f64),
+        mb(big_bytes as f64),
+        100.0 * big_bytes as f64 / bytes_native.max(1) as f64
+    );
     eprintln!(
         "TILE by base side (side: count, MB): {:?}",
         by_class
@@ -1349,9 +1356,22 @@ fn tile_residency_probe() {
             .collect::<Vec<_>>()
     );
     let covered = visible.iter().filter(|v| **v > 0.5).count();
-    eprintln!("TILE visible geometry share of pixels p50={vp50:.3} p95={vp5:.3}; frames with geometry on >50% of pixels: {covered}/{} ; textured share of visible px p50={tp50:.3}; scene centroid {:?}", visible.len(), g.centroid);
-    eprintln!("TILE page-table entries total={table_entries} ({:.2} MB at 4 B), >=2048: {table_big} ({:.2} MB); all tiled levels as bordered pages={:.1} MB", mb(table_entries as f64 * 4.0), mb(table_big as f64 * 4.0), mb(all_tiles_bytes as f64));
-    eprintln!("TILE edge-tile waste (>=2048, tiled levels, stored page texels over real texels) = {:.1}%; border overhead = {:.1}%", 100.0 * edge_waste, 100.0 * (PAGE_BORDERED as f64 / PAGE_PAYLOAD as f64 - 1.0));
+    eprintln!(
+        "TILE visible geometry share of pixels p50={vp50:.3} p95={vp5:.3}; frames with geometry on >50% of pixels: {covered}/{} ; textured share of visible px p50={tp50:.3}; scene centroid {:?}",
+        visible.len(),
+        g.centroid
+    );
+    eprintln!(
+        "TILE page-table entries total={table_entries} ({:.2} MB at 4 B), >=2048: {table_big} ({:.2} MB); all tiled levels as bordered pages={:.1} MB",
+        mb(table_entries as f64 * 4.0),
+        mb(table_big as f64 * 4.0),
+        mb(all_tiles_bytes as f64)
+    );
+    eprintln!(
+        "TILE edge-tile waste (>=2048, tiled levels, stored page texels over real texels) = {:.1}%; border overhead = {:.1}%",
+        100.0 * edge_waste,
+        100.0 * (PAGE_BORDERED as f64 / PAGE_PAYLOAD as f64 - 1.0)
+    );
     let names = [
         "A trilinear iso (main+coarse)",
         "B trilinear iso + 1 finer (margin 1)",
@@ -1390,7 +1410,12 @@ fn tile_residency_probe() {
                 &s.whole_a_big
             };
             let (a50, a95, amax) = summary(&cut(whole_a));
-            eprintln!("TILE whole[{cls}] if demand were the aniso sampler footprint: MB p50={:.1} p95={:.1} max={:.1}", mb(a50), mb(a95), mb(amax));
+            eprintln!(
+                "TILE whole[{cls}] if demand were the aniso sampler footprint: MB p50={:.1} p95={:.1} max={:.1}",
+                mb(a50),
+                mb(a95),
+                mb(amax)
+            );
             // The frames at or above the whole path p95, paired frame by frame.
             let whole_cut = cut(whole);
             let mut sorted = whole_cut.clone();
@@ -1427,9 +1452,15 @@ fn tile_residency_probe() {
                 eprintln!(
                     "TILE   tiles[{cls}] {:<34} bordered MB p50={:.1} p95={:.1} max={:.1} | saving p50={:.1}% p95={:.1}% max={:.1}% | payload-only MB p95={:.1} saving p95={:.1}% | paired top-5% frames {:.1}% | pages p50={g50:.0} p95={g95:.0}",
                     name,
-                    mb(t50), mb(t95), mb(tmax),
-                    100.0 * (1.0 - t50 / w50), 100.0 * (1.0 - t95 / w95), 100.0 * (1.0 - tmax / wmax),
-                    mb(p95), 100.0 * (1.0 - p95 / w95), paired,
+                    mb(t50),
+                    mb(t95),
+                    mb(tmax),
+                    100.0 * (1.0 - t50 / w50),
+                    100.0 * (1.0 - t95 / w95),
+                    100.0 * (1.0 - tmax / wmax),
+                    mb(p95),
+                    100.0 * (1.0 - p95 / w95),
+                    paired,
                 );
             }
         }
@@ -1445,7 +1476,11 @@ fn tile_residency_probe() {
                     .count()
             })
             .sum();
-        eprintln!("TILE session union of touched tiles (A): {ever} of {table_entries} ({:.1}%); >=2048: {ever_big} of {table_big} ({:.1}%)", 100.0 * ever as f64 / table_entries.max(1) as f64, 100.0 * ever_big as f64 / table_big.max(1) as f64);
+        eprintln!(
+            "TILE session union of touched tiles (A): {ever} of {table_entries} ({:.1}%); >=2048: {ever_big} of {table_big} ({:.1}%)",
+            100.0 * ever as f64 / table_entries.max(1) as f64,
+            100.0 * ever_big as f64 / table_big.max(1) as f64
+        );
     }
     if selftest {
         // 4096 square on a 1920 x 1080 frame: rho = max(4096/1920, 4096/1080) = 3.79, level 1

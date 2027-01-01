@@ -206,7 +206,10 @@ pub struct LevelStreaming {
 
 impl LevelStreaming {
     pub fn new(mut plan: StreamedCells) -> Self {
-        let far = Far::of(&plan);
+        let mut far = Far::of(&plan);
+        if let (Some(far), Some(missing)) = (&mut far, plan.missing.take()) {
+            far.make(missing);
+        }
         let grid = LevelGrid::new(&plan, far.as_ref());
         let gone = plan.gone.iter().filter_map(|id| plan.unit_of.get(id));
         let kept = plan.kept.iter().map(|(unit, _)| unit);
@@ -625,6 +628,7 @@ impl LevelStreaming {
                 self.units[unit] = Presence::Stays;
             }
         }
+        self.far_is_old();
         self.waiting.retain(|(_, of, _), _| *of != cell);
     }
 
@@ -743,6 +747,7 @@ impl LevelStreaming {
         self.follow_unloads(world);
         if self.is_streamed_out(stable_id) {
             self.destroyed.insert(stable_id.to_owned());
+            self.far_is_old();
             self.forget_scripts(&HashSet::from([stable_id.to_owned()]));
         }
     }
@@ -796,6 +801,7 @@ impl LevelStreaming {
         let here = self.units[unit] != Presence::Out || self.bring(world, cell, unit);
         if here {
             self.units[unit] = Presence::Stays;
+            self.far_is_old();
         }
         here
     }
@@ -1383,6 +1389,7 @@ impl LevelStreaming {
         if !orphans.is_empty() {
             self.forget_scripts(&orphans);
             self.destroyed.extend(orphans);
+            self.far_is_old();
         }
     }
 
@@ -1505,6 +1512,7 @@ impl LevelStreaming {
                 let gone = loading.spawned();
                 let gone = gone.filter(|(_, entity)| !world.is_alive(*entity));
                 self.destroyed.extend(gone.map(|(it, _)| it.id.clone()));
+                self.far_is_old();
                 despawn(world, loading.hydration.spawned());
                 let again = self.begin_load(world, cell);
                 // Each new start has fewer objects, so it ends.
@@ -1608,6 +1616,7 @@ impl LevelStreaming {
             Some(came) => (&came.file, &came.trees),
             None => (&level, &self.plan.units[unit].trees),
         };
+        let destroyed = self.destroyed.len();
         let mut tops = Vec::new();
         let mut all = Vec::with_capacity(trees.len());
         // One that left with its layer is asked for more when it is to leave by
@@ -1648,9 +1657,13 @@ impl LevelStreaming {
                     }));
             all.push(here);
         }
+        if self.destroyed.len() > destroyed {
+            self.far_is_old();
+        }
         // A layer that is turned off goes, whoever holds what is in it.
         let is_off = !self.is_on(cell);
         if !is_whole || !as_authored && !is_off && !self.changed_leaves {
+            self.far_is_old();
             return Presence::Stays;
         }
         let objects: Vec<Entity> = all.iter().flatten().map(|(_, entity)| *entity).collect();
@@ -1673,8 +1686,14 @@ impl LevelStreaming {
             };
             let settings = self.plan.settings;
             match super::changed::record(world, &all, before, settings, is_off) {
-                Leaving::As(changed) => self.changed.insert(unit, changed),
-                Leaving::Stays => return Presence::Stays,
+                Leaving::As(changed) => {
+                    self.changed.insert(unit, changed);
+                    self.note_changed_looks(unit, &level);
+                }
+                Leaving::Stays => {
+                    self.far_is_old();
+                    return Presence::Stays;
+                }
                 Leaving::Unknown(measuring) => {
                     self.measuring.insert(unit, measuring);
                     self.wait(cell, unit, objects);

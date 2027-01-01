@@ -505,80 +505,9 @@ pub fn assert_equals(a: String, b: String, message: String) {
 // Breakpoints
 // =============================================================================
 
-/// Simulate a breakpoint for debugging by printing a message and pausing execution.
-///
-/// This node prints the provided message to the console and waits for user input before continuing.
-/// It is useful for pausing execution at a specific point to inspect state or debug logic.
-///
-/// # Inputs
-/// - `message`: The message to display when the breakpoint is hit
-///
-/// # Behavior
-/// Execution is paused until the user presses Enter. The message is printed to help identify the breakpoint.
-///
-/// # Example
-/// If `message` is "Reached checkpoint", the console will display:
-/// ```text
-/// BREAKPOINT: Reached checkpoint
-/// Press Enter to continue...
-/// ```
-///
-/// # Notes
-/// Use this node to halt execution and inspect program state interactively during development.
-/// # Breakpoint
-/// Simulates a breakpoint by printing a message and waiting for user input.
-#[blueprint(type: NodeTypes::fn_, category: "Debug", color: "#7ED321")]
-pub fn breakpoint(message: String) {
-    let message = sanitize_string(message);
-    tracing::debug!("BREAKPOINT: {}", message);
-    tracing::debug!("Press Enter to continue...");
-    let mut input = String::new();
-    if let Err(e) = std::io::stdin().read_line(&mut input) {
-        tracing::warn!("breakpoint could not read stdin: {}", e);
-    }
-}
-
 // =============================================================================
 // Profiling and Benchmarking
 // =============================================================================
-
-/// Measure the execution time of a code block in milliseconds.
-///
-/// This node executes the code connected to its body and returns the elapsed time in milliseconds.
-/// It is useful for profiling and benchmarking sections of code to identify performance bottlenecks.
-///
-/// # Inputs
-/// - `name`: A name or label for the benchmark (used in logging)
-/// - Code block: The code to execute and measure (connected via `pulsar_exec_code`)
-///
-/// # Outputs
-/// - The elapsed time in milliseconds (u64)
-///
-/// # Behavior
-/// The code block is executed, and the time taken is measured using a high-resolution timer.
-/// The result is printed to the log with the provided name and returned as the output.
-///
-/// # Example
-/// If the code block takes 50 ms to execute, the output will be 50.
-/// ```text
-/// [BENCHMARK] 'my_operation' took 50 ms
-/// ```
-///
-/// # Notes
-/// Use this node to profile expensive operations or compare alternative implementations.
-/// # Benchmark Function
-/// Measures execution time of a code block in milliseconds.
-#[blueprint(type: NodeTypes::fn_, category: "Debug", color: "#7ED321")]
-pub fn benchmark_function(name: String) -> u64 {
-    let name = sanitize_string(name);
-    let start = std::time::Instant::now();
-    // Note: In the actual implementation, the code block would be executed here
-    // via the exec_code mechanism. For now, we just measure the overhead.
-    let duration = start.elapsed();
-    let ms = duration.as_millis() as u64;
-    tracing::debug!("[BENCHMARK] '{}' took {} ms", name, ms);
-    ms
-}
 
 #[cfg(test)]
 mod tests {

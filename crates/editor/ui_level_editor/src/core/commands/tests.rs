@@ -444,6 +444,54 @@ mod undo_redo_tests {
         }
     }
 
+    // Previewing: a held edit writes nothing, lists what it would change, and
+    // applying several is one undo step.
+    #[test]
+    fn held_edits_change_nothing_until_applied_and_undo_as_one_step() {
+        use crate::state::batch_preview::HeldEdit;
+        let mut state = LevelEditorState::new();
+        let ids: Vec<String> = (0..2)
+            .map(|i| add_light_object(&mut state, &format!("Lamp {i}"), true))
+            .collect();
+        crate::scene_edit::objects::select_objects(&mut state.scene.world_mut(), &ids);
+        let selection = state.scene.selected_objects();
+        let held = |prop_name: &str, value: f32| HeldEdit {
+            targets: ids.iter().map(|id| (id.clone(), 0)).collect(),
+            class_name: "LightComponent".to_string(),
+            prop_name: prop_name.to_string(),
+            display_name: prop_name.to_string(),
+            value: std::sync::Arc::new(parking_lot::Mutex::new(Box::new(value))),
+        };
+        state.batch_preview.on = true;
+        state
+            .batch_preview
+            .hold(selection.clone(), held("intensity", 5.0));
+        state
+            .batch_preview
+            .hold(selection.clone(), held("intensity", 77.0));
+        state
+            .batch_preview
+            .hold(selection.clone(), held("range", 33.0));
+        assert_eq!(state.batch_preview.held(&selection).len(), 2);
+        assert_eq!(intensity(&state, &ids[1]), 1000.0, "nothing is written yet");
+        let lines = crate::ui::properties::batch_preview::lines(&state);
+        assert!(
+            lines.contains(&"  Lamp 1: 1000.0 → 77.0".to_string()),
+            "{lines:?}"
+        );
+        assert!(state.batch_preview.held(&ids[..1]).is_empty());
+
+        crate::ui::properties::batch_preview::apply(&mut state);
+        assert!(state.batch_preview.held(&selection).is_empty());
+        for id in &ids {
+            assert_eq!(intensity(&state, id), 77.0, "{id}");
+        }
+        assert!(state.scene.undo());
+        for id in &ids {
+            assert_eq!(intensity(&state, id), 1000.0, "{id} back by one undo");
+        }
+    }
+
     // The revert button: every target goes back to what the component declares
     // for the property, as one undo step, and a second revert changes nothing
     // to undo.
@@ -1509,7 +1557,7 @@ mod undo_redo_tests {
     #[test]
     fn a_click_on_the_row_means_the_object_and_delete_then_removes_it() {
         let (mut state, id) = layer_with_a_selected_mover();
-        crate::ui::hierarchy::apply_row_selection(&mut state, &id, &Default::default());
+        crate::ui::hierarchy::apply_row_selection(&mut state, &id, &Default::default(), None);
         assert!(state.scene.sub_object_selection().is_none());
         assert_eq!(crate::ui::hierarchy::delete_selection(&mut state), 1);
         assert!(!exists(&state, &id));

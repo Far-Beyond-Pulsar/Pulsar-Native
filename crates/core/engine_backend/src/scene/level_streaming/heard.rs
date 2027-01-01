@@ -74,6 +74,7 @@ impl LevelStreaming {
                     is_unasked: true,
                 };
                 self.changed.insert(unit, changed);
+                self.note_changed_looks(unit, &level);
                 if self.plan.cells[cell].scenery {
                     self.changed_scenery.insert(cell);
                 }
@@ -81,6 +82,7 @@ impl LevelStreaming {
             }
             None => {
                 self.changed.remove(&unit);
+                self.far_is_old();
                 let components = components_of(&level.components, &members);
                 Arc::new(part_of(&level, members.clone(), components))
             }

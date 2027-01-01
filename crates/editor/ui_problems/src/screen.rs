@@ -66,6 +66,8 @@ pub struct ProblemsDrawer {
     /// Show only this source's items.
     pub(crate) filtered_source: Option<String>,
     pub(crate) search_query: String,
+    /// The search still waiting for typing to pause.
+    search_wait: Option<gpui::Task<()>>,
     /// The open diagnostic's file preview, by (file, line). Clearing it drops
     /// the reads still running, so an old read never shows for a new list.
     pub(crate) previews: HashMap<(String, usize), Preview>,
@@ -101,6 +103,9 @@ pub struct ProblemsDrawer {
     _poll: ui_common::ui_tick::UiTick,
 }
 
+/// The most problems searched on every key.
+const SHORT_LIST: usize = 500;
+
 impl EventEmitter<NavigateToDiagnostic> for ProblemsDrawer {}
 impl EventEmitter<RunFindingAction> for ProblemsDrawer {}
 
@@ -115,8 +120,22 @@ impl ProblemsDrawer {
                     let query = input.read(cx).value().to_string();
                     if query != this.search_query {
                         this.search_query = query;
-                        this.refresh_rows();
-                        cx.notify();
+                        // A short list is filtered as it is typed, a long one
+                        // once typing pauses.
+                        if this.items.len() <= SHORT_LIST {
+                            this.search_wait = None;
+                            this.refresh_rows();
+                            cx.notify();
+                        } else {
+                            this.search_wait = Some(ui_common::after_pause(
+                                ui_common::TYPING_PAUSE,
+                                cx,
+                                |this, cx| {
+                                    this.refresh_rows();
+                                    cx.notify();
+                                },
+                            ));
+                        }
                     }
                 }
             },
@@ -138,6 +157,7 @@ impl ProblemsDrawer {
             filtered_severity: None,
             filtered_source: None,
             search_query: String::new(),
+            search_wait: None,
             previews: HashMap::new(),
             diff_editors: HashMap::new(),
             search_input,

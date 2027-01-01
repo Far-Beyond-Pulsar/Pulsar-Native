@@ -337,3 +337,31 @@ fn selection_and_order_stay_put_while_thumbnails_and_new_files_arrive(cx: &mut T
         );
     });
 }
+
+#[gpui::test]
+fn open_in_the_menu_of_an_item_opens_it(cx: &mut TestAppContext) {
+    use std::{cell::RefCell, rc::Rc};
+
+    let dir = project();
+    let (drawer, cx) = drawer(dir.path(), false, cx);
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    let seen = opened.clone();
+    let _events = cx.update(|_, cx| {
+        cx.subscribe(&drawer, move |_, event: &crate::FileSelected, _| {
+            seen.borrow_mut().push(event.path.clone())
+        })
+    });
+    let folder = dir.path().join("z folder");
+    for item in [dir.path().join("a.txt"), folder.clone()] {
+        let open = crate::utils::actions::OpenItem {
+            item_path: item.to_string_lossy().into_owned(),
+        };
+        drawer.update(cx, |drawer, cx| {
+            handlers::handle_open_item(drawer, &open, cx)
+        });
+    }
+    assert_eq!(*opened.borrow(), [dir.path().join("a.txt")]);
+    drawer.read_with(cx, |drawer, _| {
+        assert_eq!(drawer.selected_folder.as_ref(), Some(&folder))
+    });
+}

@@ -8,6 +8,7 @@
 //! is safe from any thread and never waits on the frame.
 
 mod crash;
+pub(in crate::app) use crash::NEW_ISSUE_URL;
 mod device;
 mod editor;
 mod performance;

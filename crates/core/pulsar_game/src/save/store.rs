@@ -14,23 +14,44 @@
 //! body         u64 le length of the JSON, then zstd(JSON SaveData)
 //! ```
 //!
-//! A save is written beside the slot and swapped in whole, after the slot's
-//! file became the `.old` one, so a crash or a full disk at any moment leaves
-//! a save that loads. A file that does not check out is not loaded: the
-//! `.old` one is, with a warning.
+//! With entries of components' logs ([`super::logs`]) it is version 3, and has
+//! them behind the JSON:
+//!
+//! ```text
+//! body         u64 le length of the JSON, u64 le length of the zstd, zstd(JSON),
+//!              then parts: u32 le which log, u32 le length of the entries,
+//!              u32 le length of the zstd, zstd(entries)
+//! ```
+//!
+//! The logs are counted from 0, in the order of the objects in the JSON.
+//!
+//! A save is written whole beside the slot, as `<slot>.save.new`, before the
+//! slot's file becomes the `.old` one and it takes that file's name. So a full
+//! disk changes nothing, and a crash at any moment leaves a save that loads. A
+//! file that does not check out is not loaded: the `.old` one is, with a
+//! warning.
+//!
+//! A slot that a newer version of the game wrote is listed as
+//! [`newer`](SlotInfo::newer), and neither loaded nor written over.
 
 use std::path::{Path, PathBuf};
 
 use engine_fs::virtual_fs;
+use pulsar_class::replication::{Entries, Heads};
 use pulsar_content::ContentRoot;
 use serde::{Deserialize, Serialize};
 
 use super::format::SaveData;
+use super::keep::blocks;
+use super::logs::{logs_of, logs_to_fill, SavedLog};
 use super::report::SaveReport;
 
 const MAGIC: &[u8; 8] = b"PULSAVE\0";
-/// 2: a layer that was unloaded is an object, not a word.
-const FORMAT_VERSION: u32 = 2;
+/// 2: a layer that was unloaded is an object, not a word. 3: the entries of logs
+/// are behind the JSON.
+const FORMAT_VERSION: u32 = 3;
+/// The version of a save that has no such entries: an older game reads it.
+const FORMAT_WITHOUT_LOGS: u32 = 2;
 const HEADER: usize = 8 + 4 + 4 + 8 + 16;
 /// Longest slot name, in characters.
 const MAX_SLOT_NAME: usize = 64;
@@ -40,12 +61,19 @@ const MAX_INFO: usize = 64 * 1024;
 /// memory.
 const MAX_BODY: u64 = 2 * 1024 * 1024 * 1024;
 
+/// Entries go in parts of about this many bytes.
+const PART: usize = 1024 * 1024;
+/// Largest part read back.
+const MAX_PART: usize = 64 * 1024 * 1024;
+
 /// The folder of the slots in the player's data folder.
 pub(super) const SAVES: &str = "saves";
 /// The folder of what Blueprints write, beside it.
 const FILES: &str = "files";
 const EXTENSION: &str = "save";
 const PREVIOUS: &str = "save.old";
+/// A save on its way into its slot.
+const STAGED: &str = "save.new";
 
 /// The name of `slot`'s file.
 pub(crate) fn file_name(slot: &str) -> String {
@@ -64,6 +92,10 @@ pub struct SlotInfo {
     pub saved_at: u64,
     /// Seconds played, over every session that led to it.
     pub play_seconds: f64,
+    /// A newer version of the game made it, and this one cannot load it or
+    /// save over it. The rest is what this version can read of it.
+    #[serde(skip)]
+    pub newer: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -152,17 +184,37 @@ impl SaveStore {
         Ok(self.dir.join(format!("{slot}.{extension}")))
     }
 
-    /// Write `data` as `slot`, replacing what it held.
+    /// Write `data` as `slot`, replacing what it held. A save of a newer
+    /// version of the game is not replaced: the player may go back to it.
     pub fn write(&self, info: &SlotInfo, data: &SaveData) -> Result<(), SaveError> {
         let file = self.file(&info.slot, EXTENSION)?;
         let previous = self.file(&info.slot, PREVIOUS)?;
+        let staged = self.file(&info.slot, STAGED)?;
+        // A damaged file must not push out the previous one, which may load.
+        let held = match self.read_one(&info.slot, EXTENSION) {
+            Err(error @ SaveError::Newer(_)) => return Err(error),
+            Err(SaveError::Missing(_) | SaveError::Damaged(_)) => false,
+            Ok(_) | Err(_) => true,
+        };
+        if !held {
+            // Then the previous one is what the slot holds.
+            if let Err(error @ SaveError::Newer(_)) = self.read_one(&info.slot, PREVIOUS) {
+                return Err(error);
+            }
+        }
         let bytes = encode(info, data)?;
         virtual_fs::create_dir_all(&self.dir).map_err(disk)?;
-        // A damaged file must not push out the previous one, which may load.
-        if virtual_fs::is_file(&file) && !matches!(read_file(&file), Err(SaveError::Damaged(_))) {
-            virtual_fs::rename(&file, &previous).map_err(disk)?;
+        virtual_fs::write_file_atomically(&staged, &bytes).map_err(disk)?;
+        let swapped = if held {
+            virtual_fs::rename(&file, &previous)
+        } else {
+            Ok(())
         }
-        virtual_fs::write_file_atomically(&file, &bytes).map_err(disk)?;
+        .and_then(|()| virtual_fs::rename(&staged, &file));
+        if swapped.is_err() {
+            let _ = virtual_fs::delete_path(&staged);
+        }
+        swapped.map_err(disk)?;
         tracing::info!(
             slot = %info.slot,
             bytes = bytes.len(),
@@ -245,7 +297,7 @@ impl SaveStore {
 
     /// Delete `slot` and the save before it. Nothing to delete is no error.
     pub fn delete(&self, slot: &str) -> Result<(), SaveError> {
-        for extension in [EXTENSION, PREVIOUS] {
+        for extension in [EXTENSION, PREVIOUS, STAGED] {
             let file = self.file(slot, extension)?;
             if virtual_fs::is_file(&file) {
                 virtual_fs::delete_path(&file).map_err(disk)?;
@@ -282,7 +334,12 @@ impl SaveStore {
                 if slots.iter().any(|known| known.slot == slot) {
                     continue;
                 }
-                match read_info(&self.dir.join(&entry.name)) {
+                let file = self.dir.join(&entry.name);
+                let read = match read_info(&file) {
+                    Err(SaveError::Newer(_)) => Ok(newer_info(&file)),
+                    read => read,
+                };
+                match read {
                     Ok(mut info) => {
                         info.slot = slot.to_owned();
                         slots.push(info);
@@ -347,11 +404,23 @@ fn encode(info: &SlotInfo, data: &SaveData) -> Result<Vec<u8>, SaveError> {
     let codec = |error: String| SaveError::Disk(format!("the save could not be encoded: {error}"));
     let info = serde_json::to_vec(info).map_err(|e| codec(e.to_string()))?;
     let raw = serde_json::to_vec(data).map_err(|e| codec(e.to_string()))?;
+    let packed = zstd::bulk::compress(&raw, 3).map_err(|e| codec(e.to_string()))?;
     let mut body = (raw.len() as u64).to_le_bytes().to_vec();
-    body.extend(zstd::bulk::compress(&raw, 3).map_err(|e| codec(e.to_string()))?);
+    let logs = logs_of(data);
+    let version = match logs.is_empty() {
+        true => FORMAT_WITHOUT_LOGS,
+        false => {
+            body.extend((packed.len() as u64).to_le_bytes());
+            FORMAT_VERSION
+        }
+    };
+    body.extend(packed);
+    for (which, log) in logs.into_iter().enumerate() {
+        write_entries(which as u32, log, &mut body).map_err(codec)?;
+    }
     let mut bytes = Vec::with_capacity(HEADER + info.len() + body.len());
     bytes.extend_from_slice(MAGIC);
-    bytes.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+    bytes.extend_from_slice(&version.to_le_bytes());
     bytes.extend_from_slice(&(info.len() as u32).to_le_bytes());
     bytes.extend_from_slice(&(body.len() as u64).to_le_bytes());
     bytes.extend_from_slice(&checksum(&info, &body).to_le_bytes());
@@ -360,7 +429,53 @@ fn encode(info: &SlotInfo, data: &SaveData) -> Result<Vec<u8>, SaveError> {
     Ok(bytes)
 }
 
+/// Put the entries of `log`, the `which`-th, behind `body`.
+fn write_entries(which: u32, log: &SavedLog, body: &mut Vec<u8>) -> Result<(), String> {
+    let mut parts: Vec<Vec<Entries>> = Vec::new();
+    let mut room = 0;
+    log.since(&Heads::default(), &mut |entries| {
+        if parts.is_empty() || entries.bytes.len() > room {
+            parts.push(Vec::new());
+            room = PART;
+        }
+        room = room.saturating_sub(entries.bytes.len());
+        parts.last_mut().expect("just made").push(entries);
+    });
+    for part in parts {
+        let raw = blocks::encode(&part)?;
+        let packed = zstd::bulk::compress(&raw, 3).map_err(|error| error.to_string())?;
+        for number in [which, raw.len() as u32, packed.len() as u32] {
+            body.extend(number.to_le_bytes());
+        }
+        body.extend(packed);
+    }
+    Ok(())
+}
+
+/// Give the logs of `data` the entries in `parts`.
+fn read_entries(data: &mut SaveData, mut parts: &[u8]) -> Result<(), String> {
+    let mut logs = logs_to_fill(data);
+    let mut entries: Vec<Vec<Entries>> = vec![Vec::new(); logs.len()];
+    while !parts.is_empty() {
+        let (head, rest) = parts.split_first_chunk::<12>().ok_or("it is cut short")?;
+        let number = |n: usize| u32::from_le_bytes(head.as_chunks::<4>().0[n]) as usize;
+        let (which, length, packed) = (number(0), number(1), number(2));
+        let (packed, rest) = rest.split_at_checked(packed).ok_or("it is cut short")?;
+        if length > MAX_PART {
+            return Err("a part of it is too large".into());
+        }
+        let raw = zstd::bulk::decompress(packed, length).map_err(|error| error.to_string())?;
+        let of_log = entries.get_mut(which).ok_or("it has entries of nothing")?;
+        of_log.extend(blocks::decode(&raw)?);
+        parts = rest;
+    }
+    let filled = logs.iter_mut().zip(entries);
+    let mut filled = filled;
+    filled.try_for_each(|(log, entries)| log.fill(entries))
+}
+
 struct Header {
+    version: u32,
     info: usize,
     body: u64,
     checksum: u128,
@@ -387,6 +502,7 @@ fn header(bytes: &[u8]) -> Result<Header, SaveError> {
         return Err(SaveError::Damaged("its description is too long".into()));
     }
     Ok(Header {
+        version,
         info,
         body: u64::from_le_bytes(fixed[16..24].try_into().expect("8 bytes")),
         checksum: u128::from_le_bytes(fixed[24..40].try_into().expect("16 bytes")),
@@ -404,6 +520,20 @@ fn read_info(file: &Path) -> Result<SlotInfo, SaveError> {
         .get(HEADER..HEADER + header.info)
         .ok_or_else(|| SaveError::Damaged("it is cut short".into()))?;
     parse_info(info)
+}
+
+/// What this version can read of a newer save's description. Its layout may be
+/// another one: then only that it is newer.
+fn newer_info(file: &Path) -> SlotInfo {
+    let read = || {
+        let bytes = virtual_fs::read_file_prefix(file, HEADER + MAX_INFO).ok()?;
+        let length = u32::from_le_bytes(bytes.get(12..16)?.try_into().ok()?) as usize;
+        parse_info(bytes.get(HEADER..HEADER.checked_add(length)?)?).ok()
+    };
+    SlotInfo {
+        newer: true,
+        ..read().unwrap_or_default()
+    }
 }
 
 /// Whether a file called `name` is a slot's.
@@ -434,6 +564,15 @@ fn decode(bytes: &[u8]) -> Result<(SlotInfo, SaveData), SaveError> {
         .split_first_chunk::<8>()
         .ok_or_else(|| damaged("it is cut short".into()))?;
     let length = u64::from_le_bytes(*length);
+    let (packed, parts) = match header.version {
+        ..FORMAT_VERSION => (packed, &[][..]),
+        _ => packed
+            .split_first_chunk::<8>()
+            .and_then(|(packed, rest)| {
+                rest.split_at_checked(u64::from_le_bytes(*packed).try_into().ok()?)
+            })
+            .ok_or_else(|| damaged("it is cut short".into()))?,
+    };
     if length > MAX_BODY {
         return Err(damaged("it is too large".into()));
     }
@@ -442,7 +581,8 @@ fn decode(bytes: &[u8]) -> Result<(SlotInfo, SaveData), SaveError> {
     // inside a shared one that does not export it.
     let raw =
         zstd::bulk::decompress(packed, length as usize).map_err(|e| damaged(e.to_string()))?;
-    let data = serde_json::from_slice(&raw).map_err(|e| damaged(e.to_string()))?;
+    let mut data = serde_json::from_slice(&raw).map_err(|e| damaged(e.to_string()))?;
+    read_entries(&mut data, parts).map_err(damaged)?;
     Ok((info, data))
 }
 
@@ -456,6 +596,7 @@ mod tests {
             level: "scene/a.level".into(),
             saved_at,
             play_seconds: 12.5,
+            newer: false,
         }
     }
 
@@ -550,6 +691,47 @@ mod tests {
         bytes[8..12].copy_from_slice(&(FORMAT_VERSION + 1).to_le_bytes());
         std::fs::write(&file, bytes).unwrap();
         assert!(matches!(store.read("s"), Err(SaveError::Newer(_))));
+
+        // The menu shows it for what it is, and saving does not push it out.
+        let newer = SlotInfo {
+            newer: true,
+            ..info("s", 2)
+        };
+        assert_eq!(store.slots(), vec![newer.clone()]);
+        let made = std::fs::read(&file).unwrap();
+        for _ in 0..2 {
+            let refused = store.write(&info("s", 3), &data("three"));
+            assert!(matches!(refused, Err(SaveError::Newer(_))), "{refused:?}");
+        }
+        assert_eq!(std::fs::read(&file).unwrap(), made);
+
+        // Also when a crash left it as the previous file only.
+        std::fs::rename(&file, store.dir().join("s.save.old")).unwrap();
+        assert_eq!(store.slots(), vec![newer]);
+        assert!(store.write(&info("s", 3), &data("three")).is_err());
+
+        // A description this version cannot read still shows the slot.
+        let old = store.dir().join("s.save.old");
+        std::fs::write(&old, &made[..HEADER]).unwrap();
+        assert!(store.slots()[0].newer);
+        store.delete("s").unwrap();
+        store.write(&info("s", 3), &data("three")).unwrap();
+        assert_eq!(store.slots(), vec![info("s", 3)]);
+    }
+
+    /// The new save cannot be put on the disk: a folder has its name, which
+    /// fails on every system. What the slot held and the save before it stay.
+    #[test]
+    fn a_save_that_cannot_be_written_leaves_both_that_were() {
+        let (_dir, store) = store();
+        store.write(&info("s", 1), &data("one")).unwrap();
+        store.write(&info("s", 2), &data("two")).unwrap();
+        let staged = store.dir().join("s.save.new");
+        std::fs::create_dir_all(staged.join("in the way")).unwrap();
+        assert!(store.write(&info("s", 3), &data("three")).is_err());
+        assert_eq!(store.read("s").unwrap().1, data("two"));
+        std::fs::remove_file(store.dir().join("s.save")).unwrap();
+        assert_eq!(store.read("s").unwrap().1, data("one"));
     }
 
     /// Each field of the header, wrong by itself: the save before it is loaded,
@@ -701,7 +883,26 @@ mod tests {
             });
             data["frames"] = serde_json::json!({"time": 600_000_000_000_i64, "poses": []});
         }
+        if version >= 3 {
+            let diary = serde_json::json!({
+                "class": "Diary", "id": "c-2", "fields": {"pages": {"0": [[1, 900]]}},
+                "log": {"name": "Crate", "heads": [[7, 2]], "digest": 19215704832038665_u64},
+            });
+            let components = data["objects"]["object_1"]["components"].as_array_mut();
+            components.unwrap().push(diary);
+        }
         data
+    }
+
+    /// The entries of the log in [`stored_json`]: what `crate::logs::diary` says of two lines.
+    fn stored_entries() -> Vec<Entries> {
+        let words = [2_u32, 30, 3, 31];
+        vec![Entries {
+            author: 7,
+            first: 1,
+            count: 2,
+            bytes: words.into_iter().flat_map(u32::to_le_bytes).collect(),
+        }]
     }
 
     fn stored(version: u32) -> PathBuf {
@@ -733,6 +934,16 @@ mod tests {
                 stored_json(version),
                 "format {version}"
             );
+            let mut entries = Vec::new();
+            for log in logs_of(&data) {
+                log.since(&Heads::default(), &mut |entry| entries.push(entry));
+            }
+            let expected = if version >= 3 {
+                stored_entries()
+            } else {
+                Vec::new()
+            };
+            assert_eq!(entries, expected, "format {version}");
         }
     }
 
@@ -745,7 +956,10 @@ mod tests {
             if stored(version).exists() {
                 continue;
             }
-            let data: SaveData = serde_json::from_value(stored_json(version)).unwrap();
+            let mut data: SaveData = serde_json::from_value(stored_json(version)).unwrap();
+            for mut log in logs_to_fill(&mut data) {
+                log.fill(stored_entries()).unwrap();
+            }
             let mut bytes = encode(&info("", 1_700_000_000), &data).unwrap();
             bytes[8..12].copy_from_slice(&version.to_le_bytes());
             std::fs::write(stored(version), bytes).unwrap();

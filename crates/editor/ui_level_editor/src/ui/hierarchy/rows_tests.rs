@@ -183,3 +183,67 @@ fn a_generated_part_has_no_row_and_is_not_counted() {
     assert_eq!(followed.rows.shown.len(), shown);
     assert_eq!(followed.rows.count, 1100);
 }
+
+/// The names of the rows shown, in order.
+fn names(followed: &Followed) -> Vec<String> {
+    let rows = followed.rows.shown.iter();
+    rows.map(|row| row.borrow().object.name.clone()).collect()
+}
+
+fn search(followed: &mut Followed, world: &World, text: &str) {
+    let expanded = &followed.expanded;
+    followed
+        .rows
+        .search(world, text, &|id| expanded.contains(id));
+}
+
+#[test]
+fn a_search_shows_what_it_finds_under_closed_objects() {
+    let mut world = World::new();
+    let town = object(&mut world, "Town", None);
+    let house = object(&mut world, "House", Some(town));
+    object(&mut world, "Red Lamp", Some(house));
+    object(&mut world, "Chair", Some(house));
+    object(&mut world, "Tree", Some(town));
+    object(&mut world, "Lamp post", None);
+    let mut followed = Followed::new(&world, HashSet::new());
+
+    search(&mut followed, &world, " LAMP ");
+    assert_eq!(names(&followed), ["Town", "House", "Red Lamp", "Lamp post"]);
+
+    search(&mut followed, &world, "no such thing");
+    assert!(names(&followed).is_empty());
+
+    // What was closed is closed again.
+    search(&mut followed, &world, "");
+    assert_eq!(names(&followed), ["Town", "Lamp post"]);
+}
+
+#[test]
+fn a_search_follows_edits_reading_only_what_they_touched() {
+    let mut world = World::new();
+    let folder = object(&mut world, "Folder", None);
+    let rock = object(&mut world, "Rock", Some(folder));
+    for n in 0..50 {
+        object(&mut world, &format!("Bush {n}"), Some(folder));
+    }
+    let mut followed = Followed::new(&world, HashSet::new());
+    search(&mut followed, &world, "rock");
+    assert_eq!(names(&followed), ["Folder", "Rock"]);
+
+    // A rename that ends the match, and one that starts it again.
+    world.get_mut::<Name>(rock).unwrap().0 = "Stone".into();
+    assert!(followed.follow(&world) <= 1);
+    assert!(names(&followed).is_empty());
+    world.get_mut::<Name>(rock).unwrap().0 = "Rocky".into();
+    followed.follow(&world);
+    assert_eq!(names(&followed), ["Folder", "Rocky"]);
+
+    let added = object(&mut world, "Small rock", None);
+    assert!(followed.follow(&world) <= 1);
+    assert_eq!(names(&followed), ["Folder", "Rocky", "Small rock"]);
+
+    world.despawn_tree(added);
+    followed.follow(&world);
+    assert_eq!(names(&followed), ["Folder", "Rocky"]);
+}

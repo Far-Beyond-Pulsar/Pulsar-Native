@@ -72,7 +72,7 @@ impl ServerStatus {
 pub(crate) struct Asking {
     address: String,
     question: Question,
-    started: std::time::Instant,
+    started: pulsar_net::clock::Instant,
 }
 
 impl TickLoop {
