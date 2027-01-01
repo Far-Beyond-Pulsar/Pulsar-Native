@@ -91,6 +91,7 @@ rfd = { workspace = true }
 workspace = true
 
 [dev-dependencies]
+proptest = { workspace = true }
 # Headless `TestAppContext` windows for the unified sidebar test
 # (`app/nav_sidebar/tests.rs`). Test binaries only.
 gpui-ce = { workspace = true, features = ["test-support"] }

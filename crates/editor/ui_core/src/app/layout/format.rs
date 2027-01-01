@@ -209,7 +209,9 @@ fn raw_for_write(path: &Path) -> std::io::Result<RawLayout> {
     if !engine_fs::virtual_fs::exists(path).map_err(std::io::Error::other)? {
         return Ok(RawLayout::default());
     }
-    let text = engine_fs::virtual_fs::read_to_string(path).map_err(std::io::Error::other)?;
+    let bytes = engine_fs::virtual_fs::read_file(path).map_err(std::io::Error::other)?;
+    // A file that is not text is damaged like any other: not one to keep for ever.
+    let text = String::from_utf8_lossy(&bytes);
     if let Ok(value) = serde_json::from_str::<Value>(&text) {
         let version = value.get("version").and_then(Value::as_u64);
         if let Some(v) = version {
@@ -1155,5 +1157,120 @@ pub(super) mod tests {
         assert_eq!(layout.popouts.len(), 2);
         assert_eq!(layout.popouts[0].dock.children[0].file(), Some("a.rs"));
         assert_eq!(layout.popouts[1].dock.children[0].file(), Some("b.rs"));
+    }
+
+    #[test]
+    fn a_file_that_is_not_text_is_replaced_and_a_copy_is_kept() {
+        let dir = temp("not-text");
+        let path = layout_path(&dir);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"\xff{").unwrap();
+
+        write_slot(&path, PRIMARY_SLOT, &SavedWindowLayout::default()).unwrap();
+        assert!(read_slot(&path, PRIMARY_SLOT).is_some());
+        let copy = std::fs::read(path.with_extension("json.bak")).unwrap();
+        assert_eq!(copy, b"\xff{");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    mod random {
+        use proptest::prelude::*;
+
+        use super::*;
+
+        /// A tab group of any files, or a split of such groups.
+        fn any_tree() -> impl Strategy<Value = PanelState> {
+            let group = prop::collection::vec("[^\\\\]{1,16}", 0..4).prop_map(|files| {
+                let files: Vec<&str> = files.iter().map(String::as_str).collect();
+                tab_group(&files)
+            });
+            group.prop_recursive(2, 8, 3, |inner| {
+                prop::collection::vec(inner, 1..3).prop_map(|children| PanelState {
+                    panel_name: "StackPanel".into(),
+                    children,
+                    ..Default::default()
+                })
+            })
+        }
+
+        fn any_layout() -> impl Strategy<Value = SavedWindowLayout> {
+            (
+                any_tree(),
+                prop::collection::vec(any_tree(), 0..3),
+                any::<bool>(),
+                prop::option::of("[a-z/]{1,16}"),
+            )
+                .prop_map(|(center, popouts, docked, folder)| SavedWindowLayout {
+                    dock: DockAreaState {
+                        center,
+                        ..Default::default()
+                    },
+                    popouts: popouts
+                        .into_iter()
+                        .zip(0..)
+                        .map(|(dock, id)| SavedPopout {
+                            id,
+                            dock,
+                            ..popout(&[], 10.)
+                        })
+                        .collect(),
+                    chrome: SavedChrome {
+                        file_manager_docked: docked,
+                        file_manager_folder: folder,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(32))]
+
+            #[test]
+            fn any_layout_survives_saving(layout in any_layout()) {
+                let dir = temp("random-save");
+                let path = layout_path(&dir);
+                write_slot(&path, PRIMARY_SLOT, &layout).unwrap();
+                let back = read_slot(&path, PRIMARY_SLOT);
+                let _ = std::fs::remove_dir_all(&dir);
+                prop_assert_eq!(back, Some(layout));
+            }
+
+            /// Whatever was done to the file, reading it does not panic and the
+            /// next save works, unless the file now names another version.
+            #[test]
+            fn a_damaged_file_still_gives_a_usable_layout(
+                layout in any_layout(),
+                damage in prop::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 0..6),
+                keep in prop::option::of(any::<prop::sample::Index>()),
+            ) {
+                let dir = temp("random-damage");
+                let path = layout_path(&dir);
+                write_slot(&path, PRIMARY_SLOT, &layout).unwrap();
+                let mut bytes = std::fs::read(&path).unwrap();
+                for (at, byte) in damage {
+                    let at = at.index(bytes.len());
+                    bytes[at] = byte;
+                }
+                if let Some(keep) = keep {
+                    bytes.truncate(keep.index(bytes.len()));
+                }
+                std::fs::write(&path, &bytes).unwrap();
+
+                let _ = read_slot(&path, PRIMARY_SLOT);
+                let _ = slot_keys(&path);
+                let saved = write_slot(&path, PRIMARY_SLOT, &layout);
+                let back = read_slot(&path, PRIMARY_SLOT);
+                let _ = std::fs::remove_dir_all(&dir);
+                match saved {
+                    Ok(_) => prop_assert_eq!(back, Some(layout)),
+                    Err(error) => prop_assert!(
+                        error.to_string().contains("not overwriting"),
+                        "{}",
+                        error
+                    ),
+                }
+            }
+        }
     }
 }
