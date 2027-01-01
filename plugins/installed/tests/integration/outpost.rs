@@ -194,3 +194,19 @@ fn the_outposts_primitives_are_a_few_metres_at_most() {
         }
     }
 }
+
+/// The edit viewport previews the widget's defaults, so they say what Play
+/// shows before a beacon is lit.
+#[test]
+fn the_outposts_hud_previews_what_play_shows() {
+    let hud = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/examples/outpost");
+    let hud = std::fs::read_to_string(hud.join("ui/HUD.widget")).unwrap();
+    let hud: serde_json::Value = serde_json::from_str(&hud).unwrap();
+    let default = |name: &str| {
+        let parameters = hud["parameters"].as_array().unwrap();
+        let parameter = parameters.iter().find(|p| p["name"] == name);
+        parameter.unwrap()["default"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(default("Coins"), "Beacons 0 / 3");
+    assert_eq!(default("Lives"), "");
+}
