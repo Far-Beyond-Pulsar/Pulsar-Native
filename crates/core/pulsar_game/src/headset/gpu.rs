@@ -67,6 +67,7 @@ impl HeadsetGpu {
         )
         .context("creating the GPU device through OpenXR")?;
         gpu_clock::adopt(&device);
+        crate::capabilities::drawing_with(&device);
         render_runtimes::global().offer_device(device.clone(), queue.clone());
         let loss = DeviceLoss::watch(&device);
 

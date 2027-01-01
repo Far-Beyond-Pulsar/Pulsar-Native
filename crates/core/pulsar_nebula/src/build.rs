@@ -1,4 +1,8 @@
-use nebula_proto::{BuildId, Graph, GraphError, JobId, JobSpec, Step};
+use nebula_proto::{
+    BuildId, BuilderRef, Graph, GraphError, JobId, JobSpec, Mismatch, PluginSet, Step,
+};
+
+use crate::builder::{self, Builder, Resources, ResultStore};
 
 /// How a job's work ended when it did not fail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +32,19 @@ impl JobContext<'_> {
 
 pub(crate) type Work<'a> = Box<dyn FnOnce(&JobContext<'_>) -> Result<Status, String> + Send + 'a>;
 
+/// A job of a registered [`Builder`].
+pub struct BuilderJob<'a> {
+    /// What a person sees.
+    pub title: String,
+    pub builder: &'static Builder,
+    pub input: Vec<u8>,
+    /// Where to look for the output first, and keep it.
+    pub store: Option<&'a dyn ResultStore>,
+    pub resources: Resources,
+    /// The output is put here when the job succeeds.
+    pub output: &'a mut Option<Vec<u8>>,
+}
+
 /// The jobs of one build and the work of each. The work may borrow from the
 /// caller: [`crate::Local::run`] returns only when all of it has ended.
 pub struct Build<'a> {
@@ -55,6 +72,44 @@ impl<'a> Build<'a> {
         let id = self.graph.add(spec)?;
         self.work.push(Box::new(work));
         Ok(id)
+    }
+
+    /// Add a job of a registered builder, after `needs`.
+    pub fn builder_job(
+        &mut self,
+        job: BuilderJob<'a>,
+        needs: &[JobId],
+    ) -> Result<JobId, GraphError> {
+        let BuilderJob {
+            title,
+            builder,
+            input,
+            store,
+            resources,
+            output,
+        } = job;
+        let mut spec = JobSpec::new(title, builder.id, builder.lane);
+        spec.version = builder.version;
+        spec.needs = needs.to_vec();
+        self.job(spec, move |context| {
+            builder::run(builder, context, &resources, store, &input, output)
+        })
+    }
+
+    /// What of this build's builder jobs `set` cannot run: empty when it can
+    /// be dispatched there.
+    pub fn check(&self, set: &PluginSet) -> Vec<Mismatch> {
+        let needed: Vec<BuilderRef> = self
+            .graph
+            .jobs()
+            .iter()
+            .filter(|job| job.version != 0)
+            .map(|job| BuilderRef {
+                id: job.kind.clone(),
+                version: job.version,
+            })
+            .collect();
+        set.check(&needed)
     }
 
     pub fn id(&self) -> BuildId {

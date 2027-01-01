@@ -258,6 +258,7 @@ pub fn snapshot(usage: bool) -> VramSnapshot {
             None => snapshot.unsupported += 1,
         }
     }
+    super::memory_peaks::note_video(snapshot.allocated(), snapshot.reserved());
     if usage {
         for pool in pulsar_scenedb::gpu::vram_use() {
             snapshot.claims.push(VramClaim {

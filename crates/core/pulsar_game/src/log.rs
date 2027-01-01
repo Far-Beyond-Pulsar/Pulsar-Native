@@ -14,6 +14,8 @@ use tracing_appender::non_blocking::{ErrorCounter, NonBlocking, NonBlockingBuild
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
+pub use crate::log_sinks::{add_sink, LogSink};
+
 /// How many lines may wait to be written.
 const LINES: usize = 16_384;
 /// How long the end of a log waits for room for its note on missing lines.
@@ -94,6 +96,22 @@ pub(crate) fn on_a_thread(out: impl Write + Send + 'static) -> (NonBlocking, Log
     (lines, LogGuard(vec![writer]))
 }
 
+/// The layer that feeds the [`add_sink`] sinks, from a thread of its own.
+pub(crate) fn to_sinks<S>() -> (impl tracing_subscriber::Layer<S>, LogGuard)
+where
+    S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
+{
+    use tracing_subscriber::Layer as _;
+
+    let (lines, guard) = on_a_thread(crate::log_sinks::Sinks);
+    let wanted = tracing_subscriber::filter::dynamic_filter_fn(|_, _| crate::log_sinks::wanted());
+    let layer = tracing_subscriber::fmt::layer()
+        .with_ansi(false)
+        .with_writer(lines)
+        .with_filter(wanted);
+    (layer, guard)
+}
+
 /// Send the log of this program to its standard output, and a released game's
 /// to its file (`crash_report`). `RUST_LOG` picks what is logged. The `main` of
 /// every game calls this first.
@@ -117,6 +135,10 @@ pub fn start() -> LogGuard {
                 .with_filter(wanted),
         )
     };
+    // Before standard output's, for the same reason as the file's.
+    let (sinks, mut added) = to_sinks();
+    guard.0.append(&mut added.0);
+    let log = log.with(sinks);
     let log = log.with(tracing_subscriber::fmt::layer().with_writer(lines));
     log.init();
     guard

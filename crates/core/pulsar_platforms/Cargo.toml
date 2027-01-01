@@ -18,6 +18,9 @@ engine_fs = { workspace = true }
 pulsar_content = { workspace = true }
 pulsar_settings = { workspace = true }
 toml = { workspace = true }
+# The archive of a game made on Windows for a system with an executable bit.
+tar = { workspace = true }
+flate2 = { workspace = true }
 # Bounded, non-blocking runs of the platform tools.
 smol = { workspace = true }
 # What a game running here uses.

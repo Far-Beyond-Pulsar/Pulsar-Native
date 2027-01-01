@@ -347,6 +347,69 @@ mod tests {
     use nebula_proto::{JobSpec, Step};
 
     use super::*;
+    use crate::builder::{Builder, Resources, ResultStore, installed};
+    use crate::{BuilderJob, build::Build};
+
+    fn double(_: &JobContext<'_>, resources: &Resources, input: &[u8]) -> Result<Vec<u8>, String> {
+        let times = resources.get::<usize>().ok_or("no factor")?;
+        Ok(input.repeat(*times))
+    }
+
+    inventory::submit! {
+        Builder {
+            origin: "engine:pulsar_nebula",
+            id: "test.double",
+            version: 3,
+            lane: LaneKind::Cpu,
+            build: double,
+        }
+    }
+
+    #[derive(Default)]
+    struct Memory(Mutex<HashMap<String, Vec<u8>>>);
+
+    impl ResultStore for Memory {
+        fn read(&self, key: &str) -> Option<Vec<u8>> {
+            self.0.lock().get(key).cloned()
+        }
+
+        fn write(&self, key: &str, output: &[u8]) -> std::io::Result<()> {
+            self.0.lock().insert(key.to_owned(), output.to_vec());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_builder_job_is_bytes_in_bytes_out_and_kept_by_input() {
+        let store = Memory::default();
+        let builder = Builder::find("test.double").unwrap();
+        let run = |input: &[u8]| {
+            let mut output = None;
+            let mut build = Build::new(BuildId::new());
+            let job = build
+                .builder_job(
+                    BuilderJob {
+                        title: "double".into(),
+                        builder,
+                        input: input.to_vec(),
+                        store: Some(&store),
+                        resources: Resources::default().with(2usize),
+                        output: &mut output,
+                    },
+                    &[],
+                )
+                .unwrap();
+            assert!(build.check(&installed()).is_empty());
+            let report = one_lane().run(build);
+            (report.outcome(job).cloned(), output)
+        };
+        assert_eq!(
+            run(b"ab"),
+            (Some(Outcome::Succeeded), Some(b"abab".to_vec()))
+        );
+        assert_eq!(run(b"ab"), (Some(Outcome::Cached), Some(b"abab".to_vec())));
+        assert_eq!(run(b"c"), (Some(Outcome::Succeeded), Some(b"cc".to_vec())));
+    }
 
     fn job(lane: LaneKind) -> JobSpec {
         JobSpec::new("job", "test", lane)
