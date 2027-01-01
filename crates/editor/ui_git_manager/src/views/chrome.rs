@@ -3,6 +3,7 @@
 use super::common::pill;
 use crate::{GitLayout, GitManager, RepoPhase};
 use gpui::{prelude::FluentBuilder as _, *};
+use rust_i18n::t;
 use ui::{
     ActiveTheme as _, Disableable as _, Icon, IconName,
     button::{Button, ButtonVariants as _},
@@ -135,16 +136,16 @@ pub(crate) fn render_top_bar(
                     .icon(IconName::Refresh)
                     .ghost()
                     .compact()
-                    .tooltip("Refresh")
+                    .tooltip(t!("Toolbar.Refresh"))
                     .on_click(cx.listener(|this, _, _, cx| this.refresh_state(cx))),
             )
             .child(
                 Button::new("fetch")
-                    .label("Fetch")
+                    .label(t!("Toolbar.Fetch"))
                     .ghost()
                     .compact()
                     .disabled(busy.is_some())
-                    .tooltip("Fetch from remote")
+                    .tooltip(t!("Toolbar.FetchTip"))
                     .on_click(cx.listener(|this, _, _, cx| this.fetch(cx))),
             )
             .child(
@@ -154,14 +155,14 @@ pub(crate) fn render_top_bar(
                     .child(
                         Button::new("pull")
                             .icon(IconName::ArrowDown)
-                            .label("Pull")
+                            .label(t!("Toolbar.Pull"))
                             .ghost()
                             .compact()
                             .disabled(busy.is_some() || !has_commits)
                             .tooltip(if behind > 0 {
                                 format!("Pull {} commit(s)", behind)
                             } else {
-                                "Pull".to_string()
+                                t!("Toolbar.Pull").to_string()
                             })
                             .on_click(cx.listener(|this, _, _, cx| this.pull(cx))),
                     )
@@ -174,14 +175,14 @@ pub(crate) fn render_top_bar(
                     .child(
                         Button::new("push")
                             .icon(IconName::ArrowUp)
-                            .label("Push")
+                            .label(t!("Toolbar.Push"))
                             .ghost()
                             .compact()
                             .disabled(busy.is_some() || !has_commits)
                             .tooltip(if ahead > 0 {
                                 format!("Push {} commit(s)", ahead)
                             } else {
-                                "Push".to_string()
+                                t!("Toolbar.Push").to_string()
                             })
                             .on_click(cx.listener(|this, _, _, cx| this.push(cx))),
                     )
@@ -201,7 +202,7 @@ pub(crate) fn render_top_bar(
                 .ghost()
                 .compact()
                 .disabled(gm.commit_busy || gm.remote_busy.is_some())
-                .tooltip("Switch to the local engine repository")
+                .tooltip(t!("Toolbar.EngineRepo"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.switch_repository(engine_root.clone(), cx)
                 })),
@@ -211,21 +212,22 @@ pub(crate) fn render_top_bar(
 }
 
 fn layout_toggle(layout: GitLayout, cx: &mut Context<GitManager>) -> impl IntoElement + use<> {
-    let button = |id: &'static str, icon: IconName, tip: &'static str, active: bool| {
-        let button = Button::new(id).icon(icon).compact().tooltip(tip);
-        if active {
-            button.primary()
-        } else {
-            button.ghost()
-        }
-    };
+    let button =
+        |id: &'static str, icon: IconName, tip: std::borrow::Cow<'static, str>, active: bool| {
+            let button = Button::new(id).icon(icon).compact().tooltip(tip);
+            if active {
+                button.primary()
+            } else {
+                button.ghost()
+            }
+        };
     h_flex()
         .gap_px()
         .child(
             button(
                 "layout-tree",
                 IconName::Tree,
-                "Tree layout",
+                t!("Toolbar.TreeLayout"),
                 layout == GitLayout::Tree,
             )
             .on_click(cx.listener(|this, _, _, cx| this.set_layout(GitLayout::Tree, cx))),
@@ -234,7 +236,7 @@ fn layout_toggle(layout: GitLayout, cx: &mut Context<GitManager>) -> impl IntoEl
             button(
                 "layout-desktop",
                 IconName::List,
-                "Desktop layout",
+                t!("Toolbar.DesktopLayout"),
                 layout == GitLayout::Desktop,
             )
             .on_click(cx.listener(|this, _, _, cx| this.set_layout(GitLayout::Desktop, cx))),
@@ -301,7 +303,7 @@ pub(crate) fn render_banners(
                     )
                     .child(
                         Button::new("auth-cancel")
-                            .label("Cancel")
+                            .label(t!("Toolbar.Cancel"))
                             .ghost()
                             .compact()
                             .on_click(cx.listener(|this, _, _, cx| this.cancel_auth(cx))),
@@ -339,7 +341,7 @@ pub(crate) fn render_banners(
             .child(
                 Button::new("dismiss-err")
                     .icon(IconName::Close)
-                    .tooltip("Dismiss")
+                    .tooltip(t!("Toolbar.Dismiss"))
                     .ghost()
                     .compact()
                     .on_click(cx.listener(|this, _, _, cx| this.dismiss_error(cx))),
@@ -360,7 +362,7 @@ pub(crate) fn render_banners(
             .child(
                 Button::new("dismiss-notice")
                     .icon(IconName::Close)
-                    .tooltip("Dismiss")
+                    .tooltip(t!("Toolbar.Dismiss"))
                     .ghost()
                     .compact()
                     .on_click(cx.listener(|this, _, _, cx| this.dismiss_notice(cx))),
@@ -371,7 +373,7 @@ pub(crate) fn render_banners(
 }
 
 pub(crate) fn render_loading(cx: &mut Context<GitManager>) -> impl IntoElement + use<> {
-    chrome::empty_state(IconName::Loader, "Reading repository…", "", cx)
+    chrome::empty_state(IconName::Loader, t!("Repository.Reading"), "", cx)
 }
 
 /// The folder is not a git repository: offer to turn it into one.
@@ -382,33 +384,33 @@ pub(crate) fn render_not_a_repository(
     let path = gm.project_path.display().to_string();
     chrome::empty_state(
         IconName::GitBranch,
-        "This project is not a Git repository",
-        "Initialize a repository to track changes, browse history and use branches. You can add a remote afterwards.",
+        t!("Repository.Missing"),
+        t!("Repository.MissingHint"),
         cx,
     )
-        .child(
-            div()
-                .text_xs()
-                .font_family(tokens::MONO)
-                .text_color(cx.theme().muted_foreground)
-                .child(path),
-        )
-        .child(
-            h_flex()
-                .gap_2()
-                .child(
-                    Button::new("init-repo")
-                        .label("Initialize Repository")
-                        .primary()
-                        .on_click(cx.listener(|this, _, _, cx| this.initialize_repository(cx))),
-                )
-                .child(
-                    Button::new("recheck-repo")
-                        .label("Check Again")
-                        .ghost()
-                        .on_click(cx.listener(|this, _, _, cx| this.refresh_state(cx))),
-                ),
-        )
+    .child(
+        div()
+            .text_xs()
+            .font_family(tokens::MONO)
+            .text_color(cx.theme().muted_foreground)
+            .child(path),
+    )
+    .child(
+        h_flex()
+            .gap_2()
+            .child(
+                Button::new("init-repo")
+                    .label(t!("Repository.Initialize"))
+                    .primary()
+                    .on_click(cx.listener(|this, _, _, cx| this.initialize_repository(cx))),
+            )
+            .child(
+                Button::new("recheck-repo")
+                    .label(t!("Repository.CheckAgain"))
+                    .ghost()
+                    .on_click(cx.listener(|this, _, _, cx| this.refresh_state(cx))),
+            ),
+    )
 }
 
 pub(crate) fn render_failed(
@@ -438,7 +440,7 @@ pub(crate) fn render_failed(
         )
         .child(
             Button::new("retry-load")
-                .label("Retry")
+                .label(t!("Repository.Retry"))
                 .primary()
                 .on_click(cx.listener(|this, _, _, cx| this.refresh_state(cx))),
         )

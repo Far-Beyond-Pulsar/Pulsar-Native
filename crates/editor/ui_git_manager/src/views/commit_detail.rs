@@ -8,6 +8,7 @@ use crate::history::DiffTarget;
 use crate::tree::TreeItem;
 use crate::{GitLayout, GitManager};
 use gpui::{prelude::FluentBuilder as _, *};
+use rust_i18n::t;
 use ui::{
     ActiveTheme as _, Icon, IconName, h_flex, menu::context_menu::ContextMenuExt as _, v_flex,
 };
@@ -25,18 +26,13 @@ pub(crate) fn render_commit_detail(
     let border = cx.theme().border;
 
     if gm.selected_commit.is_none() {
-        return placeholder(
-            IconName::GitCommit,
-            "Select a commit to see what it changed",
-            cx,
-        )
-        .into_any_element();
+        return placeholder(IconName::GitCommit, t!("Commit.SelectHint"), cx).into_any_element();
     }
     if let Some(error) = gm.commit_detail_error.clone() {
         return placeholder(IconName::CircleX, error, cx).into_any_element();
     }
     if gm.commit_detail.is_none() {
-        return placeholder(IconName::Loader, "Loading commit…", cx).into_any_element();
+        return placeholder(IconName::Loader, t!("Commit.Loading"), cx).into_any_element();
     }
 
     let header = render_header(gm, cx);
@@ -206,7 +202,7 @@ fn render_files(gm: &mut GitManager, cx: &mut Context<GitManager>) -> AnyElement
         );
 
     let body: AnyElement = if gm.commit_file_rows.is_empty() {
-        placeholder(IconName::Check, "No file changes", cx).into_any_element()
+        placeholder(IconName::Check, t!("Commit.NoFileChanges"), cx).into_any_element()
     } else {
         let list = uniform_list(
             "git-commit-files",
