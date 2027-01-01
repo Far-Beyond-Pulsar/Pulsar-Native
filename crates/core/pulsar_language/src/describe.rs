@@ -383,9 +383,18 @@ mod tests {
 
         let cfg = settings_cfg();
         pulsar_settings::plugin::sync(cfg);
+        pulsar_settings::plugin::sync_editor(cfg);
+        let owner = pulsar_settings::plugin::owner_of(origin, "jjp");
+        let project = cfg
+            .owner_handle("plugin", &owner)
+            .expect("the project's settings group");
         let handle = cfg
-            .owner_handle("plugin", &pulsar_settings::plugin::owner_of(origin, "jjp"))
-            .expect("the server's settings group");
+            .owner_handle("editor", &owner)
+            .expect("the person's settings group");
+        assert!(
+            project.get("options.format.mode").is_err(),
+            "no project sets what the server is told"
+        );
 
         assert_eq!(
             crate::ServerSettings::read(origin, "jjp").initialization_options,
@@ -438,16 +447,25 @@ mod tests {
 
         let cfg = settings_cfg();
         pulsar_settings::plugin::sync(cfg);
+        pulsar_settings::plugin::sync_editor(cfg);
+        let owner = pulsar_settings::plugin::owner_of(origin, "jjp");
+        let project = cfg
+            .owner_handle("plugin", &owner)
+            .expect("the project's settings group");
         let handle = cfg
-            .owner_handle("plugin", &pulsar_settings::plugin::owner_of(origin, "jjp"))
-            .expect("the server's settings group");
+            .owner_handle("editor", &owner)
+            .expect("the person's settings group");
+        assert!(
+            project.get("options.format.mode").is_err(),
+            "no project sets what the server is told"
+        );
         handle
             .set("options.format.preferredWidth", 120_i64)
             .unwrap();
         handle
             .set("other_options.format.preferredWidth", 90_i64)
             .unwrap();
-        handle.set("server", "other").unwrap();
+        project.set("server", "other").unwrap();
         let settings = crate::ServerSettings::read(origin, "jjp");
         assert_eq!(settings.alternative, Some("other"));
         assert_eq!(

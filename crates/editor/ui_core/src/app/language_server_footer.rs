@@ -5,6 +5,7 @@
 //! a function of what `LanguageServers` knows: nothing here names a server.
 
 use engine_state::plugin_settings;
+use engine_state::settings::GlobalSettings;
 use engine_state::{global_config, ConfigValue};
 use gpui::UpdateGlobal as _;
 use gpui::{prelude::*, px, AnyElement, App, Context, Corner, Hsla, IntoElement};
@@ -359,17 +360,12 @@ fn set_trace(origin: &'static str, group: &str, trace: TraceLevel) {
     }
 }
 
-/// Persist the executable the person picked as the project's `path` setting.
+/// Persist the executable the person picked as their editor `path` setting.
 fn set_path(origin: &'static str, group: &str, path: &std::path::Path) {
     let owner = pulsar_settings::plugin::owner_of(origin, group);
     let value = ConfigValue::String(path.to_string_lossy().into_owned());
-    match plugin_settings::set(&owner, "path", value) {
-        Ok(()) => {
-            if let Err(error) = plugin_settings::save() {
-                tracing::warn!("could not save the executable path: {error:#}");
-            }
-        }
-        Err(error) => tracing::warn!("could not set the executable path: {error:#}"),
+    if let Err(error) = GlobalSettings::new().set_and_save(&owner, "path", value) {
+        tracing::warn!("could not save the executable path: {error:#}");
     }
 }
 

@@ -60,6 +60,8 @@ impl Editor {
             .arg("--level")
             .arg(level)
             .arg("--skip-compatibility-notice")
+            // The flight names the project to open.
+            .arg("--trust-project")
             .env("PULSAR_MCP", "1")
             // Any free port: another editor may have the default one.
             .env("PULSAR_MCP_PORT", "0")

@@ -407,7 +407,7 @@ mod tests {
             b"[project]\nname = \"p\"\n",
         )
         .expect("project file");
-        // Another engine opened it last, so the backup question comes next.
+        // Nothing trusts a folder made just now, so that question comes next.
         pulsar_project::engine_record::record(project.path(), &"0.0.1".parse().unwrap())
             .expect("engine record");
         cx.update(|cx| {
