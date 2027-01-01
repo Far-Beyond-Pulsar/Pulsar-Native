@@ -20,9 +20,11 @@ use std::path::{Path, PathBuf};
 use pulsar_scenedb::{AssetId, MappedFile, SharedSlice};
 
 use crate::cooked_texture::{
-    COOK_VERSION, CookFormat, CookedTexture, TextureUse, levels_dropped_for,
+    COOK_VERSION, CookFormat, CookedTexture, TextureUse, cook_as, levels_dropped_for,
 };
-use crate::texture_assets::{capped_dimensions, cook_from_source, image_dimensions, opacity_of};
+use crate::texture_assets::{
+    capped_dimensions, cook_from_source, decode_rgba, image_dimensions, opacity_of,
+};
 use crate::texture_groups::Overrides;
 
 /// Where a package holds them, content-relative. Under `assets/`, which is what
@@ -107,11 +109,13 @@ pub struct Prepared {
     /// Its name in the folder.
     pub name: String,
     source: PathBuf,
-    what: What,
+    what: Recipe,
 }
 
-#[derive(Clone, Copy, Debug)]
-enum What {
+/// What is made of an image, apart from which file it is: what a machine that
+/// has only the image's bytes needs to make the same file ([`Recipe::make`]).
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub enum Recipe {
     Cooked {
         cap: u32,
         format: CookFormat,
@@ -120,16 +124,41 @@ enum What {
     Opacity,
 }
 
+impl Recipe {
+    /// Make the file from the image at `image`, reading no cache: the same
+    /// bytes as [`Prepared::bytes`] for the same image.
+    pub fn make(&self, image: &Path) -> Result<Vec<u8>, String> {
+        match *self {
+            Recipe::Cooked { cap, format, usage } => {
+                let (width, height, rgba) = decode_rgba(image, cap, usage)?;
+                cook_as(&rgba, width, height, format, usage).map(|cooked| cooked.to_bytes())
+            }
+            Recipe::Opacity => {
+                crate::image_files::is_opaque(image).map(|opaque| vec![u8::from(opaque)])
+            }
+        }
+    }
+}
+
 impl Prepared {
+    /// The image it is made from.
+    pub fn source(&self) -> &Path {
+        &self.source
+    }
+
+    pub fn recipe(&self) -> Recipe {
+        self.what
+    }
+
     /// The file's content: the same bytes every time. Read from the project's
     /// derived-data cache when the editor or an earlier package made it.
     /// Decodes and compresses the image otherwise, so it is for a worker.
     pub fn bytes(&self) -> Result<Vec<u8>, String> {
         match self.what {
-            What::Cooked { cap, format, usage } => {
+            Recipe::Cooked { cap, format, usage } => {
                 cook_from_source(&self.source, cap, format, usage).map(|cooked| cooked.to_bytes())
             }
-            What::Opacity => opacity_of(&self.source).map(|opaque| vec![u8::from(opaque)]),
+            Recipe::Opacity => opacity_of(&self.source).map(|opaque| vec![u8::from(opaque)]),
         }
     }
 }
@@ -171,11 +200,11 @@ pub fn plan(
             }
             made.push((size, format));
             let name = image.cooked_file(size, format, usage);
-            files.push(prepared(name, What::Cooked { cap, format, usage }));
+            files.push(prepared(name, Recipe::Cooked { cap, format, usage }));
         }
         // A material cut out by its colour's alpha asks whether it cuts anything.
         if usage == TextureUse::Color {
-            files.push(prepared(image.opacity_file(), What::Opacity));
+            files.push(prepared(image.opacity_file(), Recipe::Opacity));
         }
     }
     Ok(files)

@@ -11,7 +11,7 @@ use super::time::duration;
 use super::{layout, SessionView};
 
 /// A list filling its panel, with a scrollbar over it.
-fn list(list: UniformList, scrollbar: Scrollbar) -> AnyElement {
+pub(crate) fn list(list: UniformList, scrollbar: Scrollbar) -> AnyElement {
     div()
         .relative()
         .size_full()
@@ -22,7 +22,7 @@ fn list(list: UniformList, scrollbar: Scrollbar) -> AnyElement {
 }
 
 /// One row of either list.
-fn row(id: (&'static str, usize), cx: &App) -> Stateful<Div> {
+pub(crate) fn row(id: (&'static str, usize), cx: &App) -> Stateful<Div> {
     h_flex()
         .id(id)
         .w_full()
