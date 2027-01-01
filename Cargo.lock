@@ -23111,6 +23111,7 @@ dependencies = [
  "scenedb_api",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
 ]
 

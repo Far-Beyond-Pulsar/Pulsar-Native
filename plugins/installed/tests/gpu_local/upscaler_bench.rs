@@ -15,7 +15,8 @@
 //!   frame ms the mean time a frame took.
 //! Both times are of `TIMED` frames drawn one after another, as a game does. A card that waits for the next frame
 //! lowers its clock.
-//! Every picture is written as a PNG, and each pass's median GPU time to `passes.csv`.
+//! Every picture is written as a PNG, each pass's median GPU time to `passes.csv`, and the card,
+//! driver and settings of the run to `environment.txt`.
 //!
 //! The reference is drawn once the level has loaded: its voxel worlds are built, no pipeline still compiles and
 //! the picture has stopped changing. A level that never does (its water moves) is measured all the same. Its rows
@@ -421,11 +422,29 @@ fn upscalers_on_a_level() {
         ..Default::default()
     }))
     .expect("a Vulkan adapter");
-    println!(
-        "adapter {} {}",
-        adapter.get_info().name,
-        adapter.get_info().driver_info
+    let info = adapter.get_info();
+    let environment = format!(
+        "adapter {}\nbackend {:?}\ndriver {} {}\nos {} {}\nbuild {}\nproject {}\nlevel {}\n\
+         size {}x{}\nsettle {settle}\n",
+        info.name,
+        info.backend,
+        info.driver,
+        info.driver_info,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        },
+        root.display(),
+        level.display(),
+        size[0],
+        size[1],
     );
+    print!("{environment}");
+    std::fs::create_dir_all(&out).expect("the output folder");
+    std::fs::write(out.join("environment.txt"), environment).expect("environment.txt");
     let mut features = adapter.features();
     if adapter.get_info().device_type == wgpu::DeviceType::Cpu {
         // Lavapipe crashes in the ray query pipelines; TSR alone can be tried there.
