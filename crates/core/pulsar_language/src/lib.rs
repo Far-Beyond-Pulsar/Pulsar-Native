@@ -21,6 +21,7 @@
 #![cfg_attr(test, expect(clippy::disallowed_methods))]
 
 pub mod alternative;
+pub mod config_schema;
 pub mod describe;
 pub mod lsp_edits;
 pub mod native;
@@ -197,14 +198,22 @@ fn server_settings_groups() -> Vec<pulsar_settings::plugin::SettingsGroup> {
                 schema: Arc::new(move || {
                     let alternatives: Vec<_> =
                         alternative::alternatives_of(language.origin, spec.id).collect();
-                    server_settings_schema(
+                    let mut schema = server_settings_schema(
                         spec.display_name,
                         &format!(
                             "The {} language server: completion, diagnostics and navigation for {} files",
                             spec.display_name, language.display_name
                         ),
                         &alternatives,
-                    )
+                    );
+                    if let Some(registration) =
+                        config_schema::ServerConfigSchema::of(language.origin, spec.id)
+                    {
+                        for (key, entry) in registration.settings() {
+                            schema = schema.setting(key, entry);
+                        }
+                    }
+                    schema
                 }),
             })
         })
