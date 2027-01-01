@@ -1145,9 +1145,12 @@ impl HelioRenderer {
         let r = &inner.scene.renderer;
         let legends = r.available_debug_view_legends();
         let categories = r.available_debug_view_categories();
+        // Several passes may offer one view (the mesh passes do): list it once.
+        let mut listed = std::collections::HashSet::new();
         *views = r
             .available_debug_views()
             .into_iter()
+            .filter(|view| listed.insert(view.debug_mode))
             .map(|view| ViewportDebugView {
                 name: view.name,
                 debug_mode: view.debug_mode,
