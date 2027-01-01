@@ -220,6 +220,7 @@ impl Follower {
     ) -> Option<HotRun> {
         let name = self.run.config.name.clone();
         let mut run = self.run.clone();
+        let project_root = self.project_root.clone();
         let (say, said) = smol::channel::unbounded();
         let thread_log = log.clone();
         let thread = editor_task_queue::spawn_thread(
@@ -247,7 +248,7 @@ impl Follower {
                 }
                 Said::Errors(errors) => {
                     tracing::error!(target: "game", parent: &log, "{errors}");
-                    crate::findings::build_failed(&name, &errors);
+                    crate::findings::build_failed(&project_root, &name, &errors);
                     Notification::error(t!("Build.HotReload.Errors").to_string())
                 }
                 Said::Restart(why, save) => {

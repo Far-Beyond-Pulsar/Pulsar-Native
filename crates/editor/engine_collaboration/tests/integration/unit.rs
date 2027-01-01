@@ -930,7 +930,7 @@ fn a_local_change_yields_the_op_and_an_undo_that_takes_it_back() {
     )
     .unwrap();
     let after = snap(&d);
-    let mut after_with_new = after.clone();
+    let mut after_with_new = after;
     after_with_new.insert("new".into(), d.backend().read("new").unwrap());
     let (op, undo) = d.local_change(&before, &after_with_new).expect("a change");
     assert!(op.0.len() >= 4);
@@ -959,7 +959,7 @@ fn a_local_change_that_changes_nothing_replicable_is_none() {
     let n = d.backend().read("a").unwrap();
     let before: BTreeMap<String, Value> = [("a".to_string(), n.clone())].into();
     assert!(d.local_change(&before, &before).is_none());
-    let mut local = n.clone();
+    let mut local = n;
     local["props"] = json!({"__editor": {"pin": 3}});
     let after: BTreeMap<String, Value> = [("a".to_string(), local)].into();
     assert!(

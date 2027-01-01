@@ -144,14 +144,20 @@ fn debug_has_no_profile_flag_and_shipping_sets_the_release_overrides() {
 
     c.profile = BuildProfile::Shipping;
     let p = plan(&c, WIN).unwrap();
-    let invocation = build_of(&p);
-    assert!(invocation.args.contains(&"--release".to_string()));
-    assert!(
-        invocation
+    assert!(build_of(&p).args.contains(&"--release".to_string()));
+    let lto = |p: &Plan| {
+        build_of(p)
             .envs
             .iter()
             .any(|(k, v)| k == "CARGO_PROFILE_RELEASE_LTO" && v == "fat")
-    );
+    };
+    let mut built_for = |platform| {
+        c.platforms = vec![platform];
+        lto(&plan(&c, WIN).unwrap())
+    };
+    assert!(built_for(TargetPlatform::LinuxX86_64Gnu));
+    // A Windows game with link-time optimisation does not link.
+    assert!(!built_for(TargetPlatform::WindowsX86_64Msvc));
 }
 
 /// A Windows program's symbols are a file of their own, which reading a crash

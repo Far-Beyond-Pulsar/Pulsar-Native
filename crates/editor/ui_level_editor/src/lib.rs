@@ -16,6 +16,7 @@ use helio_component as _;
 use gpui::AppContext;
 
 pub mod ai;
+pub mod play_build;
 pub mod core;
 pub mod extend;
 pub mod state;

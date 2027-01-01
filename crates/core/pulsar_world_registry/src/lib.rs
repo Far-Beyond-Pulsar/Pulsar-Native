@@ -86,6 +86,7 @@ pub use pulsar_component_lifecycle::{
 
 #[doc(hidden)]
 pub mod asset_path;
+pub mod builtin_asset_paths;
 pub mod class_access;
 mod classes;
 mod component_events;
@@ -115,6 +116,7 @@ pub mod instances;
 pub mod marshal;
 pub mod object_feed;
 pub mod property_limits;
+pub mod reflected_list;
 pub mod runtime;
 pub mod scene_payloads;
 pub mod scene_subsystems;

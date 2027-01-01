@@ -198,7 +198,7 @@ fn import_source(arguments: &str) -> ToolResult {
     let tasks = asset_import::submit(
         ImportRequest {
             project_root: source.project.clone(),
-            sources: vec![source.path.clone()],
+            sources: vec![source.path],
             mode,
             options: chosen.clone(),
             companions: companions.clone(),

@@ -234,7 +234,7 @@ impl Session {
                 LinkState::Connecting
             },
             endpoint,
-            token: if host { token.clone() } else { String::new() },
+            token: if host { token } else { String::new() },
             root: root.clone(),
             ..Status::default()
         });

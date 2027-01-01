@@ -405,7 +405,7 @@ fn tcp_carries_a_session() {
     host_scene.with_world_mut(|w| id = objects::add_object(w, object("over tcp", None), None));
     let wire = crate::core::collab::listen_tcp("127.0.0.1:0", 4).unwrap();
     let addr = wire.local_addr().unwrap().to_string();
-    let mut host = LevelCollab::host(host_scene.clone(), "maps/a.level", "secret", Box::new(wire));
+    let mut host = LevelCollab::host(host_scene, "maps/a.level", "secret", Box::new(wire));
     let guest_scene = live();
     let cw = crate::core::collab::connect_tcp(&addr, std::time::Duration::from_secs(2)).unwrap();
     let mut guest = LevelCollab::join(
