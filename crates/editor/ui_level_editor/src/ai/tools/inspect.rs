@@ -72,9 +72,11 @@ pub(crate) fn query_camera(
 ) -> Result<EditorCameraState> {
     let (reply, answer) = std::sync::mpsc::channel();
     state.write().build.pending_camera_query = Some(reply);
-    // A viewport that is resting draws no frame until asked.
-    let _ = ui_common::ui_call::call(std::time::Duration::from_secs(2), |cx| cx.refresh_windows());
-    match answer.recv_timeout(timeout) {
+    let started = std::time::Instant::now();
+    // A viewport that is resting draws no frame until asked. Ask for as long as the
+    // query waits: a redraw given up on is not made later.
+    let _ = ui_common::ui_call::call(timeout, |cx| cx.refresh_windows());
+    match answer.recv_timeout(timeout.saturating_sub(started.elapsed())) {
         Ok(camera) => Ok(camera),
         Err(_) => {
             state.write().build.pending_camera_query = None;
