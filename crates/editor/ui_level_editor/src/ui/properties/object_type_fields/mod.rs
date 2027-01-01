@@ -186,7 +186,7 @@ pub struct ObjectTypeFieldsSection {
     /// its row is first drawn and kept until the card's values or defaults change.
     pub(super) changed_values: HashMap<(String, usize), Vec<Option<bool>>>,
     /// Which rows differ across a selection edited as one.
-    pub(super) mixed: mixed::MixedValues,
+    mixed: mixed::MixedValues,
     /// The fields that last drew a held value: `((class, card), property)`.
     pub(super) showing_held: std::collections::HashSet<((String, usize), usize)>,
     /// The class variables card data, when this object is a class root.

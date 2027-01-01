@@ -121,7 +121,7 @@ pub fn engine_device_descriptor<'a>(
         helio::required_wgpu_features(adapter_features - ray_query)
     };
     // Cooked textures are BC7 where the device samples it
-    // (`helio_component::cooked_texture::CookFormat::best_for`); without the
+    // (`helio_textures::cooked_texture::CookFormat::best_for`); without the
     // feature every texture is cooked and held as RGBA8, four times the video
     // memory and the bandwidth. Every engine device asks for it, whatever host
     // made it.

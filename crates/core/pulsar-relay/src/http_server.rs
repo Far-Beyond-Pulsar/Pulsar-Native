@@ -5,8 +5,9 @@
 
 use anyhow::Result;
 use axum::{
-    extract::{ConnectInfo, Path, State, WebSocketUpgrade},
-    http::{HeaderMap, StatusCode},
+    extract::{ConnectInfo, MatchedPath, Path, Request, State, WebSocketUpgrade},
+    http::{HeaderMap, Method, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Json, Response},
     routing::{get, post},
     Router,
@@ -14,7 +15,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
@@ -244,9 +245,36 @@ fn create_router(state: AppState) -> Router {
             get(notifications_websocket_handler),
         )
         .route("/api/v1/users/{username}/online", get(user_online_handler))
+        .route_layer(middleware::from_fn(count_requests))
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+/// Counts and times each request to a route. The path is the route's, with its
+/// `{id}`, so that a caller cannot make new metrics.
+async fn count_requests(request: Request, next: Next) -> Response {
+    let method = match *request.method() {
+        Method::GET => "GET",
+        Method::POST => "POST",
+        _ => "other",
+    };
+    let path = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map_or("unmatched", MatchedPath::as_str)
+        .to_owned();
+    let started = Instant::now();
+    let response = next.run(request).await;
+    METRICS
+        .http_request_duration
+        .with_label_values(&[method, &path])
+        .observe(started.elapsed().as_secs_f64());
+    METRICS
+        .http_requests
+        .with_label_values(&[method, &path, response.status().as_str()])
+        .inc();
+    response
 }
 
 async fn health_check(State(state): State<AppState>) -> impl IntoResponse {
@@ -724,6 +752,22 @@ mod tests {
         let app = app.into_make_service_with_connect_info::<SocketAddr>();
         tokio::spawn(async move { axum::serve(listener, app).await });
         (state, address)
+    }
+
+    #[tokio::test]
+    async fn requests_are_counted_and_timed_by_route() {
+        let (_state, address) = relay().await;
+        let url = format!("{address}/v1/sessions/no-such-session");
+        reqwest::get(url).await.unwrap();
+        let path = "/v1/sessions/{id}";
+        let timed = METRICS
+            .http_request_duration
+            .with_label_values(&["GET", path]);
+        assert!(timed.get_sample_count() > 0);
+        let text = METRICS.encode().unwrap();
+        assert!(
+            text.contains("pulsar_http_requests_total{method=\"GET\",path=\"/v1/sessions/{id}\"")
+        );
     }
 
     async fn post(url: String, token: Option<&str>, body: serde_json::Value) -> StatusCode {

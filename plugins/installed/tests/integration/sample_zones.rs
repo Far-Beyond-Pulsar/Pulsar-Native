@@ -47,7 +47,7 @@ fn held(game: &TickLoop, id: &str) -> Option<f64> {
     if store.world.get::<Copied>(object).is_some() {
         return None;
     }
-    Some(world_transform_of(&store.world, object)?.position[2].into())
+    Some(world_transform_of(&store.world, object)?.position[2])
 }
 
 /// How far north or south the zone `game` has the player's character.
@@ -57,7 +57,7 @@ fn character(game: &TickLoop) -> Option<f64> {
     let roles = world.query::<&pulsar_game::roles::RoleEntity>();
     let mut own = roles.filter(|(_, it)| it.role == PLAYER_CHARACTER_ROLE);
     let (character, _) = own.find(|(it, _)| world.get::<Copied>(*it).is_none())?;
-    Some(world_transform_of(world, character)?.position[2].into())
+    Some(world_transform_of(world, character)?.position[2])
 }
 
 fn key(id: &str) -> i64 {
