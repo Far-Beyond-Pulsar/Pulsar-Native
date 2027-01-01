@@ -70,6 +70,8 @@ pub struct SceneHistoryDelta {
     /// Another program replaced a part of what it changed, and the person is
     /// not told yet that undo leaves that part out.
     pub(crate) overtaken: bool,
+    /// The typing run it was made in ([`Self::joins`]).
+    pub(crate) run: Option<u64>,
 }
 
 /// An undo entry's name: the shell's locale key, or a plugin's own
@@ -114,7 +116,14 @@ impl SceneHistoryDelta {
 /// together so a restore can't reintroduce one half stale relative to the other.
 pub fn capture_history_snapshot(world: &World) -> SceneHistorySnapshot {
     profiling::profile_scope!("scene_edit::capture_history_snapshot");
-    let objects = get_all_objects(world);
+    let mut objects = get_all_objects(world);
+    // What a level shown from its file holds is read from it again once its
+    // display is back. Restored from here it would be this level's own, and the
+    // display could not show it.
+    objects.retain(|object| {
+        let entity = world.entity_for(&object.id);
+        entity.is_none_or(|it| !engine_backend::scene::sublevel_display::is_from_file(world, it))
+    });
     let components = objects
         .iter()
         .map(|obj| (obj.id.clone(), snapshot_components(world, &obj.id)))

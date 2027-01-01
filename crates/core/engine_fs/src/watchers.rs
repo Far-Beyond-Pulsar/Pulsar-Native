@@ -96,7 +96,7 @@ pub fn start_file_index_watcher(
                     apply_events(&file_index, ops);
                     // A change made outside the editor is on the event bus
                     // for nobody; what is derived from the project reads this.
-                    crate::events::note_change();
+                    crate::events::note_disk_change();
                 }
                 ctx.heartbeat();
             }

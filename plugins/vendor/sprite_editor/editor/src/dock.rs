@@ -289,15 +289,12 @@ impl SpriteEditor {
 
     /// Writes the layout once it has stopped changing.
     fn schedule_layout_save(&mut self, cx: &mut Cx) {
-        self.layout_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SAVE_DELAY).await;
-            _ = this.update(cx, |this, cx| {
-                this.layout_task = None;
-                if let Some(area) = this.dock_area(cx) {
-                    let state = area.read(cx).dump(cx);
-                    write_layout(&state);
-                }
-            });
+        self.layout_task = Some(ui_common::after_pause(SAVE_DELAY, cx, |this, cx| {
+            this.layout_task = None;
+            if let Some(area) = this.dock_area(cx) {
+                let state = area.read(cx).dump(cx);
+                write_layout(&state);
+            }
         }));
     }
 }

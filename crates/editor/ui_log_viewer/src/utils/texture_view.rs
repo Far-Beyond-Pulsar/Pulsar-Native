@@ -9,10 +9,10 @@
 use helio_textures::texture_groups::Override;
 use helio_textures::texture_report::{ReportUse, TextureRow, TextureSnapshot};
 use helio_textures::texture_tiles::TileStats;
-use ui_common::format::bytes as fmt_bytes;
 use pulsar_settings::editor::memory_explorer::TexturesView;
 use std::cmp::Ordering;
 use std::fmt::Write as _;
+use ui_common::format::bytes as fmt_bytes;
 
 /// Rows an exported report lists when the setting is untouched (the largest by
 /// resident bytes); the totals always cover every texture.

@@ -373,6 +373,21 @@ fn load_on_disk(objects: Vec<Value>) -> (World, Option<StreamedCells>) {
     (world, Some(cells))
 }
 
+#[test]
+fn cells_of_a_level_that_changed_and_kept_its_size_are_not_used() {
+    let classes = pulsar_class::ClassRegistry::default();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.level");
+    let level = level_of(100.0, vec![object("alone", 0.0, None, block(1.0))]);
+    let cooked = cook(level.as_bytes(), &classes).unwrap().unwrap();
+    std::fs::write(cooked_path(&path), cooked).unwrap();
+    std::fs::write(&path, &level).unwrap();
+    assert!(open_cooked(&path, &classes).unwrap().is_some());
+
+    std::fs::write(&path, level.replace("alone", "other")).unwrap();
+    assert!(open_cooked(&path, &classes).unwrap().is_none());
+}
+
 type Load = fn(Vec<Value>) -> (World, Option<StreamedCells>);
 /// What a level does is the same wherever its cells wait.
 const WAYS: [Load; 3] = [load, load_on_disk, load_cooked];

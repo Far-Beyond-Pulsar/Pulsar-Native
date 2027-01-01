@@ -1,8 +1,8 @@
 //! The small labelled chart of the CPU and GPU panels.
 
-use gpui::*;
-use ui::{ActiveTheme, v_flex};
 use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+use ui::{v_flex, ActiveTheme};
 
 pub(super) fn mini_chart_card(
     label: impl Into<String>,

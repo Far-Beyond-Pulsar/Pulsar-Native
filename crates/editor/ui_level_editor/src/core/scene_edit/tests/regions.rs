@@ -884,3 +884,119 @@ fn random_work_in_parts_gives_the_files_of_work_on_the_whole() {
         }
     }
 }
+
+/// A level that shows a split level opens and closes its regions, without a
+/// save; a game has all of them, and Stop closes them again.
+#[test]
+fn regions_of_a_sublevel_close_and_a_game_has_them() {
+    use engine_backend::scene::sublevel_display::{self, ShownRegions};
+    use helio_component::components::SubLevelDisplayComponent;
+
+    let folder = tempfile::tempdir().unwrap();
+    // A split level of nine places, shown by one object of another.
+    let isle = Editor::new(folder.path(), true).level;
+    let level = isle.to_string_lossy().into_owned();
+    let state = LevelEditorState::new();
+    {
+        let mut world = state.scene.world_mut();
+        let id = add_object(&mut world, object("isle", 50.0), None);
+        let entity = world.entity_for(&id).unwrap();
+        let shows = SubLevelDisplayComponent {
+            level: level.into(),
+            ..SubLevelDisplayComponent::default()
+        };
+        pulsar_world_registry::attach_value(&mut world, entity, shows).unwrap();
+        sublevel_display::sync_level_instances(&mut world);
+    };
+    let state = RwLock::new(state);
+    let count = || get_all_objects(&state.read().scene.world()).len();
+    let shown = |state: &RwLock<LevelEditorState>| state.read().scene.sublevel_regions();
+    let regions = shown(&state);
+    assert_eq!(regions.len(), 1);
+    assert_eq!(count(), 10);
+
+    let all: BTreeSet<_> = regions[0].regions.iter().map(|it| it.region).collect();
+    state
+        .write()
+        .scene
+        .choose_sublevel_regions(&regions[0], all.clone())
+        .unwrap();
+    assert_eq!(count(), 1, "only the object that shows it");
+
+    state.write().scene.enter_play_mode();
+    let busy = state
+        .write()
+        .scene
+        .choose_sublevel_regions(&regions[0], all.clone());
+    assert_eq!(busy, Err(RegionsBusy::InUse));
+    smol::block_on(bring_closed_regions(&state, SLICE)).unwrap();
+    assert_eq!(count(), 10);
+    state.write().scene.exit_play_mode();
+    {
+        let state = state.read();
+        let mut world = state.scene.world_mut();
+        sublevel_display::sync_level_instances(&mut world);
+    }
+    assert_eq!(count(), 1);
+    let state = state.read();
+    let world = state.scene.world();
+    let display = world.query::<&ShownRegions>().next();
+    assert_eq!(display.unwrap().1.closed, all);
+}
+
+/// Stop restores what was there at Play: the sublevel's map is still there, with
+/// the region that was closed still closed. Some of the sublevel is open at Play,
+/// which the snapshot sees.
+#[test]
+fn stop_keeps_the_map_of_a_sublevel_that_is_open_in_part() {
+    use engine_backend::scene::sublevel_display;
+    use helio_component::components::SubLevelDisplayComponent;
+
+    let folder = tempfile::tempdir().unwrap();
+    let isle = Editor::new(folder.path(), true).level;
+    let level = isle.to_string_lossy().into_owned();
+    let state = LevelEditorState::new();
+    {
+        let mut world = state.scene.world_mut();
+        let id = add_object(&mut world, object("isle", 50.0), None);
+        let entity = world.entity_for(&id).unwrap();
+        let shows = SubLevelDisplayComponent {
+            level: level.into(),
+            ..SubLevelDisplayComponent::default()
+        };
+        pulsar_world_registry::attach_value(&mut world, entity, shows).unwrap();
+        sublevel_display::sync_level_instances(&mut world);
+    }
+    let state = RwLock::new(state);
+    let count = || get_all_objects(&state.read().scene.world()).len();
+    let shown = || state.read().scene.sublevel_regions();
+    let sync = || {
+        let state = state.read();
+        let mut world = state.scene.world_mut();
+        sublevel_display::sync_level_instances(&mut world);
+    };
+    let first = shown()[0].regions[0].region;
+    let closed = BTreeSet::from([first]);
+    // Asked before the state is held for the choice.
+    let display = shown().remove(0);
+    state
+        .write()
+        .scene
+        .choose_sublevel_regions(&display, closed)
+        .unwrap();
+    let in_part = count();
+    let map = shown();
+    assert!(in_part < 10);
+
+    // Twice: what the first Stop left must do for the next Play.
+    for _ in 0..2 {
+        state.write().scene.enter_play_mode();
+        smol::block_on(bring_closed_regions(&state, SLICE)).unwrap();
+        sync();
+        assert_eq!(count(), 10);
+        state.write().scene.exit_play_mode();
+        sync();
+        assert_eq!(count(), in_part);
+        assert_eq!(shown(), map);
+    }
+}
