@@ -1,0 +1,45 @@
+[package]
+name = "pulsar_builder_host"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The builder host a Nebula agent runs: loads plugin libraries as the editor does and runs their builders and the engine's, over nebula_proto::host."
+
+[package.metadata.cargo-shear]
+ignored = ["plugin_editor_api", "pulsar_workspace_hack"]
+
+# Build it in the same cargo invocation as the plugin libraries (`just nebula-plugins`), or its types are not theirs:
+#   cargo run -p plugin_builder -- --release --no-host --out <dir> --with pulsar_builder_host
+[dependencies]
+# The editor's loader, and the engine's own builders.
+plugin_manager = { workspace = true }
+plugin_editor_api = { workspace = true, features = ["editor", "shared-dylibs"] }
+pulsar_cook_builders = { workspace = true }
+pulsar_nebula = { workspace = true }
+nebula-proto = { workspace = true }
+pulsar_plugins = { workspace = true }
+engine_state = { workspace = true }
+pulsar_settings = { workspace = true }
+# The graphics device GPU builders run on.
+helio-core = { workspace = true }
+wgpu = { workspace = true }
+pollster = { workspace = true }
+# The shared libraries, linked as the editor links them: a plugin library imports them.
+wgpui_dylib = { workspace = true }
+ui_dylib = { workspace = true }
+profiling = { workspace = true }
+reflection_dylib = { workspace = true }
+scenedb_api = { workspace = true }
+helio_dylib = { workspace = true }
+pulsar_workspace_hack = { workspace = true }
+bincode = { workspace = true, features = ["std", "serde"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[lints]
+workspace = true

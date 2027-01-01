@@ -1,6 +1,6 @@
 //! Editor settings, one module per group: advanced, appearance, build notifications, code
 //! editor, compatibility notice,
-//! debugger, Discord, file manager, navigation, radial menu, renderer, source control, UI and
+//! debugger, Discord, file manager, navigation, build cluster, radial menu, renderer, source control, UI and
 //! viewport.
 
 pub mod advanced;
@@ -18,6 +18,7 @@ pub mod mcp;
 pub mod memory_explorer;
 pub mod multiuser;
 pub mod navigation;
+pub mod nebula;
 pub mod radial_menu;
 pub mod renderer;
 pub mod source_control;
@@ -42,6 +43,7 @@ pub fn register_all(cfg: &'static ConfigManager) {
     editor_background::register_blueprints(cfg);
     file_manager::register(cfg);
     navigation::register(cfg);
+    nebula::register(cfg);
     renderer::register(cfg);
     viewport::register(cfg);
     vr::register(cfg);

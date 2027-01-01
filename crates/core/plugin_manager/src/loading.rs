@@ -12,8 +12,9 @@
 //! descriptor (`pulsar-plugin.toml`), which is resolved over every installed plugin.
 
 use crate::attach::{
-    attach_engine_state, attach_event_bus, attach_helio, attach_mounts, attach_parking_lot,
-    attach_plugins, attach_profiler, attach_settings, attach_sync_status, attach_world_runtime,
+    attach_engine_state, attach_event_bus, attach_helio, attach_mounts, attach_nebula,
+    attach_parking_lot, attach_plugins, attach_profiler, attach_settings, attach_sync_status,
+    attach_world_runtime,
 };
 use crate::permanent_library::PinnedLibrary;
 use crate::{
@@ -201,10 +202,39 @@ impl PluginManager {
     /// file that fails the check must never reach it. What is loaded is what
     /// was checked, as far as the platform can hold a file still
     /// (`permanent_library::PinnedLibrary`).
+    pub fn prepare_plugin(path: &Path) -> Result<PreparedPlugin, PluginManagerError> {
+        Self::prepare(path, true)
+    }
+
+    /// Load a library for a program that runs its builders and nothing else,
+    /// such as a Nebula builder host: no editor, no window and no editor plugin
+    /// is made. The caller vouches for the bytes, as a cluster's agent does for
+    /// the files it checked the signatures of, so no integrity manifest is read.
+    /// The compiler and engine check and the attachment of the host's state are
+    /// those of the editor's load. Returns the ids of the plugins it brought.
+    pub fn load_builders(path: &Path) -> Result<Vec<String>, PluginManagerError> {
+        let PreparedPlugin { path, library } = Self::prepare(path, false)?;
+        Self::new().check_compatibility(&library, &path)?;
+        Self::attach_host_state(&library, &path)?;
+        let export_failed = |message: String| PluginManagerError::PluginCreationFailed {
+            message: format!("{}: its plugin export: {message}", path.display()),
+        };
+        let (imported, _) = crate::attach::import_plugins(&library, &[])
+            .ok_or_else(|| export_failed("it has none".to_owned()))?
+            .map_err(export_failed)?;
+        // A host has no editor, so what the editor registers is refused; the
+        // builders are what count here.
+        for refused in &imported.refused {
+            tracing::debug!("{}: {refused}", path.display());
+        }
+        Ok(imported.plugins)
+    }
+
+    /// The load itself, with or without the integrity check.
     // Real machine: the engine's own install directory of native plugin libraries,
     // outside any project and loaded by the OS loader from a real path.
     #[expect(clippy::disallowed_methods)]
-    pub fn prepare_plugin(path: &Path) -> Result<PreparedPlugin, PluginManagerError> {
+    fn prepare(path: &Path, verify: bool) -> Result<PreparedPlugin, PluginManagerError> {
         // Resolve to an absolute path before handing it to the OS loader.
         // Windows `LoadLibraryExW` fails with ERROR_MOD_NOT_FOUND (126) for a
         // relative path (e.g. `plugins/editor\script_editor_plugin.dll`) even
@@ -220,7 +250,9 @@ impl PluginManager {
         };
         // Read once: the check, and any renamed copy, are of these bytes.
         let pinned = PinnedLibrary::open(&path).map_err(|e| load_error(e.to_string()))?;
-        Self::check_integrity(&path, pinned.sha256())?;
+        if verify {
+            Self::check_integrity(&path, pinned.sha256())?;
+        }
 
         // A plugin built against shared libraries of another build imports them by another file name
         // (hash-named libraries carry a hash of the dependency graph in it) while their symbols are the
@@ -530,6 +562,13 @@ impl PluginManager {
                 path
             ),
             None => {}
+        }
+
+        if attach_nebula(library) == Some(false) {
+            tracing::error!(
+                "Plugin at {:?} refused the host's build executor; its builds run on their own",
+                path
+            );
         }
 
         // Attach the plugin's world crates to the editor's world runtimes

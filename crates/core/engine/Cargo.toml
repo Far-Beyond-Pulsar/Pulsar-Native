@@ -120,6 +120,10 @@ dhat = { workspace = true, optional = true }
 # `pulsar.render_graph`) in the installed set, which a project enables.
 default = ["shared-dylibs"]
 dhat-heap = ["dep:dhat"]
+# Bakes, cooking and packing run on a Nebula cluster when one is configured. Off
+# by default:
+# docs/public/docs/engine-dev/foundations/nebula.md).
+nebula-cluster = ["ui_nebula/cluster"]
 # Live shader editing is on by default through helio; this forwards the feature
 # for builds that disable helio's defaults. See engine_backend's feature of the
 # same name.

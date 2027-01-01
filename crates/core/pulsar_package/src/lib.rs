@@ -36,10 +36,13 @@
 mod always;
 mod asset_ids;
 mod client_only;
+#[cfg(all(test, feature = "cluster"))]
+mod cluster_tests;
 pub mod compile;
 mod content;
 pub mod cook;
 pub mod graph;
+mod pack_job;
 mod project_natives;
 mod saved_settings;
 mod secrets;
@@ -62,8 +65,8 @@ use std::process::{Command, Stdio};
 use engine_fs::virtual_fs;
 use engine_state::build_config::TargetPlatform;
 use pulsar_content::{
-    write_pak_set_from, BuildProfile, ContentKey, PackSettings, PakError, ProjectSettings,
-    CONTENT_DIR_NAME, PROJECT_SETTINGS_FILE, TOC_FILE_NAME,
+    BuildProfile, ContentKey, PackSettings, ProjectSettings, CONTENT_DIR_NAME,
+    PROJECT_SETTINGS_FILE, TOC_FILE_NAME,
 };
 pub use pulsar_content::{PackEvent, PackReport};
 use serde::Serialize;
@@ -381,32 +384,41 @@ fn write_pack(
     content: &Content,
     profile: BuildProfile,
     on_event: &mut dyn FnMut(&PackEvent),
-    cancelled: &dyn Fn() -> bool,
+    cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<PackReport, PackageError> {
     let key =
         ContentKey::load_or_create(project).map_err(|e| PackageError::Write(e.to_string()))?;
-    let inputs = content
-        .iter()
-        .map(|(rel, file)| (rel.as_str(), file.pak_input()))
-        .collect();
-    let pack = write_pak_set_from(
-        content_dir,
-        &inputs,
-        key,
-        pack_settings(profile),
-        &mut |event| {
-            log_pack_event(&event);
-            on_event(&event);
-        },
-        cancelled,
-    )
-    .map_err(|error| match error {
-        PakError::Changed(rel) => {
+    let settings = pack_settings(profile);
+    let mut on_event = |event: PackEvent| {
+        log_pack_event(&event);
+        on_event(&event);
+    };
+    let written = if pulsar_nebula::cluster_available() {
+        pack_job::on_cluster(
+            content_dir,
+            content,
+            key,
+            profile == BuildProfile::Shipping,
+            cancelled,
+        )
+    } else {
+        pack_job::here(
+            content_dir,
+            content,
+            key,
+            settings,
+            &mut on_event,
+            cancelled,
+        )
+    };
+    let pack = written.map_err(|error| match error {
+        pack_job::Failed::Changed(rel) => {
             // The record may be what is wrong: the next cook reads every file.
             AssetHashes::forget(project);
             PackageError::Changed(rel)
         }
-        error => PackageError::Write(error.to_string()),
+        pack_job::Failed::Cancelled => PackageError::Cancelled,
+        pack_job::Failed::Write(why) => PackageError::Write(why),
     })?;
     log_pack_report(&pack);
     Ok(pack)
@@ -579,6 +591,29 @@ fn log_pack_report(pack: &PackReport) {
     );
 }
 
+/// Put a pak set made elsewhere in place of what `content_dir` holds, the
+/// table of contents last.
+// std::fs allowed: see the module's entry in architecture/std-fs-allowed.txt
+#[expect(clippy::disallowed_methods)]
+fn write_pak_files(content_dir: &Path, files: &[(String, Vec<u8>)]) -> std::io::Result<()> {
+    // The names come from another machine: each must stay in the folder.
+    let plain = |name: &str| {
+        let mut parts = Path::new(name).components();
+        matches!(parts.next(), Some(std::path::Component::Normal(part)) if part == name)
+            && parts.next().is_none()
+    };
+    if !files.iter().all(|(name, _)| plain(name)) {
+        return Err(std::io::Error::other("the pak set names a file outside it"));
+    }
+    reset_output_dir(content_dir)?;
+    let mut files: Vec<_> = files.iter().collect();
+    files.sort_by_key(|(name, _)| name == pulsar_content::TOC_FILE_NAME);
+    for (name, bytes) in files {
+        std::fs::write(content_dir.join(name), bytes)?;
+    }
+    Ok(())
+}
+
 // std::fs allowed: the packaged game's output folder is the user's chosen real machine path,
 // not a project file (and not under the project's provider)
 #[expect(clippy::disallowed_methods)]
@@ -691,6 +726,8 @@ fn build_program(
     let mut command = Command::new(cargo);
     command
         .arg("build")
+        // With a cluster configured, the game compiles on it.
+        .envs(pulsar_nebula::cargo_env())
         .args(release.then_some("--release"))
         .args(preparation.cargo_args())
         .args(paths_args)

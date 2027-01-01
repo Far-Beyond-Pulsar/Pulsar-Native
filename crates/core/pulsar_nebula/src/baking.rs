@@ -51,13 +51,13 @@ pub fn context(resources: &Resources) -> Result<BakeContext, String> {
     ))
 }
 
-/// Run `build` on this machine's lanes and wait for it. The error is that of
-/// the first job that failed.
+/// [`crate::run`] `build` and wait for it. The error is that of the first job
+/// that failed.
 pub fn run(build: Build<'_>) -> Result<(), BakeError> {
     if build.is_empty() {
         return Ok(());
     }
-    let report = crate::local().run(build);
+    let report = crate::run(build);
     match report.outcomes.iter().find_map(|outcome| match outcome {
         Outcome::Failed(why) => Some(why.clone()),
         _ => None,

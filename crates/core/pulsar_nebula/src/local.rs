@@ -3,12 +3,16 @@
 use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, OnceLock};
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use nebula_proto::{BuildId, Event, EventKind, Graph, JobId, LaneKind, MachineId, Outcome};
+use nebula_proto::{
+    BuildId, Event, EventKind, Graph, JobId, JobSpec, LaneKind, MachineId, Outcome,
+};
 use parking_lot::{Condvar, Mutex};
 
-use crate::build::{Build, JobContext, Status, Work};
+use crate::build::{Build, BuilderTask, JobContext, Status, Task};
+use crate::builder;
 
 /// This machine, in the events of its own builds.
 const THIS_MACHINE: MachineId = MachineId(0);
@@ -102,6 +106,72 @@ impl State {
     }
 }
 
+/// What the threads of one build share.
+struct Shared<'o> {
+    outcomes: Mutex<Vec<Option<Outcome>>>,
+    /// The outputs of builder jobs that other jobs need.
+    outputs: Vec<OnceLock<Arc<Vec<u8>>>>,
+    needed_by_some: Vec<bool>,
+    /// Jobs given back by whoever was to run them elsewhere.
+    returned: Mutex<Vec<(JobId, BuilderTask<'o>)>>,
+}
+
+impl Shared<'_> {
+    fn keep(&self, job: JobId, bytes: &[u8]) {
+        let i = job.0 as usize;
+        if self.needed_by_some[i] {
+            let _ = self.outputs[i].set(Arc::new(bytes.to_vec()));
+        }
+    }
+}
+
+/// Runs builder jobs somewhere else ([`Local::run_split`]).
+pub(crate) type Elsewhere<'a, 'b> =
+    Box<dyn FnOnce(Vec<(JobId, BuilderTask<'a>)>, &Remote<'_, 'a>) + Send + 'b>;
+
+/// How jobs that run elsewhere report into their build.
+pub(crate) struct Remote<'e, 'a> {
+    executor: &'e Local,
+    id: BuildId,
+    shared: &'e Shared<'a>,
+}
+
+#[cfg_attr(not(feature = "cluster"), allow(dead_code))]
+impl<'a> Remote<'_, 'a> {
+    /// Something happened to a job, when the other side said it did.
+    pub(crate) fn event(&self, job: JobId, kind: EventKind, at_ns: u64) {
+        let mut state = self.executor.state.lock();
+        self.executor.emit_at(&mut state, self.id, job, kind, at_ns);
+    }
+
+    /// A job ended, with its output if it made one.
+    pub(crate) fn finish(
+        &self,
+        job: JobId,
+        outcome: Outcome,
+        made: Option<(Vec<u8>, &mut Option<Vec<u8>>)>,
+    ) {
+        if let Some((bytes, output)) = made {
+            self.shared.keep(job, &bytes);
+            *output = Some(bytes);
+        }
+        let mut state = self.executor.state.lock();
+        self.shared.outcomes.lock()[job.0 as usize] = Some(outcome.clone());
+        self.executor
+            .emit(&mut state, self.id, job, EventKind::Finished(outcome));
+        drop(state);
+        self.executor.changed.notify_all();
+    }
+
+    /// Give jobs back, to run in the lanes of this machine.
+    pub(crate) fn give_back(&self, jobs: impl IntoIterator<Item = (JobId, BuilderTask<'a>)>) {
+        // Held, so that the build's thread is waiting or has yet to look.
+        let _state = self.executor.state.lock();
+        self.shared.returned.lock().extend(jobs);
+        self.executor.changed.notify_all();
+    }
+}
+
 /// Runs builds on this machine.
 pub struct Local {
     lanes: Lanes,
@@ -160,38 +230,112 @@ impl Local {
     /// A build with an id already running or recently run is not run again:
     /// the call waits for it and returns its report.
     pub fn run(&self, build: Build<'_>) -> Report {
-        let Build { id, graph, work } = build;
+        self.run_split(build, None::<Elsewhere<'_, '_>>)
+    }
+
+    /// [`Self::run`], with the builder jobs that depend on no closure given to
+    /// `elsewhere`, which runs on a thread of its own. It reports each through
+    /// its [`Remote`], or gives it back to be run here.
+    pub(crate) fn run_split<'a, 'b>(
+        &self,
+        build: Build<'a>,
+        elsewhere: Option<Elsewhere<'a, 'b>>,
+    ) -> Report {
+        let Build {
+            id, graph, tasks, ..
+        } = build;
         let graph = Arc::new(graph);
+        if let Some(report) = self.begin(id, &graph) {
+            return report;
+        }
+        let report = self.drive(id, &graph, tasks, elsewhere);
+        self.end(id, report)
+    }
+
+    /// Run one job on the calling thread, once a lane of its kind is free. For
+    /// work that cannot move to another thread.
+    pub fn run_here(
+        &self,
+        id: BuildId,
+        spec: JobSpec,
+        work: impl FnOnce(&JobContext<'_>) -> Result<Status, String>,
+    ) -> Outcome {
+        let lane = spec.lane;
+        let mut graph = Graph::new();
+        let mut spec = spec;
+        spec.needs.clear();
+        let Ok(job) = graph.add(spec) else {
+            return Outcome::Failed("the job could not be added".to_owned());
+        };
+        let graph = Arc::new(graph);
+        if let Some(report) = self.begin(id, &graph) {
+            return report.outcome(job).cloned().unwrap_or(Outcome::Skipped);
+        }
+        let index = {
+            let mut state = self.state.lock();
+            let index = loop {
+                match state.take(lane, self.lanes.count(lane)) {
+                    Some(index) => break index,
+                    None => self.changed.wait(&mut state),
+                }
+            };
+            let started = EventKind::Started {
+                machine: THIS_MACHINE,
+                lane,
+                index,
+            };
+            self.emit(&mut state, id, job, started);
+            index
+        };
+        let outcome = self.perform(id, job, &[], work);
         {
             let mut state = self.state.lock();
-            if state.builds.contains_key(&id) {
-                loop {
-                    match state.builds.get(&id) {
-                        Some(record) => match &record.report {
-                            Some(report) => return report.clone(),
-                            None => self.changed.wait(&mut state),
-                        },
-                        // Dropped while waiting: nothing left to answer with.
-                        None => {
-                            return Report {
-                                outcomes: Vec::new(),
-                            };
-                        }
+            self.emit(&mut state, id, job, EventKind::Finished(outcome.clone()));
+            state.free(lane, index);
+        }
+        self.changed.notify_all();
+        self.end(
+            id,
+            Report {
+                outcomes: vec![outcome.clone()],
+            },
+        );
+        outcome
+    }
+
+    /// Record a new build, or wait for the one already named `id`.
+    fn begin(&self, id: BuildId, graph: &Arc<Graph>) -> Option<Report> {
+        let mut state = self.state.lock();
+        if state.builds.contains_key(&id) {
+            loop {
+                match state.builds.get(&id) {
+                    Some(record) => match &record.report {
+                        Some(report) => return Some(report.clone()),
+                        None => self.changed.wait(&mut state),
+                    },
+                    // Dropped while waiting: nothing left to answer with.
+                    None => {
+                        return Some(Report {
+                            outcomes: Vec::new(),
+                        });
                     }
                 }
             }
-            state.builds.insert(
-                id,
-                Record {
-                    graph: graph.clone(),
-                    events: Vec::new(),
-                    seq: 0,
-                    log_lines: 0,
-                    report: None,
-                },
-            );
         }
-        let report = self.drive(id, &graph, work);
+        state.builds.insert(
+            id,
+            Record {
+                graph: graph.clone(),
+                events: Vec::new(),
+                seq: 0,
+                log_lines: 0,
+                report: None,
+            },
+        );
+        None
+    }
+
+    fn end(&self, id: BuildId, report: Report) -> Report {
         let mut state = self.state.lock();
         if let Some(record) = state.builds.get_mut(&id) {
             record.report = Some(report.clone());
@@ -207,27 +351,76 @@ impl Local {
         report
     }
 
-    fn drive(&self, id: BuildId, graph: &Graph, work: Vec<Work<'_>>) -> Report {
+    fn drive<'a, 'b>(
+        &self,
+        id: BuildId,
+        graph: &Graph,
+        tasks: Vec<Task<'a>>,
+        elsewhere: Option<Elsewhere<'a, 'b>>,
+    ) -> Report {
         let chain = graph.remaining_chain_ms();
         // Longest chain first; the order of adding breaks ties.
         let mut waiting: Vec<usize> = (0..graph.len()).collect();
         waiting.sort_by_key(|&i| std::cmp::Reverse(chain[i]));
-        let mut work: Vec<Option<Work<'_>>> = work.into_iter().map(Some).collect();
-        let outcomes: Mutex<Vec<Option<Outcome>>> = Mutex::new(vec![None; graph.len()]);
+        let mut needed_by_some = vec![false; graph.len()];
+        for spec in graph.jobs() {
+            for need in &spec.needs {
+                needed_by_some[need.0 as usize] = true;
+            }
+        }
+        let mut tasks: Vec<Option<Task<'a>>> = tasks.into_iter().map(Some).collect();
+        // A job goes elsewhere when it and everything before it is a builder's.
+        let mut away = vec![false; graph.len()];
+        let mut sent = Vec::new();
+        if elsewhere.is_some() {
+            for (i, spec) in graph.jobs().iter().enumerate() {
+                away[i] = matches!(tasks[i], Some(Task::Builder(_)))
+                    && spec.needs.iter().all(|need| away[need.0 as usize]);
+                if away[i]
+                    && let Some(Task::Builder(task)) = tasks[i].take()
+                {
+                    sent.push((JobId(i as u32), *task));
+                }
+            }
+        }
+        let shared = Shared {
+            outcomes: Mutex::new(vec![None; graph.len()]),
+            outputs: (0..graph.len()).map(|_| OnceLock::new()).collect(),
+            needed_by_some,
+            returned: Mutex::new(Vec::new()),
+        };
         std::thread::scope(|scope| {
-            let outcomes = &outcomes;
+            let shared = &shared;
+            if let Some(elsewhere) = elsewhere
+                && !sent.is_empty()
+            {
+                scope.spawn(move || {
+                    let remote = Remote {
+                        executor: self,
+                        id,
+                        shared,
+                    };
+                    elsewhere(sent, &remote);
+                });
+            }
             let mut state = self.state.lock();
             while !waiting.is_empty() {
                 let mut changed = false;
+                for (job, task) in shared.returned.lock().drain(..) {
+                    let i = job.0 as usize;
+                    away[i] = false;
+                    tasks[i] = Some(Task::Builder(Box::new(task)));
+                }
                 let mut at = 0;
                 while at < waiting.len() {
                     let i = waiting[at];
                     let job = JobId(i as u32);
                     let spec = &graph.jobs()[i];
-                    let (ready, doomed) = {
-                        let outcomes = outcomes.lock();
+                    let (ended, ready, doomed) = {
+                        let outcomes = shared.outcomes.lock();
                         let of = |need: &JobId| outcomes[need.0 as usize].as_ref();
                         (
+                            outcomes[i].is_some(),
                             spec.needs
                                 .iter()
                                 .all(|n| of(n).is_some_and(Outcome::is_success)),
@@ -236,10 +429,20 @@ impl Local {
                                 .any(|n| of(n).is_some_and(|o| !o.is_success())),
                         )
                     };
+                    // Ended elsewhere.
+                    if ended {
+                        waiting.remove(at);
+                        changed = true;
+                        continue;
+                    }
+                    if away[i] {
+                        at += 1;
+                        continue;
+                    }
                     if doomed {
                         waiting.remove(at);
                         changed = true;
-                        outcomes.lock()[i] = Some(Outcome::Skipped);
+                        shared.outcomes.lock()[i] = Some(Outcome::Skipped);
                         self.emit(&mut state, id, job, EventKind::Finished(Outcome::Skipped));
                         continue;
                     }
@@ -259,11 +462,21 @@ impl Local {
                         index,
                     };
                     self.emit(&mut state, id, job, started);
-                    let run = work[i].take().expect("a job starts once");
+                    let task = tasks[i].take().expect("a job starts once");
+                    let needed: Vec<Arc<Vec<u8>>> = spec
+                        .needs
+                        .iter()
+                        .filter_map(|n| shared.outputs[n.0 as usize].get().cloned())
+                        .collect();
                     scope.spawn(move || {
-                        let outcome = self.perform(id, job, run);
+                        let outcome = match task {
+                            Task::Closure(run) => self.perform(id, job, &needed, run),
+                            Task::Builder(task) => {
+                                self.perform_builder(id, job, &needed, *task, shared)
+                            }
+                        };
                         let mut state = self.state.lock();
-                        outcomes.lock()[i] = Some(outcome.clone());
+                        shared.outcomes.lock()[i] = Some(outcome.clone());
                         self.emit(&mut state, id, job, EventKind::Finished(outcome));
                         state.free(lane, index);
                         drop(state);
@@ -272,13 +485,14 @@ impl Local {
                 }
                 // Nothing could start: wait for a job of this build to end, or
                 // for another build to free a lane.
-                if !changed && !waiting.is_empty() {
+                if !changed && !waiting.is_empty() && shared.returned.lock().is_empty() {
                     self.changed.wait(&mut state);
                 }
             }
         });
         Report {
-            outcomes: outcomes
+            outcomes: shared
+                .outcomes
                 .into_inner()
                 .into_iter()
                 .map(|o| o.expect("every job ended"))
@@ -286,13 +500,45 @@ impl Local {
         }
     }
 
-    fn perform(&self, build: BuildId, job: JobId, run: Work<'_>) -> Outcome {
+    fn perform_builder(
+        &self,
+        build: BuildId,
+        job: JobId,
+        needed: &[Arc<Vec<u8>>],
+        task: BuilderTask<'_>,
+        shared: &Shared<'_>,
+    ) -> Outcome {
+        let BuilderTask {
+            builder,
+            mut input,
+            store,
+            resources,
+            output,
+        } = task;
+        let mut made = None;
+        let outcome = self.perform(build, job, needed, |context| {
+            let input = input.bytes()?;
+            let (status, bytes) = builder::run(builder, context, &resources, store, input)?;
+            made = Some(bytes);
+            Ok(status)
+        });
+        if let Some(bytes) = made {
+            shared.keep(job, &bytes);
+            *output = Some(bytes);
+        }
+        outcome
+    }
+
+    fn perform(
+        &self,
+        build: BuildId,
+        job: JobId,
+        needed: &[Arc<Vec<u8>>],
+        run: impl FnOnce(&JobContext<'_>) -> Result<Status, String>,
+    ) -> Outcome {
         let step = |step| self.emit(&mut self.state.lock(), build, job, EventKind::Step(step));
         let log = |line| self.emit(&mut self.state.lock(), build, job, EventKind::Log(line));
-        let context = JobContext {
-            step: &step,
-            log: &log,
-        };
+        let context = JobContext::new(&step, &log, needed);
         match catch_unwind(AssertUnwindSafe(|| run(&context))) {
             Ok(Ok(Status::Done)) => Outcome::Succeeded,
             Ok(Ok(Status::Cached)) => Outcome::Cached,
@@ -311,13 +557,17 @@ impl Local {
     /// Number an event, keep it and tell the observers. The state lock is
     /// held, so observers see events in their order.
     fn emit(&self, state: &mut State, build: BuildId, job: JobId, kind: EventKind) {
+        self.emit_at(state, build, job, kind, now_ns());
+    }
+
+    fn emit_at(&self, state: &mut State, build: BuildId, job: JobId, kind: EventKind, at_ns: u64) {
         let Some(record) = state.builds.get_mut(&build) else {
             return;
         };
         record.seq += 1;
         let event = Event {
             seq: record.seq,
-            at_ns: now_ns(),
+            at_ns,
             job,
             kind,
         };
@@ -334,7 +584,7 @@ impl Local {
     }
 }
 
-fn now_ns() -> u64 {
+pub(crate) fn now_ns() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos() as u64)
@@ -391,7 +641,7 @@ mod tests {
                     BuilderJob {
                         title: "double".into(),
                         builder,
-                        input: input.to_vec(),
+                        input: input.to_vec().into(),
                         store: Some(&store),
                         resources: Resources::default().with(2usize),
                         output: &mut output,

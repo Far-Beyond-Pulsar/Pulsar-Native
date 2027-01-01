@@ -18,6 +18,12 @@ members = [
     # the engine's wgpu.
     "crates/external/nebula/crates/nebula",
     "crates/external/nebula/crates/nebula-proto",
+    "crates/external/nebula/crates/nebula-net",
+    "crates/external/nebula/crates/nebula-client",
+    # The cluster's own programs: what `pulsar_nebula`'s cluster test starts in process.
+    "crates/external/nebula/crates/nebula-coordinator",
+    "crates/external/nebula/crates/nebula-agent",
+    "crates/external/nebula/crates/nebula-rustc",
     "crates/external/nebula/crates/nebula-core",
     "crates/external/nebula/crates/nebula-gpu",
     "crates/external/nebula/crates/nebula-serialize",
@@ -27,6 +33,8 @@ members = [
     "crates/external/nebula/crates/nebula-audio",
     "crates/external/nebula/crates/nebula-visibility",
     "crates/external/nebula/crates/nebula-nav",
+    # The builder host of a Nebula cluster's agents (`just nebula-plugins`).
+    "tools/pulsar_builder_host",
     # Loads every plugin library of an install (`just load-test`).
     "tools/load_tester",
     # Build & Run with hot reload, without the editor.
@@ -1223,9 +1231,18 @@ plugin_loader_fixture = { path = "crates/core/plugin_manager/tests/fixtures/plug
 prettyplease = "0.2"
 pulsar_docs = { path = "crates/core/pulsar_docs" }
 pulsar_net = { path = "crates/core/pulsar_net" }
+pulsar_cook_builders = { path = "crates/core/pulsar_cook_builders" }
 pulsar_nebula = { path = "crates/core/pulsar_nebula" }
 nebula = { path = "crates/external/nebula/crates/nebula", default-features = false }
 nebula-proto = { path = "crates/external/nebula/crates/nebula-proto" }
+nebula-net = { path = "crates/external/nebula/crates/nebula-net" }
+nebula-client = { path = "crates/external/nebula/crates/nebula-client" }
+nebula-coordinator = { path = "crates/external/nebula/crates/nebula-coordinator" }
+nebula-agent = { path = "crates/external/nebula/crates/nebula-agent" }
+nebula-rustc = { path = "crates/external/nebula/crates/nebula-rustc" }
+# What the Nebula swarm crates take from their workspace.
+snow = "0.10"
+openraft = { version = "=0.9.26", features = ["serde", "storage-v2"] }
 pulsar_script_vm_test_library = { path = "crates/core/pulsar_script_vm/tests/fixtures/test_library" }
 pulsar_secrets = { path = "crates/core/pulsar_secrets" }
 pulsar_state_sync = { path = "crates/core/pulsar_state_sync" }

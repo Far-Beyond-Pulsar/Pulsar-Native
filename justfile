@@ -374,3 +374,10 @@ release-branch *args:
 # is listed in .github/submodule-pin-exceptions.txt); what CI runs.
 check-submodule-pins:
     bash scripts/submodule-pins.sh check
+
+# A Nebula cluster's builder host and plugin manifests: build every plugin library and `pulsar_builder_host`
+# into <out>, then write <out>/nebula/<plugin>.json for `nebula plugins add`. An agent runs with
+# `--host <out>/pulsar_builder_host`. <flags> go to plugin_builder (`--release`, `--only pulsar.lights,..`).
+nebula-plugins out *flags:
+    cargo run -p plugin_builder -- --no-host --out {{out}} --with pulsar_builder_host {{flags}}
+    {{out}}/pulsar_builder_host --plugin-dir {{out}}/plugins/editor --manifest {{out}}/nebula

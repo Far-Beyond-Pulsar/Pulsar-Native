@@ -992,7 +992,7 @@ pub(crate) fn opacity_of(path: &std::path::Path) -> Result<bool, String> {
 /// Decode `path` to RGBA8 with its larger side at most `cap` (0 = no cap).
 /// The scale-down happens before the RGBA conversion so a 4K RGB source never
 /// becomes a 64 MiB RGBA buffer on the way to a 16 MiB one.
-fn decode_rgba(
+pub(crate) fn decode_rgba(
     path: &std::path::Path,
     cap: u32,
     usage: TextureUse,
