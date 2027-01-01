@@ -32,7 +32,10 @@ jobs:
       - uses: ./.github/actions/sccache
       - env:
           SCCACHE_GHA_RW_MODE: READ_ONLY
-        run: >-
-          scripts/in-linux-container cargo build --release --locked --target x86_64-unknown-linux-gnu
-          -p pulsar_engine -p profiling_impl -p scenedb_impl -p pulsar_workspace_hack
-          --features pulsar_engine/link-plugins,scenedb_impl/gpu
+        run: |
+          build=(
+            cargo build --release --locked --target x86_64-unknown-linux-gnu
+            -p pulsar_engine -p profiling_impl -p scenedb_impl -p pulsar_workspace_hack
+            --features "pulsar_engine/link-plugins,scenedb_impl/gpu"
+          )
+          scripts/in-linux-container bash -c '"$@" && sccache --show-stats' _ "${build[@]}"
