@@ -256,9 +256,7 @@ impl WorldSettingsPanelImpl {
                 )
             }),
         );
-        cards.extend([
-            world_settings_card("environment", "Environment Mixer"),
-        ]);
+        cards.extend([world_settings_card("environment", "Environment Mixer")]);
         cards.extend(
             fields_section::sections(&self.fields)
                 .into_iter()

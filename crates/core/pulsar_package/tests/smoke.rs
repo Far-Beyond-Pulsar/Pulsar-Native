@@ -381,7 +381,9 @@ fn check_report(report: &HeadlessReport, pak: bool, frames: u64) {
 
 #[test]
 fn packaged_game_runs_from_a_clean_directory() {
-    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    let _standalone = STANDALONE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     engine_fs::virtual_fs::serve_packaged_folders(None);
     engine_fs::virtual_fs::reset_to_local();
     let log = Log::default();
@@ -404,7 +406,7 @@ fn packaged_game_runs_from_a_clean_directory() {
     assert_eq!(report.levels, ["scenes/main.level"]);
     assert_eq!(report.startup_level.as_deref(), Some("scenes/main.level"));
     // The mesh the level names, and the widget an installed plugin's class shows.
-    assert_eq!(report.assets, 2);
+    assert_eq!(report.assets, 2, "{:#?}", report.files.keys());
     assert!(report.files.contains_key("assets/meshes/glass_red.mesh"));
     assert!(report
         .files
@@ -525,7 +527,9 @@ fn packaged_game_runs_from_a_clean_directory() {
 
 #[test]
 fn selected_plugin_render_pipeline_is_cooked_as_a_referenced_asset() {
-    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    let _standalone = STANDALONE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     engine_fs::virtual_fs::serve_packaged_folders(None);
     engine_fs::virtual_fs::reset_to_local();
     let work = tempfile::tempdir().unwrap();
@@ -554,8 +558,10 @@ fn selected_plugin_render_pipeline_is_cooked_as_a_referenced_asset() {
     let pipeline = "plugins/Default Pipelines/default/Deferred.rendergraph";
     assert!(report.files.contains_key(pipeline));
     assert_eq!(
-        report.assets, 3,
-        "the mesh, the selected pipeline and the plugin class's widget are counted"
+        report.assets,
+        3,
+        "the mesh, the selected pipeline and the plugin class's widget are counted: {:#?}",
+        report.files.keys()
     );
     let pak = pulsar_content::PakSet::open(
         report.out.join("Content"),
@@ -597,7 +603,9 @@ fn selected_plugin_render_pipeline_is_cooked_as_a_referenced_asset() {
 /// own, and none for a server, which draws nothing.
 #[test]
 fn a_packaged_game_has_its_languages_and_their_fonts() {
-    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    let _standalone = STANDALONE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     engine_fs::virtual_fs::serve_packaged_folders(None);
     engine_fs::virtual_fs::reset_to_local();
     let work = tempfile::tempdir().unwrap();
@@ -629,7 +637,7 @@ fn a_packaged_game_has_its_languages_and_their_fonts() {
     assert_eq!(shipped(&package(true)), ["localization/ja.json"]);
     let key = pulsar_content::ContentKey::load_or_create(&project).unwrap();
     pulsar_content::install_content_key(key);
-    std::fs::remove_dir_all(&project).unwrap();
+    remove_project(&project);
 
     // The player picks a language, and the next run starts in it.
     let saves = work.path().join("saves");
@@ -670,7 +678,9 @@ fn a_packaged_game_has_its_languages_and_their_fonts() {
 /// mesh its level names, once, and not the file nothing names.
 #[test]
 fn a_game_can_leave_out_the_package_files_it_does_not_use() {
-    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    let _standalone = STANDALONE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     engine_fs::virtual_fs::serve_packaged_folders(None);
     engine_fs::virtual_fs::reset_to_local();
     let work = tempfile::tempdir().unwrap();
@@ -750,7 +760,9 @@ fn a_game_can_leave_out_the_package_files_it_does_not_use() {
 /// says why.
 #[test]
 fn a_game_has_what_its_components_name_and_what_it_always_includes() {
-    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    let _standalone = STANDALONE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     engine_fs::virtual_fs::serve_packaged_folders(None);
     engine_fs::virtual_fs::reset_to_local();
     let work = tempfile::tempdir().unwrap();
@@ -836,7 +848,9 @@ fn a_game_has_what_its_components_name_and_what_it_always_includes() {
 /// in any other, without the text of it in either.
 #[test]
 fn a_secret_in_the_content_is_reported_and_never_shipped_to_players() {
-    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    let _standalone = STANDALONE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     engine_fs::virtual_fs::serve_packaged_folders(None);
     engine_fs::virtual_fs::reset_to_local();
     let work = tempfile::tempdir().unwrap();
@@ -880,7 +894,9 @@ fn a_secret_in_the_content_is_reported_and_never_shipped_to_players() {
 /// colliders of them), and nothing that is only seen: no texture, no pipeline.
 #[test]
 fn a_servers_content_leaves_out_what_only_a_client_shows() {
-    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    let _standalone = STANDALONE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     engine_fs::virtual_fs::serve_packaged_folders(None);
     engine_fs::virtual_fs::reset_to_local();
     let work = tempfile::tempdir().unwrap();
@@ -940,7 +956,9 @@ fn a_packaged_game_has_its_textures_ready_for_the_gpu() {
     use helio_textures::texture_groups::{self, OVERRIDES_FILE};
     use plugin_editor_api::CookOptimization;
 
-    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    let _standalone = STANDALONE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     // The game finds its textures by the project path, which the engine holds.
     engine_state::EngineContext::new().set_global();
     engine_fs::virtual_fs::serve_packaged_folders(None);
@@ -1025,4 +1043,65 @@ fn a_packaged_game_has_its_textures_ready_for_the_gpu() {
     }
     assert_eq!(pulsar_scenedb::derived_stats().misses, before);
     pulsar_scenedb::set_derived_cache_dir(None);
+}
+
+/// Every file under `root`, by its path below it.
+fn files_under(root: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let mut found = std::collections::BTreeMap::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let name = path.strip_prefix(root).unwrap().to_string_lossy();
+                found.insert(name.replace('\\', "/"), std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    found
+}
+
+/// The same project packages into the same bytes, wherever it is and whenever
+/// it is built: a release can be checked against its sources, and an update
+/// only carries what changed.
+#[test]
+fn the_same_project_packages_into_the_same_bytes() {
+    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    engine_fs::virtual_fs::serve_packaged_folders(None);
+    engine_fs::virtual_fs::reset_to_local();
+    let work = tempfile::tempdir().unwrap();
+    let first = work.path().join("first/project");
+    copy_dir(&fixture(), &first);
+    install_modules(&first);
+    // The key is the project's own, and goes where the project goes.
+    pulsar_content::ContentKey::load_or_create(&first).unwrap();
+    let second = work.path().join("somewhere else/project");
+    copy_dir(&first, &second);
+
+    for loose in [false, true] {
+        let build = |project: &Path, out: &str| {
+            let mut options = pulsar_package::PackageOptions::new(project, work.path().join(out));
+            options.profile = BuildProfile::Shipping;
+            options.skip_build = true;
+            options.loose = loose;
+            pulsar_package::package(&options).expect("package");
+            files_under(&options.out)
+        };
+        let one = build(&first, if loose { "one-loose" } else { "one" });
+        // Past the second that a file's time is kept to.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let other = build(&second, if loose { "other-loose" } else { "other" });
+        assert!(!one.is_empty());
+        assert_eq!(
+            one.keys().collect::<Vec<_>>(),
+            other.keys().collect::<Vec<_>>()
+        );
+        let differ: Vec<&String> = one
+            .keys()
+            .filter(|name| one[*name] != other[*name])
+            .collect();
+        assert!(differ.is_empty(), "loose {loose}: {differ:?}");
+    }
 }

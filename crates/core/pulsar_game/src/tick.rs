@@ -955,6 +955,7 @@ impl TickLoop {
     pub fn run_blocking(&mut self) {
         self.running.store(true, Ordering::SeqCst);
         self.clock.reset();
+        let watch = watch_tick_loop();
 
         let target_dt = match self.mode {
             TickMode::Fixed { dt } => dt,
@@ -969,6 +970,7 @@ impl TickLoop {
         let mut due = crate::clock::Instant::now();
         let mut away = false;
         while self.running.load(Ordering::Relaxed) {
+            watch.context().heartbeat();
             // Nothing is simulated in the background, and the time away is not
             // game time.
             if self.control.in_background() {
@@ -1011,6 +1013,8 @@ impl TickLoop {
             }
         }
 
+        // A long goodbye is not a stalled tick.
+        drop(watch);
         // Loop is shutting down: end the session (components, then scripts;
         // see `end_session`).
         self.end_session();
@@ -1190,7 +1194,7 @@ impl TickLoop {
         self.control.set_load_progress(None);
         self.pace_sublevels(false);
         // What the player saved is on disk before the game is gone.
-        self.poll_save_jobs(true);
+        self.finish_save_jobs(saves::SAVE_LIMIT);
         let game_instance = self.scripts.as_ref().and_then(|driver| {
             let running = driver
                 .lock()
@@ -1274,6 +1278,20 @@ impl Drop for TickLoop {
     fn drop(&mut self) {
         self.end_component_runtime();
     }
+}
+
+/// The longest a game's tick may take before the log says it stalled.
+const TICK_STALL: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The tick loop as a task that beats once a tick: the task queue's watchdog
+/// writes to the game's log when a tick takes [`TICK_STALL`] or more, and again
+/// when it moves on. The renderer's and the network's threads are watched the
+/// same way.
+pub(crate) fn watch_tick_loop() -> editor_task_queue::PersistentTask {
+    editor_task_queue::global().persistent_task(
+        editor_task_queue::TaskDescription::persistent("Game tick", "game"),
+        Some(TICK_STALL),
+    )
 }
 
 /// A `TickLoop` wrapped in `Arc<Mutex<…>>` for sharing between threads.

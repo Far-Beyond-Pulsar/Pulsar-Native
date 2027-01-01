@@ -10,7 +10,7 @@ use super::left::enter;
 use super::players::{begin, project, ticks};
 use super::*;
 use crate::logs::diary::{lines, write};
-use crate::save::keep::{blocks, pack, unpack};
+use crate::save::keep::{blocks, pack, unpack, Cut, Keeper};
 use crate::save::store::SaveError;
 
 /// So many lines are in one block.
@@ -505,4 +505,42 @@ fn a_log_that_is_the_levels_is_not_saved() {
     let mut game = new_game(dir.path());
     begin(&mut game, Some("more"));
     assert_eq!(lines(&game, "crate"), [900, 901, 30, 31, 50]);
+}
+
+/// A log that cannot be written leaves its object out, not a world that
+/// cannot be loaded.
+#[test]
+fn a_log_that_is_not_written_does_not_damage_the_world() {
+    let dir = with_a_diary();
+    super::left::write_other_level(dir.path());
+    let shelf = Shelf::default();
+    let (mut keeper, _) = Keeper::open(Box::new(shelf.clone())).unwrap();
+    // It counts entries that it does not have.
+    let left: SaveData = serde_json::from_value(json!({
+        "level": "other.level",
+        "objects": {
+            "crate": { "components": [{ "class": "Diary", "log": { "heads": [[7, 3]], "digest": 1 } }] },
+            "lid": { "visible": false },
+        },
+    }))
+    .unwrap();
+    let info = crate::save::store::SlotInfo {
+        level: "test.level".into(),
+        ..Default::default()
+    };
+    keeper
+        .cut(Cut {
+            content: pulsar_content::ContentRoot::project(dir.path()),
+            source: None,
+            info,
+            news: Default::default(),
+            left: vec![Arc::new(left)],
+            travelled: Vec::new(),
+            moves: None,
+        })
+        .unwrap();
+    let (_, kept) = Keeper::open(Box::new(shelf)).unwrap();
+    let (_, world) = kept.unwrap();
+    let objects: Vec<&String> = world.left[0].objects.keys().collect();
+    assert_eq!(objects, ["lid"]);
 }

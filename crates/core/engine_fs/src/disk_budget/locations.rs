@@ -135,7 +135,8 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
     // when it is not there.
     at("cache/level_heads", capped(256 * MIB, 64, 1, HOUR)),
     // The far squares of streaming levels (`level_streaming::squares::bake`), a
-    // folder each. Used ones are written to, so the unused ones go first.
+    // folder each. A bake and a game played in the project write to those they
+    // use, so the unused ones go first.
     at(
         "cache/derived/squares",
         capped(8 * GIB, 100_000, 0, DAY),

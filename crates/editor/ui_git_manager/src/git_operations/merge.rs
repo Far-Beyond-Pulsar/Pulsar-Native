@@ -251,7 +251,10 @@ pub fn abort_merge(repo_path: &Path) -> Result<(), git2::Error> {
     let head = repo.head()?.peel_to_commit()?;
     let tree = head.tree()?;
     // What the other side has: only that can have been brought in.
-    let theirs = repo.revparse_single("MERGE_HEAD")?.peel_to_commit()?.tree()?;
+    let theirs = repo
+        .revparse_single("MERGE_HEAD")?
+        .peel_to_commit()?
+        .tree()?;
     let workdir = repo
         .workdir()
         .ok_or_else(|| git2::Error::from_str("The repository has no working tree"))?

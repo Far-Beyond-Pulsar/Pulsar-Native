@@ -164,7 +164,82 @@ pub async fn package(request: PackageRequest, naming: Naming) -> Result<PathBuf,
     let folder = request.output_dir.join(&request.game.name);
     fresh(&folder)?;
     let name = format!("{}{}", request.game.name, naming.program_suffix);
-    assemble(&request, &found, &name, &folder, &folder)
+    let made = assemble(&request, &found, &name, &folder, &folder)?;
+    // A folder made where files have no executable bit does not start on Linux
+    // until someone sets it. The archive has it.
+    if let Some(step) = run_step(naming, &name, cfg!(unix)) {
+        let runs: BTreeSet<&str> = found
+            .libraries
+            .iter()
+            .filter_map(|library| library.file_name()?.to_str())
+            .chain([name.as_str()])
+            .collect();
+        let packed = request
+            .output_dir
+            .join(format!("{}.tar.gz", request.game.name));
+        archive(&folder, &packed, &runs)?;
+        tracing::warn!(
+            target: "package",
+            "Copy {} to Linux and unpack it there, or: {step}",
+            packed.display()
+        );
+    }
+    Ok(made)
+}
+
+/// What the player of a Linux folder has to do when the machine that made it
+/// could not mark `program` as executable.
+fn run_step(naming: Naming, program: &str, host_has_modes: bool) -> Option<String> {
+    (naming.library_suffix == ".so" && !host_has_modes).then(|| {
+        format!(
+            "This computer cannot mark files as executable. On Linux, in the game's folder, \
+             run once: chmod +x \"{program}\""
+        )
+    })
+}
+
+/// Write `folder`, under its own name, as a gzipped tar at `to`. The files of
+/// its top named in `runs` may be executed; every other file is only read.
+fn archive(folder: &Path, to: &Path, runs: &BTreeSet<&str>) -> Result<(), String> {
+    let at = |error: &dyn std::fmt::Display| format!("{}: {error}", to.display());
+    let name = folder.file_name().ok_or("a folder without a name")?;
+    let file = virtual_fs::open_write(to).map_err(|error| at(&error))?;
+    let gzip = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+    let mut tar = tar::Builder::new(gzip);
+    append(&mut tar, folder, Path::new(name), Some(runs)).map_err(|error| at(&error))?;
+    let file = tar
+        .into_inner()
+        .and_then(flate2::write::GzEncoder::finish)
+        .map_err(|error| at(&error))?;
+    file.finish().map_err(|error| at(&error))
+}
+
+/// `folder`'s files at `place` in `tar`, a file at a time: content is gigabytes.
+fn append(
+    tar: &mut tar::Builder<impl std::io::Write>,
+    folder: &Path,
+    place: &Path,
+    runs: Option<&BTreeSet<&str>>,
+) -> Result<(), String> {
+    let mut entries =
+        virtual_fs::list_dir(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    for entry in entries {
+        let (from, to) = (folder.join(&entry.name), place.join(&entry.name));
+        if entry.is_dir {
+            append(tar, &from, &to, None)?;
+            continue;
+        }
+        let failed = |error: &dyn std::fmt::Display| format!("{}: {error}", from.display());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(virtual_fs::metadata(&from).map_err(|e| failed(&e))?.size);
+        let executable = runs.is_some_and(|runs| runs.contains(entry.name.as_str()));
+        header.set_mode(if executable { 0o755 } else { 0o644 });
+        let read = virtual_fs::open_read(&from).map_err(|e| failed(&e))?;
+        tar.append_data(&mut header, &to, read)
+            .map_err(|e| failed(&e))?;
+    }
+    Ok(())
 }
 
 /// Put `program` (as `name`), its libraries and what goes beside them in
@@ -257,6 +332,44 @@ mod tests {
     }
 
     #[test]
+    fn an_archive_says_which_files_run() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join("Game");
+        virtual_fs::create_dir_all(&folder.join("Content")).unwrap();
+        write(&folder.join("Game"), "program");
+        write(&folder.join("libstd.so"), "library");
+        write(&folder.join("notices.txt"), "notices");
+        write(&folder.join("Content").join("Game"), "content");
+        let packed = temp.path().join("Game.tar.gz");
+        archive(&folder, &packed, &BTreeSet::from(["Game", "libstd.so"])).unwrap();
+
+        let file = virtual_fs::open_read(&packed).unwrap();
+        let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(file));
+        let found: BTreeMap<String, (u32, String)> = tar
+            .entries()
+            .unwrap()
+            .map(|entry| {
+                let mut entry = entry.unwrap();
+                let path = entry.path().unwrap().to_string_lossy().into_owned();
+                let mode = entry.header().mode().unwrap();
+                let mut text = String::new();
+                std::io::Read::read_to_string(&mut entry, &mut text).unwrap();
+                (path, (mode, text))
+            })
+            .collect();
+        let file = |mode: u32, text: &str| (mode, text.to_owned());
+        assert_eq!(
+            found,
+            BTreeMap::from([
+                ("Game/Content/Game".to_owned(), file(0o644, "content")),
+                ("Game/Game".to_owned(), file(0o755, "program")),
+                ("Game/libstd.so".to_owned(), file(0o755, "library")),
+                ("Game/notices.txt".to_owned(), file(0o644, "notices")),
+            ])
+        );
+    }
+
+    #[test]
     fn what_a_program_names_is_followed_with_the_implementations() {
         let folder = tempfile::tempdir().unwrap();
         let build = folder.path().to_path_buf();
@@ -323,6 +436,20 @@ mod tests {
         ] {
             assert_eq!(virtual_fs::read_to_string(&out.join(path)).unwrap(), text);
         }
+    }
+
+    #[test]
+    fn a_linux_folder_made_without_file_modes_says_what_to_run() {
+        let step = run_step(NAMING, "My Game", false).unwrap();
+        assert!(step.ends_with("chmod +x \"My Game\""), "{step}");
+        assert_eq!(run_step(NAMING, "My Game", true), None);
+        let windows = Naming {
+            program_suffix: ".exe",
+            library_prefix: "",
+            library_suffix: ".dll",
+            any_case: true,
+        };
+        assert_eq!(run_step(windows, "My Game.exe", false), None);
     }
 
     #[test]
