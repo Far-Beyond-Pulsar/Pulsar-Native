@@ -173,6 +173,12 @@ impl GameViewport {
                 .reply
                 .send(Err("the game stopped before it was read".into()));
         }
+        for call in state.play.pie.pending_calls.drain(..) {
+            call.taken.store(true, std::sync::atomic::Ordering::SeqCst);
+            let _ = call.reply.send(Err(
+                "the game stopped before it was asked; no method was run".into(),
+            ));
+        }
         state.play.pie.pending_asset_updates.clear();
         state.play.pie.loaded_artifact = None;
         state.play.pie.supports_control = false;

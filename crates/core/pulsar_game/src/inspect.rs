@@ -1,5 +1,6 @@
-//! Reading the game that Play runs in the editor: its objects, and the script
-//! variables and component fields of the ones asked for.
+//! Asking the game that Play runs in the editor. Here: reading its objects,
+//! and the script variables and component fields of the ones asked for
+//! (calling a method is [`crate::play_call`]).
 //!
 //! The editor asks on the game's thread, between two frames, with a request in
 //! JSON ([`PieSession::request`]), so a game library answers as an in-editor
@@ -17,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value as Json};
 
 use crate::embed::PieSession;
+use crate::play_call::Call;
 use crate::scripting::ScriptDriver;
 
 /// Objects of one listing, and the most a caller may ask for.
@@ -25,21 +27,22 @@ pub const MAX_LISTED: usize = 200;
 /// The most objects read in detail in one answer.
 pub const MAX_DETAILED: usize = 16;
 /// The most entries of a list or a map that are written.
-const MAX_ITEMS: usize = 50;
+pub(crate) const MAX_ITEMS: usize = 50;
 /// The most characters of one string.
 const MAX_CHARS: usize = 500;
 /// How deep a value is written.
 const MAX_DEPTH: usize = 6;
 /// The bytes of variables and fields one answer holds at most.
-const MAX_DETAIL_BYTES: usize = 32 * 1024;
+pub(crate) const MAX_DETAIL_BYTES: usize = 32 * 1024;
 /// Stands where a value would take the answer past that.
-const LEFT_OUT: &str = "<left out for size>";
+pub(crate) const LEFT_OUT: &str = "<left out for size>";
 
 /// What the editor asks of the running game.
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum Request {
     Inspect(Inspect),
+    Call(Call),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
@@ -156,6 +159,7 @@ impl PieSession {
             .map_err(|error| format!("this game does not understand the request: {error}"))
             .and_then(|request| match request {
                 Request::Inspect(query) => self.inspect(&query),
+                Request::Call(call) => self.call(&call),
             });
         match answer {
             Ok(value) => json!({ "ok": value }),
@@ -205,14 +209,14 @@ impl PieSession {
 }
 
 /// Every object of the world that a person sees in the hierarchy.
-fn objects(world: &World) -> impl Iterator<Item = Entity> + '_ {
+pub(crate) fn objects(world: &World) -> impl Iterator<Item = Entity> + '_ {
     world
         .descendants_of(None)
         .into_iter()
         .filter(move |&entity| world.get::<InternalPart>(entity).is_none())
 }
 
-fn name_of(world: &World, entity: Entity) -> &str {
+pub(crate) fn name_of(world: &World, entity: Entity) -> &str {
     world.get::<Name>(entity).map_or("", |name| name.0.as_str())
 }
 
@@ -279,7 +283,7 @@ fn list(world: &World, scripts: Option<&ScriptDriver>, query: &Inspect, out: &mu
 }
 
 /// The object with this id, else every object with this name.
-fn find(world: &World, wanted: &str) -> Vec<Entity> {
+pub(crate) fn find(world: &World, wanted: &str) -> Vec<Entity> {
     match world.entity_for(wanted) {
         Some(entity) => vec![entity],
         None => objects(world)
@@ -289,7 +293,7 @@ fn find(world: &World, wanted: &str) -> Vec<Entity> {
 }
 
 /// An entity inside a value, as the object's id.
-fn entity_name(world: &World) -> impl Fn(Entity) -> Json + '_ {
+pub(crate) fn entity_name(world: &World) -> impl Fn(Entity) -> Json + '_ {
     move |entity| world.stable_id_of(entity).map_or(Json::Null, Json::from)
 }
 
@@ -328,7 +332,7 @@ fn details(world: &World, scripts: Option<&ScriptDriver>, wanted: &[String], out
 }
 
 /// Whether `value` still fits in `room`, which it then takes.
-fn fits(value: &Json, room: &mut usize) -> bool {
+pub(crate) fn fits(value: &Json, room: &mut usize) -> bool {
     let size = value.to_string().len();
     let fits = size <= *room;
     if fits {
@@ -406,7 +410,7 @@ fn fields_of(world: &World, component: Entity) -> Result<Json, String> {
     class.to_json().map_err(|error| error.to_string())
 }
 
-fn cut_text(text: &str, cut: &mut bool) -> String {
+pub(crate) fn cut_text(text: &str, cut: &mut bool) -> String {
     match text.char_indices().nth(MAX_CHARS) {
         None => text.to_owned(),
         Some((end, _)) => {
@@ -417,7 +421,7 @@ fn cut_text(text: &str, cut: &mut bool) -> String {
 }
 
 /// A script value, no more of it converted than is written.
-fn variable_json(
+pub(crate) fn variable_json(
     value: &Value,
     name: &dyn Fn(Entity) -> Json,
     depth: usize,

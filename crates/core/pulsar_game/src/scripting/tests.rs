@@ -1567,6 +1567,121 @@ mod pie_session {
         session.shutdown();
     }
 
+    /// What `level_editor_play_call` asks a running game.
+    #[test]
+    fn a_method_is_listed_and_called_and_a_wrong_call_runs_nothing() {
+        use crate::play_call::Call;
+        use crate::test_probe::VmProbe;
+        let project = counter_project();
+        let level = level(project.path(), &[("rock", None, None)]);
+        let store = editor_world(project.path(), &level);
+        let (mut session, _log) = start(project.path(), &store);
+        session.tick();
+        {
+            let world = &mut store.write().world;
+            let rock = world.entity_for("rock").unwrap();
+            for charges in [3, i32::MAX] {
+                pulsar_world_registry::attach_value(world, rock, VmProbe { charges })
+                    .expect("attached");
+            }
+        }
+        let charges = |session: &PieSession| {
+            session
+                .inspect(&crate::inspect::Inspect {
+                    objects: vec!["rock".into()],
+                    ..Default::default()
+                })
+                .unwrap()["details"][0]["components"][0]["fields"]["charges"]
+                .clone()
+        };
+
+        let listed = session
+            .call(&Call {
+                object: "rock".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(listed["components"][0]["class_name"], "VmProbe");
+        assert_eq!(listed["components"][1]["index"], 1);
+        assert_eq!(listed["components"][0]["methods"][0]["name"], "add_charges");
+        assert_eq!(
+            listed["components"][0]["methods"][0]["parameters"][0]["name"],
+            "amount"
+        );
+
+        let call = Call {
+            object: "rock".into(),
+            component: Some("VmProbe".into()),
+            method: Some("add_charges".into()),
+            args: vec![json!(4)],
+            ..Default::default()
+        };
+        for (wrong, reason) in [
+            (
+                Call {
+                    object: "nobody".into(),
+                    ..call.clone()
+                },
+                "rock",
+            ),
+            (
+                Call {
+                    component: Some("Nothing".into()),
+                    ..call.clone()
+                },
+                "VmProbe",
+            ),
+            (
+                Call {
+                    index: Some(2),
+                    ..call.clone()
+                },
+                "below 2",
+            ),
+            (
+                Call {
+                    method: Some("add_charge".into()),
+                    ..call.clone()
+                },
+                "add_charges",
+            ),
+            (
+                Call {
+                    args: Vec::new(),
+                    ..call.clone()
+                },
+                "amount",
+            ),
+            (
+                Call {
+                    args: vec![json!("four")],
+                    ..call.clone()
+                },
+                "amount",
+            ),
+        ] {
+            let error = session.call(&wrong).unwrap_err();
+            assert!(error.contains(reason), "{reason}: {error}");
+        }
+        assert_eq!(charges(&session), 3, "nothing ran");
+
+        session.control(control::PAUSE, 0);
+        let done = session.call(&call).unwrap();
+        assert_eq!(done["returned"], 7);
+        assert_eq!(done["paused"], true);
+        assert_eq!(charges(&session), 7);
+
+        let request = serde_json::to_string(&crate::inspect::Request::Call(Call {
+            index: Some(1),
+            ..call
+        }))
+        .unwrap();
+        let answer = session.request(&request);
+        assert!(answer.contains("panicked"), "{answer}");
+        assert_eq!(charges(&session), 7, "the game goes on");
+        session.shutdown();
+    }
+
     /// Done-when: two placed instances each run bound to their own
     /// entity, and a third placed during Play starts on the next tick.
     #[test]

@@ -1,6 +1,7 @@
-//! A tool's reads of the running game (`level_editor_play_inspect`). The Game
-//! tab passes them to the game's thread, which answers between two frames and
-//! keeps the ones that wait for a condition, looking after each frame.
+//! A tool's reads of the running game (`level_editor_play_inspect`) and its
+//! method calls (`level_editor_play_call`). The Game tab passes them to the
+//! game's thread, which answers between two frames and keeps the reads that
+//! wait for a condition, looking after each frame.
 
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -10,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::game_thread::Stage;
 use super::GameViewport;
-use crate::state::PlayInspect;
+use crate::state::{PlayCall, PlayInspect};
 
 /// How often a wait for an object that is not in the game looks again: it is
 /// found by name among all objects.
@@ -136,33 +137,60 @@ impl Inspections {
     }
 }
 
+/// Run `call`, unless its caller gave up on it or the game has `ended`.
+pub(super) fn run_call(call: PlayCall, ended: Option<&str>, ask: &mut Ask<'_>) {
+    if call.taken.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let answer = match ended {
+        Some(why) => Err(format!("{why}; no method was run")),
+        None => serde_json::to_string(&Request::Call(call.call))
+            .map_err(|error| error.to_string())
+            .and_then(|request| ask(&request)),
+    };
+    let _ = call.reply.send(answer);
+}
+
 impl GameViewport {
-    /// Pass waiting reads on to the game.
+    /// Pass waiting reads and calls on to the game.
     pub(super) fn send_inspects(&mut self) {
         let stopping = {
             let state = self.shared_state.read();
             let pie = &state.play.pie;
-            if pie.pending_inspects.is_empty() {
+            if pie.pending_inspects.is_empty() && pie.pending_calls.is_empty() {
                 return;
             }
             pie.stop_requested || pie.restore_after_stop
         };
-        let calls = std::mem::take(&mut self.shared_state.write().play.pie.pending_inspects);
-        for call in calls {
-            let refusal = match &self.game {
-                // It reads no command until it has started, which can take
-                // longer than the caller waits.
-                Some(game) if !stopping => match game.status().stage {
-                    Stage::Running { .. } => None,
-                    _ => Some("the game is still starting; try again in a moment"),
-                },
-                _ => Some("the game stopped before it was read"),
-            };
-            match (&self.game, refusal) {
-                (Some(game), None) => game.inspect(call),
-                (_, refusal) => {
-                    let _ = call.reply.send(Err(refusal.unwrap_or_default().into()));
+        let (reads, calls) = {
+            let mut state = self.shared_state.write();
+            let pie = &mut state.play.pie;
+            (
+                std::mem::take(&mut pie.pending_inspects),
+                std::mem::take(&mut pie.pending_calls),
+            )
+        };
+        let game = match &self.game {
+            // It reads no command until it has started, which can take
+            // longer than the caller waits.
+            Some(game) if !stopping => match game.status().stage {
+                Stage::Running { .. } => Ok(game),
+                _ => Err("the game is still starting; try again in a moment"),
+            },
+            _ => Err("the game stopped before it was asked"),
+        };
+        for read in reads {
+            match game {
+                Ok(game) => game.inspect(read),
+                Err(why) => {
+                    let _ = read.reply.send(Err(why.into()));
                 }
+            }
+        }
+        for call in calls {
+            match game {
+                Ok(game) => game.call(call),
+                Err(why) => run_call(call, Some(why), &mut |_| Err(why.into())),
             }
         }
     }
@@ -298,6 +326,38 @@ mod tests {
         assert_eq!(done["game_ended"], "the game quit");
         assert_eq!(done["condition"]["met"], false);
         assert_eq!(done["condition"]["object_id"], "d1");
+    }
+
+    #[test]
+    fn a_method_call_runs_once_and_not_after_it_was_given_up_or_the_game_ended() {
+        let method = || {
+            let (reply, answer) = channel();
+            let call = PlayCall {
+                call: Default::default(),
+                taken: Arc::new(AtomicBool::new(false)),
+                reply,
+            };
+            (call, answer)
+        };
+        let mut game = Game::new();
+
+        let (call, answer) = method();
+        let taken = call.taken.clone();
+        run_call(call, None, &mut game.ask());
+        assert!(answer.try_recv().unwrap().is_ok());
+        assert!(taken.load(Ordering::SeqCst));
+        assert!(game.asked[0].get("call").is_some());
+
+        let (call, answer) = method();
+        call.taken.store(true, Ordering::SeqCst);
+        run_call(call, None, &mut game.ask());
+        assert!(answer.try_recv().is_err());
+
+        let (call, answer) = method();
+        run_call(call, Some("the game quit"), &mut game.ask());
+        let error = answer.try_recv().unwrap().unwrap_err();
+        assert!(error.contains("no method was run"), "{error}");
+        assert_eq!(game.asked.len(), 1);
     }
 
     #[test]

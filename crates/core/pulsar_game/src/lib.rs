@@ -98,6 +98,9 @@ mod host_pacing;
 // What the editor reads of that game (`level_editor_play_inspect`).
 #[cfg(feature = "client")]
 pub mod inspect;
+// What the editor calls in it (`level_editor_play_call`).
+#[cfg(feature = "client")]
+pub mod play_call;
 
 // The game in a headset (OpenXR), for hosts on the platforms that have one.
 #[cfg(all(

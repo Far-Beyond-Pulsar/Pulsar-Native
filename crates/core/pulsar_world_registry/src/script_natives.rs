@@ -22,6 +22,7 @@ use std::sync::Arc;
 
 use pulsar_reflection::{MethodFlags, PropertyMetadata, REGISTRY};
 use pulsar_scenedb::Entity;
+use pulsar_script_vm::types::TypeBinding;
 use pulsar_script_vm::{
     ComponentAddressing, ComponentProvider, NativeFn, NativeProvider, Param, ProvidedComponent,
     ScriptError, Signature, Type, TypeRegistry, Value,
@@ -182,15 +183,21 @@ fn set_doc(class: &str, property: &PropertyMetadata) -> String {
     }
 }
 
-fn method_native(
-    registration: &'static WorldComponentRegistration,
-    ty: &Type,
-    method: pulsar_reflection::MethodMetadata,
-) -> Option<NativeFn> {
-    let class = registration.class_name;
+/// The bindings of a reflected method that scripts can call: one for each
+/// parameter, and one for what it returns.
+pub struct MethodTypes {
+    pub params: Vec<&'static TypeBinding>,
+    pub returns: Option<&'static TypeBinding>,
+}
+
+/// How scripts pass values to `method` of `class` and take its answer. `None`
+/// when they cannot represent one of its types: such a method has no native.
+pub fn script_method_types(
+    class: &str,
+    method: &pulsar_reflection::MethodMetadata,
+) -> Option<MethodTypes> {
     let types = TypeRegistry::global();
-    let mut bindings = Vec::with_capacity(method.params.len());
-    let mut params = vec![Param::new(ty.clone())];
+    let mut params = Vec::with_capacity(method.params.len());
     for param in &method.params {
         let Some(binding) = types.binding(param.type_info.type_id) else {
             tracing::debug!(
@@ -199,11 +206,10 @@ fn method_native(
             );
             return None;
         };
-        params.push(Param::new(binding.script_type()));
-        bindings.push(binding);
+        params.push(binding);
     }
-    let (ret_ty, ret_binding) = match &method.return_type {
-        None => (Type::Unit, None),
+    let returns = match &method.return_type {
+        None => None,
         Some(ret) => {
             let Some(binding) = types.binding(ret.type_info.type_id) else {
                 tracing::debug!(
@@ -212,9 +218,25 @@ fn method_native(
                 );
                 return None;
             };
-            (binding.script_type(), Some(binding))
+            Some(binding)
         }
     };
+    Some(MethodTypes { params, returns })
+}
+
+fn method_native(
+    registration: &'static WorldComponentRegistration,
+    ty: &Type,
+    method: pulsar_reflection::MethodMetadata,
+) -> Option<NativeFn> {
+    let class = registration.class_name;
+    let MethodTypes {
+        params: bindings,
+        returns: ret_binding,
+    } = script_method_types(class, &method)?;
+    let mut params = vec![Param::new(ty.clone())];
+    params.extend(bindings.iter().map(|b| Param::new(b.script_type())));
+    let ret_ty = ret_binding.map_or(Type::Unit, |b| b.script_type());
 
     let mut names = vec!["self"];
     names.extend(method.params.iter().map(|p| p.name));

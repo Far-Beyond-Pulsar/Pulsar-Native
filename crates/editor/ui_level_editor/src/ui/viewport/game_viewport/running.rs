@@ -224,17 +224,19 @@ impl RunningGame {
     }
 
     /// Ask the game a [`pulsar_game::inspect::Request`] in JSON. A panic of
-    /// the read fails the read, not the game: reading changes nothing.
+    /// the request fails it, not the game: a read changes nothing, and a
+    /// method's own panic is caught where it is called, as a script's is.
     pub(super) fn request(&self, request: &str) -> Result<serde_json::Value, String> {
         let answer = match self {
             Self::Library(host) => host.request(request).ok_or(
-                "the game did not answer: the read failed (see logs_query), or the game was \
-                 built before it could be read (press Stop, then Play)",
+                "the game did not answer: the request failed (see logs_query; a method that \
+                 was called may have run), or the game was built before it could be asked \
+                 (press Stop, then Play)",
             )?,
             Self::Editor(host) => {
                 let game = host.game.as_ref().ok_or("the game has ended")?;
                 catch_unwind(AssertUnwindSafe(|| game.request(request)))
-                    .map_err(|_| "reading the game failed")?
+                    .map_err(|_| "asking the game failed (a method that was called may have run)")?
             }
         };
         let mut answer: serde_json::Value = serde_json::from_str(&answer)
