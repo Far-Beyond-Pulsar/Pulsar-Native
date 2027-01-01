@@ -320,6 +320,7 @@ mime_guess = { version = "=2.0.5", default-features = false, features = ["defaul
 miniz_oxide = { version = "=0.8.9", default-features = false, features = ["default", "simd", "simd-adler32", "with-alloc"] }
 moxcms = { version = "=0.8.2", default-features = false, features = ["avx", "avx_luts", "avx_shaper_fixed_point_paths", "avx_shaper_paths", "default", "lut", "neon", "neon_luts", "neon_shaper_fixed_point_paths", "neon_shaper_paths", "sse", "sse_luts", "sse_shaper_fixed_point_paths", "sse_shaper_paths"] }
 multiversion_no_op = { version = "=1.0.0", default-features = false, features = [] }
+naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "msl-out", "spv-out", "wgsl-in"] }
 naga-types = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["std"] }
 nalgebra = { version = "=0.35.0", default-features = false, features = ["alloc", "convert-glam033", "default", "glam033", "macros", "matrixmultiply", "nalgebra-macros", "std"] }
 nalgebra-macros = { version = "=0.3.0", default-features = false, features = [] }
@@ -705,7 +706,6 @@ leak = { version = "=0.1.2", default-features = false, features = [] }
 leaky-cow = { version = "=0.1.1", default-features = false, features = [] }
 libc = { version = "=0.2.192", default-features = false, features = ["default", "extra_traits", "std"] }
 mio = { version = "=1.2.6", default-features = false, features = ["default", "log", "net", "os-ext", "os-poll"] }
-naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "msl-out", "spv-out", "wgsl-in"] }
 objc-sys = { version = "=0.3.5", default-features = false, features = ["alloc", "std"] }
 objc2-0_5_2 = { package = "objc2", version = "=0.5.2", default-features = false, features = ["alloc", "default", "relax-sign-encoding", "std"] }
 objc2-0_6_4 = { package = "objc2", version = "=0.6.4", default-features = false, features = ["alloc", "default", "std"] }
@@ -762,7 +762,6 @@ khronos-egl = { version = "=6.0.0", default-features = false, features = ["1_0",
 khronos_api = { version = "=3.1.0", default-features = false, features = [] }
 libc = { version = "=0.2.192", default-features = false, features = ["default", "std"] }
 mio = { version = "=1.2.6", default-features = false, features = ["net", "os-ext", "os-poll"] }
-naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
 ntapi = { version = "=0.4.3", default-features = false, features = ["default", "user"] }
 range-alloc = { version = "=0.1.5", default-features = false, features = [] }
 rustc-hash-1_1_0 = { package = "rustc-hash", version = "=1.1.0", default-features = false, features = [] }
@@ -826,7 +825,6 @@ mach-dxcompiler-rs = { version = "=0.1.4+2024.11.22-df583a3.1", default-features
 mio = { version = "=1.2.6", default-features = false, features = ["net", "os-ext", "os-poll"] }
 multiversion = { version = "=0.8.1", default-features = false, features = ["default", "std"] }
 multiversion-macros = { version = "=0.8.1", default-features = false, features = ["std"] }
-naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
 ntapi = { version = "=0.4.3", default-features = false, features = ["default", "user"] }
 range-alloc = { version = "=0.1.5", default-features = false, features = [] }
 rustc-hash-1_1_0 = { package = "rustc-hash", version = "=1.1.0", default-features = false, features = [] }
@@ -891,7 +889,6 @@ mach-dxcompiler-rs = { version = "=0.1.4+2024.11.22-df583a3.1", default-features
 mio = { version = "=1.2.6", default-features = false, features = ["net", "os-ext", "os-poll"] }
 multiversion = { version = "=0.8.1", default-features = false, features = ["default", "std"] }
 multiversion-macros = { version = "=0.8.1", default-features = false, features = ["std"] }
-naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
 ntapi = { version = "=0.4.3", default-features = false, features = ["default", "user"] }
 range-alloc = { version = "=0.1.5", default-features = false, features = [] }
 rustc-hash-1_1_0 = { package = "rustc-hash", version = "=1.1.0", default-features = false, features = [] }
@@ -980,7 +977,6 @@ linux-raw-sys-0_4_15 = { package = "linux-raw-sys", version = "=0.4.15", default
 mio = { version = "=1.2.6", default-features = false, features = ["default", "log", "net", "os-ext", "os-poll"] }
 multiversion = { version = "=0.8.1", default-features = false, features = ["default", "std"] }
 multiversion-macros = { version = "=0.8.1", default-features = false, features = ["std"] }
-naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
 nom = { version = "=8.0.0", default-features = false, features = ["alloc", "default", "std"] }
 object-0_37_3 = { package = "object", version = "=0.37.3", default-features = false, features = ["archive", "coff", "elf", "macho", "pe", "read_core", "unaligned", "xcoff"] }
 openssl-probe-0_1_6 = { package = "openssl-probe", version = "=0.1.6", default-features = false, features = [] }
@@ -1356,6 +1352,7 @@ mime_guess = { version = "=2.0.5", default-features = false, features = ["defaul
 miniz_oxide = { version = "=0.8.9", default-features = false, features = ["default", "simd", "simd-adler32", "with-alloc"] }
 moxcms = { version = "=0.8.2", default-features = false, features = ["avx", "avx_luts", "avx_shaper_fixed_point_paths", "avx_shaper_paths", "default", "lut", "neon", "neon_luts", "neon_shaper_fixed_point_paths", "neon_shaper_paths", "sse", "sse_luts", "sse_shaper_fixed_point_paths", "sse_shaper_paths"] }
 multiversion_no_op = { version = "=1.0.0", default-features = false, features = [] }
+naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "msl-out", "spv-out", "wgsl-in"] }
 naga-types = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["std"] }
 nalgebra = { version = "=0.35.0", default-features = false, features = ["alloc", "convert-glam033", "default", "glam033", "macros", "matrixmultiply", "nalgebra-macros", "std"] }
 nalgebra-macros = { version = "=0.3.0", default-features = false, features = [] }
@@ -1741,7 +1738,6 @@ leak = { version = "=0.1.2", default-features = false, features = [] }
 leaky-cow = { version = "=0.1.1", default-features = false, features = [] }
 libc = { version = "=0.2.192", default-features = false, features = ["default", "extra_traits", "std"] }
 mio = { version = "=1.2.6", default-features = false, features = ["default", "log", "net", "os-ext", "os-poll"] }
-naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "msl-out", "spv-out", "wgsl-in"] }
 objc-sys = { version = "=0.3.5", default-features = false, features = ["alloc", "std"] }
 objc2-0_5_2 = { package = "objc2", version = "=0.5.2", default-features = false, features = ["alloc", "default", "relax-sign-encoding", "std"] }
 objc2-0_6_4 = { package = "objc2", version = "=0.6.4", default-features = false, features = ["alloc", "default", "std"] }
@@ -1798,7 +1794,6 @@ khronos-egl = { version = "=6.0.0", default-features = false, features = ["1_0",
 khronos_api = { version = "=3.1.0", default-features = false, features = [] }
 libc = { version = "=0.2.192", default-features = false, features = ["default", "std"] }
 mio = { version = "=1.2.6", default-features = false, features = ["net", "os-ext", "os-poll"] }
-naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
 ntapi = { version = "=0.4.3", default-features = false, features = ["default", "user"] }
 range-alloc = { version = "=0.1.5", default-features = false, features = [] }
 rustc-hash-1_1_0 = { package = "rustc-hash", version = "=1.1.0", default-features = false, features = [] }
@@ -1862,7 +1857,6 @@ mach-dxcompiler-rs = { version = "=0.1.4+2024.11.22-df583a3.1", default-features
 mio = { version = "=1.2.6", default-features = false, features = ["net", "os-ext", "os-poll"] }
 multiversion = { version = "=0.8.1", default-features = false, features = ["default", "std"] }
 multiversion-macros = { version = "=0.8.1", default-features = false, features = ["std"] }
-naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
 ntapi = { version = "=0.4.3", default-features = false, features = ["default", "user"] }
 range-alloc = { version = "=0.1.5", default-features = false, features = [] }
 rustc-hash-1_1_0 = { package = "rustc-hash", version = "=1.1.0", default-features = false, features = [] }
@@ -1927,7 +1921,6 @@ mach-dxcompiler-rs = { version = "=0.1.4+2024.11.22-df583a3.1", default-features
 mio = { version = "=1.2.6", default-features = false, features = ["net", "os-ext", "os-poll"] }
 multiversion = { version = "=0.8.1", default-features = false, features = ["default", "std"] }
 multiversion-macros = { version = "=0.8.1", default-features = false, features = ["std"] }
-naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
 ntapi = { version = "=0.4.3", default-features = false, features = ["default", "user"] }
 range-alloc = { version = "=0.1.5", default-features = false, features = [] }
 rustc-hash-1_1_0 = { package = "rustc-hash", version = "=1.1.0", default-features = false, features = [] }
@@ -2016,7 +2009,6 @@ linux-raw-sys-0_4_15 = { package = "linux-raw-sys", version = "=0.4.15", default
 mio = { version = "=1.2.6", default-features = false, features = ["default", "log", "net", "os-ext", "os-poll"] }
 multiversion = { version = "=0.8.1", default-features = false, features = ["default", "std"] }
 multiversion-macros = { version = "=0.8.1", default-features = false, features = ["std"] }
-naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
 nom = { version = "=8.0.0", default-features = false, features = ["alloc", "default", "std"] }
 object-0_37_3 = { package = "object", version = "=0.37.3", default-features = false, features = ["archive", "coff", "elf", "macho", "pe", "read_core", "unaligned", "xcoff"] }
 openssl-probe-0_1_6 = { package = "openssl-probe", version = "=0.1.6", default-features = false, features = [] }
