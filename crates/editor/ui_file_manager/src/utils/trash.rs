@@ -117,6 +117,17 @@ impl Deletion {
         (deleted, failures)
     }
 
+    /// The delete's own folder in the trash.
+    pub(crate) fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// Where the items it moved to the trash were.
+    pub(crate) fn deleted(&self) -> Vec<PathBuf> {
+        let gone = self.items.iter().filter(|item| item.in_trash);
+        gone.map(|item| item.path.clone()).collect()
+    }
+
     /// Whether everything it deleted has been put back.
     pub(crate) fn is_restored(&self) -> bool {
         self.items.iter().all(|item| !item.in_trash)

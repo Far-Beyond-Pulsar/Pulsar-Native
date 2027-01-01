@@ -28,14 +28,14 @@ const MAX_FILE: usize = 4 * 1024 * 1024;
 const PAGE: usize = 64 * 1024;
 
 /// The way to the UI thread.
-trait Ui {
+pub(crate) trait Ui {
     fn run<R: Send + 'static>(
         &self,
         work: impl FnOnce(&mut App) -> R + Send + 'static,
     ) -> Result<R, String>;
 }
 
-struct Bridge;
+pub(crate) struct Bridge;
 
 impl Ui for Bridge {
     fn run<R: Send + 'static>(
