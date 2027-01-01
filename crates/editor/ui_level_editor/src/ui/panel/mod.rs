@@ -433,6 +433,8 @@ impl Render for LevelEditorPanel {
             // View operations
             .on_action(cx.listener(Self::on_toggle_grid))
             .on_action(cx.listener(Self::on_toggle_wireframe))
+            .on_action(cx.listener(Self::on_toggle_bounds))
+            .on_action(cx.listener(Self::on_toggle_isolation))
             .on_action(cx.listener(Self::on_toggle_lighting))
             .on_action(cx.listener(Self::on_toggle_performance_overlay))
             .on_action(cx.listener(Self::on_toggle_camera_mode_selector))
