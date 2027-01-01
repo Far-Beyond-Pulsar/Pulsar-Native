@@ -14926,7 +14926,6 @@ dependencies = [
  "directories",
  "dirs",
  "disk_locations",
- "dotenvy",
  "editor_task_queue",
  "engine_backend",
  "engine_fs",
