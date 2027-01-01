@@ -83,6 +83,8 @@ pub use publisher_steam_plugin;
 #[cfg(feature = "editor")]
 pub use render_bps_plugin;
 #[cfg(feature = "editor")]
+pub use json_plugin;
+#[cfg(feature = "editor")]
 pub use rust_plugin;
 #[cfg(feature = "editor")]
 pub use script_editor_plugin;
