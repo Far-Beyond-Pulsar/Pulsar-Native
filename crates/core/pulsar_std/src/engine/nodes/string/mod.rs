@@ -247,6 +247,22 @@ pub fn string_substring(text: String, start: i64, end: i64) -> String {
 /// - `count`: The number of times to repeat the string (integer)
 ///
 /// # Returns
+/// The longest text a node makes. A count or a width can come from anywhere,
+/// and memory that cannot be had ends the whole program.
+const MAX_MADE_BYTES: usize = 16 << 20;
+
+/// `text`, `count` times, as far as [`MAX_MADE_BYTES`] allow whole copies.
+fn repeated(text: &str, count: i64) -> String {
+    let most = MAX_MADE_BYTES / text.len().max(1);
+    text.repeat(usize::try_from(count.max(0)).map_or(most, |count| count.min(most)))
+}
+
+/// `count` times `fill`, within the same limit.
+fn padding(fill: char, count: usize) -> String {
+    let most = MAX_MADE_BYTES / fill.len_utf8();
+    std::iter::repeat_n(fill, count.min(most)).collect()
+}
+
 /// A new string consisting of the input string repeated count times
 ///
 /// # Example
@@ -257,7 +273,7 @@ pub fn string_substring(text: String, start: i64, end: i64) -> String {
 /// If count is negative, it is treated as zero. Use this function for string multiplication or pattern generation.
 #[blueprint(type: NodeTypes::pure, category: "String", color: "#7ED321")]
 pub fn string_repeat(text: String, count: i64) -> String {
-    text.repeat(count.max(0) as usize)
+    repeated(&text, count)
 }
 
 /// Removes whitespace from both ends of a string.
@@ -612,7 +628,7 @@ pub fn is_alphanumeric(text: String) -> bool {
 /// Repeats a string a specified number of times.
 #[blueprint(type: NodeTypes::pure, category: "String", color: "#7ED321")]
 pub fn repeat(text: String, count: i64) -> String {
-    text.repeat(count.max(0) as usize)
+    repeated(&text, count)
 }
 
 /// Insert string at position.
@@ -704,7 +720,7 @@ pub fn left_justify(text: String, width: i64, fill: String) -> String {
     if len >= width {
         text
     } else {
-        format!("{}{}", text, fill_char.to_string().repeat(width - len))
+        format!("{}{}", text, padding(fill_char, width - len))
     }
 }
 
@@ -729,7 +745,7 @@ pub fn right_justify(text: String, width: i64, fill: String) -> String {
     if len >= width {
         text
     } else {
-        format!("{}{}", fill_char.to_string().repeat(width - len), text)
+        format!("{}{}", padding(fill_char, width - len), text)
     }
 }
 
@@ -759,9 +775,25 @@ pub fn center_justify(text: String, width: i64, fill: String) -> String {
         let right_padding = total_padding - left_padding;
         format!(
             "{}{}{}",
-            fill_char.to_string().repeat(left_padding),
+            padding(fill_char, left_padding),
             text,
-            fill_char.to_string().repeat(right_padding)
+            padding(fill_char, right_padding)
         )
+    }
+}
+
+#[cfg(test)]
+mod made_text_tests {
+    use super::*;
+
+    #[test]
+    fn a_huge_count_or_width_makes_a_text_of_at_most_the_limit() {
+        assert_eq!(repeat("ab".into(), 3), "ababab");
+        assert_eq!(string_repeat("ab".into(), -1), "");
+        assert_eq!(repeat("abc".into(), i64::MAX).len(), MAX_MADE_BYTES / 3 * 3);
+        assert_eq!(repeat(String::new(), i64::MAX), "");
+        let wide = center_justify("x".into(), i64::MAX, "é".into());
+        assert!(wide.len() <= 2 * MAX_MADE_BYTES + 1);
+        assert_eq!(left_justify("x".into(), 3, "-".into()), "x--");
     }
 }

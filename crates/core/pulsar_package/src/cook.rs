@@ -29,6 +29,7 @@
 //! Not yet (follow-up): importing source models (`.fbx`) to `.mesh`. The
 //! runtime loads the same formats the editor does.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -36,7 +37,9 @@ use asset_preparation::Placed;
 use engine_backend::subsystems::render::helio_renderer::pipelines::RENDER_GRAPH_EXTENSION;
 use engine_fs::virtual_fs;
 use pulsar_class::{ClassId, ClassInstance, ClassRegistry, CLASS_DIR_EXTENSION};
-use pulsar_content::{AssetKind, AssetRecord, AssetReferenceReader, PathFileReader};
+use pulsar_content::{
+    AssetKind, AssetRecord, AssetReferenceReader, PathFileReader, ScriptNamedFiles,
+};
 use pulsar_script_vm::module::{Constant, Module};
 use serde_json::Value;
 
@@ -106,9 +109,12 @@ enum Naming {
     IfFound,
 }
 
-/// `path` canonicalized, or as given when it cannot be.
+/// `path` canonicalized, or as given when it cannot be, without the verbatim
+/// prefix Windows puts on a disk path: a path in a plugin folder is its own
+/// canonical form and has none, and the two must compare.
 pub(crate) fn canonical(path: &Path) -> PathBuf {
-    virtual_fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    let path = virtual_fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    crate::without_verbatim_prefix(&path)
 }
 
 /// Resolves asset references against the project and the engine's
@@ -122,6 +128,10 @@ pub struct AssetResolver {
     extensions: AssetExtensions,
     /// Whether every file of every package ships anyway.
     packages_whole: bool,
+    /// Extensions of the files a script may name by file name alone.
+    script_named: BTreeSet<String>,
+    /// Those files, by lower-case file name; listed at the first need.
+    by_file_name: OnceCell<BTreeMap<String, Vec<String>>>,
 }
 
 impl AssetResolver {
@@ -136,7 +146,42 @@ impl AssetResolver {
             references: Vec::new(),
             extensions: AssetExtensions::default(),
             packages_whole: true,
+            script_named: BTreeSet::new(),
+            by_file_name: OnceCell::new(),
         }
+    }
+
+    /// Know the files a script may name by file name alone.
+    pub(crate) fn with_script_named(
+        mut self,
+        named: impl Iterator<Item = &'static ScriptNamedFiles>,
+    ) -> Self {
+        self.script_named = named.map(|n| n.extension.to_ascii_lowercase()).collect();
+        self
+    }
+
+    /// The project-relative paths of the files a script may mean by `name`.
+    fn files_named(&self, name: &str) -> &[String] {
+        if name.is_empty() || name.contains(['/', '\\']) || self.script_named.is_empty() {
+            return &[];
+        }
+        let by_name = self.by_file_name.get_or_init(|| {
+            let mut by_name: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            // A project that cannot be listed fails the cook elsewhere.
+            for file in virtual_fs::manifest(&self.project).unwrap_or_default() {
+                let path = file.path.replace('\\', "/");
+                let named = Path::new(&path);
+                if file.is_dir || extension(named).is_none_or(|e| !self.script_named.contains(&e)) {
+                    continue;
+                }
+                if let Some(stem) = named.file_stem() {
+                    let stem = stem.to_string_lossy().to_lowercase();
+                    by_name.entry(stem).or_default().push(path);
+                }
+            }
+            by_name
+        });
+        by_name.get(&name.to_lowercase()).map_or(&[], Vec::as_slice)
     }
 
     /// Know the files plugins name by path as assets, too.
@@ -170,10 +215,12 @@ impl AssetResolver {
     }
 
     /// Whether the file at the project path `path` ships with its plugin or
-    /// package.
+    /// package. A plugin's samples do not: they ship when something names them.
     pub(crate) fn ships_whole(&self, path: &str) -> bool {
+        let file = self.project.join(path);
         in_plugin_folder(path)
-            && (self.packages_whole || virtual_fs::in_package(&self.project.join(path)).is_none())
+            && !virtual_fs::is_plugin_examples_path(&self.project, &file)
+            && (self.packages_whole || virtual_fs::in_package(&file).is_none())
     }
 
     /// What the text `value` of a level, a class or an asset names. A file of
@@ -346,11 +393,8 @@ impl AssetResolver {
     /// flattened) or the engine's assets; `assets/external/<hash>/<name>`
     /// for anything else.
     fn content_id(&self, file: &Path) -> String {
-        let rel = |base: &Path| {
-            file.strip_prefix(base)
-                .ok()
-                .map(|r| r.to_string_lossy().replace('\\', "/"))
-        };
+        let rel =
+            |base: &Path| crate::inside(file, base).map(|r| r.to_string_lossy().replace('\\', "/"));
         if let Some(rel) = rel(&self.project) {
             let rel = rel.strip_prefix("assets/").unwrap_or(&rel).to_owned();
             return format!("assets/{rel}");
@@ -451,7 +495,8 @@ fn rewrite_value(
 
 /// Record the assets that the strings of `module` name: by id, or by the
 /// project path of a file whose extension is a known asset's or one that
-/// `extensions` lets a script name. The strings stay as they are, since a
+/// `extensions` lets a script name, or by the file name alone of a file that a
+/// plugin says scripts name so ([`ScriptNamedFiles`]). The strings stay as they are, since a
 /// script may use them for more than this, so what a game could not find by
 /// them does not ship.
 pub(crate) fn script_assets(
@@ -482,6 +527,14 @@ pub(crate) fn script_assets(
         let text = text.trim();
         if is_absolute_path(text) {
             continue;
+        }
+        // Several of a name all ship: the game says which it could not choose.
+        for path in resolver.files_named(text) {
+            if !resolver.ships_whole(path) {
+                if let Some((id, file)) = resolver.resolve(path) {
+                    assets.refer(id, file, &field, Role::Soft);
+                }
+            }
         }
         // `None`: outside the project, or a web address.
         let Some(path) = pulsar_content::normalize_rel(text) else {
@@ -617,7 +670,7 @@ pub fn relativize_project_paths(value: &mut Value, project: &Path) {
             Value::String(text) if is_absolute_path(text) => {
                 let path = Path::new(text.as_str());
                 let path = canonical(path);
-                if let Ok(rel) = path.strip_prefix(project) {
+                if let Some(rel) = crate::inside(&path, project) {
                     *text = rel.to_string_lossy().replace('\\', "/");
                 }
             }
@@ -956,7 +1009,7 @@ pub fn input_dependencies(
 
 /// `path` as a project-relative content id, when it is inside `project`.
 fn project_relative(project: &Path, path: &Path) -> Option<String> {
-    let rel = path.strip_prefix(project).ok()?;
+    let rel = crate::inside(path, project)?;
     pulsar_content::normalize_rel(&rel.to_string_lossy())
 }
 
@@ -1088,10 +1141,9 @@ fn to_identifier(text: &str) -> String {
 /// The asset registry record of a collected asset, `len` bytes long, whose
 /// `pulsar_content::pak::content_hash` is `hash`.
 pub fn asset_record(id: &str, source: &Path, project: &Path, len: u64, hash: u128) -> AssetRecord {
-    let source = source
-        .strip_prefix(canonical(project))
+    let source = crate::inside(source, &canonical(project))
         .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_else(|_| {
+        .unwrap_or_else(|| {
             format!(
                 "<engine or external>/{}",
                 source
@@ -1308,6 +1360,37 @@ mod tests {
         );
     }
 
+    static NAMED: ScriptNamedFiles = ScriptNamedFiles {
+        origin: "test",
+        extension: "montage",
+    };
+
+    #[test]
+    fn what_a_script_names_by_file_name_ships() {
+        let folder = tempfile::tempdir().unwrap();
+        let project = folder.path().join("project");
+        for file in [
+            "assets/a/Walk_Rm.montage",
+            "assets/b/run.montage",
+            "assets/c/run.montage",
+            "assets/d/jump.thing",
+        ] {
+            let path = project.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"x").unwrap();
+        }
+        let assets = script_names(&project, "walk_rm", &["RUN", "jump", "nothing here"], true);
+        let shipped: Vec<&str> = assets.assets.keys().map(String::as_str).collect();
+        assert_eq!(
+            shipped,
+            [
+                "assets/a/Walk_Rm.montage",
+                "assets/b/run.montage",
+                "assets/c/run.montage"
+            ]
+        );
+    }
+
     fn script_names(project: &Path, first: &str, texts: &[&str], packages_whole: bool) -> AssetSet {
         let text = |text: &str| Constant::Str(text.into());
         let mut module = Module::new("Radio");
@@ -1320,11 +1403,30 @@ mod tests {
             id: None,
         }];
         let extensions = extensions();
-        let resolver =
-            AssetResolver::new(project, None).with_file_types(extensions.clone(), packages_whole);
+        let resolver = AssetResolver::new(project, None)
+            .with_file_types(extensions.clone(), packages_whole)
+            .with_script_named([&NAMED].into_iter());
         let mut assets = AssetSet::default();
         script_assets(&module, &resolver, &extensions, &mut assets, "Radio");
         assets
+    }
+
+    #[test]
+    fn a_plugins_samples_ship_only_by_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let project = folder.path().join("project");
+        for file in ["plugins/Kit/examples/a.montage", "plugins/Kit/kit.montage"] {
+            let path = project.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"x").unwrap();
+        }
+        let resolver = AssetResolver::new(&project, None);
+        assert!(resolver.ships_whole("plugins/Kit/kit.montage"));
+        assert!(!resolver.ships_whole("plugins/Kit/examples/a.montage"));
+        // A named sample ships as the project's own files do, where a game
+        // looks for it after its plugin folder.
+        let (id, _) = resolver.resolve("plugins/Kit/examples/a.montage").unwrap();
+        assert_eq!(id, "assets/plugins/Kit/examples/a.montage");
     }
 
     #[test]

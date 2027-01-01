@@ -297,10 +297,11 @@ pub fn log_gpu_memory() {
         .collect();
     tracing::info!(
         target: "pulsar_game::frame_stats",
-        "GPU_MEMORY allocated_mb={:.0} reserved_mb={:.0} devices={} | by owner (MB):{owners} | largest (MB):{top} | unscoped (MB):{unscoped}",
+        "GPU_MEMORY allocated_mb={:.0} reserved_mb={:.0} devices={} | by owner (MB):{owners} | largest (MB):{top} | unscoped (MB):{unscoped} | {}",
         mb(snapshot.allocated()),
         mb(snapshot.reserved()),
         snapshot.devices.len(),
+        engine_backend::services::memory_peaks::read().line(),
     );
 }
 

@@ -123,6 +123,7 @@ impl GpuContext {
             "GPU initialised"
         );
 
+        crate::capabilities::drawing_with(&device);
         self.current = Some(GpuDevice {
             adapter,
             loss: DeviceLoss::watch(&device),

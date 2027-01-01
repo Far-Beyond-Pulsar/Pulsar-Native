@@ -23,6 +23,8 @@ pub(super) enum ZoneSays {
     /// All that was said before is over. What the zone has of `level` follows.
     Begin {
         level: Option<String>,
+        /// [`TickLoop::level_hash`](crate::tick::TickLoop::level_hash) of it.
+        hash: Option<u64>,
         /// Who is new in the world begins in this zone.
         start: bool,
     },
@@ -103,6 +105,7 @@ struct Object {
 #[derive(Default)]
 pub(super) struct Feed {
     level: Option<String>,
+    hash: Option<u64>,
     start: bool,
     destroyed: Ended,
     layers: BTreeMap<String, (LayerSetting, Unloaded)>,
@@ -127,9 +130,12 @@ impl Feed {
             #[cfg(not(target_arch = "wasm32"))]
             Order::Browsers(_) => return None,
             Order::Remove { .. } => return None,
-            Order::Level { level, start, .. } => {
+            Order::Level {
+                level, hash, start, ..
+            } => {
                 *self = Self {
                     level,
+                    hash,
                     start,
                     ..Self::default()
                 };
@@ -182,6 +188,7 @@ impl Feed {
     fn begin(&self) -> ZoneSays {
         ZoneSays::Begin {
             level: self.level.clone(),
+            hash: self.hash,
             start: self.start,
         }
     }
@@ -328,6 +335,7 @@ mod tests {
         let mut feed = Feed::default();
         let level = Some("a.level".to_owned());
         feed.take(Order::Level {
+            hash: None,
             tick: 1,
             level: level.clone(),
             start: true,
@@ -447,7 +455,11 @@ mod tests {
             ..News::default()
         };
         let expected = [
-            ZoneSays::Begin { level, start: true },
+            ZoneSays::Begin {
+                level,
+                hash: None,
+                start: true,
+            },
             ZoneSays::Destroyed {
                 stable_id: "door".into(),
             },
@@ -506,6 +518,7 @@ mod tests {
         assert_eq!(Some(&feed.whole()[2]), door.as_ref());
         // The next level has nothing of it.
         feed.take(Order::Level {
+            hash: None,
             tick: 2,
             level: None,
             start: false,

@@ -107,6 +107,16 @@ pub trait Importer: Send + Sync {
         options: &OptionValues,
         previous: &Previous,
     ) -> Result<Imported, String>;
+    /// Fix, ahead of an import into `asset`, the options that depend on how
+    /// this source was imported before (`earlier`). The result is what the
+    /// import runs with and what is recorded.
+    fn settle_options(
+        &self,
+        _options: &mut OptionValues,
+        _asset: &Path,
+        _earlier: Option<&crate::ImportRecord>,
+    ) {
+    }
     /// Whether [`Self::preview`] says anything.
     fn previews(&self) -> bool {
         false

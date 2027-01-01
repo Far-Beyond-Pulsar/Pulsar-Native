@@ -36,7 +36,7 @@ impl SceneInteraction {
         let mut picked: Vec<(String, Entity)> = world
             .query::<&StableId>()
             .filter_map(|(entity, id)| {
-                if !world.is_shown(entity) {
+                if !world.is_shown(entity) || pulsar_scene_model::shown::is_aside(world, entity) {
                     return None;
                 }
                 let transform = world_transform_of(world, entity)?;
@@ -193,7 +193,7 @@ impl SceneInteraction {
         world
             .query::<&StableId>()
             .filter_map(|(entity, id)| {
-                if !world.is_shown(entity) {
+                if !world.is_shown(entity) || pulsar_scene_model::shown::is_aside(world, entity) {
                     return None;
                 }
                 let transform = world_transform_of(world, entity)?;
@@ -384,7 +384,7 @@ impl SceneInteraction {
                 if ignored(entity) {
                     return None;
                 }
-                if !world.is_shown(entity) {
+                if !world.is_shown(entity) || pulsar_scene_model::shown::is_aside(world, entity) {
                     return None;
                 }
                 let transform = world_transform_of(world, entity)?;

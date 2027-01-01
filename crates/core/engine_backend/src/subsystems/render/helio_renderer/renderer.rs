@@ -14,6 +14,7 @@ use super::camera_travel::CameraTravel;
 use super::fly_camera::{direction, yaw_pitch, FlyCamera};
 use super::interaction::{SceneInteraction, View};
 use super::pad_control::{PadAction, PadInput};
+use super::scene_renderer::ViewResolution;
 use super::scene_renderer::{
     drawn_view_of, ortho_camera, ortho_depth_range, DeviceOwner, FrameCrop, FrameProjection,
     FrameView, PreparedFrame, SceneRenderer, SceneRendererOptions, ViewWindow,
@@ -516,6 +517,7 @@ pub struct HelioEditorMailbox {
     pending_deselect: Arc<AtomicBool>,
     viewport_bloom: Arc<AtomicBool>,
     viewport_realtime: Arc<AtomicBool>,
+    viewport_resolution: Arc<std::sync::Mutex<Option<ViewResolution>>>,
     viewport_grid: Arc<AtomicBool>,
     viewport_debug_mode: Arc<AtomicU32>,
     view_kind: Arc<AtomicU8>,
@@ -719,6 +721,14 @@ impl HelioEditorMailbox {
         self.viewport_bloom.store(enabled, Ordering::Release);
     }
 
+    /// The resolution this viewport draws at; `None` is the project's.
+    pub fn set_viewport_resolution(&self, resolution: Option<ViewResolution>) {
+        *self
+            .viewport_resolution
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = resolution;
+    }
+
     /// The toolbar's Realtime toggle: whether the viewport's animation
     /// (foliage wind, particles, shader-graph `time`) runs on wall time, or
     /// is frozen. See [`HelioRenderer::set_viewport_realtime`].
@@ -893,6 +903,9 @@ pub struct HelioRenderer {
     pub viewport_bloom: Arc<AtomicBool>,
     /// The toolbar's Realtime toggle; see [`Self::set_viewport_realtime`].
     viewport_realtime: Arc<AtomicBool>,
+    /// The resolution this view asks for; see
+    /// [`HelioEditorMailbox::set_viewport_resolution`].
+    pub viewport_resolution: Arc<std::sync::Mutex<Option<ViewResolution>>>,
     /// The toolbar's grid toggle; see [`HelioEditorMailbox::set_viewport_grid`].
     viewport_grid: Arc<AtomicBool>,
     /// What the editor leaves out of a capture's frames; see [`CaptureView`].
@@ -1132,9 +1145,12 @@ impl HelioRenderer {
         let r = &inner.scene.renderer;
         let legends = r.available_debug_view_legends();
         let categories = r.available_debug_view_categories();
+        // Several passes may offer one view (the mesh passes do): list it once.
+        let mut listed = std::collections::HashSet::new();
         *views = r
             .available_debug_views()
             .into_iter()
+            .filter(|view| listed.insert(view.debug_mode))
             .map(|view| ViewportDebugView {
                 name: view.name,
                 debug_mode: view.debug_mode,
@@ -1228,6 +1244,7 @@ impl HelioRenderer {
             // Matches the toolbar's default until the UI reports its state.
             viewport_bloom: Arc::new(AtomicBool::new(true)),
             viewport_realtime: Arc::new(AtomicBool::new(true)),
+            viewport_resolution: Default::default(),
             viewport_grid: Arc::new(AtomicBool::new(true)),
             capture_view: CaptureView::default(),
             viewport_debug_mode: Arc::new(AtomicU32::new(0)),
@@ -1717,9 +1734,15 @@ impl HelioRenderer {
             }
         }
         let shown = self.viewport_bloom.load(Ordering::Acquire);
+        let resolution = *self
+            .viewport_resolution
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         self.inner.as_mut().is_some_and(|inner| {
+            let resized = inner.scene.view_resolution != resolution;
+            inner.scene.view_resolution = resolution;
             inner.scene.show_bloom(shown);
-            inner.scene.sync_post_baseline()
+            inner.scene.sync_post_baseline() || resized
         })
     }
 
@@ -1875,6 +1898,7 @@ impl HelioRenderer {
             pending_deselect: self.pending_deselect.clone(),
             viewport_bloom: self.viewport_bloom.clone(),
             viewport_realtime: self.viewport_realtime.clone(),
+            viewport_resolution: self.viewport_resolution.clone(),
             viewport_grid: self.viewport_grid.clone(),
             viewport_debug_mode: self.viewport_debug_mode.clone(),
             view_kind: self.view_kind.clone(),
@@ -2108,6 +2132,30 @@ impl HelioRenderer {
         );
         let distance = self.placement_rays.distance(query)?;
         Some(origin + direction.normalize_or_zero().as_dvec3() * f64::from(distance))
+    }
+
+    /// The side of the surface under a viewport pixel that faces the camera,
+    /// without the object being placed (`ignore_id`) and what is under it.
+    /// `None` over empty space. Reads every object's box once: ask at a
+    /// release, not each frame.
+    pub fn editor_placement_normal(
+        &self,
+        norm_x: f32,
+        norm_y: f32,
+        ignore_id: Option<&str>,
+    ) -> Option<[f64; 3]> {
+        let (origin, direction) = self.build_pick_ray(norm_x, norm_y);
+        let direction = direction.as_dvec3().try_normalize()?;
+        let store = self.scene_store.read_traced();
+        let world = &store.world;
+        let placed = ignore_id.and_then(|id| world.entity_for(id));
+        let mut own: Vec<_> = placed.into_iter().collect();
+        if let Some(placed) = placed {
+            own.extend(world.descendants_of(Some(placed)));
+        }
+        let surfaces = crate::scene::pick::Surfaces::collect(world, &|it| own.contains(&it));
+        let (_, normal) = surfaces.cast_with_normal(world, origin, direction)?;
+        Some(normal.to_array())
     }
 
     /// World-space placement target on the editor's ground plane (y = 0).

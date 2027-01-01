@@ -64,6 +64,8 @@ impl TickLoop {
             parcel_bytes: backlog.bytes as u64,
             full: u32::try_from(zoned.full.len()).unwrap_or(u32::MAX),
             unread: u32::try_from(backlog.unread).unwrap_or(u32::MAX),
+            lost: backlog.lost,
+            refused: zoned.wire.refused(),
             empty,
             logs_wait: has_only_logs && !empty,
             line,

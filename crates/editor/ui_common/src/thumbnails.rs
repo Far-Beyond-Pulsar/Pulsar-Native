@@ -254,45 +254,63 @@ impl ThumbnailService {
                     "Thumbnails",
                     editor_task_queue::TaskDuration::Long,
                 ),
-                move |task| {
-                    let generated = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        if task.is_cancelled() {
-                            return None;
-                        }
-
-                        tracing::info!("generating thumbnail for {:?}", task_path);
-                        task.report_progress(0.1, "Rendering thumbnail");
-                        let disk_path =
-                            get_or_generate_thumbnail_sync(&task_path, &task_root, &cache_key);
-                        let rgba = disk_path.and_then(|path| {
-                            image::open(&path)
-                                .map_err(|error| {
-                                    tracing::debug!("thumbnail decode failed {:?}: {}", path, error)
-                                })
-                                .ok()
-                                .map(|image| Arc::new(image.into_rgba8()))
-                        });
-                        if let Some(ref image) = rgba {
-                            task_mem_cache.lock().insert(cache_key, Arc::clone(image));
-                        }
-                        rgba
-                    }))
-                    .unwrap_or_else(|_| {
-                        tracing::error!("thumbnail task panicked for {:?}", task_path);
-                        None
+                {
+                    // A task cancelled while queued never runs: its waiters are
+                    // still answered, so the asset can be asked for again.
+                    let waiting = Arc::clone(&task_pending);
+                    let path = task_path.clone();
+                    let release = editor_task_queue::OnDrop::new(move || {
+                        complete_thumbnail(&waiting, &path, None);
                     });
+                    move |task: editor_task_queue::TaskContext| {
+                        let release = release;
+                        let generated =
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                if task.is_cancelled() {
+                                    return None;
+                                }
 
-                    if generated.is_none() {
-                        tracing::warn!("thumbnail generation failed for {:?}", task_path);
-                    }
-                    let succeeded = generated.is_some();
-                    complete_thumbnail(&task_pending, &task_path, generated);
-                    if task.is_cancelled() {
-                        Err("Thumbnail generation cancelled".into())
-                    } else if succeeded {
-                        Ok(())
-                    } else {
-                        Err("Thumbnail generation failed".into())
+                                tracing::info!("generating thumbnail for {:?}", task_path);
+                                task.report_progress(0.1, "Rendering thumbnail");
+                                let disk_path = get_or_generate_thumbnail_sync(
+                                    &task_path, &task_root, &cache_key,
+                                );
+                                let rgba = disk_path.and_then(|path| {
+                                    image::open(&path)
+                                        .map_err(|error| {
+                                            tracing::debug!(
+                                                "thumbnail decode failed {:?}: {}",
+                                                path,
+                                                error
+                                            )
+                                        })
+                                        .ok()
+                                        .map(|image| Arc::new(image.into_rgba8()))
+                                });
+                                if let Some(ref image) = rgba {
+                                    task_mem_cache.lock().insert(cache_key, Arc::clone(image));
+                                }
+                                rgba
+                            }))
+                            .unwrap_or_else(|_| {
+                                tracing::error!("thumbnail task panicked for {:?}", task_path);
+                                None
+                            });
+
+                        if generated.is_none() {
+                            tracing::warn!("thumbnail generation failed for {:?}", task_path);
+                        }
+                        let succeeded = generated.is_some();
+                        complete_thumbnail(&task_pending, &task_path, generated);
+                        // The waiters are answered; nothing is left to release.
+                        release.disarm();
+                        if task.is_cancelled() {
+                            Err("Thumbnail generation cancelled".into())
+                        } else if succeeded {
+                            Ok(())
+                        } else {
+                            Err("Thumbnail generation failed".into())
+                        }
                     }
                 },
             );

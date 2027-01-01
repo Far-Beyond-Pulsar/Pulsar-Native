@@ -5,7 +5,7 @@ use glam::Vec3;
 use super::*;
 
 /// A test kind that draws a cube of this half side.
-struct Cube(f32);
+pub(crate) struct Cube(pub(crate) f32);
 
 inventory::submit! {
     engine_backend::scene::pick::PickRegistration {

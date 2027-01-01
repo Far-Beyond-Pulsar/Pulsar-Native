@@ -1,4 +1,7 @@
 //! A start that fails, again and again, leaves nothing that spoils the next one.
+//! Alone in its program: it counts the threads of the process.
+
+#![expect(clippy::disallowed_methods)]
 
 use pulsar_core::TickMode;
 use pulsar_game::standalone::{install_content, run_headless, LaunchOptions};
