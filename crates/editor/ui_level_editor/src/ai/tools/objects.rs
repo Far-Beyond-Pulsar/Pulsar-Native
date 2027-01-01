@@ -3,9 +3,11 @@
 
 use super::*;
 use crate::commands::{NewObject, NewParent, TransformField, TransformOnMany};
+use crate::scene_edit::clipboard::Clipboard;
 use crate::scene_edit::Transform;
 use engine_backend::scene::level_rules;
 use std::collections::HashSet;
+use std::path::Path;
 use tool_registry_macros::tool;
 
 // ── Spawning ─────────────────────────────────────────────────────────────────
@@ -135,6 +137,26 @@ fn require_shareable(state: &LevelEditorState, changes: usize) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// How many objects `roots` and everything under them are to a shared session:
+/// what a class generates and what a sublevel shows is not shared.
+fn shared_objects(world: &World, roots: &[String]) -> usize {
+    roots
+        .iter()
+        .filter_map(|id| world.entity_for(id))
+        .map(|entity| {
+            let under = world
+                .descendants_of(Some(entity))
+                .into_iter()
+                .filter(|&it| {
+                    !pulsar_class::world::is_generated_child(world, it)
+                        && !engine_backend::scene::level_instances::is_member(world, it)
+                })
+                .count();
+            1 + under
+        })
+        .sum()
 }
 
 /// [`target_ids`] without what a filter picked of a sublevel's content: a
@@ -696,6 +718,103 @@ pub fn level_editor_duplicate_object(
     Ok(command_json(&result))
 }
 
+/// Copy objects of one open level into another, with everything under them, as
+/// Copy and Paste in the editor do. It is one undo step in the level that
+/// receives them, which is the one `file_path` names; `from_level` is not
+/// changed, and neither the user's clipboard nor the selection is. A copy goes
+/// to the top level, at the same place in the world. Within one level it stays
+/// under its parent and is named "<name> (Copy)". A component that the
+/// receiving level cannot take a second of is left out, and `left_out` says why.
+/// Both levels must be open: open one with editor_open_file.
+///
+/// # Arguments
+/// * `from_level` - Path of the open level to copy from, absolute or relative to the project.
+/// * `ids` - Objects of `from_level` to copy. Give this or `filter`.
+/// * `filter` - Select objects of `from_level` instead (same keys as level_editor_list_objects).
+#[tool(category = "level_editor", effect = "writes")]
+pub fn level_editor_copy_objects(
+    ctx: &ToolContext,
+    from_level: String,
+    ids: Option<Vec<String>>,
+    filter: Option<Value>,
+) -> Result<Value> {
+    let target = edit_scene(ctx)?;
+    if from_level.trim().is_empty() {
+        bail!("Nothing was changed: `from_level` is the path of the level to copy from.");
+    }
+    let source = sessions::find_editor(Some(Path::new(&from_level)))
+        .map_err(|error| anyhow!("Nothing was changed: {error}"))?;
+    // A drag there is not over: its objects may go back.
+    super::refuse_while_moving(&source)?;
+    // Read and let go before the other level is locked: they may be one.
+    let (copied, count) = {
+        let state = source.read();
+        if !state.scene.is_edit_mode() {
+            bail!("Nothing was changed: {from_level} is being played, so its objects are where the game has them. Stop Play first.");
+        }
+        if state.scene.is_loading() {
+            bail!("Nothing was changed: {from_level} is still loading. Try again shortly.");
+        }
+        let world = state.scene.world();
+        let roots = copy_roots(&world, ids, filter)?;
+        let count = shared_objects(&world, &roots);
+        let origin = state.scene.clipboard_origin();
+        (Clipboard::copy(&world, &roots, origin), count)
+    };
+    let Some(copied) = copied else {
+        return Ok(json!({ "changed": false, "reason": "No objects to copy" }));
+    };
+    let mut state = target.write();
+    require_editable(&mut state)?;
+    require_shareable(&state, count * CHANGES_PER_OBJECT)?;
+    // What the paste leaves out it says in a notice to the user.
+    let earlier = state.scene.pending_notice.take();
+    let result = execute_command(
+        &mut state,
+        SceneCommand::PasteObjects {
+            clipboard: Box::new(copied),
+        },
+    );
+    let left_out = state.scene.pending_notice.clone();
+    if left_out.is_none() {
+        state.scene.pending_notice = earlier;
+    }
+    let mut answer = command_json(&result);
+    if let Some(left_out) = left_out {
+        answer["left_out"] = json!(left_out);
+    }
+    Ok(answer)
+}
+
+/// The objects a copy takes, in the order of the hierarchy and without those
+/// under another of them. A placed class's own children and a sublevel's
+/// objects are not copied on their own, as for the user.
+fn copy_roots(
+    world: &World,
+    ids: Option<Vec<String>>,
+    filter: Option<Value>,
+) -> Result<Vec<String>> {
+    let picked = filter.is_some();
+    let mut ids = bulk_targets(world, ids, filter)?;
+    if picked {
+        ids.retain(|id| !scene_edit::classes::is_generated_child(world, id));
+    }
+    require_own_objects(world, &ids)?;
+    if let Some(id) = ids
+        .iter()
+        .find(|id| scene_edit::classes::is_generated_child(world, id))
+    {
+        bail!("Nothing was changed: '{id}' is part of a placed class and is copied with it. Name the placed object.");
+    }
+    let chosen: HashSet<&String> = ids.iter().collect();
+    let in_order: Vec<String> = scene_edit::objects::get_all_objects(world)
+        .into_iter()
+        .map(|object| object.id)
+        .filter(|id| chosen.contains(id))
+        .collect();
+    Ok(scene_edit::objects::top_level(world, &in_order))
+}
+
 /// Delete objects. Deleting an object also deletes everything under it. If
 /// one object named or picked is locked, the whole call fails and nothing is
 /// deleted.
@@ -715,25 +834,7 @@ pub fn level_editor_delete_objects(
     let ids = bulk_targets(&state.scene.world(), ids, filter)?;
     require_unlocked(&state.scene.world(), &ids)?;
     let roots = scene_edit::objects::top_level(&state.scene.world(), &ids);
-    let removed: usize = {
-        let world = state.scene.world();
-        roots
-            .iter()
-            .filter_map(|id| world.entity_for(id))
-            .map(|entity| {
-                // What a class generates and what a sublevel shows is not shared.
-                let shared = world
-                    .descendants_of(Some(entity))
-                    .into_iter()
-                    .filter(|&it| {
-                        !pulsar_class::world::is_generated_child(&world, it)
-                            && !engine_backend::scene::level_instances::is_member(&world, it)
-                    })
-                    .count();
-                1 + shared
-            })
-            .sum()
-    };
+    let removed = shared_objects(&state.scene.world(), &roots);
     require_shareable(&state, removed * CHANGES_PER_OBJECT)?;
     // Named again, or gone with an object above it.
     let mut listed: HashSet<&String> = roots.iter().collect();

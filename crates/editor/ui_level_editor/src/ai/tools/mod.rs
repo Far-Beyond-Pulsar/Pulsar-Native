@@ -817,6 +817,78 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_from_another_level_is_one_undo_step() {
+        let bulk = Bulk::new();
+        let from = bulk._dir.path().join("From.level");
+        std::fs::write(&from, "{}").unwrap();
+        let source = open_editor(Some(&from));
+        let spawned = execute_ai_tool(
+            &from,
+            "level_editor_spawn_objects",
+            json!({ "objects": [
+                { "name": "Town", "position": [1.0, 0.0, 0.0] },
+                { "name": "House", "parent_id": "$0", "position": [0.0, 2.0, 0.0] },
+            ] }),
+        )
+        .unwrap();
+        let house = spawned["created_ids"][1].clone();
+
+        // The child alone: it arrives at the top, where it was in the world.
+        let named = from.to_string_lossy().into_owned();
+        let call = json!({ "from_level": named, "ids": [house] });
+        let answer = bulk.one_step("level_editor_copy_objects", call.clone());
+        assert_eq!(answer["changed"], true, "{answer}");
+        assert_eq!(answer["affected_ids"].as_array().unwrap().len(), 1);
+        let copy = bulk.level_now().pop().unwrap().1;
+        assert_eq!(copy["name"], "House");
+        assert_eq!(copy["parent_id"], Value::Null);
+        assert_eq!(copy["position"], json!([1.0, 2.0, 0.0]));
+        assert_eq!(
+            scene_edit::objects::get_all_objects(&source.read().scene.world()).len(),
+            2
+        );
+        assert!(!scene_edit::clipboard::has_content());
+
+        // The game's objects are not the level's.
+        source.write().scene.enter_play_mode();
+        let error = bulk.refused("level_editor_copy_objects", call);
+        assert!(error.contains("is being played"), "{error}");
+
+        sessions::unregister_editor(&source);
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_made_changes_nothing() {
+        let bulk = Bulk::new();
+        let [parent, ..] = bulk.family();
+        let level = bulk.level.to_string_lossy().into_owned();
+        let before = bulk.level_now();
+
+        let error = bulk.refused(
+            "level_editor_copy_objects",
+            json!({ "from_level": "Closed.level", "ids": [parent] }),
+        );
+        assert!(error.contains("is not open"), "{error}");
+        let error = bulk.refused(
+            "level_editor_copy_objects",
+            json!({ "from_level": level, "ids": [parent, "gone"] }),
+        );
+        assert!(error.contains("no object with id 'gone'"), "{error}");
+        let none = bulk.call(
+            "level_editor_copy_objects",
+            json!({ "from_level": level, "filter": { "name_contains": "nobody" } }),
+        );
+        assert_eq!(none["changed"], false);
+        bulk.state.write().scene.enter_play_mode();
+        let error = bulk.refused(
+            "level_editor_copy_objects",
+            json!({ "from_level": level, "ids": [parent] }),
+        );
+        assert!(error.contains("Play-In-Editor is running"), "{error}");
+        assert_eq!(bulk.level_now(), before);
+    }
+
+    #[test]
     fn a_bulk_spawn_is_one_undo_step() {
         let bulk = Bulk::new();
         let [parent, child, ..] = bulk.family();
@@ -1290,6 +1362,36 @@ mod tests {
         assert_allowed(level);
 
         sessions::unregister_editor(&state);
+    }
+
+    #[test]
+    fn nothing_is_copied_or_framed_while_a_person_drags() {
+        let bulk = Bulk::new();
+        let [parent, ..] = bulk.family();
+        let from = bulk._dir.path().join("Held.level");
+        std::fs::write(&from, "{}").unwrap();
+        let source = open_editor(Some(&from));
+        let copy = json!({ "from_level": from.to_string_lossy(), "ids": [] });
+
+        // Held in the level that is copied from.
+        let (held, _) = viewport(&source);
+        held.set_tool_held(true);
+        let error = bulk.refused("level_editor_copy_objects", copy.clone());
+        assert!(error.contains("using a tool"), "{error}");
+        held.set_tool_held(false);
+
+        // Held in the level the call is for.
+        let (held, _) = viewport(&bulk.state);
+        held.set_tool_held(true);
+        for (tool, args) in [
+            ("level_editor_copy_objects", copy),
+            ("level_editor_frame_object", json!({ "id": parent })),
+        ] {
+            let error = bulk.refused(tool, args);
+            assert!(error.contains("using a tool"), "{error}");
+        }
+
+        sessions::unregister_editor(&source);
     }
 
     #[test]
