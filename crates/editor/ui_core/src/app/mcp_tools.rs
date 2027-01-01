@@ -29,7 +29,7 @@ use gpui::{AnyWindowHandle, App, AppContext as _, Entity, EntityId, Global, Wind
 use plugin_editor_api::{DocumentId, EditorUndo, EditorUndoState, UndoService, UndoStep};
 use pulsar_mcp::{Annotations, McpToolRegistration, ToolResult};
 use serde_json::{json, Value};
-use ui::dock::{live_popouts, DockArea, TabPanel};
+use ui::dock::{live_popouts, DockArea, LazyPanel, PanelView, TabPanel};
 
 use super::open_editors;
 
@@ -280,10 +280,26 @@ fn create_file_of_type(arguments: &str) -> ToolResult {
 /// A tab with a file, in the editor window or one of its pop-outs.
 struct FileTab {
     file: PathBuf,
+    /// The editor's panel, which is what hands over its undo; the tab's own
+    /// while the editor is not loaded.
     panel: EntityId,
+    loaded: bool,
     window: AnyWindowHandle,
     /// Where a person finds it: "tab <name> of a pop-out window".
     place: String,
+}
+
+/// The panel of the editor in `tab`; `None` when its editor is not loaded. A
+/// tab a person opened, or one of a restored layout, wraps its editor in a
+/// [`LazyPanel`].
+fn editor_panel(tab: &Arc<dyn PanelView>, cx: &App) -> Option<EntityId> {
+    match tab.view().downcast::<LazyPanel>() {
+        Ok(lazy) => lazy
+            .read(cx)
+            .inner()
+            .map(|editor| editor.view().entity_id()),
+        Err(editor) => Some(editor.entity_id()),
+    }
 }
 
 fn file_tabs(cx: &App) -> Result<Vec<FileTab>, String> {
@@ -308,9 +324,11 @@ fn file_tabs(cx: &App) -> Result<Vec<FileTab>, String> {
                 let name = panel
                     .tab_name(cx)
                     .map_or_else(|| panel.panel_name(cx).to_string(), |name| name.to_string());
+                let editor = editor_panel(&panel, cx);
                 found.push(FileTab {
                     file,
-                    panel: panel.view().entity_id(),
+                    panel: editor.unwrap_or_else(|| panel.view().entity_id()),
+                    loaded: editor.is_some(),
                     window,
                     place: format!("tab {name} of {place}"),
                 });
@@ -410,8 +428,13 @@ fn target_tab<'a>(
         } else {
             String::new()
         };
+        let unloaded = if tabs.iter().any(|tab| !tab.loaded) {
+            " A tab that is not loaded is left out: editor_open_file shows and loads it."
+        } else {
+            ""
+        };
         return Err(format!(
-            "no open editor can be stepped by this tool, so nothing was changed ({}).{level}",
+            "no open editor can be stepped by this tool, so nothing was changed ({}).{level}{unloaded}",
             open_files(tabs)
         ));
     };
@@ -461,6 +484,12 @@ fn step_editor(call: &StepCall, service: &UndoService, cx: &mut App) -> Result<S
     let tabs = file_tabs(cx)?;
     let tab = target_tab(&tabs, call, service)?;
     let file = tab.file.display().to_string();
+    if !tab.loaded {
+        return Err(format!(
+            "the tab of {file} is not loaded, so nothing was changed. editor_open_file shows it, \
+             which loads it; then call again. If it still is not, close its tab and open it again."
+        ));
+    }
     let Some(undo) = service.editor(tab.panel) else {
         return Err(format!(
             "the editor of {file} hands over no undo and redo to tools, so nothing was changed."
@@ -709,7 +738,8 @@ mod tests {
     use pulsar_mcp::Annotations;
     use serde_json::{json, Value};
     use ui::dock::{
-        open_popout_with, DockChannel, Panel, PanelEvent, PanelView, PopoutSpec, TabPanel,
+        open_popout_with, DockChannel, LazyBuilder, LazyPanel, Panel, PanelEvent, PanelState,
+        PanelView, PopoutSpec, TabPanel,
     };
     use ui::Placement;
 
@@ -1208,6 +1238,47 @@ mod tests {
         assert!(nothing
             .expect_err("nothing to redo")
             .contains("nothing to redo"));
+    }
+
+    /// A tab a person opened, or one of a restored layout, is a [`LazyPanel`]
+    /// around the editor, which registers under its own id and not the tab's.
+    #[gpui::test]
+    fn undo_reaches_the_editor_inside_a_lazy_tab(cx: &mut TestAppContext) {
+        let _globals = crate::app::engine_globals();
+        let project = tempfile::tempdir().unwrap();
+        let hero = project.path().join("Hero.asset");
+        let other = project.path().join("Other.asset");
+        let (window, tabs) = editor_with_tabs(cx, project.path(), std::slice::from_ref(&other));
+        let service = UndoService::new();
+        let edits = Edits::handed(&["add a"]);
+        // As a plugin's editor does, it registers when it is built.
+        let (registry, handed, file) = (service.clone(), edits.clone(), hero.clone());
+        let builder: LazyBuilder = Arc::new(move |_, _, cx| {
+            let editor = page(&file, cx);
+            registry.register_editor(editor.view().entity_id(), &handed);
+            Some(editor)
+        });
+        cx.update_window(window, |_, window, cx| {
+            let state = PanelState::default().with_file(hero.to_string_lossy());
+            let tab = LazyPanel::sleeping(state, builder, cx);
+            tabs.update(cx, |tabs, cx| tabs.add_panel(tab, window, cx));
+        })
+        .unwrap();
+
+        // No frame has run, so there is no editor yet.
+        let early = step(cx, &service, UndoStep::Undo, Some(&hero), None, Some(0));
+        assert!(early.expect_err("not loaded").contains("is not loaded"));
+
+        // Drawing the tab asks for its editor, which the next frame builds.
+        cx.update_window(window, |_, window, cx| {
+            window.draw(cx).clear();
+            window.simulate_next_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+
+        let undone = step(cx, &service, UndoStep::Undo, Some(&hero), None, Some(0));
+        assert_eq!(undone.as_deref(), Ok("add a"));
     }
 
     #[gpui::test]
