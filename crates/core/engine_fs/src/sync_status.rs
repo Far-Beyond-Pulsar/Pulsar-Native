@@ -860,7 +860,7 @@ mod tests {
         store.set_state(path, FileState::Cached);
         store.set_editors(path, vec![ana.clone()]);
         store.set_state(path, FileState::Modified);
-        assert_eq!(store.file(path).unwrap().editors, vec![ana.clone()]);
+        assert_eq!(store.file(path).unwrap().editors, vec![ana]);
         let root = store.folder(Path::new("")).unwrap();
         assert_eq!((root.being_edited, root.colors()), (1, &[0x3e63dd][..]));
         store.set_editors(path, Vec::new());

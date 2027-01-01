@@ -316,7 +316,7 @@ impl Render for TaskQueuePanel {
                 .into_any_element()
         } else {
             v_virtual_list(
-                cx.entity().clone(),
+                cx.entity(),
                 "editor-task-queue-list",
                 row_sizes,
                 move |this, range: std::ops::Range<usize>, _window, cx: &mut Context<Self>| {
@@ -1229,7 +1229,7 @@ fn render_threads(
         .child(header)
         .child(
             v_virtual_list(
-                cx.entity().clone(),
+                cx.entity(),
                 "editor-thread-rows",
                 Rc::new(vec![size(px(0.0), px(THREAD_ROW_HEIGHT)); count]),
                 move |_this,

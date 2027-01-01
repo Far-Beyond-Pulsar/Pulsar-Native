@@ -437,7 +437,7 @@ impl PermanentLibrary {
         // The symbol will remain valid forever because we never unload the library.
         // ManuallyDrop prevents the library from being dropped, so dlclose/FreeLibrary
         // is never called.
-        self.library.get(symbol)
+        unsafe { self.library.get(symbol) }
     }
 
     /// Get the library path.

@@ -290,7 +290,7 @@ fn a_door_that_is_held_stays() {
     set_variable(&game, "stone", STONE, "friend", door.clone());
     stay_at(&mut game, 900.0, 12);
     assert!(present(&game, "door"));
-    set_variable(&game, "stone", STONE, "friend", nothing.clone());
+    set_variable(&game, "stone", STONE, "friend", nothing);
     set_variable(&game, "door", DOOR, "friend", door);
     stay_at(&mut game, 900.0, 6);
     assert!(!present(&game, "door"));

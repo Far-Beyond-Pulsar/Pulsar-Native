@@ -55,7 +55,7 @@ impl DocumentationWindow {
 
         let engine_docs = EngineDocsState::new(window, cx);
         let project_docs = ProjectDocsState::new(window, cx, project_root.clone());
-        let manual_docs = ManualDocsState::new(window, cx, project_root.clone());
+        let manual_docs = ManualDocsState::new(window, cx, project_root);
 
         let new_file_input_state = cx.new(|cx| {
             let mut state = InputState::new(window, cx);
@@ -64,7 +64,7 @@ impl DocumentationWindow {
         });
 
         cx.subscribe(
-            &engine_docs.search_input_state.clone(),
+            &engine_docs.search_input_state,
             |this: &mut Self, state, _: &InputEvent, cx| {
                 this.engine_docs.search_query = state.read(cx).value().to_string();
                 this.engine_docs.rebuild_visible_list();
@@ -74,7 +74,7 @@ impl DocumentationWindow {
         .detach();
 
         cx.subscribe(
-            &project_docs.search_input_state.clone(),
+            &project_docs.search_input_state,
             |this: &mut Self, state, _: &InputEvent, cx| {
                 this.project_docs.search_query = state.read(cx).value().to_string();
                 this.project_docs.rebuild_visible_list();
@@ -84,7 +84,7 @@ impl DocumentationWindow {
         .detach();
 
         cx.subscribe(
-            &manual_docs.editor_input_state.clone(),
+            &manual_docs.editor_input_state,
             |this: &mut Self, _state, _: &InputEvent, cx| {
                 this.manual_docs.update_preview(cx);
                 cx.notify();
@@ -93,7 +93,7 @@ impl DocumentationWindow {
         .detach();
 
         cx.subscribe(
-            &new_file_input_state.clone(),
+            &new_file_input_state,
             |this: &mut Self, state, _: &InputEvent, cx| {
                 this.new_file_name = state.read(cx).value().to_string();
                 cx.notify();

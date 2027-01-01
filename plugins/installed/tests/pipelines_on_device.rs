@@ -24,6 +24,11 @@
 //!
 //! `cargo test -p installed_plugins --test pipelines_on_device`. A device takes
 //! the first error of a build only: fix it and run again.
+//!
+//! With `PULSAR_NOOP_DEVICE=1` the device is wgpu's do-nothing backend, for a
+//! machine without a graphics card: every module is parsed and validated and
+//! every pipeline checked against its layouts, but no platform compiler runs
+//! and no shader is translated.
 
 #![expect(clippy::disallowed_methods)]
 
@@ -89,6 +94,23 @@ fn device(ray_queries: bool) -> Option<(Arc<wgpu::Device>, Arc<wgpu::Queue>)> {
     let mut descriptor = helio_core::wgpu_instance_descriptor();
     if cfg!(windows) {
         descriptor.backends = wgpu::Backends::DX12;
+    }
+    if std::env::var_os("PULSAR_NOOP_DEVICE").is_some() {
+        descriptor.backends = wgpu::Backends::NOOP;
+        descriptor.backend_options.noop = wgpu::NoopBackendOptions::enabled();
+        // It reports no limits at all, where wgpu needs real ones: those of a
+        // desktop graphics card.
+        descriptor.backend_options.noop.limits = Some(wgpu::Limits {
+            max_bind_groups: 8,
+            max_buffer_size: 1 << 31,
+            max_storage_buffer_binding_size: 1 << 31,
+            max_uniform_buffer_binding_size: 1 << 16,
+            max_texture_dimension_1d: 16384,
+            max_texture_dimension_2d: 16384,
+            max_texture_dimension_3d: 2048,
+            max_texture_array_layers: 2048,
+            ..wgpu::Limits::unlimited()
+        });
     }
     let instance = wgpu::Instance::new(descriptor);
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {

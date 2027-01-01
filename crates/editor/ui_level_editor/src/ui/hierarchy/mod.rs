@@ -1033,7 +1033,7 @@ impl HierarchyPanel {
             add_button,
             {
                 let state_clone = state_arc.clone();
-                let mailbox = mailbox.clone();
+                let mailbox = mailbox;
                 Button::new("add_folder")
                     .icon(IconName::FolderPlus)
                     .ghost()
@@ -1068,7 +1068,7 @@ impl HierarchyPanel {
             },
             {
                 let state_clone = state_arc.clone();
-                let wrapper = wrapper_entity.clone();
+                let wrapper = wrapper_entity;
                 Button::new("group_selection")
                     .icon(IconName::Folder)
                     .ghost()
@@ -1181,7 +1181,7 @@ impl HierarchyPanel {
                     if payload.object_id == *target_id {
                         return;
                     }
-                    let object_id = payload.object_id.clone();
+                    let object_id = payload.object_id;
                     let target_id = target_id.clone();
                     let mods = *modifiers;
                     let state = state_arc_for_drop.clone();

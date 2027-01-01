@@ -7,6 +7,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+use super::load::LoadMeter;
 use super::{
     CameraFlight, ClosedFrame, FlightCapture, FlightEvent, FlightFrame, FlightPicture,
     FlightReport, SpikeRecorder,
@@ -57,6 +58,8 @@ pub struct FlightRun {
     /// The profiler while the path is flown, and what it saw of the spikes.
     tap: Option<ScopeTap>,
     spikes: SpikeRecorder,
+    /// What other programs use, counted while the path is flown.
+    load: Option<LoadMeter>,
     /// The compiles as of the last frame looked at.
     compiles: Compiles,
     pictures: Vec<Picture>,
@@ -126,6 +129,7 @@ impl FlightRun {
             open_frame: None,
             tap: None,
             spikes: SpikeRecorder::default(),
+            load: None,
             compiles: Compiles::default(),
             pictures: Vec::new(),
         }
@@ -358,6 +362,7 @@ impl FlightRun {
                         let limit = crate::services::render_runtimes::pacing_policy().max_fps;
                         self.report.fps_limit = (limit > 0.0).then_some(limit);
                         self.compiles = Compiles::now(renderer);
+                        self.load = LoadMeter::start();
                         self.tap = ScopeTap::open();
                         if self.tap.is_none() {
                             self.report.scopes_missing = Some("a profiler recording was running");
@@ -453,6 +458,7 @@ impl FlightRun {
                 seconds,
             };
         } else {
+            self.report.other_cpu = self.load.take().and_then(LoadMeter::others);
             self.after_flight_or_capture(0, started);
         }
         Ok(())
