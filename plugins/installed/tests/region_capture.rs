@@ -271,10 +271,21 @@ fn town(project: &Path) -> Vec<u8> {
 }
 
 /// The sun and a sky without clouds.
-fn daylight(state: &mut LevelEditorState) {
+fn daylight(state: &mut LevelEditorState, strength: f32) {
     let mut sun = Transform::default();
     sun.rotation = [-45.0, 215.0, 0.0];
-    add_sun(state, sun);
+    let sun = add_sun(state, sun);
+    let brighter = execute_command(
+        state,
+        SceneCommand::SetComponentProperty {
+            id: sun,
+            class_name: "LightComponent".into(),
+            component_index: 0,
+            prop_name: "intensity".into(),
+            value: Box::new(strength),
+        },
+    );
+    assert!(brighter.changed);
     let sky = add_object(state, "sky");
     let added = execute_command(
         state,
@@ -303,11 +314,12 @@ fn picture(
     squares: Option<FarSquares>,
     eye: [f64; 3],
     pitch: f32,
+    sun: f32,
     file: &Path,
 ) {
     let (device, queue) = gpu;
     let mut state = LevelEditorState::new();
-    daylight(&mut state);
+    daylight(&mut state, sun);
     let mut prepared = RuntimeLevel::prepare(level, &ClassRegistry::default()).expect("a level");
     let mut cells = prepared
         .split_for_streaming(&Default::default())
@@ -316,6 +328,8 @@ fn picture(
     let mut streaming = LevelStreaming::new(cells);
     RuntimeLevel::apply_prepared(prepared, &mut state.scene.world_mut()).expect("it plays");
     let mut renderer = HelioRenderer::new(state.scene.shared_scene());
+    // The game's view: no grid, axis lines or icons.
+    renderer.set_editor_overlays(false);
     renderer
         .editor_mailbox()
         .set_render_pipeline(Some(shipped_pipeline()));
@@ -398,18 +412,22 @@ fn a_town_in_daylight_with_and_without_its_far_places() {
         ("from_the_street", [0.0, 4.0, 700.0], 0.04),
     ];
     for (name, eye, pitch) in views {
-        let made = bake_level(&bytes, &ClassRegistry::default(), &project, &|| false);
-        let made = made.expect("nobody stops it").expect("it has squares");
-        println!("{name}: warnings {:?}", made.warnings);
-        let file = |how: &str| out.join(format!("{name}_{how}.png"));
-        picture(&gpu, &level, None, eye, pitch, &file("far_off"));
-        picture(
-            &gpu,
-            &level,
-            Some(made.squares),
-            eye,
-            pitch,
-            &file("far_on"),
-        );
+        // Two strengths of sun, to have one that is as bright as a day.
+        for sun in [14.0_f32, 28.0] {
+            let made = bake_level(&bytes, &ClassRegistry::default(), &project, &|| false);
+            let made = made.expect("nobody stops it").expect("it has squares");
+            println!("{name}: warnings {:?}", made.warnings);
+            let file = |how: &str| out.join(format!("{name}_sun{sun}_{how}.png"));
+            picture(&gpu, &level, None, eye, pitch, sun, &file("far_off"));
+            picture(
+                &gpu,
+                &level,
+                Some(made.squares),
+                eye,
+                pitch,
+                sun,
+                &file("far_on"),
+            );
+        }
     }
 }
