@@ -12,6 +12,7 @@ pub mod impostor_scene;
 pub mod material_graphs;
 pub mod pictures;
 pub mod regress_target;
+pub mod sample_play;
 pub mod screen;
 pub mod session;
 pub mod settled_frames;
