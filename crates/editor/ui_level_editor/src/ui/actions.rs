@@ -84,6 +84,8 @@ actions!(
         // View operations
         ToggleGrid,
         ToggleWireframe,
+        ToggleBounds,
+        ToggleIsolation,
         ToggleLighting,
         TogglePerformanceOverlay,
         ToggleCameraModeSelector,

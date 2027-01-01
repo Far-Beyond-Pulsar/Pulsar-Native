@@ -85,4 +85,4 @@ fn enclose(points: impl Iterator<Item = DVec3>) -> Option<(DVec3, DVec3)> {
 
 #[cfg(test)]
 #[path = "framing_tests.rs"]
-mod tests;
+pub(super) mod tests;
