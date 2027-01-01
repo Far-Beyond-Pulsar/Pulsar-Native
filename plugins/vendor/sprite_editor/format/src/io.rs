@@ -107,6 +107,15 @@ pub fn to_bytes(s: &Sprite) -> Result<Vec<u8>> {
     serde_json::to_vec_pretty(&file).map_err(|e| SpriteError::Format(e.to_string()))
 }
 
+/// A slice whose numbers the editor can add up.
+fn bounded(mut slice: Slice) -> Slice {
+    let most = MAX_DIM as i32;
+    let clamp = |v: &mut i32| *v = (*v).clamp(-most, most);
+    slice.rect.iter_mut().for_each(clamp);
+    slice.nine.iter_mut().flatten().for_each(clamp);
+    slice
+}
+
 /// Reads a `.sprite` file.
 pub fn from_bytes(bytes: &[u8]) -> Result<Sprite> {
     let f: SpriteFile =
@@ -191,7 +200,7 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Sprite> {
         layers,
         frames: f.frames,
         tags,
-        slices: f.slices,
+        slices: f.slices.into_iter().map(bounded).collect(),
         palette: f.palette,
         pivot: f.pivot,
         pixels_per_unit: f.pixels_per_unit,
@@ -234,7 +243,10 @@ impl SheetLayout {
     }
 
     pub fn size(&self) -> (u32, u32) {
-        (self.columns * self.frame_w, self.rows * self.frame_h)
+        (
+            self.columns.saturating_mul(self.frame_w),
+            self.rows.saturating_mul(self.frame_h),
+        )
     }
 
     pub fn origin(&self, frame: usize) -> (u32, u32) {
@@ -250,6 +262,12 @@ impl SheetLayout {
 pub fn export_sheet(s: &Sprite) -> Result<(Vec<u8>, SheetLayout)> {
     let layout = SheetLayout::for_sprite(s);
     let (sw, sh) = layout.size();
+    // Empty frames cost a file nothing, and each is a cell of the sheet.
+    if u64::from(sw) * u64::from(sh) > MOST_PIXELS {
+        return Err(SpriteError::Image(format!(
+            "a sheet of {sw}x{sh} is too large"
+        )));
+    }
     let mut sheet = RgbaImage::new(sw, sh);
     for f in 0..s.frames.len() {
         let img = RgbaImage::from_raw(s.width, s.height, flatten(s, f))
@@ -438,6 +456,13 @@ mod tests {
         }
         let why = from_bytes(&serde_json::to_vec(&v).unwrap()).unwrap_err();
         assert!(why.to_string().contains("more pixels"), "{why}");
+    }
+
+    #[test]
+    fn a_sheet_of_empty_frames_too_large_to_hold_is_refused() {
+        let mut s = Sprite::new(MAX_DIM, MAX_DIM).unwrap();
+        s.frames = vec![s.frames[0].clone(); 1000];
+        assert!(export_sheet(&s).is_err());
     }
 
     #[test]
