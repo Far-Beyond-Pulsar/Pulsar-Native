@@ -4957,6 +4957,7 @@ dependencies = [
  "glam 0.33.12",
  "helio",
  "helio-core",
+ "helio-feature-api",
  "helio-foliage-api",
  "helio-frame-api",
  "helio-graph-asset",
