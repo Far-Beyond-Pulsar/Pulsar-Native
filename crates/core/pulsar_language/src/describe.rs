@@ -1,6 +1,7 @@
 //! A language server described in a TOML file built into a plugin with
 //! `include_str!`.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -26,6 +27,10 @@ pub struct ServerFile {
     program: String,
     #[serde(default)]
     args: Vec<String>,
+    /// Environment variables the server is started with, on top of the
+    /// editor's.
+    #[serde(default)]
+    env: BTreeMap<String, String>,
     #[serde(default)]
     root_markers: Vec<String>,
     #[serde(default)]
@@ -116,6 +121,11 @@ impl ServerFile {
         };
         let mut command = ServerCommand::new(path);
         command.args = self.args.iter().map(OsString::from).collect();
+        command.env = self
+            .env
+            .iter()
+            .map(|(name, value)| (name.into(), value.into()))
+            .collect();
         Some(command)
     }
 
