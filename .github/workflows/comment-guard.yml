@@ -2,6 +2,8 @@ name: Comment Guard
 
 # Hides comments by outsiders that contain a command which downloads and runs code, and warns the
 # owners. How it works: https://github.com/Far-Beyond-Pulsar/comment-guard
+# Other repositories call this job, pinned to a commit. It runs with write access on events that anyone
+# can trigger, so never check out or run code from a pull request here.
 # arbitre ignore=concurrency-limits
 on:
   issues:
@@ -27,6 +29,15 @@ on:
         description: Only post a test message to Discord
         type: boolean
         default: false
+  workflow_call:
+    inputs:
+      discord-test:
+        description: Only post a test message to Discord
+        type: boolean
+        default: false
+    secrets:
+      COMMENT_GUARD_DISCORD_WEBHOOK:
+        required: false
 
 permissions: {}
 
