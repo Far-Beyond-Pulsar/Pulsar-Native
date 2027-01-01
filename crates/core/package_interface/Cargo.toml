@@ -1,0 +1,22 @@
+[package]
+name = "package_interface"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The data and the operations of `package_manager` that the crates below it use, so that they do not depend on it."
+
+[dependencies]
+# The one test whether a project has a lock file.
+engine_fs = { workspace = true }
+# A plugin descriptor's external files.
+pulsar_plugins = { workspace = true }
+inventory = { workspace = true }
+semver = { workspace = true }
+# Reads the engine's own manifest for its version.
+toml = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
