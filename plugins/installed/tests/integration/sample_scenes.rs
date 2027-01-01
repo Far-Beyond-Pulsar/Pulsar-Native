@@ -39,3 +39,9 @@ fn the_interior_room_loads_with_all_its_furniture() {
     let _session = session();
     assert!(meshes_of("interior_room") > 40);
 }
+
+#[test]
+fn the_dense_rocks_load_with_every_rock_and_the_ground() {
+    let _session = session();
+    assert_eq!(meshes_of("dense_rocks"), 481);
+}

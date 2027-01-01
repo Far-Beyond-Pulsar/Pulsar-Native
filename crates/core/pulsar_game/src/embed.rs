@@ -387,6 +387,7 @@ impl EmbeddedGame {
             log,
             output,
         } = parts;
+        crate::capabilities::drawing_with(&device);
         // Resolve which Blueprints the level assigned to the engine roles
         // (game mode, controller, character, game state). Nothing is spawned
         // here: the script driver spawns them as session entities at its first

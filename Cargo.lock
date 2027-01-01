@@ -15249,13 +15249,16 @@ dependencies = [
 name = "pulsar_nebula"
 version = "0.1.0"
 dependencies = [
+ "inventory",
  "nebula",
  "nebula-proto",
  "parking_lot",
  "profiling_api",
  "profiling_store",
+ "pulsar_plugins",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
 ]
 
