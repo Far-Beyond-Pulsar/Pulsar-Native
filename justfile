@@ -157,6 +157,12 @@ _test-crate profile name *args:
     cargo build {{profile}} -p {{name}} {{impls}} --features "{{impl_features}}" --lib
     cargo test {{profile}} -p {{name}} {{impls}} --features "{{impl_features}}" {{args}}
 
+# What should pass before a release, as far as one machine can check it (needs cargo-audit).
+[group('test')]
+pre-release: fmt-check clippy arch test
+    cargo metadata --locked --format-version 1 {{ if os_family() == "windows" { "> $null" } else { "> /dev/null" } }}
+    cargo audit
+
 # Compare interpreted and generated Rust, in debug and release.
 [group('test')]
 conformance:
