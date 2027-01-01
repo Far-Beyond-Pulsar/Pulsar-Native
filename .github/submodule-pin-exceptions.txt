@@ -1,1 +1,1 @@
-plugins/vendor/json 951ceeb7bd504d795527b90ed6ec5afdc745a211 https://github.com/Far-Beyond-Pulsar/Plugin_JSON/pull/1
+plugins/vendor/json b380e4b19074befce22ee7fcefc65021bc76274d https://github.com/Far-Beyond-Pulsar/Plugin_JSON/pull/1
