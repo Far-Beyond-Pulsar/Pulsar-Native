@@ -95,6 +95,26 @@ services:
     environment: *agent-env
     volumes: ["agent-gpu:/var/lib/nebula"]
 
+  # The agents that `windows.ps1` starts run on the machine itself and give
+  # their address as 127.0.0.1:<port>. This passes those ports on to the
+  # machine, so that the address means the same agent inside the containers.
+  windows-agents:
+    image: alpine/socat:1.8.0.3
+    profiles: [windows]
+    init: true
+    restart: unless-stopped
+    network_mode: "service:net"
+    depends_on: [net]
+    entrypoint: [sh, -c]
+    command:
+      - |
+        for port in $$(seq 7452 $$((7451 + $$AGENTS))); do
+          socat TCP-LISTEN:$$port,bind=127.0.0.1,fork,reuseaddr TCP:host.docker.internal:$$port &
+        done
+        wait
+    environment:
+      AGENTS: ${PULSAR_WINDOWS_AGENTS:-4}
+
   # Publishes the plugin set, then ends. `up` runs it.
   publish:
     image: pulsar-cluster:local

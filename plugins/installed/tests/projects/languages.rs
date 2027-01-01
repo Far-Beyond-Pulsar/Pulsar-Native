@@ -435,13 +435,17 @@ fn choosing_another_rust_server_replaces_the_running_one(cx: &mut gpui::TestAppC
     // Even when another test's project registered the group: this lets the service hear its changes.
     pulsar_settings::register_all_settings(engine_state::global_config());
     pulsar_settings::plugin::sync(engine_state::global_config());
+    pulsar_settings::plugin::sync_editor(engine_state::global_config());
     let settings = engine_state::global_config()
         .owner_handle(pulsar_settings::plugin::NS, "pulsar.rust/rust-analyzer")
         .expect("the Rust server group is registered while the plugin is enabled");
-    settings
+    let launch = engine_state::global_config()
+        .owner_handle(pulsar_settings::editor::NS, "pulsar.rust/rust-analyzer")
+        .expect("and the person's group for it");
+    launch
         .set("path", "/pulsar-test/no-such-rust-analyzer")
         .unwrap();
-    settings
+    launch
         .set("rust-glancer_path", "/pulsar-test/no-such-rust-glancer")
         .unwrap();
     settings.set("server", "").unwrap();
@@ -520,8 +524,9 @@ fn disabling_rust_stops_its_server_and_clears_its_diagnostics(cx: &mut gpui::Tes
     static BOUND: std::sync::Once = std::sync::Once::new();
     BOUND.call_once(|| pulsar_settings::register_all_settings(engine_state::global_config()));
     pulsar_settings::plugin::sync(engine_state::global_config());
+    pulsar_settings::plugin::sync_editor(engine_state::global_config());
     engine_state::global_config()
-        .owner_handle(pulsar_settings::plugin::NS, "pulsar.rust/rust-analyzer")
+        .owner_handle(pulsar_settings::editor::NS, "pulsar.rust/rust-analyzer")
         .expect("the Rust server group is registered while the plugin is enabled")
         .set("path", "/pulsar-test/no-such-rust-analyzer")
         .unwrap();

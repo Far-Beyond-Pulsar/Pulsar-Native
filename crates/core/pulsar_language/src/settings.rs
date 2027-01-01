@@ -138,23 +138,27 @@ pub fn split_args(text: &str) -> Vec<String> {
 }
 
 impl ServerSettings {
-    /// Read the group `origin`/`id` registered; the defaults while it is not
-    /// registered (the plugin is disabled, or nothing registered it).
+    /// Read the groups `origin`/`id` registered; the defaults while they are
+    /// not registered (the plugin is disabled, or nothing registered them).
+    ///
+    /// What is launched (`path`, `args`, `initialization_options`) comes from
+    /// the person's editor settings alone, so a project cannot set it.
     pub fn read(origin: &'static str, id: &str) -> Self {
-        let Some(handle) = pulsar_settings::plugin::handle(origin, id) else {
+        let Some(project) = pulsar_settings::plugin::handle(origin, id) else {
             return Self::default();
         };
-        let value = |key: &str| handle.value(key);
-        let mut settings = Self::from_values(value);
-        settings.choose_alternative(alternatives_of(origin, id), value);
-        if settings.alternative.is_none() {
-            settings.initialization_options = config_schema::initialization_options(
-                origin,
-                id,
-                value,
-                settings.initialization_options.take(),
-            );
-        }
+        let editor = pulsar_settings::plugin::editor_handle(origin, id);
+        let value = |key: &str| project.value(key);
+        let launch = |key: &str| editor.as_ref().and_then(|handle| handle.value(key));
+        let mut settings = Self::from_values(value, launch);
+        settings.choose_alternative(alternatives_of(origin, id), value, launch);
+        settings.initialization_options = config_schema::initialization_options(
+            origin,
+            id,
+            settings.alternative,
+            launch,
+            settings.initialization_options.take(),
+        );
         settings
     }
 
@@ -165,6 +169,7 @@ impl ServerSettings {
         &mut self,
         alternatives: impl IntoIterator<Item = &'a ServerAlternative>,
         value: impl Fn(&str) -> Option<pulsar_config::ConfigValue>,
+        launch: impl Fn(&str) -> Option<pulsar_config::ConfigValue>,
     ) {
         let chosen = text_of(&value, SERVER_KEY);
         let Some(alternative) = alternatives
@@ -174,7 +179,7 @@ impl ServerSettings {
             return;
         };
         self.alternative = Some(alternative.name);
-        self.read_launch(&value, &launch_prefix(alternative));
+        self.read_launch(&launch, &launch_prefix(alternative));
     }
 
     /// The settings that say how one server is launched, under `prefix`.
@@ -207,8 +212,12 @@ impl ServerSettings {
             .map_or(base, |alternative| alternative.spec)
     }
 
-    /// Build from a key lookup (what the tests drive).
-    pub fn from_values(value: impl Fn(&str) -> Option<pulsar_config::ConfigValue>) -> Self {
+    /// Build from the key lookups of the two groups (what the tests drive):
+    /// `value` is the project's, `launch` the person's.
+    pub fn from_values(
+        value: impl Fn(&str) -> Option<pulsar_config::ConfigValue>,
+        launch: impl Fn(&str) -> Option<pulsar_config::ConfigValue>,
+    ) -> Self {
         let mut settings = Self {
             enabled: value("enabled")
                 .and_then(|v| v.as_bool().ok())
@@ -221,7 +230,7 @@ impl ServerSettings {
                 .clamp(0, 24 * 60) as u32,
             ..Self::default()
         };
-        settings.read_launch(&value, "");
+        settings.read_launch(&launch, "");
         settings
     }
 
@@ -333,9 +342,32 @@ fn server_choice(own: &str, alternatives: &[&ServerAlternative]) -> SchemaEntry 
         .requires_restart()
 }
 
-/// The standard group: every server exposes the same controls. A server with
-/// `alternatives` also gets the dropdown that chooses between them, and launch
-/// settings for each.
+/// The launch settings of a server, and of each of `alternatives`: the
+/// person's own, registered as editor settings.
+pub fn server_launch_schema(
+    display_name: &str,
+    description: &str,
+    alternatives: &[&ServerAlternative],
+) -> NamespaceSchema {
+    let several = !alternatives.is_empty();
+    let mut schema = launch_settings(
+        NamespaceSchema::new(display_name, description),
+        "",
+        several.then_some(display_name),
+    );
+    for alternative in alternatives {
+        schema = launch_settings(
+            schema,
+            &launch_prefix(alternative),
+            Some(alternative.spec.display_name),
+        );
+    }
+    schema
+}
+
+/// The project's group: every server exposes the same controls. A server with
+/// `alternatives` also gets the dropdown that chooses between them. How a
+/// server is launched is not here ([`server_launch_schema`]).
 pub fn server_settings_schema(
     display_name: &str,
     description: &str,
@@ -352,14 +384,6 @@ pub fn server_settings_schema(
     let several = !alternatives.is_empty();
     if several {
         schema = schema.setting(SERVER_KEY, server_choice(display_name, alternatives));
-    }
-    schema = launch_settings(schema, "", several.then_some(display_name));
-    for alternative in alternatives {
-        schema = launch_settings(
-            schema,
-            &launch_prefix(alternative),
-            Some(alternative.spec.display_name),
-        );
     }
     schema
         .setting(
@@ -414,13 +438,39 @@ mod tests {
 
     fn settings_with(entries: &[(&str, ConfigValue)]) -> ServerSettings {
         let cfg = ConfigManager::new();
-        let handle = cfg
+        let project = cfg
             .register("plugin", "t", server_settings_schema("T", "", &[]))
             .unwrap();
+        let editor = cfg
+            .register("editor", "t", server_launch_schema("T", "", &[]))
+            .unwrap();
         for (key, value) in entries {
-            handle.set(key, value.clone()).unwrap();
+            if project.set(key, value.clone()).is_err() {
+                editor.set(key, value.clone()).unwrap();
+            }
         }
-        ServerSettings::from_values(|key| handle.get(key).ok())
+        ServerSettings::from_values(|key| project.get(key).ok(), |key| editor.get(key).ok())
+    }
+
+    #[test]
+    fn the_launch_settings_are_in_the_persons_group_alone() {
+        let cfg = ConfigManager::new();
+        let project = cfg
+            .register(
+                "plugin",
+                "t",
+                server_settings_schema("T", "", &[&ALTERNATIVE]),
+            )
+            .unwrap();
+        for key in ["path", "args", "initialization_options", "other_path"] {
+            assert!(project.get(key).is_err(), "{key}");
+        }
+        // They are read from the second lookup only.
+        let settings = ServerSettings::from_values(
+            |key| (key == "path").then(|| ConfigValue::String("tool".into())),
+            |_| None,
+        );
+        assert_eq!(settings.path, None);
     }
 
     #[test]
@@ -458,7 +508,7 @@ mod tests {
     fn invalid_initialization_options_are_refused_by_the_schema() {
         let cfg = ConfigManager::new();
         let handle = cfg
-            .register("plugin", "t", server_settings_schema("T", "", &[]))
+            .register("editor", "t", server_launch_schema("T", "", &[]))
             .unwrap();
         assert!(handle.set("initialization_options", "{ not json").is_err());
         assert!(handle.set("initialization_options", "[1]").is_err());
@@ -496,11 +546,15 @@ mod tests {
         let cfg = ConfigManager::new();
         let schema = server_settings_schema("T", "", &[&ALTERNATIVE]);
         let handle = cfg.register("plugin", "t", schema).unwrap();
-        handle.set("path", "C:/tools/own.exe").unwrap();
-        handle.set("other_args", "--other").unwrap();
+        let schema = server_launch_schema("T", "", &[&ALTERNATIVE]);
+        let editor = cfg.register("editor", "t", schema).unwrap();
+        editor.set("path", "C:/tools/own.exe").unwrap();
+        editor.set("other_args", "--other").unwrap();
         let read = || {
-            let mut settings = ServerSettings::from_values(|key| handle.get(key).ok());
-            settings.choose_alternative([&ALTERNATIVE], |key| handle.get(key).ok());
+            let value = |key: &str| handle.get(key).ok();
+            let launch = |key: &str| editor.get(key).ok();
+            let mut settings = ServerSettings::from_values(value, launch);
+            settings.choose_alternative([&ALTERNATIVE], value, launch);
             settings
         };
         let own = read();
