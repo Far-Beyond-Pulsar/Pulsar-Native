@@ -54,7 +54,9 @@ if ($Action -eq "start") {
     Remove-Item Env:RUSTFLAGS
     Copy-Item (Join-Path $Work "nebula\release\*.exe") $programs -Force
 
-    docker compose -p pulsar-cluster start; Check "starting the containers"
+    # `up`, not `start`: a changed setting in compose.yaml takes effect.
+    docker compose -p pulsar-cluster -f (Join-Path $PSScriptRoot "compose.yaml") up -d --no-build
+    Check "starting the containers"
     $env:PULSAR_WINDOWS_AGENTS = $Agents
     docker compose -p pulsar-cluster -f (Join-Path $PSScriptRoot "compose.yaml") up -d --no-deps windows-agents
     Check "passing the agents' ports to the containers"
@@ -70,6 +72,9 @@ if ($Action -eq "start") {
                 "--coordinator", $coordinators, "--name", "windows-$i",
                 "--data-dir", (Join-Path $Work "a$i"), "--cpu-lanes", $lanes,
                 "--blob-listen", "127.0.0.1:$port", "--advertise", "127.0.0.1:$port")
+        # The compiles inherit this, so that a full load leaves the cluster's
+        # own programs and the desktop their turn.
+        $agent.PriorityClass = "BelowNormal"
         $agent.Id
     }
     $started | Set-Content $pids
@@ -98,6 +103,8 @@ $env:NEBULA_RUSTC_LOG = $log
 # Send small crates too, and wait for a free lane rather than compile here.
 $env:NEBULA_RUSTC_MIN_SOURCE_KB = "8"
 $env:NEBULA_RUSTC_QUEUE_MS = "600000"
+# The engine's large crates read more than the usual 512 MB of libraries.
+$env:NEBULA_RUSTC_MAX_INPUT_MB = "4096"
 $env:CARGO_INCREMENTAL = "0"
 $env:CARGO_PROFILE_DEV_DEBUG = "0"
 $env:CARGO_TARGET_DIR = Join-Path $Work "target"
