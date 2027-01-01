@@ -687,6 +687,7 @@ lights_editor                      = { path = "plugins/vendor/lights/editor" }
 pulsar_std                         = { path = "crates/core/pulsar_std" }
 pulsar_plugins                     = { path = "crates/core/pulsar_plugins" }
 pulsar_project                     = { path = "crates/core/pulsar_project" }
+package_interface                  = { path = "crates/core/package_interface" }
 package_manager                    = { path = "crates/core/package_manager" }
 # Plugins whose crate is the plugin (the editor tools and the pre-rewrite
 # plugins), linked by the installed set (plugins/installed). `builtin` drops
@@ -823,6 +824,7 @@ ui_multiplayer        = { path = "crates/editor/ui_multiplayer" }
 ui_session_sync       = { path = "crates/editor/ui_session_sync" }
 project_session       = { path = "crates/editor/project_session" }
 pulsar_install_layout = { path = "crates/core/pulsar_install_layout" }
+disk_locations        = { path = "crates/core/disk_locations" }
 pulsar_project_trust  = { path = "crates/core/pulsar_project_trust" }
 pulsar_library_image  = { path = "crates/core/pulsar_library_image" }
 pulsar_dialog_embed    = { path = "crates/core/pulsar_dialog_embed" }
@@ -1020,26 +1022,20 @@ wgpu = { version = "31", features = ["static-dxc", "counters"] }
 # ---------- crates.io ----------
 aho-corasick = "1.1.3"
 ash = "0.38"
-ashpd = { version = "0.13", default-features = false }
-async-channel = "2.3.1"
 async-task = "4.7"
 async-trait = "0.1.92"
 bytes = "1.7"
 colored = "3.0"
 config = "0.15"
 core-graphics2 = "0.6"
-data-url = "0.3"
 dotenvy = "0.15"
 ed25519-dalek = "3.0"
-html5ever = "0.39"
 indoc = "2.0.7"
 intel_tex_2 = "0.5"
 js-sys = "0.3"
 jsonwebtoken = { version = "12.0", default-features = false }
 libc = "0.2"
 libm = "0.2.16"
-markdown = "1.0.0"
-markup5ever_rcdom = "0.39"
 ndk-context = "0.1"
 objc2 = "0.6"
 objc2-app-kit = "0.3"
@@ -1139,6 +1135,8 @@ tempfile = "3.27.0"
 base64 = "0.23"
 linkme = "0.3"
 tracing-subscriber = "0.3.23"
+# Tests that compare generated text.
+insta = "1"
 rand = "0.10"
 core-foundation-sys = "0.8"
 libloading = "0.9"
