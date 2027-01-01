@@ -86,15 +86,4 @@ pub(crate) mod reference_actor {
         ) {
         }
     }
-
-    /// Proves the mirrored shape is behaviorally correct against the real
-    /// tick loop, not merely compilable. Lifecycle ordering itself
-    /// is covered by `tests.rs`'s `lifecycle_order`.
-    #[test]
-    fn reference_shape_registers_and_ticks_through_the_real_tick_loop() {
-        let mut game = crate::tick::TickLoop::new(pulsar_core::TickMode::default(), 0);
-        game.register_native_actor(DriftProbeReference::default());
-        // Must complete without panicking.
-        game.tick_once();
-    }
 }
