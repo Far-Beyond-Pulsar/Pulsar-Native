@@ -135,6 +135,8 @@ pub struct SceneDomain {
     /// arrive through [`Self::pump_collab`], and undo/redo become the
     /// participant's own.
     pub collab: Option<Arc<parking_lot::Mutex<crate::core::collab::LevelCollab>>>,
+    /// Wakes the loop that takes what a session left for the editor.
+    pub collab_wake: crate::core::collab::CollabWake,
     /// The level held open in the project session (`core::collab::session`).
     pub shared_level: crate::core::collab::session::SharedLevel,
     /// Why a command did nothing, for the panel to show as a notification.
@@ -179,6 +181,18 @@ impl UndoEntry for SceneEdit {
                 .unwrap_or_default(),
             SceneEdit::Extension(edit) => edit.label(),
         }
+    }
+
+    fn merge(&mut self, next: &Self) -> bool {
+        let (SceneEdit::Scene(last), SceneEdit::Scene(next)) = (self, next) else {
+            return false;
+        };
+        // The same objects, changed again by the same typing.
+        if last.run.is_none() || last.run != next.run || last.overtaken {
+            return false;
+        }
+        last.after = next.after.clone();
+        true
     }
 
     fn bytes(&self) -> usize {
@@ -294,6 +308,7 @@ impl Default for SceneDomain {
             document: None,
             construct_pump: engine_backend::scene::EditorConstructPump::new(),
             collab: None,
+            collab_wake: Default::default(),
             shared_level: Default::default(),
             pending_notice: None,
             write_failure: Arc::default(),
@@ -338,6 +353,7 @@ impl SceneDomain {
             document: self.document.clone(),
             construct_pump: self.construct_pump.clone(),
             collab: self.collab.clone(),
+            collab_wake: self.collab_wake.clone(),
             shared_level: Default::default(),
             pending_notice: None,
             write_failure: Arc::default(),
@@ -597,14 +613,30 @@ impl SceneDomain {
         post_state: SceneHistorySnapshot,
         label: Option<scene_edit::history::UndoLabel>,
     ) {
+        self.commit_run_checkpoint(pre_state, post_state, label, None);
+    }
+
+    /// [`Self::commit_labeled_checkpoint`] for one change of a value being
+    /// typed: changes of the same `run` are one undo step.
+    pub fn commit_run_checkpoint(
+        &mut self,
+        pre_state: SceneHistorySnapshot,
+        post_state: SceneHistorySnapshot,
+        label: Option<scene_edit::history::UndoLabel>,
+        run: Option<u64>,
+    ) {
         let mut history = lock(&self.history);
         history.push(SceneEdit::Scene(Box::new(SceneHistoryDelta {
             before: pre_state,
             after: post_state,
             label,
             overtaken: false,
+            run,
         })));
-        history.seal();
+        // Only a run is left open for the next change to join.
+        if run.is_none() {
+            history.seal();
+        }
     }
 
     /// Record a finished gizmo drag as one undo step, however many
@@ -1111,6 +1143,8 @@ impl SceneDomain {
         // construct pump delivers nothing until Stop (the game's own session
         // constructs, once per frame, during Play).
         self.construct_pump.suspend_for_play();
+        // A game has every region of the sublevels.
+        engine_backend::scene::sublevel_display::set_playing(&self.world(), true);
         self.editor_mode = EditorMode::Play;
     }
 
@@ -1137,6 +1171,7 @@ impl SceneDomain {
     /// the restored world.
     pub fn exit_play_mode(&mut self) {
         self.lacks_closed_regions = false;
+        engine_backend::scene::sublevel_display::set_playing(&self.world(), false);
         if let Some(before) = self.play_entities.take() {
             let mut world = self.world_mut();
             let spawned: Vec<Entity> = world
@@ -1177,9 +1212,8 @@ impl SceneDomain {
         mut session: crate::core::collab::LevelCollab,
     ) -> Result<(), String> {
         // The session runs on its own thread; the editor drains it when it is woken.
-        session.set_wake(Arc::new(|| {
-            let _ = crate::core::collab::wake_channel().0.try_send(());
-        }));
+        let wake = self.collab_wake.clone();
+        session.set_wake(Arc::new(move || wake.wake()));
         // Changes made before the session are in what a joiner is told, not ops.
         drop(crate::extend::take_shared(&mut self.world_mut()));
         // Said before the thread starts: it applies what the others did as it joins.
@@ -1190,6 +1224,7 @@ impl SceneDomain {
             format!("could not start the shared editing thread: {e}")
         })?;
         self.collab = Some(Arc::new(parking_lot::Mutex::new(session)));
+        self.collab_wake.wake();
         Ok(())
     }
 
@@ -1200,6 +1235,7 @@ impl SceneDomain {
             for edits in crate::extend::shared_edits() {
                 (edits.sharing)(false);
             }
+            self.collab_wake.wake();
         }
         self.history = new_history();
         self.unfollowed = Before::default();

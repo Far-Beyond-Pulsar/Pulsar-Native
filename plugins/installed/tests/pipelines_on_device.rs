@@ -54,6 +54,11 @@ const PATIENCE: Duration = Duration::from_secs(270);
 
 /// Frames drawn after that, once around the scene.
 const STEADY_FRAMES: usize = 48;
+/// Frames in a row with nothing compiling and nothing asked for before a scene
+/// counts as built. What a readback reveals comes a few frames late (draw
+/// segments; the water's plane, which builds the reflection's view and that
+/// view's pipelines), so one quiet frame can be followed by more to build.
+const SETTLED_FRAMES: usize = 16;
 
 /// The errors the engine logs: a bundle compiled off the frame that is refused
 /// is logged by its job and drawn without.
@@ -211,6 +216,7 @@ fn refused(
     );
     let started = Instant::now();
     let mut found = Vec::new();
+    let mut settled = 0;
     loop {
         let quiet = renderer.renderer.pipeline_status().is_ready()
             && !renderer.renderer.pipeline_change_pending()
@@ -232,7 +238,12 @@ fn refused(
             found.push(format!("`{id}`: {reason}\n{}", details.join("\n")));
             break;
         }
-        if quiet && helio_core::compile::started() == asked {
+        settled = if quiet && helio_core::compile::started() == asked {
+            settled + 1
+        } else {
+            0
+        };
+        if settled == SETTLED_FRAMES {
             break;
         }
         if started.elapsed() > PATIENCE {

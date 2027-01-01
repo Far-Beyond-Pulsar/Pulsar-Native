@@ -7,18 +7,18 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::{new_scene, pump_assets, SharedScene};
-use helio_component::cooked_texture::{CookFormat, TextureUse};
-use helio_component::texture_assets::{
+use helio_textures::cooked_texture::{CookFormat, TextureUse};
+use helio_textures::texture_assets::{
     claim_texture_group, needed_texture, release_texture_claim, texture_source_for_file,
     texture_source_values, LoadedTexture,
 };
-use helio_component::texture_groups::{cook_settings, note_stale_source, GroupValues};
+use helio_textures::texture_groups::{cook_settings, note_stale_source, GroupValues};
 use parking_lot::RwLock;
 use pulsar_scenedb::{register_binding, AssetId, AssetView, Entity, SceneStore};
 
 // A group a plugin would register: no size limit, loaded in one step.
 inventory::submit! {
-    helio_component::texture_groups::TextureGroupRegistration {
+    helio_textures::texture_groups::TextureGroupRegistration {
         origin: pulsar_plugins::engine_origin!(),
         id: "tests_resize_unlimited",
         label: "Test Resize Unlimited",
@@ -28,7 +28,7 @@ inventory::submit! {
             min_resident_mip_size: 64,
             mip_bias: 0,
             coarse_size: 0,
-            normal_format: helio_component::cooked_texture::NormalFormat::Bc7,
+            normal_format: helio_textures::cooked_texture::NormalFormat::Bc7,
         }; 4],
     }
 }

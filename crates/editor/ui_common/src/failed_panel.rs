@@ -13,7 +13,7 @@ use ui::IconName;
 
 /// Stands in for a panel whose constructor panicked. It keeps the panel's name,
 /// so a saved layout puts the real panel back on the next start.
-pub(super) struct FailedPanel {
+struct FailedPanel {
     name: &'static str,
     title: SharedString,
     focus: FocusHandle,
@@ -46,7 +46,7 @@ impl Panel for FailedPanel {
 
 impl Render for FailedPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        ui_common::chrome::empty_state(
+        crate::chrome::empty_state(
             IconName::TriangleAlert,
             t!("FailedPanel.Title", name = self.title.clone()).to_string(),
             t!("FailedPanel.Next").to_string(),
@@ -57,7 +57,7 @@ impl Render for FailedPanel {
 
 /// Builds the panel `name` (shown as `title`), or a [`FailedPanel`] in its place
 /// if building it panics. The panic is logged and saved as a survived one.
-pub(super) fn build_or_placeholder<T: Panel>(
+pub fn build_or_placeholder<T: Panel>(
     name: &'static str,
     title: &'static str,
     cx: &mut App,
@@ -81,7 +81,7 @@ pub(super) fn build_or_placeholder<T: Panel>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{AppContext as _, TestAppContext};
+    use gpui::TestAppContext;
 
     #[gpui::test]
     fn a_panel_that_cannot_be_built_leaves_a_placeholder(cx: &mut TestAppContext) {

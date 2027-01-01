@@ -25,6 +25,11 @@
 //! }
 //! ```
 //!
+//! A new instance gets a clone of the class's default value. A field that
+//! shares what it points to (an `Arc`) therefore points to the same thing in
+//! every instance until an instance assigns its own, in `begin_play` for
+//! example.
+//!
 //! Methods Blueprints and scripts can call go in a `#[pulsar::methods]` block
 //! with `#[reflect_method]`, as on any component.
 //!
@@ -96,6 +101,15 @@ pub trait Class: Component + Default {
 ///
 /// `self` is taken out of the world for the call, so read and write the class's
 /// own data through `self`, not through `world`.
+///
+/// The world is borrowed for that call only: a class keeps an [`Entity`], not a
+/// reference into the world, and asks for the world again the next time.
+///
+/// ```compile_fail
+/// fn keep(cx: &mut pulsar_game::class::Cx) {
+///     let _kept: &'static mut _ = cx.world;
+/// }
+/// ```
 pub struct Cx<'a, 's> {
     pub world: &'a mut World,
     /// The object this instance of the class is.

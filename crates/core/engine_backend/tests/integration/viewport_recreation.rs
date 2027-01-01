@@ -13,8 +13,8 @@ use engine_backend::services::render_runtimes::{
     self, OffscreenTarget, RuntimeDescription, RuntimeState, UpdateMode,
 };
 use engine_state::settings::{global_config, NS_PROJECT};
-use helio_component::cooked_texture::TextureUse;
-use helio_component::texture_assets::resident_slot_staged;
+use helio_textures::cooked_texture::TextureUse;
+use helio_textures::texture_assets::resident_slot_staged;
 use parking_lot::RwLock;
 
 use crate::textures_settle::{image, SIZE};

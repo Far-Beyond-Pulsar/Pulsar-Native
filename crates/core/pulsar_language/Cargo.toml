@@ -16,6 +16,7 @@ pulsar_script_vm = { workspace = true }
 engine_fs = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+toml = { workspace = true }
 anyhow = { workspace = true }
 tracing = { workspace = true }
 
