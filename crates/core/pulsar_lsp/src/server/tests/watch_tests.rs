@@ -21,7 +21,9 @@ const KIND_CHANGE: u64 = 2;
 
 fn project() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let root = engine_fs::virtual_fs::canonicalize(dir.path()).unwrap();
+    let root = engine_fs::normalize_absolute_path(
+        engine_fs::virtual_fs::canonicalize(dir.path()).unwrap(),
+    );
     engine_fs::open_project_file_index(&root)
         .unwrap()
         .expect("a local project index");
@@ -529,6 +531,92 @@ fn absolute_string_patterns_in_the_workspace_are_used_relatively() {
     assert_eq!(change_type(changes, "/a.rs"), CREATED);
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_notifications_use_drive_file_uris() {
+    let (_dir, root) = project();
+    let running = start(&root, json!([{ "globPattern": "**/*.rs" }]));
+    std::fs::write(root.join("a.rs"), "x").unwrap();
+    running.wait_burst();
+    let notification = running.notification();
+    let changes = changes_of(&notification);
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    let uri = changes[0]["uri"].as_str().unwrap();
+    let rest = uri
+        .strip_prefix("file:///")
+        .unwrap_or_else(|| panic!("not a drive file URI: {uri}"));
+    let bytes = rest.as_bytes();
+    assert!(bytes[0].is_ascii_alphabetic(), "{uri}");
+    assert_eq!(bytes[1], b':', "{uri}");
+    assert_eq!(bytes[2], b'/', "{uri}");
+    assert!(!uri.contains("?/"), "{uri}");
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_project_roots_accept_both_forms_and_report_server_paths() {
+    let real_dir = tempfile::tempdir().unwrap();
+    let real = engine_fs::normalize_absolute_path(
+        engine_fs::virtual_fs::canonicalize(real_dir.path()).unwrap(),
+    );
+    engine_fs::open_project_file_index(&real)
+        .unwrap()
+        .expect("a local project index");
+    let link_dir = tempfile::tempdir().unwrap();
+    let link = link_dir.path().join("project");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+
+    let link_pattern = link.join("link-only").join("**").join("*.rs");
+    let real_pattern = real.join("real-only").join("**").join("*.rs");
+    let registration = json!({
+        "registrations": [{
+            "id": "watch",
+            "method": "workspace/didChangeWatchedFiles",
+            "registerOptions": {
+                "watchers": [
+                    { "globPattern": link_pattern.to_string_lossy() },
+                    { "globPattern": real_pattern.to_string_lossy() }
+                ]
+            }
+        }]
+    });
+    let mut running = launch(&link, spec(), move |message, reply| {
+        match message["method"].as_str() {
+            Some("initialize") => reply.result(&message["id"], json!({ "capabilities": {} })),
+            Some("initialized") => reply.request(
+                json!("register"),
+                "client/registerCapability",
+                registration.clone(),
+            ),
+            _ => {}
+        }
+    });
+    wait(&running.received, "registration", |message| {
+        message.get("id").and_then(Value::as_str) == Some("register")
+    });
+    running.watch_bursts(&real);
+
+    std::fs::create_dir_all(link.join("link-only")).unwrap();
+    std::fs::create_dir_all(link.join("real-only")).unwrap();
+    std::fs::write(link.join("link-only/a.rs"), "a").unwrap();
+    std::fs::write(link.join("real-only/b.rs"), "b").unwrap();
+    running.wait_burst();
+    let notification = running.notification();
+    let changes = changes_of(&notification);
+    assert_eq!(changes.len(), 2, "{changes:?}");
+    let mut uris: Vec<&str> = changes
+        .iter()
+        .map(|change| change["uri"].as_str().unwrap())
+        .collect();
+    uris.sort();
+    let mut expected = vec![
+        path_to_uri(&link.join("link-only/a.rs")),
+        path_to_uri(&link.join("real-only/b.rs")),
+    ];
+    expected.sort();
+    assert_eq!(uris, expected);
+}
+
 fn opt_out_spec() -> &'static LanguageServerSpec {
     Box::leak(Box::new(LanguageServerSpec {
         id: "opt-out",
@@ -558,7 +646,9 @@ fn opt_out_spec() -> &'static LanguageServerSpec {
 #[test]
 fn a_spec_that_disables_dynamic_registration_sends_false() {
     let dir = tempfile::tempdir().unwrap();
-    let root = engine_fs::virtual_fs::canonicalize(dir.path()).unwrap();
+    let root = engine_fs::normalize_absolute_path(
+        engine_fs::virtual_fs::canonicalize(dir.path()).unwrap(),
+    );
     let running = launch(&root, opt_out_spec(), |message, reply| {
         if message["method"] == "initialize" {
             reply.result(&message["id"], json!({ "capabilities": {} }));

@@ -56,8 +56,12 @@ impl BurstSender {
 struct State {
     connection: Arc<Connection>,
     label: String,
+    /// Canonical project root, matching the file index and watcher paths.
     project_root: PathBuf,
+    /// Canonical workspace root used to subscribe and match paths.
     workspace_root: PathBuf,
+    /// Workspace root as the server names it, without resolving links.
+    server_root: PathBuf,
     watch_folder: WatchFolder,
     logged_outside: bool,
     logged_invalid: BTreeSet<String>,
@@ -84,6 +88,7 @@ impl WatchedFiles {
             label: label.clone(),
             project_root: canonical_or(&context.project_root),
             workspace_root: canonical_or(&context.root),
+            server_root: engine_fs::normalize_absolute_path(context.root.clone()),
             watch_folder,
             logged_outside: false,
             logged_invalid: BTreeSet::new(),
@@ -201,10 +206,13 @@ fn parse_watcher(item: &Value, state: &mut State) -> Option<Watcher> {
     let kind = item["kind"].as_u64().unwrap_or(ALL_KINDS);
     let (base, pattern) = match item.get("globPattern")? {
         Value::String(pattern) => {
-            let path = Path::new(pattern);
+            let path = engine_fs::normalize_absolute_path(PathBuf::from(pattern.as_str()));
             if path.is_absolute() {
-                let Ok(relative) = path.strip_prefix(&state.workspace_root) else {
-                    log_outside_project(state, path);
+                let relative = path
+                    .strip_prefix(&state.workspace_root)
+                    .or_else(|_| path.strip_prefix(&state.server_root));
+                let Ok(relative) = relative else {
+                    log_outside_project(state, &path);
                     return None;
                 };
                 let relative = relative.to_string_lossy().replace('\\', "/");
@@ -252,7 +260,8 @@ fn log_outside_project(state: &mut State, path: &Path) {
 }
 
 fn canonical_or(path: &Path) -> PathBuf {
-    vfs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
+    let canonical = vfs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    engine_fs::normalize_absolute_path(canonical)
 }
 
 fn stamp(path: &Path) -> Option<Stamp> {
@@ -296,10 +305,13 @@ fn send_changes(weak: &Weak<Mutex<State>>, touched: &Touched) {
     };
     let (connection, label, changes) = {
         let mut state = shared.lock().unwrap_or_else(PoisonError::into_inner);
-        let changes: Vec<Value> = state
-            .changes(touched)
+        let changed = state.changes(touched);
+        let changes: Vec<Value> = changed
             .into_iter()
-            .map(|(path, kind)| json!({ "uri": path_to_uri(&path), "type": kind }))
+            .map(|(path, kind)| {
+                let path = state.server_path(&path);
+                json!({ "uri": path_to_uri(&path), "type": kind })
+            })
             .collect();
         (state.connection.clone(), state.label.clone(), changes)
     };
@@ -312,6 +324,13 @@ fn send_changes(weak: &Weak<Mutex<State>>, touched: &Touched) {
 }
 
 impl State {
+    /// The path as the server knows it, below its workspace root.
+    fn server_path(&self, path: &Path) -> PathBuf {
+        path.strip_prefix(&self.workspace_root)
+            .map(|relative| self.server_root.join(relative))
+            .unwrap_or_else(|_| path.to_owned())
+    }
+
     fn changes(&mut self, touched: &Touched) -> Vec<(PathBuf, u64)> {
         let mut paths = BTreeSet::new();
         match touched {
@@ -366,5 +385,38 @@ impl State {
         }
         changes.sort();
         changes
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_watcher_base_and_uri_have_no_verbatim_prefix() {
+        let directory = tempfile::tempdir().unwrap();
+        let context = ServerContext {
+            root: directory.path().to_owned(),
+            project_root: directory.path().to_owned(),
+            settings: pulsar_language::settings::ServerSettings::default(),
+        };
+        let watched = WatchedFiles::new(
+            Connection::new(std::io::sink(), "test"),
+            &context,
+            engine_fs::watchers::watch_folder_boxed,
+            "test",
+        );
+        let mut state = watched.0.lock().unwrap();
+        assert!(!state.workspace_root.to_string_lossy().starts_with(r"\\?\"));
+        assert!(!state.project_root.to_string_lossy().starts_with(r"\\?\"));
+        assert!(!state.server_root.to_string_lossy().starts_with(r"\\?\"));
+        let watcher = parse_watcher(&json!({ "globPattern": "**/*.rs" }), &mut state).unwrap();
+        assert!(!watcher.base.to_string_lossy().starts_with(r"\\?\"));
+        let uri = path_to_uri(&state.workspace_root.join("src").join("a.rs"));
+        let rest = uri.strip_prefix("file:///").expect("a drive file URI");
+        let bytes = rest.as_bytes();
+        assert!(bytes[0].is_ascii_alphabetic(), "{uri}");
+        assert_eq!(bytes[1], b':', "{uri}");
+        assert_eq!(bytes[2], b'/', "{uri}");
     }
 }
