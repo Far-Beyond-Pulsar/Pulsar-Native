@@ -1,0 +1,64 @@
+name: Coverage
+
+# Which code no test runs. By hand only (`gh workflow run Coverage`): it builds everything once more, instrumented.
+# There is no required percentage, which would reward tests that check nothing.
+#
+# cargo-llvm-cov instruments through a compiler wrapper, so the flags of .cargo/config.toml stay and
+# the libraries loaded at run time (scenedb_impl, profiling_impl) are counted like any other crate.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Clone the submodules in parallel.
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: submodule.fetchJobs
+  GIT_CONFIG_VALUE_0: "8"
+
+jobs:
+  coverage:
+    name: test coverage (linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      PULSAR_SKIP_DIALOG_HELPER: "1"
+      AUTO_GENERATE_DOCS: "false"
+      PULSAR_REQUIRE_GPU: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-packages
+      - uses: ./.github/actions/setup-rust
+
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
+        with:
+          tool: nextest,cargo-llvm-cov
+
+      # The tests of this repository's crates, as CI runs them. A failing test still leaves a report.
+      - name: Run the tests, instrumented
+        run: |
+          rustup component add llvm-tools-preview
+          eval "$(cargo llvm-cov show-env --sh)"
+          status=0
+          scripts/run-tests.sh || status=$?
+          echo "TEST_STATUS=$status" >> "$GITHUB_ENV"
+
+      - name: Report
+        run: |
+          eval "$(cargo llvm-cov show-env --sh)"
+          cargo llvm-cov report --html --output-dir target/coverage
+          cargo llvm-cov report --json --summary-only | python3 -I .github/scripts/coverage_table.py >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-html
+          path: target/coverage
+          retention-days: 30
+
+      - name: Fail if a test failed
+        run: exit "$TEST_STATUS"

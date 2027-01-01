@@ -11,6 +11,7 @@ pub mod graph_passes;
 pub mod impostor_scene;
 pub mod material_graphs;
 pub mod pictures;
+pub mod preset_sweep;
 pub mod regress_target;
 pub mod sample_play;
 pub mod screen;

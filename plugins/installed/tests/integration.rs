@@ -53,6 +53,7 @@ mod integration {
     mod sample_zones;
     mod save_game;
     mod scripting_plugins;
+    mod seams_zones;
     mod server_build;
     mod ships_zones;
     mod sounds;
@@ -60,6 +61,7 @@ mod integration {
     mod vehicles_bones;
     mod vehicles_multiplayer;
     mod vehicles_package;
+    mod vehicles_riders;
     mod vehicles_zones;
     mod voxel_asteroids;
     mod voxel_hidden;

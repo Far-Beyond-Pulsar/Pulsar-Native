@@ -3645,12 +3645,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dotenv"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77c90badedccf4105eca100756a0b1289e191f6fcbdadd3cee1d2f614f97da8f"
-
-[[package]]
 name = "dotenvy"
 version = "0.15.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9134,18 +9128,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "instant"
-version = "0.1.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0242819d153cba4b4b05a5a8f2a7e9bbf97b6055b2a002b395c96b5ff3c0222"
-dependencies = [
- "cfg-if 1.0.5",
- "js-sys",
- "wasm-bindgen",
- "web-sys",
-]
-
-[[package]]
 name = "intel_tex_2"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13104,10 +13086,12 @@ dependencies = [
  "sha2",
  "tempfile",
  "thiserror 2.0.27",
+ "tokio",
  "toml 1.2.3+spec-1.1.0",
  "toml_edit 0.25.22+spec-1.1.0",
  "tracing",
  "unicode-normalization",
+ "wiremock",
 ]
 
 [[package]]
@@ -14728,7 +14712,6 @@ dependencies = [
  "rcgen",
  "reqwest",
  "rustls",
- "rustls-pemfile",
  "serde",
  "serde_json",
  "tokio",
@@ -14760,8 +14743,11 @@ dependencies = [
  "dotenvy",
  "keyring",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
+ "tokio",
+ "wiremock",
 ]
 
 [[package]]
@@ -14902,7 +14888,7 @@ dependencies = [
  "dhat",
  "directories",
  "dirs",
- "dotenv",
+ "dotenvy",
  "editor_task_queue",
  "engine_backend",
  "engine_fs",
@@ -15658,6 +15644,7 @@ dependencies = [
  "crc32fast",
  "engine_fs",
  "getrandom 0.4.4",
+ "parking_lot",
  "pulsar_macros",
  "pulsar_reflection",
  "pulsar_script_vm",
@@ -16099,7 +16086,6 @@ dependencies = [
  "indexmap",
  "inotify",
  "inotify-sys",
- "instant",
  "inventory",
  "io-surface",
  "ipnet",
@@ -16531,6 +16517,7 @@ dependencies = [
  "unicode-script",
  "unicode-segmentation",
  "unicode-vo",
+ "unicode-width 0.1.14",
  "unicode-width 0.2.0",
  "unicode-xid",
  "untrusted",
@@ -16590,7 +16577,9 @@ dependencies = [
  "windows-result 0.4.1",
  "windows-strings 0.3.1",
  "windows-strings 0.5.1",
+ "windows-sys 0.48.0",
  "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
  "windows-sys 0.61.2",
  "windows-targets 0.48.5",
  "windows-targets 0.52.6",
@@ -17907,15 +17896,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rustls-pemfile"
-version = "2.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dce314e5fee3f39953d46bb63bb8a46d40c2f8fb7cc5a3b6cab2bde9721d6e50"
-dependencies = [
- "rustls-pki-types",
-]
-
-[[package]]
 name = "rustls-pki-types"
 version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -19150,7 +19130,7 @@ dependencies = [
 [[package]]
 name = "solid-fbx"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c20a708ed2d4f7dfea7d176a8bed18087162c41d#c20a708ed2d4f7dfea7d176a8bed18087162c41d"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c7bd16f81ae96094a591ca66ddea7da2468123a3#c7bd16f81ae96094a591ca66ddea7da2468123a3"
 dependencies = [
  "flate2",
  "glam 0.33.12",
@@ -19161,7 +19141,7 @@ dependencies = [
 [[package]]
 name = "solid-gltf"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c20a708ed2d4f7dfea7d176a8bed18087162c41d#c20a708ed2d4f7dfea7d176a8bed18087162c41d"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c7bd16f81ae96094a591ca66ddea7da2468123a3#c7bd16f81ae96094a591ca66ddea7da2468123a3"
 dependencies = [
  "base64 0.22.1",
  "glam 0.33.12",
@@ -19174,7 +19154,7 @@ dependencies = [
 [[package]]
 name = "solid-obj"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c20a708ed2d4f7dfea7d176a8bed18087162c41d#c20a708ed2d4f7dfea7d176a8bed18087162c41d"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c7bd16f81ae96094a591ca66ddea7da2468123a3#c7bd16f81ae96094a591ca66ddea7da2468123a3"
 dependencies = [
  "glam 0.33.12",
  "solid-rs",
@@ -19183,7 +19163,7 @@ dependencies = [
 [[package]]
 name = "solid-rs"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c20a708ed2d4f7dfea7d176a8bed18087162c41d#c20a708ed2d4f7dfea7d176a8bed18087162c41d"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c7bd16f81ae96094a591ca66ddea7da2468123a3#c7bd16f81ae96094a591ca66ddea7da2468123a3"
 dependencies = [
  "glam 0.33.12",
  "serde",
@@ -19193,7 +19173,7 @@ dependencies = [
 [[package]]
 name = "solid-unreal"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c20a708ed2d4f7dfea7d176a8bed18087162c41d#c20a708ed2d4f7dfea7d176a8bed18087162c41d"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c7bd16f81ae96094a591ca66ddea7da2468123a3#c7bd16f81ae96094a591ca66ddea7da2468123a3"
 dependencies = [
  "bitflags 2.13.3",
  "flate2",
@@ -19207,7 +19187,7 @@ dependencies = [
 [[package]]
 name = "solid-usd"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c20a708ed2d4f7dfea7d176a8bed18087162c41d#c20a708ed2d4f7dfea7d176a8bed18087162c41d"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=c7bd16f81ae96094a591ca66ddea7da2468123a3#c7bd16f81ae96094a591ca66ddea7da2468123a3"
 dependencies = [
  "glam 0.33.12",
  "lz4_flex",
@@ -22489,7 +22469,6 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "inventory",
- "lazy_static",
  "regex",
  "schemars",
  "serde",
@@ -23839,7 +23818,6 @@ dependencies = [
  "gpui_sum_tree",
  "html5ever",
  "indoc",
- "instant",
  "lsp-types",
  "markdown",
  "markup5ever_rcdom",

@@ -458,7 +458,7 @@ impl LevelEditorPanel {
                                 .select_objects(&continued.map(|level| level.selection).unwrap_or_default());
                             state.scene.bump_revision(false);
                         }
-                        Err(error) => tracing::error!("Open scene failed: {}", error),
+                        Err(error) => tracing::error!(level = ?requested, "Open scene failed: {error}"),
                     }
                     let again = {
                         let mut state = state_arc.write();
