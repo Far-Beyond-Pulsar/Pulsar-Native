@@ -1,0 +1,236 @@
+{
+  "format_version": 2,
+  "main_graph": {
+    "nodes": {
+      "used": {
+        "id": "used",
+        "node_type": "event::on::Interacted",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "properties": {
+          "scope": "self"
+        },
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "Body",
+            "name": "Body",
+            "pin_type": "Output",
+            "data_type": "Execution",
+            "connected_to": [
+              "c1"
+            ]
+          }
+        ]
+      },
+      "off": {
+        "id": "off",
+        "node_type": "comp_set_prop::InteractableComponent::enabled",
+        "position": {
+          "x": 260,
+          "y": 0
+        },
+        "properties": {
+          "value": false
+        },
+        "inputs": [
+          {
+            "id": "exec",
+            "name": "exec",
+            "pin_type": "Input",
+            "data_type": "Execution",
+            "connected_to": [
+              "c1"
+            ]
+          },
+          {
+            "id": "value",
+            "name": "value",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "bool",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": []
+          }
+        ],
+        "outputs": [
+          {
+            "id": "exec_out",
+            "name": "exec_out",
+            "pin_type": "Output",
+            "data_type": "Execution",
+            "connected_to": [
+              "c2"
+            ]
+          }
+        ]
+      },
+      "down": {
+        "id": "down",
+        "node_type": "native::Vec3::new",
+        "position": {
+          "x": 260,
+          "y": 180
+        },
+        "properties": {
+          "x": 0.0,
+          "y": -0.3,
+          "z": 0.0
+        },
+        "inputs": [
+          {
+            "id": "x",
+            "name": "x",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "f64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": []
+          },
+          {
+            "id": "y",
+            "name": "y",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "f64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": []
+          },
+          {
+            "id": "z",
+            "name": "z",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "f64",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": []
+          }
+        ],
+        "outputs": [
+          {
+            "id": "result",
+            "name": "result",
+            "pin_type": "Output",
+            "data_type": {
+              "Data": {
+                "base_type": "Vec3",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c0"
+            ]
+          }
+        ]
+      },
+      "drop": {
+        "id": "drop",
+        "node_type": "native::Transform::translate",
+        "position": {
+          "x": 520,
+          "y": 0
+        },
+        "properties": {},
+        "inputs": [
+          {
+            "id": "exec",
+            "name": "exec",
+            "pin_type": "Input",
+            "data_type": "Execution",
+            "connected_to": [
+              "c2"
+            ]
+          },
+          {
+            "id": "delta",
+            "name": "delta",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "Vec3",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c0"
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "id": "exec_out",
+            "name": "exec_out",
+            "pin_type": "Output",
+            "data_type": "Execution",
+            "connected_to": []
+          }
+        ]
+      }
+    },
+    "connections": [
+      {
+        "id": "c0",
+        "source_node": "down",
+        "source_pin": "result",
+        "target_node": "drop",
+        "target_pin": "delta",
+        "connection_type": "Data"
+      },
+      {
+        "id": "c1",
+        "source_node": "used",
+        "source_pin": "Body",
+        "target_node": "off",
+        "target_pin": "exec",
+        "connection_type": "Execution"
+      },
+      {
+        "id": "c2",
+        "source_node": "off",
+        "source_pin": "exec_out",
+        "target_node": "drop",
+        "target_pin": "exec",
+        "connection_type": "Execution"
+      }
+    ],
+    "metadata": {
+      "name": "EventGraph",
+      "description": "",
+      "version": "1.0.0",
+      "created_at": "2027-01-01T00:00:00Z",
+      "modified_at": "2027-01-01T00:00:00Z"
+    },
+    "comments": [],
+    "custom_event_defs": {}
+  },
+  "subgraphs": [],
+  "local_events": [],
+  "variables": [],
+  "blueprint_metadata": {
+    "blueprint_type": "Generic",
+    "description": "A switch: used once, it drops and can no longer be used.",
+    "category": "Sample",
+    "tags": [],
+    "implemented_trait_ids": []
+  }
+}

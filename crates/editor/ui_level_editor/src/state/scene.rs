@@ -21,6 +21,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+mod play_keep;
+
 /// Undo/redo history depth cap. Each entry is a full
 /// scene snapshot (`scene_edit::history::capture_history_snapshot`'s cost is
 /// O(scene size) -- see that method's doc), so this bounds memory rather
@@ -73,6 +75,8 @@ pub struct SceneDomain {
     /// rest, including entities spawned during Play without a StableId
     /// (which the snapshot restore can't see).
     play_entities: Option<HashSet<Entity>>,
+    /// The history put aside for a Play, and the changes to keep from it.
+    play_keep: Arc<parking_lot::Mutex<play_keep::PlayKeep>>,
     /// Play started, and what is in closed regions is not in the world yet
     /// ([`super::regions::bring_closed_regions`]).
     pub(super) lacks_closed_regions: bool,
@@ -291,6 +295,7 @@ impl Default for SceneDomain {
             rebuild_epoch: 0,
             snapshot: None,
             play_entities: None,
+            play_keep: Default::default(),
             lacks_closed_regions: false,
             editor_mode: EditorMode::Edit,
             class_updates: 0,
@@ -336,6 +341,7 @@ impl SceneDomain {
             rebuild_epoch: self.rebuild_epoch,
             snapshot: None,
             play_entities: None,
+            play_keep: Default::default(),
             lacks_closed_regions: false,
             editor_mode: self.editor_mode,
             class_updates: self.class_updates,
@@ -1152,7 +1158,8 @@ impl SceneDomain {
                 .world()
                 .query::<()>()
                 .map(|(entity, ())| entity)
-                .collect();
+                .collect::<HashSet<_>>();
+            self.begin_play_keep(live.clone());
             self.play_entities = Some(live);
             // They come after it, so that Stop takes them out again.
             self.lacks_closed_regions = true;
@@ -1203,13 +1210,16 @@ impl SceneDomain {
                 }
             }
         }
+        let mut restored = false;
         if let Some(snapshot) = self.snapshot.take() {
             // The restore rebuilds the complete hierarchy and rehydrates registered
             // components together with the object data.
-            if !self.restore(&snapshot) {
+            restored = self.restore(&snapshot);
+            if !restored {
                 tracing::error!("failed to restore the editor scene after play mode");
             }
         }
+        self.end_play_keep(restored);
         // The play session ended before this ran (`end_pie`: the game's
         // `end_play`s precede the restore) and the world is the editor's
         // again: resume the pump with one rescan, not one construct per

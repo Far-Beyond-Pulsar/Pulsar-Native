@@ -390,6 +390,7 @@ fn install_flamegraph_scope_hook() {
         begin_owned: |name| Box::new(profiling::ProfileScope::new(name)),
         record_elapsed: |name, elapsed| profiling::record_elapsed(name, elapsed),
     });
+    engine_backend::services::task_counters::record_queue_waits();
 }
 
 /// Declare the startup tasks and their dependencies, then run them in order.

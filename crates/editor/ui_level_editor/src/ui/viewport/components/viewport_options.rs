@@ -2,7 +2,7 @@
 //!
 //! Draggable transform and snap controls with an overlay menu.
 
-use engine_backend::subsystems::render::helio_renderer::{GizmoPivot, GizmoSpace};
+use engine_backend::subsystems::render::helio_renderer::{GizmoPivot, GizmoSpace, ViewResolution};
 use rust_i18n::t;
 use std::sync::Arc;
 
@@ -73,6 +73,7 @@ fn overlay_menu(
                         )
                     })
                     .collect();
+            let resolution = state.overlays.state.resolution;
             drop(state);
             let mut menu = menu;
             for (id, label, enabled) in plugin_overlays {
@@ -100,6 +101,20 @@ fn overlay_menu(
                     menu.menu_handler_with_icon(label, IconName::Check, handler)
                 } else {
                     menu.menu_handler(label, handler)
+                };
+            }
+            menu = menu.separator();
+            // This viewport's own resolution; unchecking it follows the project.
+            for choice in ViewResolution::ALL {
+                let state = state_arc.clone();
+                let on = resolution == Some(choice);
+                let handler = move |_: &mut Window, _: &mut App| {
+                    state.write().overlays.state.resolution = (!on).then_some(choice);
+                };
+                menu = if on {
+                    menu.menu_handler_with_icon(choice.label(), IconName::Check, handler)
+                } else {
+                    menu.menu_handler(choice.label(), handler)
                 };
             }
             menu = menu.separator();

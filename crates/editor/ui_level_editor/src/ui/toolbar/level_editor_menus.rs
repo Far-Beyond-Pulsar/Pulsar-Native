@@ -12,11 +12,11 @@ use rust_i18n::t;
 
 use crate::ui::actions::{
     AddObjectOfType, ApplyLevelLayout, ConvertToOneFile, Copy, Cut, DeleteLevelLayout,
-    DeleteObject, DropToFloor, DuplicateObject, FocusSelected, NewScene, OpenEnvironmentConfig,
-    OpenHighResScreenshot, OpenScene, Paste, ResetLevelLayout, SaveLevelLayout, SaveScene,
-    SaveSceneAs, SplitIntoRegions, ToggleBloom, ToggleBounds, ToggleCameraModeSelector, ToggleGrid,
-    ToggleIsolation, ToggleLighting, TogglePerformanceOverlay, ToggleRealtime,
-    ToggleViewportOptions, ToggleWireframe,
+    DeleteObject, DropToFloor, DuplicateObject, FocusSelected, KeepPlayChanges, NewScene,
+    OpenEnvironmentConfig, OpenHighResScreenshot, OpenScene, Paste, ResetLevelLayout,
+    SaveLevelLayout, SaveScene, SaveSceneAs, SplitIntoRegions, ToggleBloom, ToggleBounds,
+    ToggleCameraModeSelector, ToggleGrid, ToggleIsolation, ToggleLighting,
+    TogglePerformanceOverlay, ToggleRealtime, ToggleViewportOptions, ToggleWireframe,
 };
 use crate::ui::panel::layout_presets::store;
 use crate::LevelEditorState;
@@ -46,7 +46,13 @@ impl LevelEditorMenus {
                     )
                     .action_if(t!("LevelEditor.Menu.Duplicate"), DuplicateObject, selected)
                     .action_if(t!("LevelEditor.Menu.Delete"), DeleteObject, selected)
-                    .action_if("Drop to floor", DropToFloor, selected),
+                    .action_if("Drop to floor", DropToFloor, selected)
+                    .separator()
+                    .action_if(
+                        t!("LevelEditor.Menu.KeepPlayChanges"),
+                        KeepPlayChanges,
+                        selected && state.scene.is_play_mode(),
+                    ),
             )
             .menu(Self::create_menu())
             .menu(crate::extend::extend_tools_menu(

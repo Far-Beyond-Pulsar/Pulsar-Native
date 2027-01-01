@@ -63,6 +63,25 @@ impl SceneHistorySnapshot {
         let components: usize = self.components.values().map(Vec::len).sum();
         self.objects.len() * 2_048 + components * 8_192
     }
+
+    /// Give each object the name, place in the hierarchy and lock it has in
+    /// `authored`. Its transform is relative to its parent, so under another
+    /// parent it keeps the one of `authored` too.
+    pub(crate) fn keep_place_of(&mut self, authored: &Self) {
+        for object in &mut self.objects {
+            let Some(there) = authored.objects.iter().find(|it| it.id == object.id) else {
+                continue;
+            };
+            if object.parent != there.parent {
+                object.parent.clone_from(&there.parent);
+                object.transform = there.transform.clone();
+            }
+            object.name.clone_from(&there.name);
+            object.locked = there.locked;
+            object.children.clone_from(&there.children);
+            object.scene_path.clone_from(&there.scene_path);
+        }
+    }
 }
 
 /// The before/after state of only the objects touched by one command.
@@ -184,6 +203,11 @@ pub fn capture_history_subset(world: &World, ids: &[ObjectId]) -> SceneHistorySn
         }
     }
     capture_entities(world, &entities, &class_roots)
+}
+
+/// Capture the object `id` without what is under it.
+pub(crate) fn capture_object(world: &World, id: &str) -> SceneHistorySnapshot {
+    capture_objects(world, &HashSet::from([id.to_string()]))
 }
 
 /// Capture the objects `ids` that are in `world`, without what is under them.

@@ -549,10 +549,17 @@ fn process(_arguments: &str) -> ToolResult {
     for d in &devices {
         text.push_str(&format!("\nengine device: {d}\n"));
     }
+    // After the reports above, so that this call's own reading is in the peaks.
+    engine_backend::services::vram::snapshot(false);
+    let peaks = engine_backend::services::memory_peaks::read();
+    text.push_str(&format!("\n{}\n", peaks.line()));
     ToolResult::json(&json!({
         "summary": text,
         "working_set_bytes": attribution.working_set,
         "private_bytes": attribution.private_bytes,
+        "peak_resident_bytes": peaks.resident,
+        "peak_video_allocated_bytes": peaks.video_allocated,
+        "peak_video_reserved_bytes": peaks.video_reserved,
         "explained_resident_bytes": explained,
         "groups": groups,
         "gpu_system_ram_allocations": gpu_system,

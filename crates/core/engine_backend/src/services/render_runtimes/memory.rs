@@ -130,7 +130,11 @@ impl RenderRuntimes {
             move |_| {
                 let renderers = crate::services::gpu_renderer::GpuRenderer::alive();
                 let snapshot = vram::snapshot(false);
-                tracing::info!("{}", describe(&snapshot, renderers, &runtimes));
+                tracing::info!(
+                    "{} | {}",
+                    describe(&snapshot, renderers, &runtimes),
+                    crate::services::memory_peaks::read().line()
+                );
                 super::replaced_pools::check(&snapshot.devices, Instant::now());
                 Ok::<(), String>(())
             },
