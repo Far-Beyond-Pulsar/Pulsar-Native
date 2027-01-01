@@ -553,8 +553,16 @@ mod tests {
         assert!(state.read().build.pending_flight.is_none());
         let folder = tempfile::tempdir().unwrap();
         let soon = Duration::from_millis(50);
-        let error =
-            collect(&state, Camera::Play, &listener, folder.path(), soon, soon).unwrap_err();
+        let error = collect(
+            &state,
+            Camera::Play,
+            &listener,
+            folder.path(),
+            Instant::now(),
+            soon,
+            soon,
+        )
+        .unwrap_err();
         assert!(error.contains("Game tab"), "{error}");
         assert!(state.read().play.pie.pending_flight.is_none());
     }
