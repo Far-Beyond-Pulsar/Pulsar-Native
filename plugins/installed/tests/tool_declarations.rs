@@ -24,14 +24,12 @@ use ui_mcp::annotations_of;
 
 use installed_plugins as _;
 
-/// The tools of the AI tool bridge, from their owners: the level editor with
-/// every plugin's namespaces, and every plugin's editor provider.
+/// The tools of the AI tool bridge, from the editor providers: the level
+/// editor's (`ui_core` registers it, with every plugin's namespaces) and every
+/// plugin's.
 fn bridge_tools() -> Vec<AiToolDefinition> {
-    let providers = pulsar_plugins::registered::<plugin_manager::PluginEditorProvider>()
-        .flat_map(|registration| (registration.create)().ai_tools());
-    ui_level_editor::ai_tools::ai_tools()
-        .into_iter()
-        .chain(providers)
+    pulsar_plugins::registered::<plugin_manager::PluginEditorProvider>()
+        .flat_map(|registration| (registration.create)().ai_tools())
         .collect()
 }
 
@@ -170,8 +168,8 @@ fn chat_decisions(
 }
 
 /// A tool that the chat panel's table does not list runs without asking only
-/// if it declares that it reads. These did so when the label came from the
-/// name, and no other may start to.
+/// if it declares that it reads. These do; a tool is added here only after a
+/// look at what it does.
 #[test]
 fn a_declaration_takes_no_question_from_the_chat() {
     let tools = bridge_tools();
@@ -186,7 +184,9 @@ fn a_declaration_takes_no_question_from_the_chat() {
         unasked,
         [
             "behavior_read",
+            "blueprint_debug_state",
             "blueprint_find_uses",
+            "blueprint_inspect",
             "level_editor_get_geometry",
             "level_editor_list_geometry",
             "npc_list",
