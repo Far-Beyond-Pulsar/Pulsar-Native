@@ -2256,6 +2256,96 @@ fn the_sky_is_the_levels_atmosphere() {
     );
 }
 
+/// Thick haze over a level dims its sun on the ground: dust and mist take
+/// from the light before it gets down (Pulsar-Native#3867).
+#[test]
+fn thick_haze_dims_the_sun_on_the_ground() {
+    use installed_plugins::fog_plugin::fog_component::{FogMode, GlobalFogComponent};
+    use plugin_kinds::sky;
+    use ui_level_editor::commands::TypedComponent;
+
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_test_writer()
+        .try_init();
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let mut harness = Harness::new(device, queue, typed_mesh().bounds_local[3]);
+    // Near the ground, so that little of the haze is between it and the eye.
+    harness.camera.position = [0.0, 1.0, 6.0];
+    harness.camera.pitch = -0.3;
+
+    let mut state = LevelEditorState::new();
+    let ground = drop_matte_mesh(&mut state);
+    move_to(&mut state, &ground, [0.0, -2.0, 0.0]);
+    // The cube is some 200 m across: a slab with its top a metre under the origin.
+    transform(&mut state, &ground, None, Some([1.0, 0.01, 1.0]));
+    add_light(
+        &mut state,
+        [1.0e4, 0.0, 0.0],
+        installed_plugins::lights_plugin::lights_component::LightType::Directional,
+        SUN,
+    );
+    assert!(sky::create_sky(&mut state).changed);
+    let mut renderer = harness.renderer(&state);
+    let clear = harness.still_frames(&mut renderer, 0);
+    clear.dump("haze_ground_clear");
+
+    let mut fog = GlobalFogComponent::default();
+    fog.medium.mode = FogMode::HeightBased;
+    fog.medium.extinction = 0.01;
+    fog.medium.height_falloff = 0.004;
+    fog.medium.planet_center = [0.0, -3_389_500.0, 0.0];
+    fog.medium.planet_radius = 3_389_500.0;
+    let added = execute_command(
+        &mut state,
+        SceneCommand::AddObjectWithComponents {
+            data: SceneObjectData {
+                id: String::new(),
+                name: "haze".to_string(),
+                object_type: ObjectType::Empty,
+                transform: Transform::default(),
+                visible: true,
+                locked: false,
+                parent: None,
+                children: vec![],
+                scene_path: String::new(),
+                props: Default::default(),
+                component_instances: None,
+            },
+            parent_id: None,
+            components: vec![TypedComponent::new(fog)],
+        },
+    );
+    assert!(added.changed);
+    let hazed = harness.still_frames(&mut renderer, 0);
+    hazed.dump("haze_ground_hazed");
+
+    let (clear, hazed) = (ground_brightness(&clear), ground_brightness(&hazed));
+    println!("HAZE ground clear {clear:.2}, hazed {hazed:.2}");
+    assert!(clear > 60.0, "the sun does not light the ground: {clear}");
+    assert!(
+        hazed < 0.9 * clear,
+        "thick haze leaves the sun as it was on the ground: {hazed} of {clear}"
+    );
+}
+
+/// Mean RGB sum over the bottom quarter of a frame: ground, from the harness
+/// camera.
+fn ground_brightness(frame: &Frame) -> f64 {
+    let rows = (SIZE / 4) as usize;
+    let pixels = &frame.color[frame.color.len() - rows * SIZE as usize * 4..];
+    let sum: u64 = pixels
+        .chunks_exact(4)
+        .map(|p| p[0] as u64 + p[1] as u64 + p[2] as u64)
+        .sum();
+    sum as f64 / (rows * SIZE as usize) as f64
+}
+
 /// Illuminance of the acceptance tests' sun (lux).
 const SUN: f32 = 20.0;
 
