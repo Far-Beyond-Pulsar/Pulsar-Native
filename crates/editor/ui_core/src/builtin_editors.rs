@@ -12,7 +12,7 @@ use plugin_manager::{BuiltinEditorProvider, BuiltinEditorRegistry, EditorContext
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use ui::dock::PanelView;
-use ui_level_editor::world_settings_data::values_of_new_level;
+use ui_level_editor::world_settings_data::settings_of_new_level;
 
 // ---------------------------------------------------------------------------
 // Level Editor — built-in provider
@@ -53,7 +53,7 @@ impl BuiltinEditorProvider for LevelEditorBuiltinProvider {
                         "modified": "",
                         "editor_version": ""
                     },
-                    "world_settings": values_of_new_level()
+                    "world_settings": settings_of_new_level()
                 }),
                 creation_directory: None,
                 cook: plugin_editor_api::file_types::copy_file_for_cook,
@@ -75,7 +75,7 @@ impl BuiltinEditorProvider for LevelEditorBuiltinProvider {
                         "modified": "",
                         "editor_version": ""
                     },
-                    "world_settings": values_of_new_level()
+                    "world_settings": settings_of_new_level()
                 }),
                 creation_directory: None,
                 cook: plugin_editor_api::file_types::copy_file_for_cook,

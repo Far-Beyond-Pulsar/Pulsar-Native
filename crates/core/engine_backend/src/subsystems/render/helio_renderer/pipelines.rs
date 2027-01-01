@@ -24,8 +24,8 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use helio::{IntoGraph, PipelineFactory, PipelineInfo, RenderPipelineRegistry};
 
-use super::pipeline_coverage::left_out;
-pub use super::pipeline_coverage::left_out_of;
+use super::pipeline_coverage::{coverage, Coverage};
+pub use super::pipeline_coverage::{left_out_of, through_gbuffer_of};
 
 /// Project-relative suffix of a render-graph asset.
 pub const RENDER_GRAPH_EXTENSION: &str = "rendergraph";
@@ -377,7 +377,7 @@ pub fn refresh_project_pipelines(project_root: &std::path::Path) -> ProjectGraph
     let mut bumped: Vec<String> = Vec::new();
     let mut report = ProjectGraphReport::default();
     let mut failed_now: HashMap<String, String> = HashMap::new();
-    let mut left_out_now: HashMap<String, Vec<String>> = HashMap::new();
+    let mut coverage_now: HashMap<String, Coverage> = HashMap::new();
     for path in engine_fs::virtual_fs::find_by_extension(project_root, RENDER_GRAPH_EXTENSION) {
         // The id a level stores is the project-relative path.
         let relative = path
@@ -410,7 +410,7 @@ pub fn refresh_project_pipelines(project_root: &std::path::Path) -> ProjectGraph
         let changed = build_keys().lock().map_or(true, |mut keys| {
             keys.insert(id.clone(), built) != Some(built)
         });
-        left_out_now.insert(id.clone(), left_out(&asset, &nodes));
+        coverage_now.insert(id.clone(), coverage(&asset, &nodes));
         let label = if asset.name.trim().is_empty() {
             relative
                 .file_stem()
@@ -456,7 +456,7 @@ pub fn refresh_project_pipelines(project_root: &std::path::Path) -> ProjectGraph
     if let Ok(mut failures) = failures().lock() {
         *failures = failed_now;
     }
-    super::pipeline_coverage::set(left_out_now);
+    super::pipeline_coverage::set(coverage_now);
     // A graph whose file is gone forgets its key, so a new file of that path is new.
     if let Ok(mut keys) = build_keys().lock() {
         keys.retain(|id, _| report.registered.contains(id));
@@ -730,8 +730,8 @@ pub fn fallback_pipeline() -> Option<String> {
 
 /// The pipeline a plugin that ships pipelines offers for a role a kind of
 /// content needs (`"world2d"`: a 2D world's), by the role's name. The engine
-/// names no role: the plugin that needs one asks for it
-/// ([`pipeline_for_role`]), the plugin that ships pipelines answers.
+/// names one role, [`NEW_LEVEL_ROLE`]; for any other, the plugin that needs one
+/// asks for it ([`pipeline_for_role`]). The plugin that ships pipelines answers.
 pub struct RolePipeline {
     /// The package that submitted it (`pulsar_plugins::origin!()`).
     pub origin: &'static str,
@@ -758,6 +758,12 @@ impl pulsar_plugins::Contribution for RolePipeline {
 }
 
 pulsar_plugins::registration!(RolePipeline);
+
+/// The role of the pipeline that a new level starts with on this device. A
+/// plugin that offers none leaves a new level as it was before the role
+/// existed. The level's file names the pipeline from then on, so the level
+/// looks the same on every device.
+pub const NEW_LEVEL_ROLE: &str = "new_level";
 
 /// The pipeline an enabled plugin offers for `role`, if any does.
 pub fn pipeline_for_role(role: &str) -> Option<String> {
