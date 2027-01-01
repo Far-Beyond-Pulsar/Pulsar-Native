@@ -4905,7 +4905,6 @@ dependencies = [
  "image",
  "log",
  "pollster 1.0.3",
- "scenedb-inspector-agent",
  "scenedb_api",
  "wgpu",
  "winit",
