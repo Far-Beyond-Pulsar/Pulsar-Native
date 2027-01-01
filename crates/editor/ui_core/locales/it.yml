@@ -13,3 +13,9 @@ Notification.Title.ProjectOpenElsewhere: "Questo progetto è aperto in un altro 
 Notification.Message.ProjectOpenElsewhere: "I salvataggi di un editor possono sostituire quelli dell'altro. Chiudine uno."
 Notification.Message.SecondEditorFailed: "Impossibile avviare un altro editor: %{error}"
 Notification.Message.NotAProject: "Questa cartella non contiene un progetto Pulsar: manca Pulsar.toml."
+
+Unsaved.Title: "Salvare le modifiche?"
+Unsaved.Message: "Ci sono modifiche non salvate in %{names}."
+Unsaved.Save: "Salva"
+Unsaved.Discard: "Annulla le modifiche"
+Unsaved.NotSaved: "Non salvato"

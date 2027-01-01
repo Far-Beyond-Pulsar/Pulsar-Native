@@ -155,6 +155,35 @@ pub fn file_banners<K: Kind<A>, A: Clone + PartialEq + Send + 'static>(
             .into_any_element(),
         );
     }
+    if d.changed_on_disk() {
+        let (mine, theirs, cancel) = (doc.clone(), doc.clone(), doc.clone());
+        let button =
+            |action: &str| Button::new(SharedString::from(format!("{id}-{action}"))).small();
+        out.push(
+            chrome::message(
+                chrome::Severity::Warning,
+                K::text(Text::BannerChangedOnDisk),
+                cx,
+            )
+            .child(
+                button("keep-mine")
+                    .label(K::text(Text::KeepMine))
+                    .on_click(move |_, _, cx| mine.update(cx, |d, cx| d.keep_mine(cx))),
+            )
+            .child(
+                button("load-theirs")
+                    .label(K::text(Text::LoadTheirs))
+                    .on_click(move |_, _, cx| theirs.update(cx, |d, cx| d.load_theirs(cx))),
+            )
+            .child(
+                button("cancel-save")
+                    .label(K::text(Text::CancelSave))
+                    .ghost()
+                    .on_click(move |_, _, cx| cancel.update(cx, |d, cx| d.cancel_save(cx))),
+            )
+            .into_any_element(),
+        );
+    }
     if !d.load_notes().is_empty() {
         let dismiss = doc.clone();
         out.push(
