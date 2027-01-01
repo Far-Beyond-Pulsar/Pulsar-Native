@@ -2,7 +2,7 @@
 //! wraps a [`SettingsScreen`] of its kind under a title bar.
 
 use std::path::PathBuf;
-use ui_common::menu::OpenProjectSettingsPage;
+use ui_common::menu::{OpenEditorSettingsPage, OpenProjectSettingsPage};
 
 use gpui::{
     div, App, AppContext as _, Context, Entity, Global, IntoElement, ParentElement as _, Render,
@@ -157,6 +157,9 @@ impl ProjectSettingsWindow {
         cx.on_action(|action: &OpenProjectSettingsPage, cx| {
             let project = engine_state::get_project_path().map(PathBuf::from);
             Self::open_page(project, action.page.clone(), cx);
+        });
+        cx.on_action(|action: &OpenEditorSettingsPage, cx| {
+            EditorSettingsWindow::open_page(&action.page, cx);
         });
     }
 

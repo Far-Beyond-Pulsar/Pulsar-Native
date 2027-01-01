@@ -59,6 +59,8 @@ pulsar_language = { workspace = true }
 # the engine's native registry.
 pulsar_script_vm = { workspace = true }
 gamma = { workspace = true }
+# `export_plugin_build!` joins a library's builds to the host's executor.
+pulsar_nebula = { workspace = true }
 [build-dependencies]
 tracing = { workspace = true }
 

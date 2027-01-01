@@ -584,6 +584,7 @@ impl SettingsScreen {
                     && id.key == pulsar_settings::editor::ai::SYSTEM_PROMPT;
                 TextInput::new(&input)
                     .small()
+                    .when(is_secret(&id), |field| field.mask_toggle())
                     .when(prompt_editor, |field| field.flex_1().min_w_0())
                     .when(!prompt_editor, |field| {
                         field.w(px(if multiline { 360.0 } else { 260.0 }))
@@ -785,8 +786,9 @@ impl SettingsScreen {
             return input.clone();
         }
         let text = value_text(current);
+        let secret = is_secret(id);
         let input = cx.new(|cx| {
-            let mut state = InputState::new(window, cx);
+            let mut state = InputState::new(window, cx).masked(secret);
             if multiline {
                 state = state.multi_line().auto_grow(3, 12);
             }
@@ -855,9 +857,28 @@ impl SettingsScreen {
     }
 }
 
+/// Whether the setting is a secret, which is shown masked.
+fn is_secret(id: &SettingId) -> bool {
+    id.namespace == pulsar_settings::editor::NS
+        && pulsar_settings::editor::is_secret(&id.owner, &id.key)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_submit_key_is_shown_masked() {
+        let key = |key: &str| SettingId {
+            namespace: pulsar_settings::editor::NS.to_owned(),
+            owner: pulsar_settings::editor::nebula::OWNER.to_owned(),
+            key: key.to_owned(),
+        };
+        assert!(is_secret(&key(pulsar_settings::editor::nebula::SUBMIT_KEY)));
+        assert!(!is_secret(&key(
+            pulsar_settings::editor::nebula::COORDINATORS
+        )));
+    }
 
     #[test]
     fn a_dropdown_over_integers_stores_integers() {
