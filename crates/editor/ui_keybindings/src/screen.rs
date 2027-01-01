@@ -164,6 +164,26 @@ impl Render for KeybindingsWindow {
     }
 }
 
+/// The open window, so that a change made by a tool shows in it.
+#[derive(Default)]
+struct OpenWindow(Option<WeakEntity<KeybindingsWindow>>);
+
+impl Global for OpenWindow {}
+
+/// Rebuild the open window's list, if there is one.
+pub(crate) fn refresh_open_window(cx: &mut App) {
+    let open = cx
+        .try_global::<OpenWindow>()
+        .and_then(|open| open.0.as_ref())
+        .and_then(WeakEntity::upgrade);
+    if let Some(window) = open {
+        window.update(cx, |this, cx| {
+            this.refresh(cx);
+            cx.notify();
+        });
+    }
+}
+
 #[window_manager::register_window]
 impl window_manager::PulsarWindow for KeybindingsWindow {
     type Params = ();
@@ -177,6 +197,8 @@ impl window_manager::PulsarWindow for KeybindingsWindow {
     }
 
     fn build(_: (), window: &mut Window, cx: &mut App) -> gpui::Entity<Self> {
-        cx.new(|cx| KeybindingsWindow::new(window, cx))
+        let built = cx.new(|cx| KeybindingsWindow::new(window, cx));
+        cx.set_global(OpenWindow(Some(built.downgrade())));
+        built
     }
 }

@@ -1189,6 +1189,133 @@ impl ProjectSettings {
         Ok(written)
     }
 
+    /// Save the value of `target` (owner, key) and leave every other entry of
+    /// the files as it is, so that an unsaved edit of another setting stays
+    /// unsaved. `moved_with` are the choices `target` follows and what follows
+    /// them. Where the file of one of those choices does not hold its value in
+    /// memory, every one of `moved_with` that differs from its file is saved
+    /// too: without them the saved value would not count after a restart. A
+    /// value at its default leaves its file, unless it is a choice that the
+    /// file needs to hold (see [`save_all`](Self::save_all)). Nothing is
+    /// written when one of the files cannot be read. Returns what was saved.
+    pub fn save_keys(
+        &self,
+        target: (String, String),
+        moved_with: &[(String, String)],
+    ) -> anyhow::Result<Vec<(String, String)>> {
+        use pulsar_settings::project::rendering;
+        use std::collections::{BTreeMap, BTreeSet};
+
+        let _write_guard = SETTINGS_FILE_WRITE_LOCK.lock();
+        let read = |owner: &str| -> anyhow::Result<(PathBuf, toml::Table)> {
+            let path = self
+                .store
+                .toml_path(NS_PROJECT, &owner_segs_from_path(owner));
+            if !engine_fs::virtual_fs::is_file(&path) {
+                return Ok((path, toml::Table::new()));
+            }
+            let table = engine_fs::virtual_fs::read_to_string(&path)
+                .and_then(|content| Ok(toml::from_str::<toml::Table>(&content)?))
+                .with_context(|| format!("cannot read {}", path.display()))?;
+            Ok((path, table))
+        };
+
+        let mut files: BTreeMap<String, (PathBuf, toml::Table)> = BTreeMap::new();
+        let mut values = Vec::new();
+        for (owner, key) in std::iter::once(&target).chain(moved_with) {
+            let handle = global_config()
+                .owner_handle(NS_PROJECT, owner)
+                .with_context(|| format!("project settings `{owner}` are not registered"))?;
+            let info = handle
+                .list_settings()
+                .into_iter()
+                .find(|info| info.key == *key)
+                .with_context(|| format!("project settings `{owner}` have no `{key}`"))?;
+            if !files.contains_key(owner) {
+                files.insert(owner.clone(), read(owner)?);
+            }
+            values.push(info);
+        }
+
+        let differs = |info: &SettingInfo| {
+            let Some((_, table)) = files.get(&info.owner) else {
+                return false;
+            };
+            let held = table
+                .get(&info.key)
+                .and_then(|value| toml_to_config_value(value, &info.default_value));
+            held.as_ref().unwrap_or(&info.default_value) != &info.current_value
+        };
+        let choice_moved = values
+            .iter()
+            .skip(1)
+            .any(|info| rendering::is_driver(&info.owner, &info.key) && differs(info));
+        let mut first = true;
+        values.retain(|info| std::mem::take(&mut first) || (choice_moved && differs(info)));
+        let saved: Vec<(String, String)> = values
+            .iter()
+            .map(|info| (info.owner.clone(), info.key.clone()))
+            .collect();
+
+        let mut touched = BTreeSet::new();
+        for info in &values {
+            let Some((_, table)) = files.get_mut(&info.owner) else {
+                continue;
+            };
+            if info.current_value == info.default_value {
+                table.remove(&info.key);
+            } else {
+                table.insert(info.key.clone(), config_value_to_toml(&info.current_value));
+            }
+            if let Some(old) = rendering::replaced_key(&info.owner, &info.key) {
+                table.remove(old);
+            }
+            touched.insert(info.owner.clone());
+        }
+
+        // A choice at its default is written where settings under it hold
+        // values of their own.
+        let others = std::cell::RefCell::new(BTreeMap::<String, toml::Table>::new());
+        let pinned = rendering::pinned(|owner, key| {
+            if let Some((_, table)) = files.get(owner) {
+                return table.contains_key(key);
+            }
+            others
+                .borrow_mut()
+                .entry(owner.to_owned())
+                .or_insert_with(|| read(owner).map(|(_, table)| table).unwrap_or_default())
+                .contains_key(key)
+        });
+        for (owner, key) in pinned {
+            if !saved.iter().any(|(o, k)| o == owner && k == key) {
+                continue;
+            }
+            let value = global_config().get(NS_PROJECT, owner, key);
+            if let (Some((_, table)), Ok(value)) = (files.get_mut(owner), value) {
+                table.insert(key.to_owned(), config_value_to_toml(&value));
+            }
+        }
+
+        for owner in touched {
+            let Some((path, table)) = files.get(&owner) else {
+                continue;
+            };
+            let header = format!(
+                "# PulsarConfig - {NS_PROJECT}/{owner}\n\
+                 # Edit this file to override application defaults.\n\
+                 # Missing keys fall back to the schema default.\n\
+                 # Read-only settings are managed by the application and are not listed here.\n\n"
+            );
+            let body =
+                toml::to_string(table).context("failed to serialize project settings as TOML")?;
+            if let Some(parent) = path.parent() {
+                engine_fs::virtual_fs::create_dir_all(parent)?;
+            }
+            engine_fs::virtual_fs::save_file(path, format!("{header}{body}").as_bytes())?;
+        }
+        Ok(saved)
+    }
+
     pub fn path(&self) -> &Path {
         &self.project_path
     }
@@ -1386,6 +1513,48 @@ mod tests {
             .save_owner_keys(&fixture.owner, &["read_only"])
             .is_err());
         assert!(!fixture.path().exists());
+    }
+
+    #[test]
+    fn save_keys_writes_one_project_setting_and_leaves_the_rest() {
+        let owner = format!("save_keys_{}", std::process::id());
+        let schema = NamespaceSchema::new("Test settings", "")
+            .setting("selected", SchemaEntry::new("Selected", 0_i64))
+            .setting("other", SchemaEntry::new("Other", 10_i64));
+        let handle = global_config()
+            .register(NS_PROJECT, &owner, schema)
+            .expect("register test owner");
+        let directory = std::env::temp_dir().join(format!("pulsar_engine_state_{owner}"));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(directory.join(".pulsar/project")).unwrap();
+        let file = directory.join(format!(".pulsar/project/{owner}.toml"));
+        fs::write(&file, "by_hand = true\n").unwrap();
+        let project = ProjectSettings::new(&directory).expect("a project");
+
+        // Both are changed in memory; one is saved.
+        handle.set("selected", 3_i64).unwrap();
+        handle.set("other", 4_i64).unwrap();
+        let target = (owner.clone(), "selected".to_owned());
+        project.save_keys(target.clone(), &[]).unwrap();
+        let table: toml::Table = toml::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(table["selected"].as_integer(), Some(3));
+        assert_eq!(table["by_hand"].as_bool(), Some(true));
+        assert!(!table.contains_key("other"));
+
+        // Back at its default, it leaves the file.
+        handle.set("selected", 0_i64).unwrap();
+        project.save_keys(target.clone(), &[]).unwrap();
+        let table: toml::Table = toml::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(!table.contains_key("selected"));
+
+        // A damaged file is left as it is.
+        fs::write(&file, "not toml [").unwrap();
+        handle.set("selected", 5_i64).unwrap();
+        assert!(project.save_keys(target, &[]).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "not toml [");
+
+        global_config().unregister(NS_PROJECT, &owner);
+        let _ = fs::remove_dir_all(&directory);
     }
 
     #[test]

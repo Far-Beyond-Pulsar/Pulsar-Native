@@ -11,6 +11,9 @@ ui_common = { workspace = true }
 window_manager = { workspace = true }
 rust-i18n.workspace = true
 engine_state = { workspace = true }
+# The tools `keybindings_list` and `keybindings_set`.
+pulsar_mcp = { workspace = true }
+pulsar_plugins = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tracing.workspace = true

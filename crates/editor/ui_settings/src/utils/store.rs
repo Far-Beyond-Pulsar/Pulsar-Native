@@ -115,6 +115,17 @@ impl Before {
         &self.id
     }
 
+    /// Whether this write changed `id`: the setting itself, or a choice or
+    /// follower that it moved.
+    pub fn changed(&self, id: &SettingId) -> bool {
+        self.id == *id
+            || (id.namespace == NS_PROJECT
+                && self.held.as_ref().is_some_and(|held| {
+                    held.moved(global_config())
+                        .any(|(owner, key)| owner == id.owner && key == id.key)
+                }))
+    }
+
     pub fn restore(&self) {
         if let Some(held) = &self.held {
             held.restore(global_config());

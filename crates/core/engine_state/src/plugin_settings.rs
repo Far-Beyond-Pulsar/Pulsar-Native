@@ -413,7 +413,17 @@ fn write_layer(
     owner: &str,
     layer: Option<&BTreeMap<String, ConfigValue>>,
 ) -> anyhow::Result<()> {
-    if layer.is_some_and(|layer| !layer.is_empty()) {
+    let table = layer
+        .into_iter()
+        .flatten()
+        .map(|(key, value)| (key.clone(), crate::settings::config_value_to_toml(value)))
+        .collect();
+    write_table(root, owner, &table)
+}
+
+/// Write `table` as `owner`'s file, or remove the file when it is empty.
+fn write_table(root: &Path, owner: &str, table: &toml::Table) -> anyhow::Result<()> {
+    if !table.is_empty() {
         engine_fs::virtual_fs::create_dir_all(root)
             .with_context(|| format!("cannot create {}", root.display()))?;
     } else if !engine_fs::virtual_fs::exists(root).unwrap_or(false) {
@@ -422,27 +432,57 @@ fn write_layer(
     let provider = LocalFsProvider::with_root(root.to_path_buf())
         .with_context(|| format!("cannot access {}", root.display()))?;
     let path = layer_file(root, owner);
-    match layer {
-        Some(layer) if !layer.is_empty() => {
-            let mut table = toml::Table::new();
-            for (key, value) in layer {
-                table.insert(key.clone(), crate::settings::config_value_to_toml(value));
-            }
-            let header = format!(
-                "# PulsarConfig - {NS}/{owner}\n# Only the settings this project overrides are listed.\n\n"
-            );
-            let body = toml::to_string(&table).context("failed to serialize plugin settings")?;
-            provider
-                .write_file_atomically(&path, format!("{header}{body}").as_bytes())
-                .with_context(|| format!("failed to write {}", path.display()))
-        }
-        _ => match provider.exists(&path) {
+    if table.is_empty() {
+        return match provider.exists(&path) {
             Ok(true) => provider
                 .delete_path(&path)
                 .with_context(|| format!("failed to remove {}", path.display())),
             _ => Ok(()),
-        },
+        };
     }
+    let header = format!(
+        "# PulsarConfig - {NS}/{owner}\n# Only the settings this project overrides are listed.\n\n"
+    );
+    let body = toml::to_string(table).context("failed to serialize plugin settings")?;
+    provider
+        .write_file_atomically(&path, format!("{header}{body}").as_bytes())
+        .with_context(|| format!("failed to write {}", path.display()))
+}
+
+/// Write the override of `owner.key` alone to the project's file, leaving the
+/// owner's other entries as the file has them, so that an unsaved edit of
+/// another setting stays unsaved. A setting with no override leaves the file.
+pub fn save_key(owner: &str, key: &str) -> anyhow::Result<()> {
+    let mut state = STATE.lock();
+    let root = state.project_root.clone().context("no project is open")?;
+    let value = state
+        .project
+        .get(owner)
+        .and_then(|layer| layer.get(key))
+        .cloned();
+    let mut table = read_table(&root, owner)?;
+    match &value {
+        Some(value) => {
+            table.insert(key.to_owned(), crate::settings::config_value_to_toml(value));
+        }
+        None => {
+            table.remove(key);
+        }
+    }
+    write_table(&root, owner, &table)?;
+    // With nothing left unsaved, the file may be reloaded again when another
+    // program changes it.
+    let held: toml::Table = state
+        .project
+        .get(owner)
+        .into_iter()
+        .flatten()
+        .map(|(key, value)| (key.clone(), crate::settings::config_value_to_toml(value)))
+        .collect();
+    if held == table {
+        state.dirty.retain(|dirty| dirty != owner);
+    }
+    Ok(())
 }
 
 /// Write every owner whose overrides changed since the last save.

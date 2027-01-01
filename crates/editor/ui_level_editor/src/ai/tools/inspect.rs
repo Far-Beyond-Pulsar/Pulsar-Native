@@ -184,7 +184,8 @@ pub fn level_editor_set_keep_rendering(ctx: &ToolContext, keep: bool) -> Result<
 /// written to the project's files. Renderer settings apply live. A setting that
 /// a quality choice decides turns that choice to Custom, so the value counts.
 /// A value that has no effect now (another setting decides) answers with
-/// `in_effect: false` and a `note` saying which.
+/// `in_effect: false` and a `note` saying which. Only a setting that is open
+/// to tools can be changed: `settings_list` says which are.
 ///
 /// # Arguments
 /// * `owner` - The settings page's key, e.g. `gi` or `rendering`.
@@ -204,6 +205,12 @@ pub fn level_editor_set_session_setting(
     let current = global_config()
         .get(NS_PROJECT, &owner, &key)
         .map_err(|e| anyhow!("{owner}/{key}: {e}"))?;
+    if !pulsar_settings::project::tool_writable(global_config(), NS_PROJECT, &owner, &key) {
+        bail!(
+            "{owner}/{key} is not open to tools, so nothing was changed. A person can change it \
+             in Project Settings."
+        );
+    }
     let parsed = match current {
         ConfigValue::Bool(_) => ConfigValue::Bool(value.parse()?),
         ConfigValue::Int(_) => ConfigValue::Int(value.parse()?),

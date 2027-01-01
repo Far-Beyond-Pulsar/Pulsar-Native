@@ -122,6 +122,17 @@ pub const TAG_NOT_SHIPPED: &str = "not_shipped";
 /// is rebuilt while the old one keeps drawing).
 pub const TAG_TAKES_A_MOMENT: &str = "takes_a_moment";
 
+/// A tag that opens a setting to tools: only a setting that carries it may be
+/// changed by one (the MCP tools `settings_set` and
+/// `level_editor_set_session_setting`). Settings are closed without it.
+/// Program paths and their arguments, the MCP server's own settings and the
+/// approval rules never carry it.
+pub const TAG_TOOL_WRITABLE: &str = "tool_writable";
+
+/// A tag on a setting whose value can hold a secret, such as a key in a
+/// language server's options: no tool is given the value.
+pub const TAG_SECRET: &str = "secret";
+
 /// A tag that says what a number counts: `unit:display pixels`.
 pub const UNIT_PREFIX: &str = "unit:";
 
@@ -151,6 +162,21 @@ fn unmet_condition(
             let value = read(key)?;
             (!wanted.split('|').any(|one| one == value)).then_some((key, wanted, value))
         })
+}
+
+/// Whether `namespace/owner/key` is registered and open to tools
+/// ([`TAG_TOOL_WRITABLE`]).
+pub fn tool_writable(
+    cfg: &pulsar_config::ConfigManager,
+    namespace: &str,
+    owner: &str,
+    key: &str,
+) -> bool {
+    cfg.list_settings(namespace, owner).is_some_and(|settings| {
+        settings
+            .iter()
+            .any(|info| info.key == key && info.tags.iter().any(|tag| tag == TAG_TOOL_WRITABLE))
+    })
 }
 
 /// What to say where `namespace/owner/key` is set while it has no effect: the
