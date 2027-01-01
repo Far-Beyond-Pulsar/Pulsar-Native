@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 
+use crate::commands::{TransformField, TransformOnMany};
+
 /// One property of every selected object, and the value it would get.
 #[derive(Clone)]
 pub(crate) struct HeldEdit {
@@ -24,16 +26,14 @@ pub(crate) struct BatchPreview {
     /// The selection the held edits were made for.
     selection: Vec<String>,
     edits: Vec<HeldEdit>,
+    moves: Vec<TransformOnMany>,
 }
 
 impl BatchPreview {
     /// Hold `edit`, made with `selection`. It takes the place of an edit held
     /// for the same property; edits held for another selection are dropped.
     pub fn hold(&mut self, selection: Vec<String>, edit: HeldEdit) {
-        if self.selection != selection {
-            self.selection = selection;
-            self.edits.clear();
-        }
+        self.select(selection);
         let same = self.edits.iter_mut().find(|held| {
             held.class_name == edit.class_name
                 && held.prop_name == edit.prop_name
@@ -42,6 +42,36 @@ impl BatchPreview {
         match same {
             Some(held) => *held = edit,
             None => self.edits.push(edit),
+        }
+    }
+
+    fn select(&mut self, selection: Vec<String>) {
+        if self.selection != selection {
+            self.selection = selection;
+            self.edits.clear();
+            self.moves.clear();
+        }
+    }
+
+    /// Hold a transform number, as [`Self::hold`] does a property.
+    pub fn hold_move(&mut self, selection: Vec<String>, edit: TransformOnMany) {
+        self.select(selection);
+        self.forget_move(edit.field, edit.axis);
+        self.moves.push(edit);
+    }
+
+    /// Drop the held edit of one transform number.
+    pub fn forget_move(&mut self, field: TransformField, axis: usize) {
+        self.moves
+            .retain(|held| held.field != field || held.axis != axis);
+    }
+
+    /// The transform numbers held for `selection`.
+    pub fn held_moves(&self, selection: &[String]) -> &[TransformOnMany] {
+        if self.on && self.selection == selection {
+            &self.moves
+        } else {
+            &[]
         }
     }
 
@@ -54,8 +84,12 @@ impl BatchPreview {
         }
     }
 
-    pub fn take(&mut self) -> Vec<HeldEdit> {
-        std::mem::take(&mut self.edits)
+    /// Everything held, which is then held no more.
+    pub fn take(&mut self) -> (Vec<TransformOnMany>, Vec<HeldEdit>) {
+        (
+            std::mem::take(&mut self.moves),
+            std::mem::take(&mut self.edits),
+        )
     }
 
     /// Drop the held edit of one property.
