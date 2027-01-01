@@ -1,11 +1,11 @@
 name: Nightly
 
-# Packages the newest commit on main and publishes it as the pre-release `nightly-<commit>`. Nothing happens
-# when that commit has one already. A platform whose package fails is left out.
+# Every 4 hours, packages the newest commit on main and publishes it as the pre-release `nightly-<commit>`.
+# Nothing happens when that commit has one already. A platform whose package fails is left out.
 
 on:
   schedule:
-    - cron: "0 6 * * *"
+    - cron: "0 */4 * * *"
   workflow_dispatch:
 
 permissions:
@@ -48,6 +48,7 @@ jobs:
     uses: ./.github/workflows/package-engine.yml
     with:
       build_relay: false
+      sccache: true # on main this also writes the cache
 
   publish:
     name: Publish
