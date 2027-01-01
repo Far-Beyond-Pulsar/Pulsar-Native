@@ -146,7 +146,7 @@ Then start the built editor from the repository root:
 
 `--project-path` is needed: without a project the editor closes (Pulsar Hub opens it with one). If you set `CARGO_TARGET_DIR`, the executable is in that directory's `release` folder instead.
 
-Start the executable itself. `just run`, `just example` and `cargo run` rebuild the editor with a different package selection, which the installed plugin libraries may not match. After changing code, run `just plugins` again.
+Start the executable itself. `just run` and `cargo run` rebuild the editor with a different package selection, which the installed plugin libraries may not match. After changing code, run `just plugins` again.
 
 On Linux and macOS the executable is `target/release/pulsar_engine`.
 

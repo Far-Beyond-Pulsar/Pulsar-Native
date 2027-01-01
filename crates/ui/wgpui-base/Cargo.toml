@@ -29,7 +29,6 @@ chrono = { workspace = true }
 data-url = { workspace = true }
 futures = { workspace = true }
 gpui = { workspace = true, features = ["inspector", "flamegraph"] }
-instant = { workspace = true, features = ["wasm-bindgen"] }
 lsp-types = { workspace = true }
 markdown = { workspace = true, features = ["serde"] }
 html5ever = { workspace = true }
