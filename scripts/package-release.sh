@@ -76,6 +76,8 @@ finish() {
 trap finish EXIT
 
 if $build; then
+  # The plugins are linked into the editor here. Cargo would also make each one's own library, which nothing ships.
+  sed -i -E 's/^crate-type = \["(cdylib", "rlib|lib", "cdylib)"\]/crate-type = ["rlib"]/' plugins/vendor/*/Cargo.toml
   args=(build --release --locked ${cross_arg[@]+"${cross_arg[@]}"} -p pulsar_engine)
   for implementation in "${implementations[@]}"; do args+=(-p "$implementation"); done
   args+=(-p pulsar_workspace_hack --features "pulsar_engine/link-plugins,scenedb_impl/gpu")
