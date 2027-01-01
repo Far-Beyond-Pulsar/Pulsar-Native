@@ -212,7 +212,7 @@ pub(super) fn out_of_date_badge(name: &str, cx: &App) -> impl IntoElement {
     let selector = format!("out-of-date-{name}");
     h_flex()
         .id("out-of-date")
-        .debug_selector(move || selector.clone())
+        .debug_selector(move || selector)
         .gap_1()
         .px_1p5()
         .py_0p5()
@@ -328,20 +328,23 @@ pub(super) fn render_list_item(
             ifd.path.clone(),
             ifd.path.clone(),
             ifd.path.clone(),
-            ifd.path.clone(),
+            ifd.path,
         );
         row = row
             .on_drag_move(
-                cx.listener(move |d, _: &DragMoveEvent<ExternalPaths>, _w, cx| {
+                cx.listener(move |d, e: &DragMoveEvent<ExternalPaths>, _w, cx| {
+                    d.drag_over_folder(e, &d1, cx);
+                    if !crate::utils::drag_drop::under_pointer(e) {
+                        return;
+                    }
                     d.hovered_drop_folder = Some(d1.clone());
                     d.show_drop_hint = true;
-                    d.start_breadcrumb_hover_timer(&d1, cx);
                     cx.notify();
                 }),
             )
             .on_drag_move(cx.listener(
-                move |d, _: &DragMoveEvent<plugin_editor_api::AssetPayload>, _w, cx| {
-                    d.start_breadcrumb_hover_timer(&d5, cx);
+                move |d, e: &DragMoveEvent<plugin_editor_api::AssetPayload>, _w, cx| {
+                    d.drag_over_folder(e, &d5, cx);
                 },
             ))
             .drag_over::<DraggedFile>(|s, _, _, cx| {
@@ -523,12 +526,15 @@ pub(super) fn render_list_item(
             }),
         )
         .on_drag_move(
-            cx.listener(move |d, _: &DragMoveEvent<DraggedFile>, _w, cx| {
+            cx.listener(move |d, e: &DragMoveEvent<DraggedFile>, _w, cx| {
+                if !picking && fld {
+                    d.drag_over_folder(e, &ihp, cx);
+                }
+                if !crate::utils::drag_drop::under_pointer(e) {
+                    return;
+                }
                 d.hovered_drop_folder = if fld { Some(ihp.clone()) } else { None };
                 d.show_drop_hint = fld;
-                if !picking && fld {
-                    d.start_breadcrumb_hover_timer(&ihp, cx);
-                }
                 cx.notify();
             }),
         )

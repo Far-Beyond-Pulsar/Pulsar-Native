@@ -7,6 +7,7 @@ use rust_i18n::t;
 use ui::button::Button;
 use ui::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _};
 use ui_common::chrome;
+use ui_common::menu::OpenEditorSettingsPage;
 use ui_common::tokens;
 
 use super::NebulaWindow;
@@ -30,6 +31,62 @@ fn ago(seconds: Option<u64>) -> String {
 }
 
 impl NebulaWindow {
+    /// The way to the cluster, when one is configured.
+    fn cluster_button(&self, _cx: &mut Context<Self>) -> Option<Button> {
+        #[cfg(feature = "cluster")]
+        if pulsar_nebula::cluster_available() {
+            return Some(
+                Button::new("nebula-connect")
+                    .icon(IconName::Server)
+                    .label("Connect to Cluster")
+                    .small()
+                    .outline()
+                    .on_click(_cx.listener(|this, _, _, cx| this.show_cluster(cx))),
+            );
+        }
+        None
+    }
+
+    /// Why there is no way to a cluster, if that needs saying: what to set up
+    /// and where, or that this editor cannot use the cluster that is set up.
+    fn cluster_notice(cx: &mut Context<Self>) -> Option<Div> {
+        use pulsar_settings::editor::nebula as settings;
+        let configured = pulsar_nebula::cluster_config().is_some();
+        if !cfg!(feature = "cluster") {
+            return configured.then(|| {
+                chrome::message(
+                    chrome::Severity::Warning,
+                    "A build cluster is set up, but this editor was built without \
+                     cluster support, so builds run on this machine.",
+                    cx,
+                )
+            });
+        }
+        (!configured).then(|| {
+            chrome::message(
+                chrome::Severity::Info,
+                format!(
+                    "To use a build cluster, enter the coordinators and the submit key in \
+                     Editor Settings > {}.",
+                    settings::PAGE
+                ),
+                cx,
+            )
+            .child(
+                Button::new("nebula-cluster-settings")
+                    .icon(IconName::Settings)
+                    .label("Open Settings")
+                    .small()
+                    .outline()
+                    .on_click(|_, _, cx| {
+                        cx.dispatch_action(&OpenEditorSettingsPage {
+                            page: settings::PAGE.to_owned(),
+                        });
+                    }),
+            )
+        })
+    }
+
     pub(super) fn start_screen(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let (muted, border, hover) = (theme.muted_foreground, theme.border, theme.list_hover);
@@ -40,6 +97,7 @@ impl NebulaWindow {
                     .text_sm()
                     .child(t!("Nebula.SectionRecent").to_string()),
             )
+            .children(self.cluster_button(cx))
             .child(
                 Button::new("nebula-open-session")
                     .icon(IconName::FolderOpen)
@@ -109,6 +167,7 @@ impl NebulaWindow {
         v_flex()
             .size_full()
             .child(toolbar)
+            .children(Self::cluster_notice(cx))
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()
     }

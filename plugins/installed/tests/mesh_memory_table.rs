@@ -1,5 +1,5 @@
 //! The Memory Explorer's mesh table names each asset in the shared pools, with
-//! how many objects use it and what it takes.
+//! which objects show it and what it takes.
 
 #![expect(clippy::disallowed_methods)]
 
@@ -68,7 +68,11 @@ fn the_mesh_table_names_each_asset_and_its_users() {
         "one content for three cubes: {:?}",
         table.rows
     );
-    assert!(rows[0].label.ends_with("(3 uses)"), "{}", rows[0].label);
+    assert!(
+        rows[0].label.contains("(3 uses): ") && rows[0].label.matches("Static").count() == 3,
+        "the three objects by name: {}",
+        rows[0].label
+    );
     assert!(
         rows[0].bytes.iter().all(|&bytes| bytes > 0),
         "{:?}",

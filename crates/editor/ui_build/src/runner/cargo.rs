@@ -9,6 +9,8 @@ use std::time::Duration;
 
 use editor_task_queue::TaskContext;
 use parking_lot::Mutex;
+use pulsar_nebula::Status;
+use pulsar_nebula::proto::{BuildId, JobSpec, LaneKind};
 use pulsar_platforms::{Requirement, TargetPlatform};
 use rust_i18n::t;
 
@@ -309,10 +311,41 @@ fn count_artifacts(metadata: &serde_json::Value) -> Option<u32> {
     (total > 0).then_some(total)
 }
 
-/// Run `cargo check` or `cargo build`, following its JSON messages for
-/// progress and collecting compiler errors. Gives back the messages that say
-/// what was built.
+/// Run `cargo check` or `cargo build` as a job of Nebula, so that it is shown
+/// and recorded with the project's other builds. With a cluster configured,
+/// its compiles run there ([`pulsar_nebula::cargo_env`]). Gives back the
+/// messages that say what was built.
 pub fn run_compiling(
+    invocation: &Invocation,
+    project_root: &Path,
+    progress: &Progress,
+    cancel: &Arc<AtomicBool>,
+) -> Result<Vec<serde_json::Value>, StepError> {
+    let mut built = None;
+    pulsar_nebula::local().run_here(
+        BuildId::new(),
+        JobSpec::new(
+            format!("cargo {}", invocation.subcommand),
+            "compile.cargo",
+            LaneKind::Cpu,
+        ),
+        |_| {
+            let result = compile(invocation, project_root, progress, cancel);
+            let status = match &result {
+                Ok(_) => Ok(Status::Done),
+                Err(StepError::Cancelled) => Err("cancelled".to_owned()),
+                Err(error) => Err(format!("{error:?}")),
+            };
+            built = Some(result);
+            status
+        },
+    );
+    built.unwrap_or(Err(StepError::Cancelled))
+}
+
+/// Run the command, following its JSON messages for progress and collecting
+/// compiler errors.
+fn compile(
     invocation: &Invocation,
     project_root: &Path,
     progress: &Progress,
@@ -322,7 +355,8 @@ pub fn run_compiling(
     let total = expected_artifacts(invocation, project_root);
 
     let mut cmd = command(invocation, project_root);
-    cmd.arg("--message-format=json")
+    cmd.envs(pulsar_nebula::cargo_env())
+        .arg("--message-format=json")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     tracing::info!("[build] {}", invocation.display());

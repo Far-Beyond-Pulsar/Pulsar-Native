@@ -45,7 +45,7 @@ pub fn render_detail_view(
             )
             .into_any_element()
     } else if let Some(ref detail) = window.item_detail {
-        let entity = cx.entity().clone();
+        let entity = cx.entity();
 
         let mut loaded: HashMap<String, Arc<gpui::RenderImage>> = detail
             .all_thumbnail_urls()
@@ -99,7 +99,7 @@ pub fn render_detail_view(
         };
 
         let idx = window.selected_gallery_idx;
-        let entity_for_gallery = entity.clone();
+        let entity_for_gallery = entity;
         view.with_selected_image(idx, move |new_idx, _, cx| {
             entity_for_gallery.update(cx, |this, cx| {
                 this.selected_gallery_idx = new_idx;

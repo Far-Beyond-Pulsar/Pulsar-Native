@@ -48,6 +48,9 @@ pub struct FileManagerDrawer {
     pub(crate) show_drop_hint: bool,
     pub(crate) breadcrumb_hover_timer: Option<gpui::Task<()>>,
     pub(crate) breadcrumb_hover_path: Option<PathBuf>,
+    /// Where the element a drag is held over is: only leaving that element
+    /// stops the wait, as another may show the same folder.
+    pub(crate) breadcrumb_hover_bounds: Option<gpui::Bounds<gpui::Pixels>>,
     pub(crate) asset_drag_emitted: bool,
     pub(crate) resizable_state: Entity<ResizableState>,
     pub(crate) view_mode: ViewMode,
@@ -253,6 +256,7 @@ impl FileManagerDrawer {
             show_drop_hint: false,
             breadcrumb_hover_timer: None,
             breadcrumb_hover_path: None,
+            breadcrumb_hover_bounds: None,
             asset_drag_emitted: false,
             resizable_state,
             renaming_item: None,

@@ -133,11 +133,6 @@ impl SketchfabModelDetail {
         license_value_label(self.license.as_ref())
     }
 
-    /// Hero thumbnail URL (largest available).
-    pub fn hero_thumbnail_url(&self) -> Option<&str> {
-        self.thumbnails.as_ref()?.best_image_url(1024)
-    }
-
     /// All unique thumbnail image URLs sorted by width descending.
     pub fn all_thumbnail_urls(&self) -> Vec<&str> {
         let mut images = match self.thumbnails.as_ref() {

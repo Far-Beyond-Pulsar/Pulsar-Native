@@ -733,6 +733,16 @@ mod tests {
         ]
     }
 
+    /// The Nebula window opens Editor Settings on this page by its title.
+    #[test]
+    fn the_build_cluster_page_is_in_the_editor_settings() {
+        engine_state::register_default_settings();
+        let pages = build_pages(WindowKind::Editor);
+        assert!(pages
+            .iter()
+            .any(|page| page.title == pulsar_settings::editor::nebula::PAGE));
+    }
+
     #[test]
     fn plugins_fold_under_one_folder_three_levels_deep() {
         let all: BTreeSet<String> = ["engine", "alpha", PLUGINS_FOLDER]

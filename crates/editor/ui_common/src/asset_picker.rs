@@ -70,7 +70,7 @@ impl AssetQuery {
 
     /// Common raster and GPU texture formats offered by the texture picker.
     pub fn texture_images() -> Vec<Self> {
-        // What `helio_component::image_files` reads, and so also what the
+        // What `helio_textures::image_files` reads, and so also what the
         // importers bring in.
         [
             "png", "jpg", "jpeg", "webp", "tga", "bmp", "gif", "tif", "tiff", "dds",
@@ -575,7 +575,7 @@ impl AssetPicker {
             let _ = smol::block_on(tx.send(rgba));
         });
 
-        let path_key = path.clone();
+        let path_key = path;
         cx.spawn(async move |this, cx| {
             let Ok(Some(rgba)) = rx.recv().await else {
                 return;

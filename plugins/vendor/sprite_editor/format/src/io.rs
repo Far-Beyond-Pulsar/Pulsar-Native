@@ -383,29 +383,33 @@ pub fn import_sheet(bytes: &[u8], cell_w: u32, cell_h: u32) -> Result<Sprite> {
 
 /// A sprite from an animated GIF, one frame per GIF frame with its delay.
 pub fn import_gif(bytes: &[u8]) -> Result<Sprite> {
-    use image::AnimationDecoder;
-    let dec =
-        gif::GifDecoder::new(Cursor::new(bytes)).map_err(|e| SpriteError::Image(e.to_string()))?;
-    let frames = dec
-        .into_frames()
-        .collect_frames()
-        .map_err(|e| SpriteError::Image(e.to_string()))?;
-    let first = frames
-        .first()
-        .ok_or_else(|| SpriteError::Image("no frames".into()))?;
-    let (w, h) = first.buffer().dimensions();
+    use image::{AnimationDecoder, ImageDecoder};
+    let image_error = |e: image::ImageError| SpriteError::Image(e.to_string());
+    let dec = gif::GifDecoder::new(Cursor::new(bytes)).map_err(image_error)?;
+    // The canvas is checked before a frame is decoded: each one takes the
+    // whole canvas in memory, whatever the file's length.
+    let (w, h) = dec.dimensions();
     let mut s = Sprite::new(w, h)?;
     s.frames.clear();
     s.layers[0].cels.clear();
-    for f in &frames {
+    let mut pixels = 0u64;
+    for f in dec.into_frames() {
+        let f = f.map_err(image_error)?;
+        pixels += u64::from(w) * u64::from(h);
+        if pixels > MOST_PIXELS {
+            return Err(SpriteError::Invalid("too many frames".into()));
+        }
         let (n, d) = f.delay().numer_denom_ms();
         s.frames.push(Frame {
             id: crate::model::new_id(),
             duration_ms: (n / d.max(1)).max(10),
         });
         s.layers[0].cels.push(Some(Cel {
-            pixels: f.buffer().as_raw().clone().into(),
+            pixels: f.into_buffer().into_raw().into(),
         }));
+    }
+    if s.frames.is_empty() {
+        return Err(SpriteError::Image("no frames".into()));
     }
     Ok(s)
 }
@@ -561,5 +565,18 @@ mod damaged_files {
                 let _ = to_bytes(&sprite);
             }
         });
+    }
+
+    /// A few bytes can claim a canvas of gigabytes.
+    #[test]
+    fn a_gif_with_a_canvas_over_the_limit_is_refused() {
+        let mut gif = b"GIF89a".to_vec();
+        gif.extend(30_000u16.to_le_bytes());
+        gif.extend(30_000u16.to_le_bytes());
+        gif.extend([0, 0, 0]);
+        // One 1x1 frame, then the end.
+        gif.extend([0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0x80, 0, 0, 0, 255, 255, 255]);
+        gif.extend([2, 2, 0x44, 1, 0, 0x3b]);
+        assert!(matches!(import_gif(&gif), Err(SpriteError::Invalid(_))));
     }
 }

@@ -109,12 +109,7 @@ mod steps;
 pub mod uri; // URI scheme handling
 
 // --- Engine context re-exports ---
-pub use engine_state::{
-    EngineContext,
-    // sender/receiver removed as messaging is no longer used
-    LaunchContext,
-    WindowRequest,
-};
+pub use engine_state::{EngineContext, LaunchContext, WindowRequest};
 
 use init::{init_task, task_ids::*, InitContext, InitGraph};
 
@@ -228,7 +223,7 @@ fn main() {
     let skip_notice = parsed.skip_compatibility_notice;
 
     // Create initialization context
-    let mut init_ctx = InitContext::new(parsed.clone());
+    let mut init_ctx = InitContext::new(parsed);
     run_init_graph(&mut init_ctx);
     // After the graph has started the log, which says where to allow it.
     macos_permissions::ask_for_accessibility();

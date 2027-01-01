@@ -56,7 +56,7 @@ const HEADER_LEN: usize = 24;
 pub const COOK_VERSION: u32 = 3;
 
 /// How a cooked texture's texels are stored.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum CookFormat {
     /// Uncompressed RGBA8: works on every device.
     Rgba8,
@@ -187,7 +187,7 @@ impl NormalFormat {
 }
 
 /// What a texture is sampled as.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum TextureUse {
     /// A colour: base colour, emissive, a sprite. Stored as sRGB.
     Color,
@@ -1255,7 +1255,7 @@ mod tests {
             );
         }
         // A code from the future is refused, as it always was.
-        let mut future = bytes.clone();
+        let mut future = bytes;
         future[4] = 3;
         assert!(CookedTexture::from_bytes(&future[..]).is_err());
     }

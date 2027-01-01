@@ -116,7 +116,7 @@ impl<P: AssetPathValue> Render for AssetPathEditor<P> {
             .gap_1()
             .items_center()
             .child(AssetPicker::control(
-                picker.clone(),
+                picker,
                 format!("{id}-picker"),
                 Corner::BottomLeft,
                 Button::new(format!("{id}-btn")).xsmall().ghost(),

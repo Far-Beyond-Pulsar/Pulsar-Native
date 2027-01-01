@@ -4,19 +4,15 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-# The conversions to Helio's types and the texture runtime
-# (`helio_textures/gpu`): what draws a scene asks for it
+# The conversions to Helio's types: what draws a scene asks for it
 # (`engine_backend/render`). A server has the components without it.
 gpu = [
     "dep:helio",
-    "helio_textures/gpu",
     "engine_state/gpu",
     "pulsar_scenedb/gpu",
 ]
 
 [dependencies]
-# Re-exported under the old paths while users move over to it.
-helio_textures = { workspace = true }
 # The plugin gate (registrations name their origin; `pulsar_plugins::registered`).
 pulsar_plugins = { workspace = true }
 engine_class_derive = { workspace = true }

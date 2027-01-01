@@ -42,7 +42,6 @@ rust-i18n.workspace = true
 sysinfo = { workspace = true, features = ["default"] }
 parking_lot = { workspace = true }
 dashmap = { workspace = true }
-once_cell = { workspace = true }
 backtrace = { workspace = true }
 
 # Async

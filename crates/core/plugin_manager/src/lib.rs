@@ -206,6 +206,9 @@ pub struct PluginManager {
     /// All loaded plugins, indexed by plugin ID
     plugins: HashMap<PluginId, LoadedPlugin>,
 
+    /// The loaded plugins in the order they loaded, for re-asking them.
+    loaded_order: Vec<PluginId>,
+
     /// Registry of all file types
     file_type_registry: FileTypeRegistry,
 
@@ -248,6 +251,7 @@ impl PluginManager {
     pub fn new() -> Self {
         Self {
             plugins: HashMap::new(),
+            loaded_order: Vec::new(),
             file_type_registry: FileTypeRegistry::new(),
             editor_registry: EditorRegistry::new(),
             builtin_registry: BuiltinEditorRegistry::new(),

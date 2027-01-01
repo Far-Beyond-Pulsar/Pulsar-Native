@@ -15,9 +15,11 @@ pub mod library;
 pub mod mcp;
 mod profile_db;
 mod recorder;
+mod render_graph;
 pub mod view;
 pub mod window;
 
+pub use render_graph::RenderGraphWindow;
 pub use window::FlamegraphWindow;
 
 /// Get current locale
@@ -44,6 +46,24 @@ inventory::submit! {
             use gpui::UpdateGlobal as _;
             window_manager::WindowRegistry::update_global(cx, |registry, cx| {
                 registry.open("FlamegraphWindow", cx)
+            })
+        },
+        is_open: None,
+        init: None,
+    }
+}
+
+inventory::submit! {
+    ui_common::editor_tools::EditorToolRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        id: "tool.render_graph",
+        label: || rust_i18n::t!("RenderGraph.Title").to_string(),
+        icon: ui::IconName::Network,
+        order: 11,
+        open: |_, cx| {
+            use gpui::UpdateGlobal as _;
+            window_manager::WindowRegistry::update_global(cx, |registry, cx| {
+                registry.open("RenderGraphWindow", cx)
             })
         },
         is_open: None,

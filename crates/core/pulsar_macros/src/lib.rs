@@ -20,6 +20,7 @@ mod derive_into_plot;
 mod exec_pins;
 mod generics;
 mod icons;
+mod plugin_icon;
 mod script_native;
 mod script_types;
 mod type_constructor;
@@ -34,6 +35,16 @@ pub fn class(attr: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_derive(IntoPlot)]
 pub fn derive_into_plot(input: TokenStream) -> TokenStream {
     derive_into_plot::derive_into_plot(input)
+}
+
+/// The icon a plugin descriptor names, compiled in: `Some((format, bytes))`
+/// or `None`.
+///
+/// Accepts a descriptor path relative to the calling crate's manifest
+/// directory (`"pulsar-plugin.toml"`).
+#[proc_macro]
+pub fn plugin_icon(input: TokenStream) -> TokenStream {
+    plugin_icon::expand(input)
 }
 
 /// Generate an `IconName` enum and its `path()` method by scanning a directory of SVG files.
