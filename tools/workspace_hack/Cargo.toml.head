@@ -4,6 +4,6 @@ name = "pulsar_workspace_hack"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Pins one feature set for every crate inside the shared libraries (and for those outside them that the editor would compile twice), so a build of the editor alone and a build of the editor with every plugin produce the same libraries. Nothing links it."
+description = "Pins one feature set for every crate inside the shared libraries, so a build of the editor alone and a build of the editor with every plugin produce the same libraries. Nothing links it."
 
 [dependencies]
