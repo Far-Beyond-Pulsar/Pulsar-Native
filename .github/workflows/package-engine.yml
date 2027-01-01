@@ -101,7 +101,7 @@ jobs:
       matrix:
         include:
           - { platform: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, smoke: true, container: scripts/in-linux-container }
-          - { platform: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, smoke: true, container: scripts/in-linux-container }
+          - { platform: linux-arm64, os: ubuntu-26.04-arm, target: aarch64-unknown-linux-gnu, smoke: true, container: scripts/in-linux-container }
     steps: &package_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
