@@ -23,6 +23,7 @@ use serde::Deserialize;
 use crate::id::{check_folder, check_package_id, GitHubRepo};
 use crate::plan::AddRequest;
 use crate::project::disk_error;
+use crate::resolve::Source;
 use crate::{refused, Context, Error, Result};
 
 /// The repository with the list. The Hub reads its plugins from there too.
@@ -186,6 +187,20 @@ pub struct Registry {
 }
 
 impl Registry {
+    /// The releases that are withdrawn of the package at `source`. Only a
+    /// listing of that very folder can take them back.
+    pub(crate) fn withdrawn(&self, source: &Source) -> Vec<Version> {
+        let repository = source.repo.to_string();
+        self.packages
+            .iter()
+            .filter(|listing| {
+                listing.repository.eq_ignore_ascii_case(&repository)
+                    && listing.folder == source.folder
+            })
+            .flat_map(|listing| listing.withdrawn.clone())
+            .collect()
+    }
+
     /// The packages with every word of `text` in what is listed of them.
     pub fn search(&self, text: &str) -> Vec<&Listing> {
         let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
@@ -194,6 +209,12 @@ impl Registry {
             .filter(|listing| listing.matches(&words))
             .collect()
     }
+}
+
+/// The registry as far as it can be read, for choosing versions: nothing is
+/// refused over a list that cannot be reached.
+pub(crate) fn listed(ctx: &Context<'_>) -> Registry {
+    registry(ctx, false).unwrap_or_default()
 }
 
 /// Read the registry. GitHub is asked at most once an hour, unless `now`.
@@ -586,5 +607,12 @@ mod tests {
             assert_eq!(registry.search(text).len(), 1, "{text}");
         }
         assert!(registry.search(".json").is_empty());
+
+        let source = |folder: Option<&str>| Source {
+            repo: GitHubRepo::parse("Acme/Packs").unwrap(),
+            folder: folder.map(str::to_owned),
+        };
+        assert_eq!(registry.withdrawn(&source(None)), [Version::new(1, 3, 0)]);
+        assert!(registry.withdrawn(&source(Some("other"))).is_empty());
     }
 }

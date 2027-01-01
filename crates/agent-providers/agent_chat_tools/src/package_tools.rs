@@ -245,6 +245,8 @@ fn search_json(registry: &Registry, words: &str) -> Value {
                 "repository": listing.repository,
                 "folder": listing.folder,
                 "tags": listing.tags,
+                "version": listing.version.as_ref().map(ToString::to_string),
+                "replaced_by": listing.replaced_by,
             })
         })
         .collect();

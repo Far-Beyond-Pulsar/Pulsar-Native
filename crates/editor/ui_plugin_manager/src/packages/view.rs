@@ -679,6 +679,33 @@ impl PluginManagerWindow {
             from.push(t!("Packages.Browse.InProject").into_owned());
         }
         let chosen = listing.clone();
+        let replaced = listing.replaced_by.clone().map(|other| {
+            let registry = self.packages.session.registry.as_ref();
+            let name = registry
+                .and_then(|registry| registry.packages.iter().find(|p| p.id == other))
+                .map_or_else(|| other.clone(), |p| p.name.clone());
+            h_flex()
+                .gap_2()
+                .items_center()
+                .child(warning_line(
+                    t!("Packages.Browse.ReplacedBy", name = name).into_owned(),
+                    cx,
+                ))
+                .child(
+                    Button::new(("show-replacement", n))
+                        .xsmall()
+                        .ghost()
+                        .label(t!("Packages.Button.ShowReplacement").into_owned())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.packages.category = None;
+                            let other = other.clone();
+                            this.packages
+                                .find
+                                .update(cx, |find, cx| find.set_value(other, window, cx));
+                            cx.notify();
+                        })),
+                )
+        });
         h_flex()
             .w_full()
             .p_3()
@@ -701,7 +728,8 @@ impl PluginManagerWindow {
                     .when_some(too_new, |this, version| {
                         let text = t!("Packages.Browse.NeedsNewer", version = version.to_string());
                         this.child(warning_line(text.into_owned(), cx))
-                    }),
+                    })
+                    .children(replaced),
             )
             .child(
                 Button::new(("open-listed-package", n))
