@@ -270,7 +270,8 @@ fn level(folders: usize, each: usize) -> (crate::state::LevelEditorState, String
     (state, folder, object)
 }
 
-/// What one edit costs the panel, from the poll to the drawn frame, in a
+/// What one edit, and typing in the search field, costs the panel, from the
+/// poll to the drawn frame, in a
 /// level whose folders are closed but for the first and in one where all are
 /// open.
 ///
@@ -343,5 +344,30 @@ fn hierarchy_edit_report(cx: &mut TestAppContext) {
             let folder = world.entity_for(&folder);
             world.reparent(entity, folder.filter(|_| other)).unwrap();
         });
+        // Typing in the search field, by name: the first letter reads every
+        // name, the next narrows what it found.
+        let mut times = Vec::new();
+        for _ in 0..9 {
+            for text in ["obj", "object 4", ""] {
+                let start = Instant::now();
+                panel.update(&mut vcx, |panel, cx| {
+                    panel.hierarchy.set_search(text.into());
+                    panel.hierarchy.poll_changes(&state.read());
+                    cx.notify();
+                });
+                vcx.update(|w, c| w.draw(c).clear());
+                times.push((text, start.elapsed()));
+            }
+        }
+        for text in ["obj", "object 4", ""] {
+            let mut of: Vec<_> = times.iter().filter(|(t, _)| *t == text).collect();
+            of.sort_by_key(|(_, time)| *time);
+            eprintln!(
+                "{:>6} objects{}, search {text:?} {:>7.2} ms",
+                folders * 101,
+                if all_open { ", all open" } else { "" },
+                of[of.len() / 2].1.as_secs_f64() * 1e3
+            );
+        }
     }
 }
