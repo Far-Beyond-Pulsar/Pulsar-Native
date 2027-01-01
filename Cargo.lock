@@ -15564,6 +15564,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_settings",
  "serde_json",
+ "tempfile",
  "tracing",
  "ui",
 ]

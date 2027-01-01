@@ -25,3 +25,4 @@ pulsar_settings = { workspace = true }
 
 [dev-dependencies]
 gpui-ce = { workspace = true, features = ["test-support"] }
+tempfile = { workspace = true }

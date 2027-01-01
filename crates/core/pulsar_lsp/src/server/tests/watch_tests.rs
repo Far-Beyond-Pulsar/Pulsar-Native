@@ -19,16 +19,13 @@ const DELETED: u64 = 3;
 const KIND_CREATE: u64 = 1;
 const KIND_CHANGE: u64 = 2;
 
-fn project(label: &str) -> PathBuf {
-    let root =
-        std::env::temp_dir().join(format!("pulsar_lsp_watch_{label}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
-    let root = engine_fs::virtual_fs::canonicalize(&root).unwrap();
+fn project() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = engine_fs::virtual_fs::canonicalize(dir.path()).unwrap();
     engine_fs::open_project_file_index(&root)
         .unwrap()
         .expect("a local project index");
-    root
+    (dir, root)
 }
 
 fn wait(received: &flume::Receiver<Value>, what: &str, matches: impl Fn(&Value) -> bool) -> Value {
@@ -212,7 +209,7 @@ fn change_type(changes: &[Value], name: &str) -> u64 {
 
 #[test]
 fn created_changed_and_deleted_files_arrive_together() {
-    let root = project("created_changed_deleted");
+    let (_dir, root) = project();
     std::fs::write(root.join("changed.rs"), "old").unwrap();
     std::fs::write(root.join("deleted.rs"), "bye").unwrap();
     let running = start(&root, json!([{ "globPattern": "**/*.rs" }]));
@@ -232,7 +229,7 @@ fn created_changed_and_deleted_files_arrive_together() {
 
 #[test]
 fn more_than_thirty_two_changed_files_all_arrive() {
-    let root = project("many_changed");
+    let (_dir, root) = project();
     for i in 0..40 {
         std::fs::write(root.join(format!("f{i}.rs")), "old").unwrap();
     }
@@ -250,7 +247,7 @@ fn more_than_thirty_two_changed_files_all_arrive() {
 
 #[test]
 fn unmatched_files_and_disallowed_kinds_send_nothing() {
-    let root = project("filtered");
+    let (_dir, root) = project();
     std::fs::write(root.join("keep.rs"), "old").unwrap();
     std::fs::write(root.join("other.txt"), "old").unwrap();
     let running = start(
@@ -273,7 +270,7 @@ fn unmatched_files_and_disallowed_kinds_send_nothing() {
 
 #[test]
 fn unregistered_watchers_send_nothing() {
-    let root = project("unregistered");
+    let (_dir, root) = project();
     let running = start(&root, json!([{ "globPattern": "**/*.rs" }]));
     std::fs::write(root.join("before.rs"), "first").unwrap();
     running.wait_burst();
@@ -287,7 +284,7 @@ fn unregistered_watchers_send_nothing() {
 
 #[test]
 fn malformed_registration_does_not_stop_the_server() {
-    let root = project("malformed");
+    let (_dir, root) = project();
     let malformed = json!({
         "registrations": [
             null,
@@ -347,7 +344,7 @@ fn malformed_registration_does_not_stop_the_server() {
 
 #[test]
 fn patterns_honor_relative_bases_braces_and_single_star() {
-    let root = project("patterns");
+    let (_dir, root) = project();
     std::fs::create_dir_all(root.join("src/nested")).unwrap();
     std::fs::create_dir_all(root.join("sub")).unwrap();
     let base = path_to_uri(&root.join("src"));
@@ -379,7 +376,7 @@ fn patterns_honor_relative_bases_braces_and_single_star() {
 
 #[test]
 fn deleting_a_folder_reports_every_file_in_it_deleted() {
-    let root = project("delete_folder");
+    let (_dir, root) = project();
     std::fs::create_dir_all(root.join("gone/nested")).unwrap();
     std::fs::write(root.join("gone/a.rs"), "a").unwrap();
     std::fs::write(root.join("gone/nested/b.rs"), "b").unwrap();
@@ -396,7 +393,7 @@ fn deleting_a_folder_reports_every_file_in_it_deleted() {
 
 #[test]
 fn renaming_a_folder_reports_old_files_deleted_and_new_files_created() {
-    let root = project("rename_folder");
+    let (_dir, root) = project();
     std::fs::create_dir_all(root.join("old/nested")).unwrap();
     std::fs::write(root.join("old/a.rs"), "a").unwrap();
     std::fs::write(root.join("old/nested/b.rs"), "b").unwrap();
@@ -415,7 +412,7 @@ fn renaming_a_folder_reports_old_files_deleted_and_new_files_created() {
 
 #[test]
 fn a_change_survives_a_second_registration() {
-    let root = project("registration_during_change");
+    let (_dir, root) = project();
     std::fs::write(root.join("a.rs"), "old").unwrap();
     let first = json!({
         "registrations": [{
@@ -462,7 +459,7 @@ fn a_change_survives_a_second_registration() {
 
 #[test]
 fn a_server_that_stops_reading_does_not_block_the_index_watcher() {
-    let root = project("stops_reading");
+    let (_dir, root) = project();
     let names: Vec<String> = (0..400)
         .map(|i| format!("files/{i:03}_{}.rs", "x".repeat(180)))
         .collect();
@@ -514,7 +511,7 @@ fn a_server_that_stops_reading_does_not_block_the_index_watcher() {
 
 #[test]
 fn absolute_string_patterns_in_the_workspace_are_used_relatively() {
-    let root = project("absolute_pattern");
+    let (_dir, root) = project();
     let inside = root.join("**").join("*.rs");
     let outside = root.parent().unwrap().join("outside-*.rs");
     let running = start(
@@ -560,8 +557,8 @@ fn opt_out_spec() -> &'static LanguageServerSpec {
 
 #[test]
 fn a_spec_that_disables_dynamic_registration_sends_false() {
-    let root = std::env::temp_dir().join(format!("pulsar_lsp_watch_optout_{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = engine_fs::virtual_fs::canonicalize(dir.path()).unwrap();
     let running = launch(&root, opt_out_spec(), |message, reply| {
         if message["method"] == "initialize" {
             reply.result(&message["id"], json!({ "capabilities": {} }));
