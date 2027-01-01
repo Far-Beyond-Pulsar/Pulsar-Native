@@ -136,6 +136,22 @@ pub fn frame_views(world: &World) -> Vec<FrameView> {
     views
 }
 
+/// The rigid frame whose pull reaches `place`, by its object: a planet a camera
+/// is at. Of several, the one that is nearest for its size, as zones choose.
+pub fn frame_at_place(world: &World, place: DVec3) -> Option<Entity> {
+    let near = pulsar_gravity::wells(world).into_iter().filter_map(|well| {
+        let far = well.centre.distance(place) / well.reach;
+        let of = if frames::frame_key_of(world, well.object).is_some() {
+            Some(well.object)
+        } else {
+            frames::frame_above(world, well.object)
+        };
+        (far < 1.0).then_some((of?, far))
+    });
+    near.min_by(|(_, one), (_, other)| one.total_cmp(other))
+        .map(|(frame, _)| frame)
+}
+
 /// [`frame_views`] as a table; `None` for a level that has only itself.
 pub fn frames_of(world: &World) -> Option<DebugTable> {
     let views = frame_views(world);
