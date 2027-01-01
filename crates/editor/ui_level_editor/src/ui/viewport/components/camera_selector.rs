@@ -193,7 +193,12 @@ fn camera_toolbar_integer(
                     .text_color(cx.theme().muted_foreground)
                     .child(control.label),
             )
-            .child(button("Decrease", IconName::Minus, -1, value <= min))
+            .child(button(
+                t!("LevelEditor.Camera.Decrease"),
+                IconName::Minus,
+                -1,
+                value <= min,
+            ))
             .child(
                 div()
                     .text_xs()
@@ -201,7 +206,12 @@ fn camera_toolbar_integer(
                     .text_center()
                     .child(value.to_string()),
             )
-            .child(button("Increase", IconName::Plus, 1, value >= max)),
+            .child(button(
+                t!("LevelEditor.Camera.Increase"),
+                IconName::Plus,
+                1,
+                value >= max,
+            )),
     )
 }
 
@@ -267,7 +277,7 @@ where
         .child(
             Button::new("collapse_camera_mode")
                 .icon(IconName::Close)
-                .tooltip("Hide camera options")
+                .tooltip(t!("LevelEditor.Viewport.HideCameraOptions"))
                 .small()
                 .ghost()
                 .on_click(move |_, _, _| {

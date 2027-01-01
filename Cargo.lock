@@ -18362,6 +18362,7 @@ dependencies = [
  "pulsar_scene_model",
  "pulsar_timeline",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "sequencer_format",
  "sequencer_runtime",

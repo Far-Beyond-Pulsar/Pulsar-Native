@@ -56,7 +56,7 @@ fn count_badge(color: Hsla, label: String) -> Div {
 fn files_button(drawer_open: bool, cx: &mut Context<PulsarApp>) -> Button {
     Button::new("toggle-files")
         .ghost()
-        .label("Files")
+        .label(t!("Footer.Files"))
         .icon(
             Icon::new(IconName::Folder)
                 .size(tokens::ICON_BAR)
@@ -70,7 +70,7 @@ fn files_button(drawer_open: bool, cx: &mut Context<PulsarApp>) -> Button {
         .py_1()
         .rounded(px(4.))
         .when(drawer_open, |s| s.bg(cx.theme().primary.opacity(0.15)))
-        .tooltip("Toggle Files (Ctrl+Space)")
+        .tooltip(t!("Footer.ToggleFiles"))
         .on_click(cx.listener(|app, _, window, cx| {
             app.toggle_drawer(window, cx);
         }))
@@ -80,9 +80,9 @@ fn tasks_button(active_task_count: usize, cx: &mut Context<PulsarApp>) -> Button
     Button::new("open-editor-tasks")
         .ghost()
         .label(if active_task_count > 0 {
-            format!("Tasks {active_task_count}")
+            t!("Footer.TasksCount", count = active_task_count).to_string()
         } else {
-            "Tasks".to_string()
+            t!("Footer.Tasks").to_string()
         })
         .icon(
             Icon::new(IconName::TaskList)
@@ -92,7 +92,7 @@ fn tasks_button(active_task_count: usize, cx: &mut Context<PulsarApp>) -> Button
         .px_2()
         .py_1()
         .rounded(px(4.))
-        .tooltip("Open editor tasks")
+        .tooltip(t!("Footer.OpenTasks"))
         .on_click(|_, _, cx| {
             window_manager::WindowRegistry::update_global(cx, |reg, cx| {
                 reg.open("EditorTasksWindow", cx)
@@ -199,7 +199,7 @@ fn agent_chat_button(is_agent_chat_open: bool, cx: &mut Context<PulsarApp>) -> B
         .when(is_agent_chat_open, |s| {
             s.bg(cx.theme().primary.opacity(0.15))
         })
-        .tooltip("Toggle Agent Chat")
+        .tooltip(t!("Footer.ToggleAgentChat"))
         .on_click(cx.listener(|app, _, window, cx| {
             app.toggle_agent_chat(window, cx);
         }))

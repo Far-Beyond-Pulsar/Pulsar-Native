@@ -46,7 +46,7 @@ impl LevelEditorMenus {
                     )
                     .action_if(t!("LevelEditor.Menu.Duplicate"), DuplicateObject, selected)
                     .action_if(t!("LevelEditor.Menu.Delete"), DeleteObject, selected)
-                    .action_if("Drop to floor", DropToFloor, selected)
+                    .action_if(t!("LevelEditor.Menu.DropToFloor"), DropToFloor, selected)
                     .separator()
                     .action_if(
                         t!("LevelEditor.Menu.KeepPlayChanges"),
@@ -73,15 +73,21 @@ impl LevelEditorMenus {
                     .action(t!("LevelEditor.Menu.ToggleLighting"), ToggleLighting)
                     .action(t!("LevelEditor.Menu.ToggleBounds"), ToggleBounds)
                     .action(t!("LevelEditor.Menu.IsolateSelection"), ToggleIsolation)
-                    .action("Toggle realtime", ToggleRealtime)
-                    .action("Toggle bloom", ToggleBloom)
+                    .action(t!("LevelEditor.Menu.ToggleRealtime"), ToggleRealtime)
+                    .action(t!("LevelEditor.Menu.ToggleBloom"), ToggleBloom)
                     .action(
                         t!("LevelEditor.Menu.PerformanceOverlay"),
                         TogglePerformanceOverlay,
                     )
                     .separator()
-                    .action("Viewport controls", ToggleViewportOptions)
-                    .action("Camera controls", ToggleCameraModeSelector)
+                    .action(
+                        t!("LevelEditor.Menu.ViewportControls"),
+                        ToggleViewportOptions,
+                    )
+                    .action(
+                        t!("LevelEditor.Viewport.CameraControls"),
+                        ToggleCameraModeSelector,
+                    )
                     .separator()
                     .submenu(Self::layout_menu()),
             )
