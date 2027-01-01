@@ -1,7 +1,7 @@
 name: Build
 
-# The editor in release on x86 Linux. Built like the packages, so that it finds the crates a package run on
-# main cached. It saves none.
+# The editor in release on x86 Linux, without the plugins. Otherwise built like the packages, so that it finds
+# the crates a package run on main cached. It saves none.
 on:
   workflow_dispatch:
 
@@ -34,6 +34,6 @@ jobs:
           build=(
             cargo build --release --locked --target x86_64-unknown-linux-gnu
             -p pulsar_engine -p profiling_impl -p scenedb_impl -p pulsar_workspace_hack
-            --features "pulsar_engine/link-plugins,scenedb_impl/gpu"
+            --features scenedb_impl/gpu
           )
           scripts/in-linux-container bash -c '"$@" && sccache --show-stats' _ "${build[@]}"
