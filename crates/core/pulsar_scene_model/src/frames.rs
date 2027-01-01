@@ -14,7 +14,8 @@
 //! * [`sync_spaces`] is the one allocator. It gives every defining object a
 //!   [`SpaceSlot`] (`1..=255`; 0 is the world), takes it away when the object
 //!   stops defining one, and runs each definer's normalizer. When the slots run
-//!   out, a rigid frame that moves takes one from a rigid frame that is still.
+//!   out, they go to the frames that gain most: a rigid frame that moves takes
+//!   one from a rigid frame that is still, or from a much smaller one.
 //! * [`SpaceSlot`] is mirrored to the GPU as the derived
 //!   [`ObjectFrame`](crate::ObjectFrame) row, so the hierarchy resolve can find
 //!   the nearest space above each object.
@@ -31,12 +32,14 @@
 
 use glam::{DMat4, DVec3, Mat4};
 use pulsar_scenedb::{Entity, World};
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use crate::components::{Parent, RenderProps};
 use crate::hierarchy_transform::{world_matrix_of, MAX_DEPTH};
 
 pub mod keys;
+mod members;
 pub mod pose;
 pub mod record;
 pub mod waiting;
@@ -151,15 +154,49 @@ fn moving_without_slot<'a>(
     })
 }
 
-/// Rigid frames that have a slot and are still: drawn as ordinary groups they
-/// cost nothing until they move again.
-fn still_with_slot(world: &World) -> impl Iterator<Item = (Entity, u32)> + '_ {
-    world
+/// A moving rigid frame takes the slot of another moving one only when it has
+/// more than this many times its size. Each change rewrites the members of both
+/// once, so frames of like size keep what they have.
+const TAKES_FROM_SMALLER: u32 = 2;
+
+/// A slot that goes from one frame to another.
+struct Takeover {
+    to: Entity,
+    from: Entity,
+    slot: u32,
+}
+
+/// Which slots the moving rigid frames without one take, when none is free.
+/// Without a slot, moving a frame rewrites every member's row, so the largest
+/// ([`members`]) come first. A still frame costs nothing without its slot, so
+/// those give theirs up before any moving one, the smallest first.
+fn takeovers(world: &World, defining: &[Entity]) -> Vec<Takeover> {
+    let mut movers: Vec<Entity> = moving_without_slot(world, defining).collect();
+    if movers.is_empty() {
+        return Vec::new();
+    }
+    let holders: Vec<(bool, Entity, u32)> = world
         .query::<&SpaceSlot>()
-        .filter(|(entity, _)| {
-            world.get::<RigidFrame>(*entity).is_some() && !pose::is_moving(world, *entity)
+        .filter(|(entity, _)| world.get::<RigidFrame>(*entity).is_some())
+        .map(|(entity, space)| (pose::is_moving(world, entity), entity, space.slot))
+        .collect();
+    let mut sizes = members::Sizes::of(world);
+    movers.sort_by_cached_key(|mover| Reverse(sizes.get(*mover)));
+    let mut holders: Vec<(bool, u32, Reverse<u32>, Entity)> = holders
+        .into_iter()
+        .map(|(moving, entity, slot)| (moving, sizes.get(entity), Reverse(slot), entity))
+        .collect();
+    holders.sort_unstable_by_key(|&(moving, size, slot, _)| (moving, size, slot));
+    movers
+        .into_iter()
+        .zip(holders)
+        // The movers get smaller and the holders dearer, so the first that
+        // does not pay ends it.
+        .map_while(|(to, (moving, size, Reverse(slot), from))| {
+            let pays = !moving || sizes.get(to) > size.saturating_mul(TAKES_FROM_SMALLER);
+            pays.then_some(Takeover { to, from, slot })
         })
-        .map(|(entity, space)| (entity, space.slot))
+        .collect()
 }
 
 /// Whether [`sync_spaces`] has anything to do: a defining object that can get a
@@ -176,10 +213,7 @@ pub fn needs_space_sync(world: &World) -> bool {
     {
         return true;
     }
-    if !has_free
-        && moving_without_slot(world, &defining).next().is_some()
-        && still_with_slot(world).next().is_some()
-    {
+    if !has_free && !takeovers(world, &defining).is_empty() {
         return true;
     }
     if world
@@ -227,35 +261,37 @@ pub fn sync_spaces(world: &mut World) -> bool {
         changed = true;
     }
     let used: HashSet<u32> = world.query::<&SpaceSlot>().map(|(_, s)| s.slot).collect();
-    let mut free = (1..=MAX_SPACES).filter(|slot| !used.contains(slot));
-    // Moving frames first.
+    let free: Vec<u32> = (1..=MAX_SPACES)
+        .filter(|slot| !used.contains(slot))
+        .collect();
     let mut waiting: Vec<Entity> = defining
-        .into_iter()
+        .iter()
+        .copied()
         .filter(|entity| world.get::<SpaceSlot>(*entity).is_none())
         .collect();
-    waiting.sort_by_key(|entity| !pose::is_moving(world, *entity));
-    let mut waiting = waiting.into_iter().peekable();
-    while waiting.peek().is_some() {
-        // Out of slots: the rest are drawn as ordinary groups.
-        let Some(slot) = free.next() else {
-            break;
-        };
-        if let Some(entity) = waiting.next() {
-            world.insert(entity, SpaceSlot { slot });
-            changed = true;
-        }
+    // Moving frames first; where not all get one, the largest of each first.
+    if waiting.len() > free.len() && !free.is_empty() {
+        let mut sizes = members::Sizes::of(world);
+        waiting.sort_by_cached_key(|entity| {
+            (!pose::is_moving(world, *entity), Reverse(sizes.get(*entity)))
+        });
+    } else {
+        waiting.sort_by_key(|entity| !pose::is_moving(world, *entity));
     }
-    let movers: Vec<Entity> = waiting
-        .filter(|entity| pose::is_moving(world, *entity))
-        .collect();
-    if !movers.is_empty() {
-        let mut still: Vec<(Entity, u32)> = still_with_slot(world).collect();
-        still.sort_by_key(|(_, slot)| std::cmp::Reverse(*slot));
-        for (mover, (from, slot)) in movers.into_iter().zip(still) {
-            world.remove::<SpaceSlot>(from);
-            world.insert(mover, SpaceSlot { slot });
-            changed = true;
-        }
+    // Out of slots: the rest are drawn as ordinary groups.
+    for (entity, slot) in waiting.into_iter().zip(free) {
+        world.insert(entity, SpaceSlot { slot });
+        changed = true;
+    }
+    for takeover in takeovers(world, &defining) {
+        world.remove::<SpaceSlot>(takeover.from);
+        world.insert(
+            takeover.to,
+            SpaceSlot {
+                slot: takeover.slot,
+            },
+        );
+        changed = true;
     }
     changed
 }
@@ -552,6 +588,110 @@ mod tests {
         // The one that gave it up is still, so it does not take it back.
         assert!(!needs_space_sync(&world));
         assert!(!sync_spaces(&mut world));
+    }
+
+    /// As many frames as slots, each with `parts` members, and moving if
+    /// `moving`.
+    fn full_table(world: &mut World, parts: usize, moving: bool) -> Vec<Entity> {
+        (0..MAX_SPACES)
+            .map(|_| {
+                let frame = frame_with(world, parts);
+                if moving {
+                    start(world, frame);
+                }
+                frame
+            })
+            .collect()
+    }
+
+    fn frame_with(world: &mut World, parts: usize) -> Entity {
+        let frame = at(world, None, [1.0, 0.0, 0.0]);
+        for _ in 0..parts {
+            at(world, Some(frame), [0.0; 3]);
+        }
+        make_frame(world, frame).unwrap();
+        frame
+    }
+
+    fn start(world: &mut World, frame: Entity) {
+        let mut pose = FramePose::still_at(frame_time(world));
+        pose.velocity = DVec3::X;
+        set_pose(world, frame, pose).unwrap();
+        sync_spaces(world);
+    }
+
+    #[test]
+    fn the_smallest_still_frame_gives_its_slot_up() {
+        let mut world = World::new();
+        let frames = full_table(&mut world, 1, false);
+        let empty = frames[7];
+        for part in world.descendants_of(Some(empty)) {
+            world.despawn_tree(part);
+        }
+        let mover = frame_with(&mut world, 0);
+        assert!(world.get::<SpaceSlot>(mover).is_none());
+        start(&mut world, mover);
+        assert!(world.get::<SpaceSlot>(mover).is_some());
+        assert!(world.get::<SpaceSlot>(empty).is_none());
+        assert!(!needs_space_sync(&world));
+    }
+
+    #[test]
+    fn a_much_larger_moving_frame_takes_the_slot_of_a_moving_one() {
+        let mut world = World::new();
+        let frames = full_table(&mut world, 1, true);
+        // Twice the size of the others: not worth changing.
+        let ship = frame_with(&mut world, 3);
+        start(&mut world, ship);
+        assert!(world.get::<SpaceSlot>(ship).is_none());
+        assert!(!needs_space_sync(&world));
+
+        // It grows, and now it is.
+        let part = at(&mut world, Some(ship), [0.0; 3]);
+        assert!(needs_space_sync(&world));
+        assert!(sync_spaces(&mut world));
+        assert!(world.get::<SpaceSlot>(ship).is_some());
+        let without = |world: &World| {
+            let frames = frames.iter().copied();
+            frames
+                .filter(|frame| world.get::<SpaceSlot>(*frame).is_none())
+                .count()
+        };
+        assert_eq!(without(&world), 1);
+        // The one that lost its slot is too small to take another.
+        assert!(!needs_space_sync(&world));
+        assert!(!sync_spaces(&mut world));
+
+        // Shrinking does not move the slot back.
+        world.despawn_tree(part);
+        assert!(!needs_space_sync(&world));
+    }
+
+    #[test]
+    fn the_members_of_a_nested_frame_are_its_own() {
+        let mut world = World::new();
+        full_table(&mut world, 1, true);
+        // Its many objects are all in a room that is a frame itself.
+        let ship = frame_with(&mut world, 0);
+        let room = at(&mut world, Some(ship), [0.0; 3]);
+        for _ in 0..8 {
+            at(&mut world, Some(room), [0.0; 3]);
+        }
+        make_frame(&mut world, room).unwrap();
+        start(&mut world, ship);
+        assert!(world.get::<SpaceSlot>(ship).is_none());
+    }
+
+    #[test]
+    fn the_largest_waiting_frame_gets_the_freed_slot() {
+        let mut world = World::new();
+        let frames = full_table(&mut world, 0, false);
+        let small = frame_with(&mut world, 1);
+        let large = frame_with(&mut world, 5);
+        world.despawn_tree(frames[0]);
+        assert!(sync_spaces(&mut world));
+        assert!(world.get::<SpaceSlot>(large).is_some());
+        assert!(world.get::<SpaceSlot>(small).is_none());
     }
 
     #[test]
