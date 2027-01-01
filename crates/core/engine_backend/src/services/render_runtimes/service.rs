@@ -190,6 +190,33 @@ impl RenderRuntimes {
             .collect()
     }
 
+    /// Each built renderer's name and render graph. Waits for a renderer that
+    /// is drawing, so not for the UI thread.
+    pub fn graph_timelines(&self) -> Vec<(String, helio_core::GraphTimelineData)> {
+        let renderers: Vec<_> = self
+            .runtimes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|runtime| {
+                let label = runtime
+                    .description
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .label
+                    .clone();
+                (label, runtime.renderer.clone())
+            })
+            .collect();
+        renderers
+            .into_iter()
+            .filter_map(|(label, renderer)| {
+                let renderer = renderer.lock().unwrap_or_else(|e| e.into_inner());
+                renderer.graph_timeline().map(|graph| (label, graph))
+            })
+            .collect()
+    }
+
     pub(super) fn destroy(&self, id: u64) {
         let removed = {
             let mut runtimes = self.runtimes.lock().unwrap_or_else(|e| e.into_inner());

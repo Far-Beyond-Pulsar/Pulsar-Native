@@ -154,6 +154,10 @@ pub trait RuntimeRenderer: Send + 'static {
     fn stats_feed(&self) -> Option<crate::services::gpu_renderer::RendererStatsFeed> {
         None
     }
+    /// The current render graph's passes, textures and times.
+    fn graph_timeline(&self) -> Option<helio_core::GraphTimelineData> {
+        None
+    }
 }
 
 impl RuntimeRenderer for GpuRenderer {
@@ -201,6 +205,9 @@ impl RuntimeRenderer for GpuRenderer {
     }
     fn graph_texture_bytes(&self) -> Option<u64> {
         GpuRenderer::graph_texture_bytes(self)
+    }
+    fn graph_timeline(&self) -> Option<helio_core::GraphTimelineData> {
+        GpuRenderer::graph_timeline(self)
     }
     fn stats_feed(&self) -> Option<crate::services::gpu_renderer::RendererStatsFeed> {
         Some(GpuRenderer::stats_feed(self))
