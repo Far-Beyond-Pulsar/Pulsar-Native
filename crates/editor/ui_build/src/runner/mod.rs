@@ -849,7 +849,7 @@ async fn report_build_result(
         }
         Some(Err(StepError::Failed(message))) => {
             audio::play_build_error();
-            crate::findings::build_failed(&name, &message);
+            crate::findings::build_failed(&project_root, &name, &message);
             let _ = async_app.update_window(window_handle, |_, window, cx| {
                 window.push_notification(
                     Notification::error(t!("Build.Notification.Failed").to_string())
@@ -862,7 +862,11 @@ async fn report_build_result(
         }
         Some(Err(StepError::Missing(platform, missing))) => {
             audio::play_build_error();
-            crate::findings::build_failed(&name, &pulsar_platforms::missing_text(&missing));
+            crate::findings::build_failed(
+                &project_root,
+                &name,
+                &pulsar_platforms::missing_text(&missing),
+            );
             let _ = async_app.update_window(window_handle, |_, window, cx| {
                 window.push_notification(
                     Notification::error(t!("Build.Notification.Failed").to_string())

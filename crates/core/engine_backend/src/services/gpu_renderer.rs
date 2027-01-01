@@ -246,6 +246,14 @@ impl GpuRenderer {
             .and_then(|renderer| renderer.graph_texture_bytes())
     }
 
+    /// The render graph's passes, textures and times, once the renderer is
+    /// built.
+    pub fn graph_timeline(&self) -> Option<helio_core::GraphTimelineData> {
+        self.helio_renderer
+            .as_ref()
+            .and_then(|renderer| renderer.graph_timeline())
+    }
+
     /// Render one frame directly into a `WgpuSurfaceHandle` back-buffer view.
     pub fn render_frame_to_surface(
         &mut self,

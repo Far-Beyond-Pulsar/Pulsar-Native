@@ -661,9 +661,9 @@ fn platform_of(target: Option<&str>) -> Option<TargetPlatform> {
 /// What makes a release build of the game a Shipping one: the same as the
 /// editor's Build & Run gives it.
 fn shipping_env(target: Option<&str>) -> impl Iterator<Item = (String, String)> {
-    let symbols_beside = target.map_or(cfg!(target_env = "msvc"), |t| t.ends_with("-msvc"));
+    let msvc = target.map_or(cfg!(target_env = "msvc"), |t| t.ends_with("-msvc"));
     engine_state::build_config::BuildProfile::Shipping
-        .cargo_env_for(symbols_beside)
+        .cargo_env_for(msvc)
         .map(|(name, value)| (name.to_owned(), value.to_owned()))
 }
 
@@ -831,8 +831,8 @@ fn build_game(
             project_root: project.to_path_buf(),
             profile: engine_state::build_config::BuildProfile::Release,
             cargo_args: Vec::new(),
-            manifest: Some(preparation.manifest.clone()),
-            build_dir: built.clone(),
+            manifest: Some(preparation.manifest),
+            build_dir: built,
             game: pulsar_platforms::GamePackage {
                 binaries: vec![bin],
                 // A dedicated server has no plugin's client side.
@@ -902,9 +902,11 @@ mod shipping_tests {
         assert_eq!(linux["CARGO_PROFILE_RELEASE_LTO"], "fat");
         assert_eq!(linux["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"], "1");
         assert_eq!(linux["CARGO_PROFILE_RELEASE_STRIP"], "symbols");
-        // With MSVC the symbols are a file of their own, and crash reports need it.
+        // With MSVC the symbols are a file of their own, and crash reports need
+        // it. A game built with link-time optimisation does not link there.
         let windows = env("x86_64-pc-windows-msvc");
-        assert_eq!(windows["CARGO_PROFILE_RELEASE_LTO"], "fat");
+        assert_eq!(windows["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"], "1");
+        assert!(!windows.contains_key("CARGO_PROFILE_RELEASE_LTO"));
         assert!(!windows.contains_key("CARGO_PROFILE_RELEASE_STRIP"));
     }
 }

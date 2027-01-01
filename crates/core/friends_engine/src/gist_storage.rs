@@ -81,7 +81,7 @@ fn github_token() -> Result<String, FriendsError> {
 pub fn github_username() -> Result<String, FriendsError> {
     if let Some(ec) = engine_state::EngineContext::global() {
         if let Some(profile) = ec.auth_profile() {
-            return Ok(profile.login.clone());
+            return Ok(profile.login);
         }
     }
     if let Some(profile) = pulsar_auth::load_cached_profile() {

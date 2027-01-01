@@ -322,7 +322,7 @@ pub(super) fn render_clickable_breadcrumb(
             let hp = path.clone();
             let dp = path.clone();
             let dap = path.clone();
-            let dep = path.clone();
+            let dep = path;
             els.push(
                 div()
                     .text_sm()

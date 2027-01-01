@@ -169,7 +169,7 @@ fn ensure_within_root(path: &Path, root: &Path) -> Result<()> {
     if virtual_fs::is_cloud_path(root) || virtual_fs::is_cloud_path(path) {
         let path = normalize_cloud_path(&virtual_fs::normalize_path(path));
         let root = normalize_cloud_path(&virtual_fs::normalize_path(root));
-        if path == root || path.starts_with(&(root.clone() + "/")) {
+        if path == root || path.starts_with(&(root + "/")) {
             return Ok(());
         }
         return Err(anyhow!("Path escapes workspace root"));

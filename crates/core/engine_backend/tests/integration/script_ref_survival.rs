@@ -262,7 +262,7 @@ fn reparenting_between_sessions_does_not_disturb_references() {
     let (saved_objects, saved) = session_with_door_and_chest();
 
     // Next session the editor moved "chest" under "door" before loading.
-    let mut edited = saved_objects.clone();
+    let mut edited = saved_objects;
     for (id, parent) in edited.iter_mut() {
         if id == "chest" {
             *parent = Some("door".into());

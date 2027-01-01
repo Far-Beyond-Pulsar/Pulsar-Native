@@ -239,7 +239,7 @@ impl PieHost {
         view: Option<crate::subsystems::render::EditorCameraState>,
         level_name: Option<&str>,
     ) -> Result<Self, String> {
-        let entry = loaded::entry_points(&library, device)?;
+        let entry = unsafe { loaded::entry_points(&library, device) }?;
 
         let color_format = format_to_u32(format)
             .ok_or_else(|| format!("Unsupported viewport format for PiE: {format:?}"))?;
@@ -276,7 +276,7 @@ impl PieHost {
             level_name,
         });
 
-        let ok = (entry.init)(&mut *ctx as *mut PieContext);
+        let ok = unsafe { (entry.init)(&mut *ctx as *mut PieContext) };
         // The path strings can drop now — the game has copied what it needs.
         drop(project_root_s);
         drop(scene_path_s);
@@ -287,15 +287,15 @@ impl PieHost {
             // path: `pulsar_game::embed` restores it when its init fails
             // after adopting the handle (`HostCountGuard`), so this is the
             // one release of that count.
-            drop(Arc::from_raw(
-                shared_world_ptr as *const RwLock<pulsar_scenedb::SceneDb>,
-            ));
+            drop(unsafe {
+                Arc::from_raw(shared_world_ptr as *const RwLock<pulsar_scenedb::SceneDb>)
+            });
             return Err("Game init returned failure (see log for details)".to_string());
         }
 
         let out_texture = ctx.out_texture;
 
-        let session_bus = loader::export_session_bus(entry.event_bus);
+        let session_bus = unsafe { loader::export_session_bus(entry.event_bus) };
         if let Some(bus) = &session_bus {
             pulsar_events::announce_session_started(bus);
         }
@@ -503,7 +503,7 @@ impl PieHost {
     /// The returned reference borrows memory owned by the loaded library; it must
     /// not outlive `self`.
     pub unsafe fn out_texture(&self) -> Option<&wgpu::Texture> {
-        (self.out_texture as *const wgpu::Texture).as_ref()
+        unsafe { (self.out_texture as *const wgpu::Texture).as_ref() }
     }
 
     /// Stop the game: run its teardown. The library stays loaded (#2348).
