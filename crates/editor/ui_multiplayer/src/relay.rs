@@ -152,7 +152,7 @@ impl Relay {
         self.phase = Phase::Connected;
         self.credentials = credentials;
         self.me = Some(me.clone());
-        *self.my_id.lock() = me.clone();
+        *self.my_id.lock() = me;
         let my_id = self.my_id.clone();
         self.peers = peers;
         self.profiles = profiles;

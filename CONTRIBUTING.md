@@ -105,7 +105,8 @@ Details: "Submodule pins" in `docs/public/docs/engine-dev/foundations/crates.md`
 ## Configuration files
 
 The tracked `.env` holds only the public GitHub OAuth client ID; see
-`.env.example`. Do not add secrets to it.
+`.env.example`. The editor takes only the sign-in settings listed there from a
+`.env` file; set other variables in your shell. Do not add secrets to it.
 
 ## Conventions (enforced as a ratchet)
 

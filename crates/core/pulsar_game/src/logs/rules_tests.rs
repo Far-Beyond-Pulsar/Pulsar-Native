@@ -531,7 +531,7 @@ fn logs_that_began_as_others_do_not_mix() {
     let mut say = |other, says| said.push((other, says));
     rules.look(&mut Copied(&copies), 0, &mut say);
     rules.met(1, &shelf, 0, |_, _| {});
-    let (log, base) = (name.clone(), 2);
+    let (log, base) = (name, 2);
     let entries = Entries {
         author: 9,
         first: 1,

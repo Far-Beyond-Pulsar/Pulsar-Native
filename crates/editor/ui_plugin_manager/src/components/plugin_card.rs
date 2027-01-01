@@ -32,7 +32,7 @@ pub fn render_plugin_item(
     } else if entry.kind == EntryKind::Engine {
         "Engine".to_string()
     } else if entry.enabled {
-        entry.kind.label().to_string()
+        entry.kind.label()
     } else {
         format!("{} · off", entry.kind.label())
     };
@@ -131,7 +131,7 @@ fn icon_image(icon: &'static pulsar_plugins::PluginIcon) -> std::sync::Arc<Image
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, OnceLock};
     static IMAGES: OnceLock<Mutex<HashMap<usize, Arc<Image>>>> = OnceLock::new();
-    let format = ui_common::credits::image_format(icon.format);
+    let format = ui_common::image_format(icon.format);
     let mut images = IMAGES
         .get_or_init(Default::default)
         .lock()

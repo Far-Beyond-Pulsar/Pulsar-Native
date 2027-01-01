@@ -25,8 +25,8 @@ pub fn avatar_chip_with_image(participant: &MultiuserParticipant, cx: &App) -> A
                     .into_any_element();
             }
         } else {
-            let url = avatar_url.clone();
-            let cache_clone = cache.clone();
+            let url = avatar_url;
+            let cache_clone = cache;
             editor_task_queue::spawn_named(
                 editor_task_queue::ThreadSpec::new(
                     "ui multiuser status: avatar chip with image",

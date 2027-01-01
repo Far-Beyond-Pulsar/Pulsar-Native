@@ -1138,6 +1138,8 @@ linkme = "0.3"
 tracing-subscriber = "0.3.23"
 # Tests that compare generated text.
 insta = "1"
+# Tests with random inputs.
+proptest = "1"
 rand = "0.10"
 core-foundation-sys = "0.8"
 libloading = "0.9"
@@ -1315,6 +1317,9 @@ which = "8"
 ###################################
 # Clippy Lints
 ###################################
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
 
 [workspace.lints.clippy]
 # `#[expect]` warns when there is nothing left to suppress.

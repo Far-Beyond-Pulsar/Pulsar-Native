@@ -81,7 +81,7 @@ fn write_project(root: &std::path::Path) -> SkeletalMeshAsset {
         weights: [1.0, 0.0, 0.0, 0.0],
         ..Default::default()
     };
-    let mut mesh = SkeletalMeshAsset::new(Some(skeleton.id.clone()));
+    let mut mesh = SkeletalMeshAsset::new(Some(skeleton.id));
     mesh.joints = vec![joint("root", 2.0), joint("arm", 3.0)];
     mesh.lods = vec![MeshLod {
         screen_size_threshold: 1.0,
