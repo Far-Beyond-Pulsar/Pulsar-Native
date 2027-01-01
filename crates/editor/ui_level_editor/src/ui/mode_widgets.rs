@@ -6,8 +6,9 @@ use gpui::*;
 use std::sync::Arc;
 use ui::{
     button::{Button, ButtonVariants as _},
-    h_flex, ActiveTheme, Disableable, IconName, Sizable,
+    h_flex, ActiveTheme, Disableable, Icon, IconName, Sizable,
 };
+use ui_common::tokens::ICON_ROW;
 
 use crate::state::LevelEditorState;
 use crate::tool_modes::dispatcher::{ToolModeDispatcher, ToolWidgetEdit};
@@ -211,6 +212,20 @@ where
                         window.refresh();
                     });
                 container = container.child(btn);
+            }
+            ToolWidget::Note { text } => {
+                container = container.child(
+                    h_flex()
+                        .gap_1()
+                        .items_center()
+                        .text_sm()
+                        .child(
+                            Icon::new(IconName::TriangleAlert)
+                                .size(ICON_ROW)
+                                .text_color(theme.warning),
+                        )
+                        .child(text),
+                );
             }
             ToolWidget::Divider => {
                 container = container.child(div().h_5().w_px().bg(theme.border.opacity(0.4)));

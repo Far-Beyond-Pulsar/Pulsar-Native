@@ -227,14 +227,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "agent_provider_aws_bedrock"
-version = "0.1.0"
-dependencies = [
- "agent_chat_core",
- "anyhow",
-]
-
-[[package]]
 name = "agent_provider_demo_random"
 version = "0.1.0"
 dependencies = [
@@ -318,14 +310,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "agent_provider_vertex_ai"
-version = "0.1.0"
-dependencies = [
- "agent_chat_core",
- "anyhow",
-]
-
-[[package]]
 name = "ahash"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -353,14 +337,12 @@ version = "0.1.0"
 dependencies = [
  "agent_chat_core",
  "agent_provider_anthropic",
- "agent_provider_aws_bedrock",
  "agent_provider_demo_random",
  "agent_provider_docker_model_runner",
  "agent_provider_gemini",
  "agent_provider_github_copilot",
  "agent_provider_openai",
  "agent_provider_opencode",
- "agent_provider_vertex_ai",
  "plugin_editor_api",
  "pulsar_plugins",
  "rust-i18n",
@@ -2241,9 +2223,9 @@ dependencies = [
 
 [[package]]
 name = "circular-buffer"
-version = "1.2.1"
+version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a77b57ca5f8cc834a94656d3186a8c515a7ba9026af03cf7694c29908b169205"
+checksum = "662f6b21c6e889ee4e3f449e197c40f03603472fcd40c709093d386e3dca07cf"
 
 [[package]]
 name = "clade_editor"
@@ -3457,18 +3439,12 @@ dependencies = [
  "anyhow",
  "engine_backend",
  "engine_fs",
- "helio",
- "helio-core",
  "helio-frame-api",
  "helio-graph-asset",
  "helio-presets",
  "parking_lot",
  "plugin_editor_api",
- "pollster 0.4.0",
  "pulsar_plugins",
- "tempfile",
- "tracing",
- "wgpu",
 ]
 
 [[package]]
@@ -5889,7 +5865,6 @@ dependencies = [
  "libc",
  "log",
  "lyon",
- "num_cpus",
  "objc2 0.5.2",
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
@@ -14676,6 +14651,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulldown-cmark"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
+dependencies = [
+ "bitflags 2.13.3",
+ "memchr",
+ "unicase",
+]
+
+[[package]]
 name = "pulsar-config"
 version = "0.1.0"
 dependencies = [
@@ -15773,6 +15759,8 @@ dependencies = [
  "adler2",
  "ahash",
  "aho-corasick",
+ "alloc-no-stdlib",
+ "alloc-stdlib",
  "allocator-api2",
  "annotate-snippets",
  "anstyle",
@@ -15793,6 +15781,7 @@ dependencies = [
  "ashpd",
  "async-broadcast",
  "async-channel",
+ "async-compression",
  "async-executor",
  "async-fs",
  "async-io",
@@ -15809,9 +15798,12 @@ dependencies = [
  "atspi-common",
  "atspi-proxies",
  "autocfg",
+ "aws-lc-rs",
+ "aws-lc-sys",
  "backtrace",
  "base62",
  "base64 0.22.1",
+ "base64 0.23.1",
  "bincode",
  "bincode_derive",
  "bit-set 0.11.1",
@@ -15826,6 +15818,8 @@ dependencies = [
  "block2 0.5.1",
  "block2 0.6.2",
  "blocking",
+ "brotli",
+ "brotli-decompressor",
  "bstr",
  "bytemuck",
  "bytemuck_derive",
@@ -15843,12 +15837,15 @@ dependencies = [
  "circular-buffer",
  "clipboard-rs",
  "clipboard-win",
+ "cmake",
  "cmov",
  "cobs",
  "codespan-reporting",
  "collab",
  "collab-derive",
  "color_quant",
+ "compression-codecs",
+ "compression-core",
  "concurrent-queue",
  "const-oid",
  "convert_case 0.10.0",
@@ -15879,6 +15876,7 @@ dependencies = [
  "darling_macro 0.20.11",
  "dashmap",
  "data-url",
+ "deranged",
  "derive_arbitrary",
  "derive_more",
  "derive_more-impl",
@@ -15896,6 +15894,7 @@ dependencies = [
  "dpi",
  "dtor",
  "dtor-proc-macro",
+ "dunce",
  "dwrote",
  "dyn-clone",
  "either",
@@ -15919,6 +15918,7 @@ dependencies = [
  "event-listener",
  "event-listener-strategy",
  "exr",
+ "extended",
  "fallible-iterator 0.3.0",
  "fallible-streaming-iterator",
  "fancy-regex",
@@ -15965,6 +15965,7 @@ dependencies = [
  "getrandom 0.4.4",
  "gif",
  "gimli",
+ "git2",
  "gl_generator",
  "glam 0.33.12",
  "glob",
@@ -15983,6 +15984,7 @@ dependencies = [
  "gpui_util",
  "granit-parser",
  "grid",
+ "h2",
  "half",
  "harfrust 0.5.2",
  "hash32 0.2.1",
@@ -16034,7 +16036,13 @@ dependencies = [
  "html5ever",
  "http",
  "http-body",
+ "http-body-util",
+ "httparse",
+ "httpdate",
  "hybrid-array",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
  "iana-time-zone",
  "icu_collections",
  "icu_locale_core",
@@ -16058,6 +16066,7 @@ dependencies = [
  "instant",
  "inventory",
  "io-surface",
+ "ipnet",
  "is-docker",
  "is-wsl",
  "itertools 0.11.0",
@@ -16075,10 +16084,12 @@ dependencies = [
  "leb128",
  "lebe",
  "libc",
+ "libgit2-sys",
  "libloading 0.8.9",
  "libloading 0.9.1",
  "libm",
  "libsqlite3-sys",
+ "libssh2-sys",
  "libz-sys",
  "linebender_resource_handle",
  "linkme",
@@ -16110,6 +16121,8 @@ dependencies = [
  "markdown",
  "markup5ever",
  "markup5ever_rcdom",
+ "matchers",
+ "matrixmultiply",
  "md5",
  "memchr",
  "memmap2",
@@ -16124,6 +16137,8 @@ dependencies = [
  "multiversion_no_op",
  "naga",
  "naga-types",
+ "nalgebra",
+ "nalgebra-macros",
  "new_debug_unreachable",
  "nohash-hasher",
  "nom 8.0.0",
@@ -16131,14 +16146,16 @@ dependencies = [
  "normpath",
  "notify",
  "notify-types",
+ "ntapi",
+ "nu-ansi-term",
  "num",
  "num-bigint 0.4.8",
  "num-complex",
+ "num-conv",
  "num-integer",
  "num-iter",
  "num-rational",
  "num-traits",
- "num_cpus",
  "objc-sys",
  "objc2 0.5.2",
  "objc2 0.6.4",
@@ -16155,8 +16172,10 @@ dependencies = [
  "objc2-encode",
  "objc2-foundation 0.2.2",
  "objc2-foundation 0.3.2",
+ "objc2-io-kit",
  "objc2-io-surface",
  "objc2-metal 0.3.2",
+ "objc2-open-directory",
  "objc2-quartz-core 0.3.2",
  "objc2-uniform-type-identifiers 0.3.2",
  "object 0.37.3",
@@ -16164,6 +16183,9 @@ dependencies = [
  "once_cell",
  "open",
  "opener",
+ "openssl-probe 0.1.6",
+ "openssl-probe 0.2.2",
+ "openssl-sys",
  "openxr",
  "openxr-sys",
  "option-ext",
@@ -16205,6 +16227,7 @@ dependencies = [
  "postage",
  "postcard",
  "potential_utf",
+ "powerfmt",
  "ppv-lite86",
  "precomputed-hash",
  "presser",
@@ -16247,6 +16270,7 @@ dependencies = [
  "ratex-unicode-font",
  "raw-window-handle",
  "raw-window-metal",
+ "rawpointer",
  "rayon",
  "rayon-core",
  "read-fonts 0.37.0",
@@ -16259,9 +16283,11 @@ dependencies = [
  "regex-lite",
  "regex-syntax",
  "renderdoc-sys",
+ "reqwest",
  "resvg",
  "rfd 0.18.0",
  "rgb",
+ "ring",
  "ropey 2.0.0-beta.1",
  "roxmltree",
  "rusqlite",
@@ -16278,6 +16304,11 @@ dependencies = [
  "rustc_version",
  "rustix 0.38.44",
  "rustix 1.1.7",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pki-types",
+ "rustls-platform-verifier",
+ "rustls-webpki",
  "rustversion",
  "rustybuzz",
  "ryu",
@@ -16289,6 +16320,8 @@ dependencies = [
  "scopeguard",
  "sctk-adwaita",
  "seahash",
+ "security-framework",
+ "security-framework-sys",
  "self_cell",
  "semver",
  "serde",
@@ -16303,11 +16336,15 @@ dependencies = [
  "serde_repr",
  "serde_spanned 0.6.9",
  "serde_spanned 1.1.3",
+ "serde_urlencoded",
  "sha1_smol",
  "sha2",
+ "sharded-slab",
  "shellexpand",
  "shlex 2.0.1",
+ "signal-hook",
  "signal-hook-registry",
+ "simba",
  "simd-adler32",
  "simdutf8",
  "simplecss",
@@ -16321,6 +16358,7 @@ dependencies = [
  "smol",
  "smol_str 0.2.2",
  "smol_str 0.3.7",
+ "socket2",
  "spin 0.10.1",
  "spin 0.9.9",
  "spirv",
@@ -16341,11 +16379,26 @@ dependencies = [
  "svg_fmt",
  "svgtypes",
  "swash",
+ "symphonia",
+ "symphonia-bundle-flac",
+ "symphonia-bundle-mp3",
+ "symphonia-codec-adpcm",
+ "symphonia-codec-pcm",
+ "symphonia-codec-vorbis",
+ "symphonia-core",
+ "symphonia-format-ogg",
+ "symphonia-format-riff",
+ "symphonia-metadata",
+ "symphonia-utils-xiph",
  "syn 1.0.109",
  "syn 2.0.119",
  "syn 3.0.12",
+ "sync_wrapper",
  "synstructure",
  "sys-locale",
+ "sysinfo",
+ "system-configuration",
+ "system-configuration-sys",
  "system-fonts",
  "taffy",
  "target-features",
@@ -16356,12 +16409,18 @@ dependencies = [
  "thiserror-impl 2.0.27",
  "thread_local",
  "tiff",
+ "time",
+ "time-core",
  "tiny-skia 0.11.4",
  "tiny-skia 0.12.0",
  "tiny-skia-path 0.11.4",
  "tiny-skia-path 0.12.0",
  "tinystr",
  "tinyvec",
+ "tokio",
+ "tokio-macros",
+ "tokio-rustls",
+ "tokio-util",
  "toml 0.8.23",
  "toml 1.2.3+spec-1.1.0",
  "toml_datetime 0.6.11",
@@ -16371,9 +16430,17 @@ dependencies = [
  "toml_parser",
  "toml_write",
  "toml_writer",
+ "tower",
+ "tower-http 0.6.11",
+ "tower-http 0.7.0",
+ "tower-layer",
+ "tower-service",
  "tracing",
  "tracing-attributes",
  "tracing-core",
+ "tracing-log",
+ "tracing-serde",
+ "tracing-subscriber",
  "tree-sitter",
  "tree-sitter-bash",
  "tree-sitter-c",
@@ -16407,6 +16474,7 @@ dependencies = [
  "tree-sitter-zig",
  "tree_magic_mini",
  "triomphe",
+ "try-lock",
  "ttf-parser",
  "twox-hash",
  "typeid",
@@ -16428,6 +16496,7 @@ dependencies = [
  "unicode-vo",
  "unicode-width 0.2.0",
  "unicode-xid",
+ "untrusted",
  "unty",
  "url",
  "usvg",
@@ -16441,6 +16510,7 @@ dependencies = [
  "virtue",
  "waker-fn",
  "walkdir",
+ "want",
  "wayland-backend",
  "wayland-client",
  "wayland-csd-frame",
@@ -16465,6 +16535,7 @@ dependencies = [
  "wgpui-base",
  "which 8.0.7",
  "wide 0.7.33",
+ "wide 1.8.0",
  "winapi",
  "winapi-util",
  "windows 0.48.0",
@@ -16474,22 +16545,30 @@ dependencies = [
  "windows-future",
  "windows-implement",
  "windows-interface",
+ "windows-link 0.1.3",
  "windows-link 0.2.1",
  "windows-numerics",
+ "windows-registry",
+ "windows-result 0.3.4",
  "windows-result 0.4.1",
+ "windows-strings 0.3.1",
  "windows-strings 0.5.1",
  "windows-sys 0.52.0",
  "windows-sys 0.61.2",
  "windows-targets 0.48.5",
  "windows-targets 0.52.6",
+ "windows-targets 0.53.5",
  "windows-threading",
  "windows-win",
  "windows_aarch64_msvc 0.48.5",
  "windows_aarch64_msvc 0.52.6",
+ "windows_aarch64_msvc 0.53.1",
  "windows_i686_msvc 0.48.5",
  "windows_i686_msvc 0.52.6",
+ "windows_i686_msvc 0.53.1",
  "windows_x86_64_msvc 0.48.5",
  "windows_x86_64_msvc 0.52.6",
+ "windows_x86_64_msvc 0.53.1",
  "winit",
  "winnow 0.7.15",
  "winnow 1.0.5",
@@ -21506,7 +21585,6 @@ dependencies = [
  "indoc",
  "itertools 0.14.0",
  "linkme",
- "markdown",
  "markup5ever_rcdom",
  "mermaid-rs-renderer",
  "naga",
@@ -21517,6 +21595,7 @@ dependencies = [
  "parking_lot",
  "paste",
  "proc-macro2",
+ "pulldown-cmark",
  "quote",
  "ratex-layout",
  "ratex-parser",
@@ -21613,6 +21692,18 @@ version = "0.1.0"
 dependencies = [
  "gpui-ce",
  "ui",
+]
+
+[[package]]
+name = "ui_avatar"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "gpui-ce",
+ "image",
+ "parking_lot",
+ "reqwest",
+ "smallvec",
 ]
 
 [[package]]
@@ -21924,13 +22015,11 @@ dependencies = [
  "editor_task_queue",
  "friends_engine",
  "gpui-ce",
- "image",
  "pulsar_auth",
- "reqwest",
- "smallvec",
  "smol",
  "tracing",
  "ui",
+ "ui_avatar",
  "ui_common",
 ]
 
@@ -21955,7 +22044,6 @@ dependencies = [
  "engine_state",
  "git2",
  "gpui-ce",
- "image",
  "inventory",
  "keyring",
  "mockaco-gpui",
@@ -21967,11 +22055,11 @@ dependencies = [
  "serde",
  "serde_json",
  "similar",
- "smallvec",
  "smol",
  "tempfile",
  "tracing",
  "ui",
+ "ui_avatar",
  "ui_common",
  "ui_shell",
  "window_manager",
@@ -22254,10 +22342,10 @@ dependencies = [
  "engine_state",
  "gpui-ce",
  "image",
- "reqwest",
  "smallvec",
  "tracing",
  "ui",
+ "ui_avatar",
 ]
 
 [[package]]
@@ -22372,13 +22460,11 @@ dependencies = [
  "editor_task_queue",
  "engine_state",
  "gpui-ce",
- "image",
  "pulsar_auth",
  "pulsar_plugins",
- "reqwest",
- "smallvec",
  "smol",
  "ui",
+ "ui_avatar",
  "window_manager",
 ]
 
@@ -23946,8 +24032,6 @@ dependencies = [
  "dashmap",
  "gpui-ce",
  "inventory",
- "parking_lot",
- "thiserror 2.0.27",
  "tracing",
  "ui_gen_macros",
  "ui_types_common",

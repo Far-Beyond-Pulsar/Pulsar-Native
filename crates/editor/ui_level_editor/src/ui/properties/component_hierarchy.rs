@@ -13,6 +13,7 @@ use crate::commands::{execute_command, SceneCommand};
 use crate::state::LevelEditorState;
 use engine_backend::ComponentInstance;
 use gpui::{prelude::*, *};
+use rust_i18n::t;
 use std::sync::Arc;
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -336,7 +337,7 @@ impl ComponentHierarchyPanel {
             )),
 
             // Widget config
-            widget_title: Some("Components".to_string()),
+            widget_title: Some(t!("LevelEditor.Properties.Components").to_string()),
             widget_icon: Some(IconName::Component),
             widget_add_button: Some(add_button),
             empty_message: "No components — click + to add".to_string(),

@@ -781,6 +781,18 @@ impl RuntimeLevel {
         Ok(PreparedLevelFile::new(file, registry))
     }
 
+    /// [`prepare`](Self::prepare) of a level that is read already, such as
+    /// [`level_files::read_in_part`] gives it; `path` is where it is from.
+    pub fn prepare_value(
+        level: Value,
+        path: &Path,
+        registry: &pulsar_class::ClassRegistry,
+    ) -> Result<PreparedLevelFile, RuntimeLevelError> {
+        let mut file = scene_file_of(level, path, registry)?;
+        migrate_scene_file(&mut file, registry);
+        Ok(PreparedLevelFile::new(file, registry))
+    }
+
     /// A prepared level from an already-parsed file (tests).
     #[cfg(test)]
     fn prepare_from_file_for_test(
@@ -991,16 +1003,22 @@ fn load_scene_file(
     path: &Path,
     registry: &pulsar_class::ClassRegistry,
 ) -> Result<SceneFile, RuntimeLevelError> {
-    let io_error = |message: String| RuntimeLevelError::Io {
+    let text = level_files::read_text(path).map_err(|e| RuntimeLevelError::Io {
         path: path.display().to_string(),
-        message,
-    };
-    let parse_error = |message: String| RuntimeLevelError::Parse {
+        message: e.to_string(),
+    })?;
+    let value = serde_json::from_str(&text).map_err(|e| RuntimeLevelError::Parse {
         path: path.display().to_string(),
-        message,
-    };
-    let text = level_files::read_text(path).map_err(|e| io_error(e.to_string()))?;
-    let mut value: Value = serde_json::from_str(&text).map_err(|e| parse_error(e.to_string()))?;
+        message: e.to_string(),
+    })?;
+    scene_file_of(value, path, registry)
+}
+
+fn scene_file_of(
+    mut value: Value,
+    path: &Path,
+    registry: &pulsar_class::ClassRegistry,
+) -> Result<SceneFile, RuntimeLevelError> {
     // Migrate on the raw JSON first: it still sees fields the typed
     // `SceneFile` drops (a `Blueprint` object type, a flat `script_asset`).
     let report = pulsar_class::migrate::migrate_level_value(&mut value, registry);
@@ -1012,12 +1030,15 @@ fn load_scene_file(
             "Migrated level classes to ClassInstance"
         );
     }
-    serde_json::from_value(value).map_err(|error| parse_error(error.to_string()))
+    serde_json::from_value(value).map_err(|error| RuntimeLevelError::Parse {
+        path: path.display().to_string(),
+        message: error.to_string(),
+    })
 }
 
 /// Classes of the current project (`engine_state`'s project path); empty
 /// when no project is set, which leaves every placed class unresolved.
-fn project_class_registry() -> pulsar_class::ClassRegistry {
+pub(super) fn project_class_registry() -> pulsar_class::ClassRegistry {
     match engine_state::get_project_path() {
         Some(root) => pulsar_class::ClassRegistry::scan(Path::new(&root)),
         None => pulsar_class::ClassRegistry::default(),
