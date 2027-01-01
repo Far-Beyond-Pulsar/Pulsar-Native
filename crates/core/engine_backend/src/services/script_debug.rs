@@ -7,7 +7,7 @@
 //! with a [`Reply`]. A starting game is told the breakpoints first
 //! ([`greeting`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use engine_state::{EngineContext, ResourceHandle};
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,9 @@ pub struct ClassNodes {
     pub nodes: Vec<String>,
     /// The object being debugged; `None` for every object of the class.
     pub object: Option<String>,
+    /// Report which of its nodes run ([`Reply::ran`]).
+    #[serde(default)]
+    pub watch: bool,
 }
 
 /// How a stopped call goes on.
@@ -94,11 +97,54 @@ pub struct Reply {
     /// The objects of the classes the request names.
     pub objects: Vec<Object>,
     pub stop: Option<Stop>,
+    /// Nodes of watched classes that ran since the last reply.
+    #[serde(default)]
+    pub ran: Vec<Ran>,
+}
+
+/// The nodes of one class that ran.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ran {
+    /// The class name, without `.class`.
+    pub class: String,
+    /// Graph node ids.
+    pub nodes: Vec<String>,
 }
 
 /// The editor's breakpoints, also seen from a plugin library.
 #[derive(Default)]
 struct Wanted(BTreeMap<String, ClassNodes>);
+
+/// Nodes a game said ran, by class, until the class's editor takes them: a
+/// reply to one editor also carries the other editors' classes.
+#[derive(Default)]
+struct Heard(BTreeMap<String, BTreeSet<String>>);
+
+fn heard() -> ResourceHandle<Heard> {
+    EngineContext::shared()
+}
+
+/// Keep what a reply said ran, for the classes that are still wanted.
+pub fn record_ran(ran: Vec<Ran>) {
+    if ran.is_empty() {
+        return;
+    }
+    let wanted = wanted();
+    heard().update(|heard| {
+        for ran in ran {
+            if wanted.read().0.contains_key(&ran.class) {
+                heard.0.entry(ran.class).or_default().extend(ran.nodes);
+            }
+        }
+    });
+}
+
+/// The nodes of `class` that ran since this was last asked.
+pub fn take_ran(class: &str) -> BTreeSet<String> {
+    let mut taken = BTreeSet::new();
+    heard().update(|heard| taken = heard.0.remove(class).unwrap_or_default());
+    taken
+}
 
 fn wanted() -> ResourceHandle<Wanted> {
     EngineContext::shared()
@@ -116,6 +162,7 @@ pub fn forget_class(class: &str) {
     wanted().update(|wanted| {
         wanted.0.remove(class);
     });
+    take_ran(class);
 }
 
 /// Every class's breakpoints.

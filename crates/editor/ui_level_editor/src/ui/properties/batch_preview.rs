@@ -10,7 +10,9 @@ use ui::{
     h_flex, v_flex, ActiveTheme, Disableable as _, Selectable as _, Sizable as _,
 };
 
-use crate::commands::{execute_command, PropertyOnMany, SceneCommand};
+use crate::commands::{
+    execute_command, PropertyOnMany, SceneCommand, TransformField, TransformOnMany,
+};
 use crate::state::LevelEditorState;
 
 type SharedState = Arc<parking_lot::RwLock<LevelEditorState>>;
@@ -30,12 +32,54 @@ fn written(value: &dyn Any) -> String {
     }
 }
 
+/// The number of `transform` that `edit` sets, as it is now.
+pub(crate) fn number(transform: &crate::scene_edit::Transform, edit: &TransformOnMany) -> f64 {
+    match edit.field {
+        TransformField::Position => transform.position[edit.axis],
+        TransformField::Rotation => f64::from(transform.rotation[edit.axis]),
+        TransformField::Scale => f64::from(transform.scale[edit.axis]),
+    }
+}
+
+/// The edit's field as the Transform section writes it.
+fn move_name(edit: &TransformOnMany) -> String {
+    let field = match edit.field {
+        TransformField::Position => "Position",
+        TransformField::Rotation => "Rotation",
+        TransformField::Scale => "Scale",
+    };
+    format!("{field} {}", ["X", "Y", "Z"][edit.axis])
+}
+
+/// Count the objects past the listed ones.
+fn push_more(lines: &mut Vec<String>, objects: usize) {
+    if objects > LISTED {
+        let count = objects - LISTED;
+        lines.push(format!(
+            "  {}",
+            t!("LevelEditor.Properties.PreviewMore", count = count)
+        ));
+    }
+}
+
 /// One line for each object of each held edit: what it holds, and what it
 /// would hold.
 pub(crate) fn lines(state: &LevelEditorState) -> Vec<String> {
     let selection = state.scene.selected_objects();
     let world = state.scene.world();
     let mut lines = Vec::new();
+    for edit in state.batch_preview.held_moves(&selection) {
+        lines.push(move_name(edit));
+        let new = edit.value;
+        for id in edit.ids.iter().take(LISTED) {
+            let name = crate::scene_edit::objects::get_object(&world, id)
+                .map_or_else(|| id.clone(), |object| object.name);
+            let old = crate::scene_edit::objects::get_object_transform(&world, id)
+                .map_or_else(|| "?".to_string(), |now| number(&now, edit).to_string());
+            lines.push(format!("  {name}: {old} → {new}"));
+        }
+        push_more(&mut lines, edit.ids.len());
+    }
     for edit in state.batch_preview.held(&selection) {
         let new = written(edit.value.lock().as_ref());
         lines.push(edit.display_name.clone());
@@ -52,13 +96,7 @@ pub(crate) fn lines(state: &LevelEditorState) -> Vec<String> {
             .map_or_else(|| "?".to_string(), |value| written(value.as_ref()));
             lines.push(format!("  {name}: {old} → {new}"));
         }
-        if edit.targets.len() > LISTED {
-            let count = edit.targets.len() - LISTED;
-            lines.push(format!(
-                "  {}",
-                t!("LevelEditor.Properties.PreviewMore", count = count)
-            ));
-        }
+        push_more(&mut lines, edit.targets.len());
     }
     lines
 }
@@ -67,12 +105,13 @@ pub(crate) fn lines(state: &LevelEditorState) -> Vec<String> {
 /// refuses edits.
 pub(crate) fn apply(state: &mut LevelEditorState) {
     let selection = state.scene.selected_objects();
-    if state.scene.refuses_edits() || state.batch_preview.held(&selection).is_empty() {
+    let held = !state.batch_preview.held(&selection).is_empty()
+        || !state.batch_preview.held_moves(&selection).is_empty();
+    if state.scene.refuses_edits() || !held {
         return;
     }
-    let edits = state
-        .batch_preview
-        .take()
+    let (transforms, properties) = state.batch_preview.take();
+    let properties = properties
         .into_iter()
         .filter_map(|edit| {
             Some(PropertyOnMany {
@@ -83,7 +122,13 @@ pub(crate) fn apply(state: &mut LevelEditorState) {
             })
         })
         .collect();
-    execute_command(state, SceneCommand::SetComponentPropertiesOnMany { edits });
+    execute_command(
+        state,
+        SceneCommand::ApplyToMany {
+            transforms,
+            properties,
+        },
+    );
 }
 
 /// The switch that holds edits, and what is held.

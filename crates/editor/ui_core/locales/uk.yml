@@ -30,5 +30,3 @@ Notification.Title.SurvivedPanic: "Щось у редакторі не спра�
 Notification.Message.SurvivedPanic: "Редактор продовжив роботу без цього та зберіг звіт: див. панель «Проблеми». Збережіть свою роботу зараз. Якщо щось не так, перезапустіть редактор."
 Notification.Title.ProjectOpenElsewhere: "Цей проєкт відкрито в іншому редакторі"
 Notification.Message.ProjectOpenElsewhere: "Збереження з одного редактора можуть замінити те, що зберіг інший. Закрийте один із них."
-FailedPanel.Title: "Не вдалося відкрити %{name}"
-FailedPanel.Next: "Решта редактора працює. Помилка в журналі; перезапустіть редактор, щоб спробувати ще раз."

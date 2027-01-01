@@ -7,7 +7,9 @@ mod relay;
 mod screen;
 mod session;
 mod session_logic;
+mod status_bar;
 mod utils;
 
 pub use screen::MultiplayerWindow;
 pub use session::open_sync_review;
+pub use status_bar::status_bar_context;

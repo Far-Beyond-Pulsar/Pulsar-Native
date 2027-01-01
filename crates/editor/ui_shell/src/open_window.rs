@@ -1,7 +1,7 @@
 //! PulsarWindowExt — open any PulsarWindow via WindowManager with Root theming.
 //!
 //! Import the trait and call `TypeName::open(params, cx)`. All routing goes
-//! through the WindowManager so hooks, telemetry, and tracking apply uniformly.
+//! through the WindowManager so open windows are tracked uniformly.
 
 use gpui::{App, AppContext as _, UpdateGlobal as _, WindowBounds};
 use ui::Root;

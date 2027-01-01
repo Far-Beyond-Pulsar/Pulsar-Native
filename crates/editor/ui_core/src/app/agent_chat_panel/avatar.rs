@@ -58,7 +58,7 @@ impl AgentChatPanel {
                     cache.read().insert(fetch_url, image.clone());
                 }
                 let _ = tx.try_send(image.as_ref().ok().cloned());
-                image.map(|_| ())
+                image.map(|_| ()).map_err(|error| error.to_string())
             },
         );
         cx.spawn(async move |panel, cx| {

@@ -55,27 +55,7 @@ impl Clone for AvatarCache {
     }
 }
 
-/// Fetch avatar from URL and decode into RenderImage
-pub fn fetch_avatar_image(url: &str) -> Result<Arc<RenderImage>, String> {
-    let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .user_agent("Pulsar-Native/1.0")
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    let response = client.get(url).send().map_err(|e| e.to_string())?;
-    if !response.status().is_success() {
-        return Err(format!("HTTP {}", response.status()));
-    }
-
-    let bytes = response.bytes().map_err(|e| e.to_string())?;
-    let rgba = image::load_from_memory(&bytes)
-        .map_err(|e| format!("decode: {e}"))?
-        .into_rgba8();
-
-    let frame = image::Frame::new(rgba);
-    Ok(Arc::new(RenderImage::new(smallvec::smallvec![frame])))
-}
+pub use ui_avatar::fetch as fetch_avatar_image;
 
 #[cfg(test)]
 mod tests {
