@@ -72,6 +72,9 @@ pub enum HostRequest {
     LoadGame(String),
     /// Delete the save in this slot.
     DeleteSave(String),
+    /// End the level's match as won (`true`) or lost, for a Rust class;
+    /// scripts do this through their driver.
+    EndMatch(bool),
     /// Forget how the player left this level.
     ForgetLevel(String),
     /// Forget how the player left every level.

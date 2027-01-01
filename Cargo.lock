@@ -531,7 +531,7 @@ version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -542,7 +542,7 @@ checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -611,7 +611,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -1422,7 +1422,7 @@ dependencies = [
  "spin 0.10.1",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2400,7 +2400,7 @@ checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
  "serde",
  "termcolor",
- "unicode-width 0.2.0",
+ "unicode-width 0.1.14",
 ]
 
 [[package]]
@@ -2447,7 +2447,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -3578,7 +3578,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4343,7 +4343,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5346,8 +5346,8 @@ dependencies = [
  "libc",
  "log",
  "rustversion",
- "windows-link 0.2.1",
- "windows-result 0.4.1",
+ "windows-link 0.1.3",
+ "windows-result 0.3.4",
 ]
 
 [[package]]
@@ -5624,7 +5624,7 @@ dependencies = [
  "vec_map",
  "wasm-bindgen",
  "web-sys",
- "windows 0.62.2",
+ "windows 0.48.0",
 ]
 
 [[package]]
@@ -8455,6 +8455,7 @@ dependencies = [
  "pulsar_workspace_hack",
  "rust_plugin",
  "smol",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "tracing-subscriber",
@@ -11056,7 +11057,7 @@ dependencies = [
 [[package]]
 name = "mockaco-core"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3ce2803eaaa534a378ea0dcf2fb03617b34e97f#e3ce2803eaaa534a378ea0dcf2fb03617b34e97f"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=4680fba511f509548ee4d7f236e1ef2457b8585e#4680fba511f509548ee4d7f236e1ef2457b8585e"
 dependencies = [
  "regex",
  "ropey 1.6.1",
@@ -11065,7 +11066,7 @@ dependencies = [
 [[package]]
 name = "mockaco-diff"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3ce2803eaaa534a378ea0dcf2fb03617b34e97f#e3ce2803eaaa534a378ea0dcf2fb03617b34e97f"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=4680fba511f509548ee4d7f236e1ef2457b8585e#4680fba511f509548ee4d7f236e1ef2457b8585e"
 dependencies = [
  "mockaco-core",
  "similar",
@@ -11074,7 +11075,7 @@ dependencies = [
 [[package]]
 name = "mockaco-gpui"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3ce2803eaaa534a378ea0dcf2fb03617b34e97f#e3ce2803eaaa534a378ea0dcf2fb03617b34e97f"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=4680fba511f509548ee4d7f236e1ef2457b8585e#4680fba511f509548ee4d7f236e1ef2457b8585e"
 dependencies = [
  "gpui-ce",
  "mockaco-core",
@@ -11086,7 +11087,7 @@ dependencies = [
 [[package]]
 name = "mockaco-language"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3ce2803eaaa534a378ea0dcf2fb03617b34e97f#e3ce2803eaaa534a378ea0dcf2fb03617b34e97f"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=4680fba511f509548ee4d7f236e1ef2457b8585e#4680fba511f509548ee4d7f236e1ef2457b8585e"
 dependencies = [
  "mockaco-core",
  "streaming-iterator",
@@ -11097,7 +11098,7 @@ dependencies = [
 [[package]]
 name = "mockaco-renderer"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3ce2803eaaa534a378ea0dcf2fb03617b34e97f#e3ce2803eaaa534a378ea0dcf2fb03617b34e97f"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=4680fba511f509548ee4d7f236e1ef2457b8585e#4680fba511f509548ee4d7f236e1ef2457b8585e"
 dependencies = [
  "mockaco-core",
 ]
@@ -11886,7 +11887,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -12850,7 +12851,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -16843,7 +16844,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -17856,7 +17857,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -17935,7 +17936,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -20335,10 +20336,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.7",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -21055,7 +21056,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab27f167b093214c68413a2e0bcd318f0591af475597405ff68138ba0a433379"
 dependencies = [
  "cc",
- "windows-targets 0.52.6",
+ "windows-targets 0.48.5",
 ]
 
 [[package]]
@@ -21649,6 +21650,7 @@ name = "ui_asset_editor"
 version = "0.1.0"
 dependencies = [
  "engine_fs",
+ "futures",
  "gpui-ce",
  "plugin_editor_api",
  "serde_json",
@@ -22942,6 +22944,7 @@ dependencies = [
  "engine_backend",
  "engine_fs",
  "engine_state",
+ "futures",
  "glam 0.33.12",
  "gpui-ce",
  "helio",
@@ -24020,7 +24023,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -24527,7 +24530,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if 1.0.5",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

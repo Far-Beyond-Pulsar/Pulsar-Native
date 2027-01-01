@@ -73,6 +73,7 @@ pub mod categories {
 
 mod context;
 mod queue;
+mod queue_wait;
 mod shared;
 mod state;
 mod survived;
@@ -81,6 +82,7 @@ mod workers;
 
 pub use context::{current, TaskContext};
 pub use queue::{global, TaskQueue, WorkerCounts};
+pub use queue_wait::{observe_queue_waits, QueueWait};
 pub(crate) use shared::{now_ms, Outcome};
 pub use types::{
     Stall, StallKind, StallThresholds, TaskActivity, TaskDescription, TaskDuration, TaskId,
