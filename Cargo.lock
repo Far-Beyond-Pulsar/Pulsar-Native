@@ -10424,15 +10424,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "markdown"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5cab8f2cadc416a82d2e783a1946388b31654d391d1c7d92cc1f03e295b1deb"
-dependencies = [
- "unicode-id",
-]
-
-[[package]]
 name = "markup5ever"
 version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13084,12 +13075,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "package_interface"
+version = "0.1.0"
+dependencies = [
+ "engine_fs",
+ "inventory",
+ "pulsar_plugins",
+ "semver",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
 name = "package_manager"
 version = "0.1.0"
 dependencies = [
  "editor_task_queue",
  "engine_fs",
  "git2",
+ "inventory",
+ "package_interface",
  "pulsar_install_layout",
  "pulsar_language",
  "pulsar_plugins",
@@ -15379,6 +15384,7 @@ version = "0.1.0"
 dependencies = [
  "engine_fs",
  "git2",
+ "package_interface",
  "package_manager",
  "pulsar_class",
  "pulsar_install_layout",
@@ -16155,7 +16161,6 @@ dependencies = [
  "mach-dxcompiler-rs",
  "macro_rules_attribute",
  "macro_rules_attribute-proc_macro",
- "markdown",
  "markup5ever",
  "markup5ever_rcdom",
  "matchers",
@@ -16524,7 +16529,6 @@ dependencies = [
  "unicode-bidi",
  "unicode-bidi-mirroring",
  "unicode-ccc",
- "unicode-id",
  "unicode-ident",
  "unicode-linebreak",
  "unicode-normalization",
@@ -16532,7 +16536,6 @@ dependencies = [
  "unicode-script",
  "unicode-segmentation",
  "unicode-vo",
- "unicode-width 0.1.14",
  "unicode-width 0.2.0",
  "unicode-xid",
  "untrusted",
@@ -16592,9 +16595,7 @@ dependencies = [
  "windows-result 0.4.1",
  "windows-strings 0.3.1",
  "windows-strings 0.5.1",
- "windows-sys 0.48.0",
  "windows-sys 0.52.0",
- "windows-sys 0.59.0",
  "windows-sys 0.61.2",
  "windows-targets 0.48.5",
  "windows-targets 0.52.6",
@@ -22579,12 +22580,6 @@ name = "unicode-general-category"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f"
-
-[[package]]
-name = "unicode-id"
-version = "0.3.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65dd75ab2d9d379dbe86d4059e91d8b5a6e7054865eaba1ddbfc7a817ff96392"
 
 [[package]]
 name = "unicode-id-start"
