@@ -30,7 +30,11 @@ class CiSetup(unittest.TestCase):
         package = read(GITHUB / "workflows" / "package-engine.yml")
         # A package is uploaded only after the smoke test, which no condition of its own skips on failure.
         smoke = package.index("scripts/smoke-release.sh")
-        self.assertLess(smoke, package.index("name: release-engine-${{ matrix.platform }}"))
+        uploaded = "name: ${{ matrix.smoke && 'release' || 'untested' }}-engine-${{ matrix.platform }}"
+        self.assertLess(smoke, package.index(uploaded))
+        # What the building machine cannot run becomes a release package on a machine that ran it.
+        arm = package[package.index("  smoke-windows-arm64:") : package.index("  package-macos:")]
+        self.assertLess(arm.index("scripts/smoke-release.sh"), arm.index("name: release-engine-windows-arm64"))
         release = read(GITHUB / "workflows" / "release.yml")
         self.assertIn("test -f all-artifacts/pulsar_engine-windows-x86_64.zip", release)
         self.assertIn("needs: [check-version, upload-release]\n", release)
