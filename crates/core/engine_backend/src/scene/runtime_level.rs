@@ -99,7 +99,7 @@ pub struct PreparedLevelFile {
     world_space: HashSet<String>,
     /// What hydrating it asks about assets, answered ahead
     /// ([`Self::read_classes`]).
-    ahead: engine_fs::read_ahead::ReadAhead,
+    pub(super) ahead: engine_fs::read_ahead::ReadAhead,
     /// See [`Self::keep_classes_loaded`].
     pub(super) classes_stay: bool,
 }
@@ -208,13 +208,13 @@ impl PreparedLevelFile {
         &self,
         wanted: &dyn Fn(&str) -> bool,
     ) -> HashMap<String, Vec<pulsar_scene_model::ComponentInstance>> {
-        let persisted = persisted_components(&self.file.components);
+        let mut persisted = persisted_components(&self.file.components);
         self.file
             .objects
             .iter()
             .filter(|obj| wanted(&obj.id))
             .map(|obj| {
-                let records = component_records_of(&persisted, obj)
+                let records = take_component_records_of(&mut persisted, obj)
                     .into_iter()
                     .map(ComponentRecord::into_instance)
                     .collect();
@@ -351,10 +351,10 @@ impl PreparedLevelFile {
             validate_object(&nothing, &mut seen, obj)?;
             frames.add(&nothing, &obj.id, &obj.name, &obj.props)?;
         }
-        let persisted = persisted_components(&self.file.components);
+        let mut persisted = persisted_components(&self.file.components);
         let mut component_ids = HashSet::new();
         for obj in &self.file.objects {
-            for record in component_records_of(&persisted, obj) {
+            for record in take_component_records_of(&mut persisted, obj) {
                 let record = record.into_instance();
                 if let Some(id) = pulsar_world_registry::instances::record_id(&record.data) {
                     if !component_ids.insert(id) {
@@ -776,7 +776,19 @@ impl RuntimeLevel {
         registry: &pulsar_class::ClassRegistry,
     ) -> Result<PreparedLevelFile, RuntimeLevelError> {
         profiling::profile_scope!("runtime_level::prepare");
-        let mut file = load_scene_file(path, registry)?;
+        // Reading it migrated its classes.
+        let file = load_scene_file(path, registry)?;
+        Ok(PreparedLevelFile::new(file, registry))
+    }
+
+    /// [`prepare`](Self::prepare) of a level that is read already, such as
+    /// [`level_files::read_in_part`] gives it; `path` is where it is from.
+    pub fn prepare_value(
+        level: Value,
+        path: &Path,
+        registry: &pulsar_class::ClassRegistry,
+    ) -> Result<PreparedLevelFile, RuntimeLevelError> {
+        let mut file = scene_file_of(level, path, registry)?;
         migrate_scene_file(&mut file, registry);
         Ok(PreparedLevelFile::new(file, registry))
     }
@@ -991,16 +1003,22 @@ fn load_scene_file(
     path: &Path,
     registry: &pulsar_class::ClassRegistry,
 ) -> Result<SceneFile, RuntimeLevelError> {
-    let io_error = |message: String| RuntimeLevelError::Io {
+    let text = level_files::read_text(path).map_err(|e| RuntimeLevelError::Io {
         path: path.display().to_string(),
-        message,
-    };
-    let parse_error = |message: String| RuntimeLevelError::Parse {
+        message: e.to_string(),
+    })?;
+    let value = serde_json::from_str(&text).map_err(|e| RuntimeLevelError::Parse {
         path: path.display().to_string(),
-        message,
-    };
-    let text = level_files::read_text(path).map_err(|e| io_error(e.to_string()))?;
-    let mut value: Value = serde_json::from_str(&text).map_err(|e| parse_error(e.to_string()))?;
+        message: e.to_string(),
+    })?;
+    scene_file_of(value, path, registry)
+}
+
+fn scene_file_of(
+    mut value: Value,
+    path: &Path,
+    registry: &pulsar_class::ClassRegistry,
+) -> Result<SceneFile, RuntimeLevelError> {
     // Migrate on the raw JSON first: it still sees fields the typed
     // `SceneFile` drops (a `Blueprint` object type, a flat `script_asset`).
     let report = pulsar_class::migrate::migrate_level_value(&mut value, registry);
@@ -1012,12 +1030,15 @@ fn load_scene_file(
             "Migrated level classes to ClassInstance"
         );
     }
-    serde_json::from_value(value).map_err(|error| parse_error(error.to_string()))
+    serde_json::from_value(value).map_err(|error| RuntimeLevelError::Parse {
+        path: path.display().to_string(),
+        message: error.to_string(),
+    })
 }
 
 /// Classes of the current project (`engine_state`'s project path); empty
 /// when no project is set, which leaves every placed class unresolved.
-fn project_class_registry() -> pulsar_class::ClassRegistry {
+pub(super) fn project_class_registry() -> pulsar_class::ClassRegistry {
     match engine_state::get_project_path() {
         Some(root) => pulsar_class::ClassRegistry::scan(Path::new(&root)),
         None => pulsar_class::ClassRegistry::default(),
@@ -1093,18 +1114,32 @@ pub(super) fn component_records_of(
 ) -> Vec<ComponentRecord> {
     match persisted.get(&obj.id) {
         Some(records) => records.clone(),
-        None => component_instances_from_props(&obj.props, obj.component_instances.as_ref())
-            .into_iter()
-            .map(|(index, class_name, data)| ComponentRecord {
-                index,
-                class_name,
-                data,
-                enabled: true,
-                reach: None,
-                is_built: false,
-            })
-            .collect(),
+        None => component_records_of_props(obj),
     }
+}
+
+/// [`component_records_of`] for who asks once for each object.
+fn take_component_records_of(
+    persisted: &mut HashMap<String, Vec<ComponentRecord>>,
+    obj: &pulsar_scene::format::SceneObject,
+) -> Vec<ComponentRecord> {
+    persisted
+        .remove(&obj.id)
+        .unwrap_or_else(|| component_records_of_props(obj))
+}
+
+fn component_records_of_props(obj: &pulsar_scene::format::SceneObject) -> Vec<ComponentRecord> {
+    component_instances_from_props(&obj.props, obj.component_instances.as_ref())
+        .into_iter()
+        .map(|(index, class_name, data)| ComponentRecord {
+            index,
+            class_name,
+            data,
+            enabled: true,
+            reach: None,
+            is_built: false,
+        })
+        .collect()
 }
 
 pub(super) fn version_string(version: &Value) -> String {

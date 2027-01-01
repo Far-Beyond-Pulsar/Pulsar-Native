@@ -81,7 +81,7 @@ fn github_token() -> Result<String, FriendsError> {
 pub fn github_username() -> Result<String, FriendsError> {
     if let Some(ec) = engine_state::EngineContext::global() {
         if let Some(profile) = ec.auth_profile() {
-            return Ok(profile.login.clone());
+            return Ok(profile.login);
         }
     }
     if let Some(profile) = pulsar_auth::load_cached_profile() {
@@ -401,10 +401,6 @@ pub fn check_user_has_gist(username: &str) -> Result<bool, FriendsError> {
     Ok(find_pulsar_gist(&token, username)?.is_some())
 }
 
-pub fn read_user_friends_list(username: &str) -> Result<Vec<String>, FriendsError> {
-    read_engine_friends(username)
-}
-
 pub fn search_inbound_requests(username: &str) -> Vec<String> {
     let token = match github_token() {
         Ok(t) => t,
@@ -459,11 +455,6 @@ pub fn search_inbound_requests(username: &str) -> Vec<String> {
 
 pub fn get_own_username() -> Result<String, FriendsError> {
     github_username()
-}
-
-pub fn get_own_friends() -> Result<Vec<String>, FriendsError> {
-    let username = github_username()?;
-    read_engine_friends(&username)
 }
 
 pub fn get_own_friend_entries() -> Result<Vec<crate::types::GistFriendEntry>, FriendsError> {

@@ -59,16 +59,31 @@ pub(super) fn holds_id_tables() -> bool {
 }
 
 /// Create `live_asset_ids`, the ids every lookup by id reads: `asset_ids`
-/// without the files under `.pulsar/trash/`. A replaced or deleted file kept
-/// there has the id of the asset that replaced it, or of the original it was
-/// copied from, and an id two files claim finds neither. The rows stay, so an
-/// asset moved back out of the trash has its id.
+/// without two kinds of row, which stay in the table.
+///
+/// - Files under `.pulsar/trash/`. A replaced or deleted file kept there has
+///   the id of the asset that replaced it, or of the original it was copied
+///   from, and an id two files claim finds neither. An asset moved back out of
+///   the trash has its id.
+/// - A file under `plugins/` whose id a file of the project's own also has,
+///   for the same kind: the project's copy of a plugin's or package's asset
+///   stands in for it, so what names the asset gets the one the project can
+///   edit. Removing the copy gives the id back.
 pub(super) fn create_live_view(connection: &rusqlite::Connection) -> rusqlite::Result<()> {
-    connection.execute_batch(
+    connection.execute_batch(&format!(
         "CREATE TEMP VIEW live_asset_ids AS
-            SELECT asset_id, kind, path FROM asset_ids
-            WHERE substr(path, 1, 14) != '.pulsar/trash/'",
-    )
+            SELECT asset_id, kind, path FROM asset_ids AS claim
+            WHERE substr(path, 1, 14) != '.pulsar/trash/'
+              AND (substr(path, 1, {len}) != '{plugins}'
+                   OR NOT EXISTS (
+                       SELECT 1 FROM asset_ids AS own
+                       WHERE own.asset_id = claim.asset_id
+                         AND own.kind = claim.kind
+                         AND substr(own.path, 1, {len}) != '{plugins}'
+                         AND substr(own.path, 1, 14) != '.pulsar/trash/'))",
+        plugins = format_args!("{}/", virtual_fs::PLUGINS_FOLDER),
+        len = virtual_fs::PLUGINS_FOLDER.len() + 1,
+    ))
 }
 
 /// Report an id that resolves to no file because two claim it, once.
@@ -376,9 +391,22 @@ impl ProjectFileIndex {
     }
 
     pub(super) fn restore_durable_asset_ids(&self) -> Result<()> {
+        self.restore_project_asset_ids(|_| true)?;
+        for package in virtual_fs::package_mounts(&self.project_root) {
+            self.restore_package_asset_ids(&package.id)?;
+        }
+        Ok(())
+    }
+
+    /// Put into the index the ids the project's table records for the files
+    /// `wanted` picks by their project-relative path.
+    pub(super) fn restore_project_asset_ids(&self, wanted: impl Fn(&str) -> bool) -> Result<()> {
         let _guard = lock_id_tables();
         let manifest = read_durable_asset_id_manifest(&self.project_root.join(ASSET_ID_MANIFEST))?;
         for (relative, kinds) in manifest.assets {
+            if !wanted(&relative) {
+                continue;
+            }
             if virtual_fs::in_package(&self.project_root.join(&relative)).is_some() {
                 continue;
             }
@@ -404,10 +432,6 @@ impl ProjectFileIndex {
                     self.record_typed_asset_id(&kind, &id, &path)?;
                 }
             }
-        }
-        drop(_guard);
-        for package in virtual_fs::package_mounts(&self.project_root) {
-            self.restore_package_asset_ids(&package.id)?;
         }
         Ok(())
     }

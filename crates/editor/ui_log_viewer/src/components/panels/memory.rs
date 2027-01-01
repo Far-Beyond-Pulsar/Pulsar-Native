@@ -1,9 +1,9 @@
 //! Memory panel — system memory stats (cache, pools, committed) + engine allocation breakdown.
 
-use crate::utils::memory_tracking::SharedMemoryTracker;
 use crate::utils::performance_metrics::SharedPerformanceMetrics;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use rust_i18n::t;
 use ui::{
     dock::{Panel, PanelEvent},
     v_flex, ActiveTheme,
@@ -19,11 +19,7 @@ pub struct MemoryBreakdownPanel {
 }
 
 impl MemoryBreakdownPanel {
-    pub fn new(
-        _memory_tracker: SharedMemoryTracker,
-        metrics: SharedPerformanceMetrics,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(metrics: SharedPerformanceMetrics, cx: &mut Context<Self>) -> Self {
         Self {
             focus_handle: cx.focus_handle(),
             scroll_handle: ui::VirtualListScrollHandle::new(),
@@ -67,7 +63,7 @@ impl Render for MemoryBreakdownPanel {
         let entry_count = self.cached_entries.len();
         let row_height = px(50.0);
         let item_sizes = std::rc::Rc::new(vec![size(px(0.0), row_height); entry_count]);
-        let view = cx.entity().clone();
+        let view = cx.entity();
         let cached_entries = self.cached_entries.clone();
         let cached_alloc = self.cached_total;
 
@@ -273,6 +269,6 @@ impl Panel for MemoryBreakdownPanel {
         "memory_breakdown"
     }
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "Memory".into_any_element()
+        t!("MissionControl.Memory").into_owned().into_any_element()
     }
 }

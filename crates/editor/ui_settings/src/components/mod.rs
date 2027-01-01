@@ -88,6 +88,8 @@ pub struct SettingsScreen {
     pub(crate) fields: HashMap<SettingId, FieldState>,
     /// The numbers typed and not written yet.
     pub(crate) typed_numbers: HashMap<SettingId, fields::TypedNumber>,
+    /// The texts and colors chosen and not written yet.
+    pub(crate) waiting: HashMap<SettingId, fields::Waiting>,
     /// The sliders moved since their value was last written.
     pub(crate) moved_sliders: HashSet<SettingId>,
     /// The Game page's keys of the project file (the project window with a
@@ -221,6 +223,7 @@ impl SettingsScreen {
             pending_jump: None,
             fields: HashMap::new(),
             typed_numbers: HashMap::new(),
+            waiting: HashMap::new(),
             moved_sliders: HashSet::new(),
             has_pending_changes: false,
             edits: 0,
@@ -370,7 +373,7 @@ impl SettingsScreen {
         self.has_pending_changes = false;
         self.restart_required = false;
         self.fields.clear();
-        self.typed_numbers.clear();
+        self.forget_typing();
     }
 
     /// Show the page titled `title` (a plugin's name), opening its folder.
@@ -864,6 +867,119 @@ mod close_tests {
             screen.discard_changes(cx);
         });
         assert_eq!(store::read(&id), Some(ConfigValue::Int(40)));
+        store::reset(&id).unwrap();
+    }
+
+    /// A text is written once, when the typing pauses, and a color once in each
+    /// pause of a drag, the last one always.
+    #[gpui::test]
+    fn a_text_and_a_color_are_not_written_on_every_change(cx: &mut TestAppContext) {
+        use engine_state::{Color, ConfigValue};
+        use std::time::Duration;
+        let _settings = settings_lock();
+        cx.update(|cx| {
+            ui::init(cx);
+            ui::themes::init(cx);
+        });
+        engine_state::register_default_settings();
+        let mut screen = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| SettingsScreen::new(WindowKind::Editor, None, None, window, cx));
+            screen = Some(view.clone());
+            ui::Root::new(view.into(), window, cx)
+        });
+        let screen = screen.expect("the window was built");
+        let (id, like) = screen.update(cx, |screen, _| {
+            let mut settings = screen
+                .all_pages
+                .iter()
+                .flat_map(|page| &page.sections)
+                .flat_map(|section| &section.settings);
+            settings
+                .find(|info| {
+                    matches!(info.default_value, ConfigValue::String(_))
+                        && matches!(
+                            info.field_type,
+                            Some(engine_state::FieldType::TextInput { .. })
+                        )
+                })
+                .map(|info| (SettingId::of(info), info.default_value.clone()))
+                .expect("a text setting")
+        });
+        let input = screen.update_in(cx, |screen, window, cx| {
+            screen.text_state(&id, &like, None, false, false, window, cx)
+        });
+        let types = |text: &str, cx: &mut gpui::VisualTestContext| {
+            input.update_in(cx, |input, window, cx| {
+                input.set_value(text.to_owned(), window, cx);
+            });
+            cx.run_until_parked();
+        };
+        let waits = |milliseconds: u64, cx: &mut gpui::VisualTestContext| {
+            cx.executor()
+                .advance_clock(Duration::from_millis(milliseconds));
+            cx.run_until_parked();
+        };
+        let edits = |cx: &mut gpui::VisualTestContext| screen.read_with(cx, |s, _| s.edits);
+        let held = || store::read(&id);
+        let text = |text: &str| Some(ConfigValue::String(text.into()));
+
+        let name = "Fira Code";
+        for end in 1..=name.len() {
+            types(&name[..end], cx);
+            waits(100, cx);
+        }
+        assert_eq!(edits(cx), 0, "still typing");
+        waits(300, cx);
+        assert_eq!((edits(cx), held()), (1, text(name)));
+
+        // Leaving the field writes at once, and nothing is written after it.
+        types("Mono", cx);
+        input.update(cx, |_, cx| cx.emit(InputEvent::Blur));
+        cx.run_until_parked();
+        assert_eq!((edits(cx), held()), (2, text("Mono")));
+        waits(400, cx);
+        assert_eq!(edits(cx), 2);
+
+        // Typed and taken back within the pause.
+        types("Mon", cx);
+        types("Mono", cx);
+        waits(400, cx);
+        assert_eq!(edits(cx), 2);
+
+        // Closing right after the last key writes it, asks, and puts all back.
+        types("Sans", cx);
+        screen.update_in(cx, |screen, window, cx| {
+            assert!(screen.is_typing());
+            assert!(!screen.may_close("Editor Settings".into(), window, cx));
+            assert!(!screen.is_typing());
+            assert_eq!((screen.edits, held()), (3, text("Sans")));
+            screen.discard_changes(cx);
+        });
+        assert_eq!(held(), Some(like));
+
+        // A drag over 600 ms in steps of 20 ms.
+        let color = |red: u8| {
+            ConfigValue::Color(Color {
+                r: red,
+                g: 0,
+                b: 0,
+                a: 255,
+            })
+        };
+        let written = edits(cx);
+        for step in 1..=30u8 {
+            screen.update(cx, |screen, cx| {
+                fields::write_later(screen, &id, color(step), false, false, cx);
+            });
+            waits(20, cx);
+        }
+        let during = screen.read_with(cx, |screen, _| screen.waiting.len());
+        assert!(during <= 1);
+        waits(400, cx);
+        assert!(edits(cx) - written <= 3, "{} writes", edits(cx) - written);
+        assert_eq!(held(), Some(color(30)), "the last one is written");
+        screen.update(cx, |screen, cx| screen.discard_changes(cx));
         store::reset(&id).unwrap();
     }
 

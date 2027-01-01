@@ -68,6 +68,8 @@ pub struct ToolbarSignature {
     // enabled
     history_revision: u64,
     has_selection: bool,
+    // View menu: the saved panel layouts
+    layouts: u64,
 }
 
 impl ToolbarSignature {
@@ -95,6 +97,7 @@ impl ToolbarSignature {
             show_performance_overlay: state.overlays.state.show_performance_overlay,
             history_revision: plugin_editor_api::undo::lock(state.scene.history()).revision(),
             has_selection: state.scene.selected_object().is_some(),
+            layouts: crate::ui::panel::layout_presets::store::generation(),
         }
     }
 }

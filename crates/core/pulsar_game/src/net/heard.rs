@@ -15,11 +15,11 @@ use pulsar_scene_model::frames::{
     convert_pose, frame_key, frame_key_of, pose_at, set_led_pose, FrameKey, FramePose, FrameTime,
     ObjectPose, PoseOrder, LEVEL_FRAME,
 };
-use pulsar_scene_model::hierarchy_transform::world_matrix_of;
+use pulsar_scene_model::hierarchy_transform::{to_matrix, world_matrix_of};
 use pulsar_scenedb::{Entity, World};
 
 use super::frames::{read_time, Pose, NAME, POSE, TIME};
-use super::on::On;
+use super::on::{seen_from, On, ABOVE};
 use super::remote::News;
 
 /// Poses of a frame that do not hold yet, at most.
@@ -212,25 +212,53 @@ impl Bearings {
         }
     }
 
-    /// Where what `key` says is in the world at `time`: the matrix to there from
-    /// what is relative to it. `None`: it is not here.
-    pub fn base(&self, world: &World, key: FrameKey, time: Option<FrameTime>) -> Option<DMat4> {
+    /// Where what `key` says is in the world: the matrix to there from what is
+    /// relative to it. `None`: it is not here.
+    pub fn base(&self, world: &World, key: FrameKey) -> Option<DMat4> {
         let Some(number) = On::of(key)?.number() else {
             return Some(DMat4::IDENTITY);
         };
-        let object = self.object(world, number)?;
-        let now = world_matrix_of(world, object)?;
-        let then = time.and_then(|time| {
-            let middle = FramePose::still_at(time);
-            let there = convert_pose(world, frame_key_of(world, object)?, &middle, LEVEL_FRAME)?;
-            let (scale, ..) = now.to_scale_rotation_translation();
-            Some(DMat4::from_scale_rotation_translation(
-                scale,
-                there.rotation,
-                there.position,
-            ))
-        });
-        Some(then.unwrap_or(now))
+        world_matrix_of(world, self.object(world, number)?)
+    }
+
+    /// [`base`](Self::base) at `time`; `None`: now. `on` says what an object that
+    /// is under nothing is on.
+    pub fn base_at(
+        &self,
+        world: &World,
+        key: FrameKey,
+        time: Option<FrameTime>,
+        on: impl Fn(Entity) -> Option<On>,
+    ) -> Option<DMat4> {
+        let (Some(time), Some(number)) = (time, On::of(key)?.number()) else {
+            return self.base(world, key);
+        };
+        // Up to the frame that carries it.
+        let mut carried = DMat4::IDENTITY;
+        let mut object = self.object(world, number)?;
+        for _ in 0..ABOVE {
+            let now = world_matrix_of(world, object)?;
+            if let Some(frame) = frame_key_of(world, object) {
+                let middle = FramePose::still_at(time);
+                let Some(there) = convert_pose(world, frame, &middle, LEVEL_FRAME) else {
+                    return Some(now * carried);
+                };
+                let (scale, ..) = now.to_scale_rotation_translation();
+                let (turn, at) = (there.rotation, there.position);
+                return Some(DMat4::from_scale_rotation_translation(scale, turn, at) * carried);
+            }
+            let above = world.parent_of(object);
+            let above = above.or_else(|| self.object(world, on(object)?.number()?));
+            let Some(above) = above else {
+                return Some(now * carried);
+            };
+            // Only frames say where they were: on what carries it, it is where it
+            // is now.
+            let below = world_matrix_of(world, above)?;
+            carried = to_matrix(&seen_from(&below, &now)) * carried;
+            object = above;
+        }
+        None
     }
 }
 

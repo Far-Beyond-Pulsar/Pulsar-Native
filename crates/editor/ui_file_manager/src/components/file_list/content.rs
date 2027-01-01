@@ -82,7 +82,8 @@ pub(super) fn render_file_content(
     let hc = d.clipboard.is_some();
     let sf = d.selected_folder.clone();
     let ft = d.registered_file_types.clone();
-    let sh = d.show_drop_hint;
+    // A drag that ended elsewhere leaves the flag set.
+    let sh = d.show_drop_hint && cx.has_active_drag();
 
     v_flex()
         .size_full()
@@ -148,23 +149,29 @@ pub(super) fn render_file_content(
             if !picking && d.selected_folder.is_some() {
                 cd = cd
                     .on_drag_move(
-                        cx.listener(move |d, _: &DragMoveEvent<DraggedFile>, _w, cx| {
-                            d.hovered_drop_folder = d.selected_folder.clone();
-                            d.show_drop_hint = true;
+                        cx.listener(move |d, e: &DragMoveEvent<DraggedFile>, _w, cx| {
+                            d.show_drop_hint = crate::utils::drag_drop::under_pointer(e);
+                            if d.show_drop_hint {
+                                d.hovered_drop_folder = d.selected_folder.clone();
+                            }
                             cx.notify();
                         }),
                     )
                     .on_drag_move(cx.listener(
-                        move |d, _: &DragMoveEvent<ExternalPaths>, _w, cx| {
-                            d.hovered_drop_folder = d.selected_folder.clone();
-                            d.show_drop_hint = true;
+                        move |d, e: &DragMoveEvent<ExternalPaths>, _w, cx| {
+                            d.show_drop_hint = crate::utils::drag_drop::under_pointer(e);
+                            if d.show_drop_hint {
+                                d.hovered_drop_folder = d.selected_folder.clone();
+                            }
                             cx.notify();
                         },
                     ))
                     .on_drag_move(cx.listener(
-                        move |d, _: &DragMoveEvent<plugin_editor_api::AssetPayload>, _w, cx| {
-                            d.hovered_drop_folder = d.selected_folder.clone();
-                            d.show_drop_hint = true;
+                        move |d, e: &DragMoveEvent<plugin_editor_api::AssetPayload>, _w, cx| {
+                            d.show_drop_hint = crate::utils::drag_drop::under_pointer(e);
+                            if d.show_drop_hint {
+                                d.hovered_drop_folder = d.selected_folder.clone();
+                            }
                             cx.notify();
                         },
                     ))
@@ -213,9 +220,9 @@ pub(super) fn render_file_content(
                     ));
             }
             let cd = cd.child(match d.view_mode {
-                ViewMode::Grid => render_grid_view(d, &items, w, cx, false).into_any_element(),
-                ViewMode::Tiles => render_grid_view(d, &items, w, cx, true).into_any_element(),
-                _ => render_list_view(d, &items, w, cx).into_any_element(),
+                ViewMode::Grid => render_grid_view(d, items, w, cx, false).into_any_element(),
+                ViewMode::Tiles => render_grid_view(d, items, w, cx, true).into_any_element(),
+                _ => render_list_view(d, items, w, cx).into_any_element(),
             });
             if sh {
                 cd.child(

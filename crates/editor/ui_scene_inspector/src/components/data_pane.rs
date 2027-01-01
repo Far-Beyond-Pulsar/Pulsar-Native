@@ -1,5 +1,7 @@
 //! The right pane: the selected component as typed fields, hex or binary.
 
+use std::sync::Arc;
+
 use gpui::{prelude::*, *};
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -89,7 +91,7 @@ impl SceneInspectorView {
 
     fn data_header(
         &self,
-        data: &ComponentData,
+        data: &Arc<ComponentData>,
         tabs: Vec<AnyElement>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -99,7 +101,8 @@ impl SceneInspectorView {
             .as_ref()
             .map_or("bytes only", |set| set.source.label());
         let full = data.full;
-        let json = data.fields.as_ref().map(|set| set.to_json());
+        // Kept for the JSON button, which builds its text when it is pressed.
+        let copied = data.fields.is_some().then(|| data.clone());
         let bytes = data.bytes.clone();
         chrome::stacked_header(cx)
             .child(
@@ -134,7 +137,7 @@ impl SceneInspectorView {
                                 this.copy(full.to_string(), "the type name", cx)
                             })),
                     )
-                    .when_some(json, |header, json| {
+                    .when_some(copied, |header, data| {
                         header.child(
                             Button::new("copy-json")
                                 .ghost()
@@ -142,8 +145,9 @@ impl SceneInspectorView {
                                 .label("JSON")
                                 .icon(IconName::Copy)
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    let text =
-                                        serde_json::to_string_pretty(&json).unwrap_or_default();
+                                    let Some(set) = &data.fields else { return };
+                                    let text = serde_json::to_string_pretty(&set.to_json())
+                                        .unwrap_or_default();
                                     this.copy(text, "the value as JSON", cx)
                                 })),
                         )

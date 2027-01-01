@@ -33,8 +33,9 @@ async fn main() -> Result<()> {
     // 1. Load configuration
     let config = Arc::new(Config::from_env().context("Failed to load configuration")?);
 
-    // 2. Initialize logging and tracing
-    logging::init(&config).context("Failed to initialize logging")?;
+    // 2. Initialize telemetry (OpenTelemetry), then logging, which sends it the spans
+    let tracer = telemetry::init_telemetry(&config).context("Failed to initialize telemetry")?;
+    logging::init(&config, tracer).context("Failed to initialize logging")?;
 
     // 3. Print beautiful banner
     logging::print_banner(&config);
@@ -44,10 +45,8 @@ async fn main() -> Result<()> {
 
     info!("{} Starting all services...", "🚀".to_string());
 
-    // 5. Initialize telemetry (OpenTelemetry)
+    // 5. Report telemetry
     if config.otlp_endpoint.is_some() {
-        info!("📡 Initializing telemetry...");
-        telemetry::init_telemetry(&config).context("Failed to initialize telemetry")?;
         logging::log_status("📡", "Telemetry", "READY", true);
     }
 
@@ -55,15 +54,6 @@ async fn main() -> Result<()> {
     info!("📊 Initializing metrics...");
     let _metrics = metrics::init(&config).context("Failed to initialize metrics")?;
     logging::log_status("📊", "Metrics", "READY", true);
-
-    // 7. Initialize persistence (DB + local storage)
-    if config.database_url.is_some() || config.storage_dir.is_some() {
-        info!("💾 Initializing persistence layer...");
-        let _persistence = PersistenceLayer::new((*config).clone())
-            .await
-            .context("Failed to initialize persistence layer")?;
-        logging::log_status("💾", "Persistence", "READY", true);
-    }
 
     // 8. Create shutdown channels
     let (_shutdown_tx, mut shutdown_rx) = mpsc::channel::<()>(1);

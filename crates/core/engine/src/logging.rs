@@ -83,7 +83,8 @@ pub fn init(verbose: bool) -> LogGuard {
 
     // Earlier runs' logs and the other per-user folders, off this thread.
     let appdata = appdata_dir.to_path_buf();
-    // Before any sweep: the limits the user chose.
+    // Before any sweep: the declared folders, then the limits the user chose.
+    disk_locations::register();
     engine_fs::disk_budget::load_limits(&appdata);
     editor_task_queue::spawn_named(
         editor_task_queue::ThreadSpec::new(
@@ -107,9 +108,8 @@ fn record_run(appdata: &std::path::Path) {
             log: log.into(),
         },
     );
-    #[cfg(windows)]
-    if let Some(dump) = engine_fs::crash_reports::dump_path() {
-        crate::crash_dump::install(dump);
+    if let Some(files) = engine_fs::crash_reports::crash_files() {
+        crate::crash_dump::install(files);
     }
 }
 

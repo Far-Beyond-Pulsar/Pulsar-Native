@@ -3,11 +3,14 @@
 //! map-order dependence, no machine paths), so the output is the same on
 //! every machine and golden-testable.
 
+mod editor;
 pub(crate) mod game;
 pub mod lock;
 mod root;
 
 use std::collections::BTreeMap;
+
+pub(crate) use editor::editor_crates;
 
 use crate::error::SyncError;
 use crate::model::ProjectModel;
@@ -50,6 +53,14 @@ pub(crate) fn engine_dependencies() -> impl Iterator<Item = &'static str> {
     .map(|(name, _)| *name)
 }
 
+/// Whether the generated workspace has the engine's crate for a
+/// `{ workspace = true }` dependency ([`root`]).
+pub(crate) fn provides(index: &SdkIndex, dependency: &str) -> bool {
+    index.workspace.dependencies.contains_key(dependency)
+        && (index.crates.contains(dependency)
+            || engine_dependencies().any(|named| named == dependency))
+}
+
 /// What the Rust of a class names (`#[pulsar::class]`,
 /// `pulsar_script_codegen::actor`, the `EngineClass` derive's output).
 pub(crate) const CLASS_DEPENDENCIES: &[(&str, &[&str])] = &[
@@ -77,6 +88,9 @@ pub fn render(model: &ProjectModel, index: &SdkIndex) -> Result<FileSet, SyncErr
         );
     }
     for (rel, content) in game::render(model, &root, index.engine.as_deref())? {
+        files.insert(rel, content.into_bytes());
+    }
+    for (rel, content) in editor::render(model) {
         files.insert(rel, content.into_bytes());
     }
     Ok(files)

@@ -45,6 +45,62 @@ pub enum DeviceOwner {
 /// What Helio's status screen says about assigning a pipeline.
 const PIPELINE_HINT: &str = "Pick a render pipeline asset in the level's World Settings.";
 
+/// A resolution one view draws at in place of the project's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewResolution {
+    Native,
+    Quality,
+    Balanced,
+    Performance,
+    UltraPerformance,
+}
+
+impl ViewResolution {
+    pub const ALL: [Self; 5] = [
+        Self::Native,
+        Self::Quality,
+        Self::Balanced,
+        Self::Performance,
+        Self::UltraPerformance,
+    ];
+
+    /// What a menu calls it: the share of the view's width and height drawn.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Native => "Resolution: 100%",
+            Self::Quality => "Resolution: 75%",
+            Self::Balanced => "Resolution: 67%",
+            Self::Performance => "Resolution: 50%",
+            Self::UltraPerformance => "Resolution: 33%",
+        }
+    }
+
+    const fn preset(self) -> helio::TsrQuality {
+        match self {
+            Self::Native => helio::TsrQuality::Native,
+            Self::Quality => helio::TsrQuality::Quality,
+            Self::Balanced => helio::TsrQuality::Balanced,
+            Self::Performance => helio::TsrQuality::Performance,
+            Self::UltraPerformance => helio::TsrQuality::UltraPerformance,
+        }
+    }
+}
+
+/// The preset and the render scale of a view that asks for `asked`, in a
+/// project with `preset` (`None`: no temporal upscaling) and `scale`. Whether
+/// frames resolve temporally stays as the project has it: switching that
+/// rebuilds the pipeline.
+fn upscaling(
+    preset: Option<helio::TsrQuality>,
+    scale: f32,
+    asked: Option<ViewResolution>,
+) -> (Option<helio::TsrQuality>, f32) {
+    match asked.map(ViewResolution::preset) {
+        None => (preset, scale),
+        Some(asked) => (preset.map(|_| asked), asked.render_scale()),
+    }
+}
+
 /// How a [`SceneRenderer`] is built.
 #[derive(Clone)]
 pub struct SceneRendererOptions {
@@ -234,10 +290,21 @@ fn configure_plugins(
     )
 }
 
+/// One line set of a running game and the vertices it last gave.
+type GameLines = (
+    Box<dyn super::render_features::EditorLines>,
+    Vec<helio::WorldVertex>,
+);
+
 pub struct SceneRenderer {
     pub renderer: Renderer,
+    /// The resolution this view asks for in place of the project's.
+    pub(super) view_resolution: Option<ViewResolution>,
     /// Draws a game (not an editor's viewport): scripts ask for its view.
     draws_game: bool,
+    /// The plugins' line sets for a running game ([`EditorLines::in_game`]),
+    /// each with what it last gave; made with the first frame.
+    game_lines: Option<Vec<GameLines>>,
     /// The project's settings, and those the graph was built from.
     project_settings: super::project_settings::GraphSettingsRecord,
     /// Whether a changed setting still waits for this renderer's rebuild.
@@ -441,6 +508,7 @@ impl SceneRenderer {
         let mut this = Self {
             renderer,
             draws_game: !options.editor_mode,
+            game_lines: None,
             project_settings,
             rebuilding: Default::default(),
             scene: scene.clone(),
@@ -451,6 +519,7 @@ impl SceneRenderer {
             camera: None,
             outgoing: Default::default(),
             view_transitions: true,
+            view_resolution: None,
             view_object: None,
             shots: Default::default(),
             asset_view: None,
@@ -696,7 +765,7 @@ impl SceneRenderer {
             || self.renderer.needs_frame()
             || self.project_settings.needs_frame()
             // Tiles on their way from the loader thread.
-            || helio_component::texture_tiles::loading()
+            || helio_textures::texture_tiles::loading()
             // Textures that arrived coarse and still grow.
             || crate::scene::textures_settling(&self.scene.read_traced())
     }
@@ -834,6 +903,7 @@ impl SceneRenderer {
             aspect: 1.0,
             eye: glam::DVec3::ZERO,
             forward: glam::Vec3::NEG_Z,
+            shares: Default::default(),
         };
         let store = self.scene.read_traced();
         super::render_features::view_field_of_view_override(&store.world, &view, drawn)
@@ -845,6 +915,37 @@ impl SceneRenderer {
     #[track_caller]
     pub fn begin_frame(&self) -> SceneTurn {
         self.scene.turn()
+    }
+
+    /// Hand the renderer the lines the running game shows of itself, when
+    /// one of the sets changed. They stay until the next change.
+    fn draw_game_lines(&mut self) {
+        let store = self.scene.read_traced();
+        let sets = self.game_lines.get_or_insert_with(|| {
+            super::render_features::editor_lines(&store.world)
+                .into_iter()
+                .filter(|(_, set)| set.in_game())
+                .map(|(_, set)| (set, Vec::new()))
+                .collect()
+        });
+        let mut changed = false;
+        for (set, lines) in sets.iter_mut() {
+            if let Some(new) = set.poll(&store.world) {
+                *lines = new;
+                changed = true;
+            }
+        }
+        if !changed {
+            return;
+        }
+        self.renderer.debug_clear();
+        self.renderer.debug_batch(|batch| {
+            for (_, lines) in sets.iter() {
+                for pair in lines.chunks_exact(2) {
+                    batch.line(pair[0].position, pair[1].position, pair[0].color);
+                }
+            }
+        });
     }
 
     /// Place this frame's camera and hand the renderer what the scene's
@@ -865,6 +966,9 @@ impl SceneRenderer {
             // One scope a part, named by its video-memory owner.
             let _part_scope = profiling::ProfileScope::new_static(owner);
             part.prepare_frame(&self.scene);
+        }
+        if self.draws_game {
+            self.draw_game_lines();
         }
         let read = {
             profiling::profile_scope!("helio_scene_read");
@@ -908,10 +1012,13 @@ impl SceneRenderer {
         let settings = &project_settings.renderer;
         {
             profiling::profile_scope!("helio_apply_render_settings");
-            self.renderer
-                .set_render_scale(settings.number("render_scale") as f32);
-            self.renderer
-                .set_tsr_quality(helio::TsrQuality::of(settings));
+            let (quality, scale) = upscaling(
+                helio::TsrQuality::of(settings),
+                settings.number("render_scale") as f32,
+                self.view_resolution,
+            );
+            self.renderer.set_render_scale(scale);
+            self.renderer.set_tsr_quality(quality);
             self.pass_stepping = settings.bool("gpu_pass_stepping");
             let draws = self.renderer.pipeline_status().is_ready();
             let step = self.loss_stepping.frame(self.pass_stepping, draws);
@@ -1003,6 +1110,7 @@ impl SceneRenderer {
             aspect: view.aspect,
             eye: view.eye,
             forward: view.forward,
+            shares: view.blend,
         };
         self.view_object = view_camera.object;
         super::render_features::view_selections(
@@ -1549,5 +1657,25 @@ mod loss_stepping_tests {
             assert!(stepping.frame(false, true));
         }
         assert!(!stepping.frame(false, true));
+    }
+}
+
+#[cfg(test)]
+mod view_resolution_tests {
+    use super::{upscaling, ViewResolution};
+    use helio::TsrQuality;
+
+    #[test]
+    fn a_view_takes_its_own_resolution_and_keeps_the_projects_kind_of_upscaling() {
+        let half = Some(ViewResolution::Performance);
+        assert_eq!(
+            upscaling(Some(TsrQuality::Quality), 1.0, None),
+            (Some(TsrQuality::Quality), 1.0)
+        );
+        assert_eq!(
+            upscaling(Some(TsrQuality::Quality), 1.0, half),
+            (Some(TsrQuality::Performance), 0.5)
+        );
+        assert_eq!(upscaling(None, 1.0, half), (None, 0.5));
     }
 }

@@ -89,6 +89,30 @@ fn a_package_s_plugin_is_built_only_while_its_files_are_allowed() {
     );
 }
 
+/// Its editor feature may use engine crates that games do not get. That asks
+/// for no more crates to be allowed.
+#[test]
+fn a_package_s_plugin_may_have_an_editor_tool() {
+    let f = Fixture::new();
+    f.release_for(
+        "1.0.0",
+        "// with an editor tool",
+        "",
+        "unused_editor = { workspace = true, optional = true }\n\n\
+         [features]\neditor = [\"dep:unused_editor\"]\n",
+    );
+    f.sync();
+    f.add();
+    let review = package_plugins::review(&f.project, &f.sdk(), &f.trust, "acme.talk").unwrap();
+    assert!(review.crates.is_empty(), "{:?}", review.crates);
+    f.trust.allow_package(&f.project, &review).unwrap();
+
+    let report = f.sync();
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert!(report.packages_not_allowed.is_empty());
+    assert!(f.game_manifest().contains("packages/acme.talk-"));
+}
+
 #[test]
 fn the_editor_builds_a_package_s_plugin_only_once_it_is_allowed() {
     let f = Fixture::new();

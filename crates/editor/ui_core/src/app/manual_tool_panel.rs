@@ -198,25 +198,12 @@ impl ManualToolPanel {
         target_index: usize,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        let dock = self.dock_area.clone();
-        let update_result = cx.update_window(self.parent_window_handle, |_root, window, cx| {
-            crate::app::open_editors::activate(&dock, target_index, window, cx)
-        });
-
-        match update_result {
-            Ok(true) => {
-                self.refresh_open_editor_snapshot(cx);
-                Ok(())
-            }
-            Ok(false) => Err(format!(
-                "ActivateOpenEditor index out of range: {}",
-                target_index
-            )),
-            Err(err) => Err(format!(
-                "Failed to update parent window during ActivateOpenEditor: {}",
-                err
-            )),
-        }
+        crate::app::open_editors::activate_in(
+            self.parent_window_handle,
+            &self.dock_area,
+            target_index,
+            cx,
+        )
     }
 
     fn tool_key(opt: &ToolOption) -> String {
@@ -232,7 +219,7 @@ impl ManualToolPanel {
 
         // ── Core tools from ToolRegistry ──────────────────────────────────
         // Exclude meta-tools that are only meaningful for agent-to-agent calls
-        const HIDDEN_CORE: &[&str] = &["execute_plugin_tool", "query_plugin_tools"];
+        const HIDDEN_CORE: &[&str] = &["query_plugin_tools"];
 
         for definition in tool_registry.definitions() {
             let name = definition.name;
@@ -475,7 +462,7 @@ impl ManualToolPanel {
         };
 
         if tool_name == "open_file_in_default_editor" {
-            let Some(path) = first_file_path.clone() else {
+            let Some(path) = first_file_path else {
                 self.result_text = "Missing required field: file_path".to_string();
                 cx.notify();
                 return;
@@ -527,7 +514,7 @@ impl ManualToolPanel {
 
         let ctx = agent_chat_tools::make_tool_context(
             workspace_root,
-            first_file_path.clone().map(PathBuf::from),
+            first_file_path.map(PathBuf::from),
             agent_chat_tools::PulsarToolExtras {
                 plugin_bridge,
                 open_file_request: None,

@@ -133,14 +133,16 @@ impl ViewportPanel {
             return;
         };
 
-        let (camera_mode, debug_mode, follow_space_transitions) = {
+        let (camera_mode, debug_mode, follow_space_transitions, resolution) = {
             let view = self.view_state.read();
             (
                 view.editor.camera_mode,
                 view.editor.viewport_debug_mode,
                 view.overlays.state.follow_space_transitions,
+                view.overlays.state.resolution,
             )
         };
+        mailbox.set_viewport_resolution(resolution);
         mailbox.set_view_kind(view_kind_of(camera_mode));
         // The primary viewport shares editor state. Its camera controls
         // still need to reach the renderer before the split-view-only path.

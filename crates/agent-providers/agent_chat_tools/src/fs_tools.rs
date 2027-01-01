@@ -53,10 +53,6 @@ pub fn register_tools(registry: &mut ToolRegistry) {
     registry.merge_plugin(&PluginToolRegistry::from_namespace(module_path!()));
 }
 
-pub fn new_tooling_state(workspace_root: PathBuf) -> ToolingState {
-    ToolingState::new(workspace_root)
-}
-
 pub fn insert_tooling_state(ctx: &mut ToolContext, workspace_root: PathBuf) {
     let state = GLOBAL_STATE
         .get_or_init(|| Arc::new(RwLock::new(ToolingState::new(workspace_root.clone()))));
@@ -68,11 +64,6 @@ pub fn insert_tooling_state(ctx: &mut ToolContext, workspace_root: PathBuf) {
         }
     }
     ctx.insert_extra(TOOLING_STATE_KEY, ToolingState::new(workspace_root));
-}
-
-pub fn current_working_dir(ctx: &ToolContext) -> Option<PathBuf> {
-    let _ = ctx;
-    GLOBAL_STATE.get().map(|state| state.read().cwd.clone())
 }
 
 /// The workspace root as the filesystem tools see it. Shared with `git_tools`,
@@ -169,7 +160,7 @@ fn ensure_within_root(path: &Path, root: &Path) -> Result<()> {
     if virtual_fs::is_cloud_path(root) || virtual_fs::is_cloud_path(path) {
         let path = normalize_cloud_path(&virtual_fs::normalize_path(path));
         let root = normalize_cloud_path(&virtual_fs::normalize_path(root));
-        if path == root || path.starts_with(&(root.clone() + "/")) {
+        if path == root || path.starts_with(&(root + "/")) {
             return Ok(());
         }
         return Err(anyhow!("Path escapes workspace root"));

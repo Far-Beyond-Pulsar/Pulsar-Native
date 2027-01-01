@@ -270,7 +270,7 @@ fn main() {
             });
             match opened {
                 Ok(window) => {
-                    if let Some(script) = script.clone() {
+                    if let Some(script) = script {
                         cx.spawn(async move |cx| run_script(window, cx, script).await)
                             .detach();
                     }

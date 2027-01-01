@@ -295,6 +295,26 @@ impl BuildProfile {
         }
     }
 
+    /// [`cargo_env`](Self::cargo_env) for a program, which differs for an
+    /// `msvc` target in two ways. Its debug symbols are in a `.pdb` file
+    /// beside it and never in it, so stripping would only mean that nobody has
+    /// them, and a player's crash report needs them. It is built without
+    /// link-time optimisation: a game links libraries that stay separate files
+    /// (`-C prefer-dynamic`), and with it MSVC's linker does not find the
+    /// statics inside them (LNK2019, unresolved external symbol).
+    pub fn cargo_env_for(self, msvc: bool) -> impl Iterator<Item = (&'static str, &'static str)> {
+        self.cargo_env()
+            .iter()
+            .copied()
+            .filter(move |(variable, _)| {
+                !msvc
+                    || !matches!(
+                        *variable,
+                        "CARGO_PROFILE_RELEASE_LTO" | "CARGO_PROFILE_RELEASE_STRIP"
+                    )
+            })
+    }
+
     /// Environment overrides that turn the release profile into this one.
     pub fn cargo_env(self) -> &'static [(&'static str, &'static str)] {
         match self {

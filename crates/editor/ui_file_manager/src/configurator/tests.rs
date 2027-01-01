@@ -664,7 +664,9 @@ fn a_preview_follows_the_file_and_the_settings(cx: &mut TestAppContext) {
     let field = demo_fields().remove(0);
     view.update(cx, |view, cx| {
         view.set_option(&field.key, field.default.clone(), cx);
-        view.formats[0].changed.insert(field.key.clone(), json!("other"));
+        view.formats[0]
+            .changed
+            .insert(field.key.clone(), json!("other"));
         assert!(view.current_preview().is_none(), "of other settings");
     });
     setup.finish(cx);

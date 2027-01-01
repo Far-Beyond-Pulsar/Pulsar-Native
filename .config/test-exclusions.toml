@@ -1,0 +1,96 @@
+# The tests CI and a release leave out, why, and when to look again.
+#
+# Edit this file, then run `python3 .github/scripts/test_exclusions.py --write`: it writes the default filter
+# of .config/nextest.toml's `ci` profile from it. CI fails when the two differ and after a `review_by` day.
+# An entry:
+#
+#   [[exclude]]
+#   tests = "package(a) & binary(b)"   # a nextest filter expression, or: package = "a", a whole package
+#   platforms = ["linux", "windows", "macos"]
+#   reason = "why it cannot run there"
+#   review_by = "2027-03-31"           # after this day CI fails until someone looks again
+#
+# Hosted CI runners have no GPU: wgpu falls back to lavapipe (Mesa's CPU Vulkan). The tests that render
+# full frames or need a real adapter are left out by name, rather than counted as passed. Run them on a
+# GPU machine: `cargo test -p <package> --test <binary>`.
+
+[[exclude]]
+tests = """package(meshes_plugin) & (
+    binary(static_mesh_component_gpu_mirror)
+    | binary(content_dedup)
+    | binary(content_dedup_benchmarks)
+)"""
+platforms = ["linux", "windows", "macos"]
+reason = "The GPU mirror and content-dedup suites need an adapter and panic without one (Pulsar-Native#1036)."
+review_by = "2027-03-31"
+
+[[exclude]]
+tests = """package(helio-pass-voxel-planet) & (
+    binary(chunks)
+    | binary(clouds)
+    | binary(volumes)
+    | binary(foliage_on_voxels)
+    | binary(voxel_pass_graph)
+)"""
+platforms = ["linux", "windows", "macos"]
+reason = "Full frames: 1 to 7 minutes each on lavapipe, most die with SIGSEGV in the driver. The chunk bit-identity tests bind 147 MB tables, past lavapipe's 128 MB limit."
+review_by = "2027-03-31"
+
+[[exclude]]
+tests = "package(helio-pass-gi) & (binary(probes) | binary(cost))"
+platforms = ["linux", "windows", "macos"]
+reason = "GI probe and cost suites render full frames, which lavapipe takes minutes for or crashes on."
+review_by = "2027-03-31"
+
+[[exclude]]
+tests = """package(installed_plugins) & (
+    binary(render_acceptance)
+    | binary(voxel_render_parity)
+    | binary(runtime_render_parity)
+)"""
+platforms = ["linux", "windows", "macos"]
+reason = "Render acceptance and parity render full frames: minutes each on lavapipe, or a driver crash."
+review_by = "2027-03-31"
+
+[[exclude]]
+tests = """package(installed_plugins) & binary(level_editor)
+    & test(=a_level_save_files_the_voxel_edits_beside_it)"""
+platforms = ["linux", "windows", "macos"]
+reason = "Saves a level while the renderer draws its voxels."
+review_by = "2027-03-31"
+
+[[exclude]]
+tests = """package(installed_plugins) & (
+    binary(impostor_acceptance)
+    | binary(mesh_instance_sets)
+    | binary(gpu_local)
+    | binary(mesh_object_clade)
+    | binary(stored_pose_render)
+    | binary(virtual_geometry_acceptance)
+    | binary(memory_over_ticks)
+    | binary(cable_meshes)
+    | binary(absent_plugins)
+    | binary(rain)
+    | binary(shader_reload)
+)"""
+platforms = ["linux", "windows", "macos"]
+reason = "With tests turned on in CI these crashed, passed the ten-minute limit on lavapipe or gave up waiting for a frame."
+review_by = "2027-03-31"
+
+[[exclude]]
+tests = """package(installed_plugins) & binary(default_pipelines) & (
+    test(=the_deferred_file_builds_the_deferred_preset_with_every_plugin)
+    | test(=the_editor_renderer_builds_and_draws_on_every_backend)
+    | test(=a_copy_of_the_shipped_deferred_is_the_projects_own_pipeline)
+    | test(=every_shipped_pipeline_draws_an_opaque_frame)
+    | test(=every_debug_view_id_is_one_view)
+)"""
+platforms = ["linux", "windows", "macos"]
+reason = "The default pipeline tests that open a device crashed or passed the ten-minute limit on lavapipe."
+review_by = "2027-03-31"
+
+[[exclude]]
+package = "pulsar_docs"
+platforms = ["linux", "windows", "macos"]
+reason = "Its build script generates the documentation of every crate, and its tests are two small ones."
+review_by = "2027-03-31"

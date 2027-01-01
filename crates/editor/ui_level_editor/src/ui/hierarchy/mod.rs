@@ -82,14 +82,20 @@ fn visible_order(state: &LevelEditorState) -> Vec<String> {
 }
 
 /// Row click with the held modifiers: plain selects one row, ctrl/cmd toggles
-/// a row in the selection, shift selects the range from the anchor.
-pub(crate) fn apply_row_selection(state: &mut LevelEditorState, id: &str, modifiers: &Modifiers) {
+/// a row in the selection, shift selects the range from the anchor. `shown` is
+/// the order of the rows when it is not the tree's (a search).
+pub(crate) fn apply_row_selection(
+    state: &mut LevelEditorState,
+    id: &str,
+    modifiers: &Modifiers,
+    shown: Option<Vec<String>>,
+) {
     // A click on a row means the object, also when it is already selected with sub-objects
     // selected inside it (a viewport click on one of them).
     engine_backend::scene::pick::clear_instance_selection(&mut state.scene.world_mut());
     let primary = state.scene.selected_object();
     if modifiers.shift {
-        let order = visible_order(state);
+        let order = shown.unwrap_or_else(|| visible_order(state));
         let anchor = state
             .hierarchy
             .selection_anchor
@@ -167,6 +173,14 @@ fn apply_origins(state: &mut LevelEditorState, entries: Vec<(String, [f32; 3])>)
     execute_command(state, SceneCommand::SetPivots { entries })
         .affected_ids
         .len()
+}
+
+/// Open what the primary selected object is under, so the tree shows it.
+pub(crate) fn reveal_selection(state: &mut LevelEditorState) {
+    if let Some(id) = state.scene.selected_object() {
+        let above = ancestors(state, &id);
+        state.hierarchy.expanded_objects.extend(above);
+    }
 }
 
 /// Ancestors of an object, nearest first.
@@ -579,11 +593,11 @@ impl HierarchyItem for SceneObjectItem {
                 IconName::EyeOff
             })
             .tooltip(if hidden_by_parent {
-                "Hidden by a parent (click to hide this object itself too)"
+                t!("LevelEditor.Hierarchy.HiddenByParent")
             } else if is_visible {
-                "Hide object"
+                t!("LevelEditor.Hierarchy.HideObject")
             } else {
-                "Show object"
+                t!("LevelEditor.Hierarchy.ShowObject")
             })
             .on_click(move |_, _, cx| {
                 use crate::commands::{execute_command, SceneCommand};
@@ -604,7 +618,7 @@ impl HierarchyItem for SceneObjectItem {
             .ghost()
             .xsmall()
             .icon(IconName::Copy)
-            .tooltip("Duplicate object")
+            .tooltip(t!("LevelEditor.Hierarchy.DuplicateObject"))
             .on_click(move |_, _, cx| {
                 let mut state = duplicate_state.write();
                 crate::commands::duplicate_and_select(&mut state, &duplicate_id);
@@ -616,7 +630,7 @@ impl HierarchyItem for SceneObjectItem {
             .ghost()
             .xsmall()
             .icon(IconName::Trash)
-            .tooltip("Delete object")
+            .tooltip(t!("LevelEditor.Hierarchy.DeleteObject"))
             .on_click(move |_, _, cx| {
                 use crate::commands::{execute_command, SceneCommand};
                 let mut state = delete_state.write();
@@ -735,12 +749,12 @@ impl HierarchyItem for SceneObjectItem {
 
         let menu = menu
             .menu_handler_with_icon(
-                "Mark Static (with children)",
+                t!("LevelEditor.Hierarchy.MarkStatic"),
                 IconName::Pin,
                 set_movability(ObjectMovability::Static),
             )
             .menu_handler_with_icon(
-                "Mark Movable (with children)",
+                t!("LevelEditor.Hierarchy.MarkMovable"),
                 IconName::Drag,
                 set_movability(ObjectMovability::Movable),
             )
@@ -749,9 +763,9 @@ impl HierarchyItem for SceneObjectItem {
             // nothing per member. An ordinary group composes its members instead.
             .menu_handler_with_icon(
                 if is_rigid_frame {
-                    "Make Ordinary Group"
+                    t!("LevelEditor.Hierarchy.MakeOrdinaryGroup")
                 } else {
-                    "Make Rigid Frame"
+                    t!("LevelEditor.Hierarchy.MakeRigidFrame")
                 },
                 IconName::Box,
                 {
@@ -786,7 +800,7 @@ impl HierarchyItem for SceneObjectItem {
                 |menu| {
                     let group_state = self.state_arc.clone();
                     menu.menu_handler_with_icon(
-                        "Group into Folder",
+                        t!("LevelEditor.Hierarchy.GroupIntoFolder"),
                         IconName::FolderPlus,
                         move |_, _| {
                             group_selection_into_folder(&mut group_state.write());
@@ -813,21 +827,29 @@ impl HierarchyItem for SceneObjectItem {
                 crate::ui::new_class::create_class_from(state.clone(), ids, cx);
             })
         });
-        menu.menu_handler_with_icon("Duplicate", IconName::Copy, move |_, app| {
-            let _ = app;
-            let mut state = duplicate_state.write();
-            crate::commands::duplicate_and_select(&mut state, &duplicate_id);
-        })
-        .menu_handler_with_icon("Delete", IconName::Trash, move |_, app| {
-            let _ = app;
-            let mut state = delete_state.write();
-            execute_command(
-                &mut state,
-                SceneCommand::RemoveObject {
-                    id: delete_id.clone(),
-                },
-            );
-        })
+        menu.menu_handler_with_icon(
+            t!("LevelEditor.Hierarchy.Duplicate"),
+            IconName::Copy,
+            move |_, app| {
+                let _ = app;
+                let mut state = duplicate_state.write();
+                crate::commands::duplicate_and_select(&mut state, &duplicate_id);
+            },
+        )
+        .menu_handler_with_icon(
+            t!("LevelEditor.Hierarchy.Delete"),
+            IconName::Trash,
+            move |_, app| {
+                let _ = app;
+                let mut state = delete_state.write();
+                execute_command(
+                    &mut state,
+                    SceneCommand::RemoveObject {
+                        id: delete_id.clone(),
+                    },
+                );
+            },
+        )
     }
 }
 
@@ -850,6 +872,8 @@ pub struct HierarchyPanel {
     /// The other participants' selection the rows were built with.
     remote_seen: rows::RemoteSelection,
     rows: HierarchyRows,
+    /// What the search field says.
+    search: String,
     /// `rows` as the tree takes them, shared with it each render.
     items: Arc<[SceneObjectItem]>,
     /// The tree's rows as one persistent `gpui::list` (the list the
@@ -874,11 +898,24 @@ impl HierarchyPanel {
             regions_revision: None,
             remote_seen: Vec::new(),
             rows: HierarchyRows::default(),
+            search: String::new(),
             items: Arc::from([]),
             list_state: HierarchyListState::new(),
             expanded: Rc::default(),
             tree_generation: 0,
         }
+    }
+
+    /// Show the objects with `text` in their name; all of them for an empty
+    /// one. Shown from the next render.
+    pub fn set_search(&mut self, text: String) {
+        self.search = text;
+    }
+
+    /// Whether the search field has text that no object's name has, as of the
+    /// last render.
+    pub fn found_nothing(&self) -> bool {
+        self.rows.searching() && self.rows.shown.is_empty()
     }
 
     /// Collect what changed since the last poll, and say whether the panel
@@ -941,6 +978,12 @@ impl HierarchyPanel {
             self.rows.walk(&state.scene.world(), &expanded);
             relisted = true;
         }
+        // Likewise: a search of the old world would name its objects.
+        if !self.pending.all {
+            relisted |= self
+                .rows
+                .search(&state.scene.world(), &self.search, &expanded);
+        }
         if relisted {
             let items = self.rows.shown.iter().map(|row| SceneObjectItem {
                 row: row.clone(),
@@ -969,7 +1012,15 @@ impl HierarchyPanel {
         // Root-level objects (those without parents)
         let root_ids = self.rows.roots.clone();
 
-        let expanded = self.expanded.clone();
+        // While searching, the tree is as the search opened it.
+        let searching = self.rows.searching();
+        let expanded = if searching {
+            self.rows.opened.clone()
+        } else {
+            self.expanded.clone()
+        };
+        // A shift-click then ranges over the rows found.
+        let found = searching.then(|| self.rows.shown.clone());
         let state_arc_for_toggle = state_arc.clone();
         let wrapper_for_toggle = wrapper_entity.clone();
         let state_arc_for_select = state_arc.clone();
@@ -982,7 +1033,7 @@ impl HierarchyPanel {
             add_button,
             {
                 let state_clone = state_arc.clone();
-                let mailbox = mailbox.clone();
+                let mailbox = mailbox;
                 Button::new("add_folder")
                     .icon(IconName::FolderPlus)
                     .ghost()
@@ -1017,12 +1068,12 @@ impl HierarchyPanel {
             },
             {
                 let state_clone = state_arc.clone();
-                let wrapper = wrapper_entity.clone();
+                let wrapper = wrapper_entity;
                 Button::new("group_selection")
                     .icon(IconName::Folder)
                     .ghost()
                     .xsmall()
-                    .tooltip("Group selection into folder (ctrl/shift-click to select several)")
+                    .tooltip(t!("LevelEditor.Hierarchy.GroupSelectionTooltip"))
                     .on_click(move |_, _, cx| {
                         group_selection_into_folder(&mut state_clone.write());
                         if let Some(wrapper) = wrapper.upgrade() {
@@ -1080,6 +1131,9 @@ impl HierarchyPanel {
             // Callbacks
             is_expanded: Arc::new(move |id: &String| expanded.contains(id)),
             on_toggle_expand: Arc::new(move |id: &String, _window, cx| {
+                if searching {
+                    return;
+                }
                 let id = id.clone();
                 let state = state_arc_for_toggle.clone();
                 let wrapper = wrapper_for_toggle.clone();
@@ -1101,10 +1155,16 @@ impl HierarchyPanel {
                 let modifiers = window.modifiers();
                 let state = state_arc_for_select.clone();
                 let wrapper = wrapper_for_select.clone();
+                let shown: Option<Vec<String>> =
+                    found.as_ref().filter(|_| modifiers.shift).map(|rows| {
+                        rows.iter()
+                            .map(|row| row.borrow().object.id.clone())
+                            .collect()
+                    });
                 cx.defer(move |cx| {
                     {
                         let mut guard = state.write();
-                        apply_row_selection(&mut guard, &id, &modifiers);
+                        apply_row_selection(&mut guard, &id, &modifiers, shown);
                     }
                     if let Some(wrapper) = wrapper.upgrade() {
                         cx.notify(wrapper.entity_id());
@@ -1121,7 +1181,7 @@ impl HierarchyPanel {
                     if payload.object_id == *target_id {
                         return;
                     }
-                    let object_id = payload.object_id.clone();
+                    let object_id = payload.object_id;
                     let target_id = target_id.clone();
                     let mods = *modifiers;
                     let state = state_arc_for_drop.clone();

@@ -1,0 +1,18 @@
+[package]
+name = "disk_locations"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Every folder the engine writes to, with what bounds it. Only the program's top level depends on it."
+
+[dependencies]
+# The types and the enforcement.
+engine_fs = { workspace = true }
+# The download cache's limit is declared by its owner.
+package_manager = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

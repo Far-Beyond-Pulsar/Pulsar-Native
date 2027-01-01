@@ -62,11 +62,10 @@ impl FileManagerDrawer {
 /// Virtualised list/details view with the sortable column header.
 pub(super) fn render_list_view(
     d: &mut FileManagerDrawer,
-    items: &[FileItem],
+    items: std::rc::Rc<[FileItem]>,
     w: &mut Window,
     cx: &mut Context<FileManagerDrawer>,
 ) -> impl IntoElement {
-    let items: Vec<FileItem> = items.to_vec();
     let n = items.len();
     if n == 0 {
         return v_flex().flex_1().min_h_0().into_any_element();
@@ -135,7 +134,10 @@ pub(super) fn render_details_header(
 ) -> impl IntoElement {
     let theme = cx.theme();
     let (active, order) = (d.sort_by, d.sort_order);
-    let cell = |id: &'static str, label: &'static str, by: SortBy, width: Option<f32>| {
+    let cell = |id: &'static str,
+                label: std::borrow::Cow<'static, str>,
+                by: SortBy,
+                width: Option<f32>| {
         let arrow = if active == by {
             match order {
                 SortOrder::Ascending => " ▲",
@@ -175,17 +177,32 @@ pub(super) fn render_details_header(
         // Row padding (px_3 inside px_2) + icon box + gap.
         .pl(px(8. + 12. + 20. + 12.))
         .pr(px(8. + 12.))
-        .child(cell("hdr-name", "Name", SortBy::Name, None))
+        .child(cell(
+            "hdr-name",
+            t!("FileManager.SortByName"),
+            SortBy::Name,
+            None,
+        ))
         .when(wide, |e| {
-            e.child(cell("hdr-type", "Type", SortBy::Type, Some(TYPE_COL)))
-                .child(cell(
-                    "hdr-modified",
-                    "Date modified",
-                    SortBy::Modified,
-                    Some(MODIFIED_COL),
-                ))
+            e.child(cell(
+                "hdr-type",
+                t!("FileManager.SortByType"),
+                SortBy::Type,
+                Some(TYPE_COL),
+            ))
+            .child(cell(
+                "hdr-modified",
+                "Date modified".into(),
+                SortBy::Modified,
+                Some(MODIFIED_COL),
+            ))
         })
-        .child(cell("hdr-size", "Size", SortBy::Size, Some(SIZE_COL)))
+        .child(cell(
+            "hdr-size",
+            t!("FileManager.SortBySize"),
+            SortBy::Size,
+            Some(SIZE_COL),
+        ))
 }
 
 /// Marks a linked source, or the native asset built from it, whose source
@@ -195,7 +212,7 @@ pub(super) fn out_of_date_badge(name: &str, cx: &App) -> impl IntoElement {
     let selector = format!("out-of-date-{name}");
     h_flex()
         .id("out-of-date")
-        .debug_selector(move || selector.clone())
+        .debug_selector(move || selector)
         .gap_1()
         .px_1p5()
         .py_0p5()
@@ -311,20 +328,23 @@ pub(super) fn render_list_item(
             ifd.path.clone(),
             ifd.path.clone(),
             ifd.path.clone(),
-            ifd.path.clone(),
+            ifd.path,
         );
         row = row
             .on_drag_move(
-                cx.listener(move |d, _: &DragMoveEvent<ExternalPaths>, _w, cx| {
+                cx.listener(move |d, e: &DragMoveEvent<ExternalPaths>, _w, cx| {
+                    d.drag_over_folder(e, &d1, cx);
+                    if !crate::utils::drag_drop::under_pointer(e) {
+                        return;
+                    }
                     d.hovered_drop_folder = Some(d1.clone());
                     d.show_drop_hint = true;
-                    d.start_breadcrumb_hover_timer(&d1, cx);
                     cx.notify();
                 }),
             )
             .on_drag_move(cx.listener(
-                move |d, _: &DragMoveEvent<plugin_editor_api::AssetPayload>, _w, cx| {
-                    d.start_breadcrumb_hover_timer(&d5, cx);
+                move |d, e: &DragMoveEvent<plugin_editor_api::AssetPayload>, _w, cx| {
+                    d.drag_over_folder(e, &d5, cx);
                 },
             ))
             .drag_over::<DraggedFile>(|s, _, _, cx| {
@@ -506,12 +526,15 @@ pub(super) fn render_list_item(
             }),
         )
         .on_drag_move(
-            cx.listener(move |d, _: &DragMoveEvent<DraggedFile>, _w, cx| {
+            cx.listener(move |d, e: &DragMoveEvent<DraggedFile>, _w, cx| {
+                if !picking && fld {
+                    d.drag_over_folder(e, &ihp, cx);
+                }
+                if !crate::utils::drag_drop::under_pointer(e) {
+                    return;
+                }
                 d.hovered_drop_folder = if fld { Some(ihp.clone()) } else { None };
                 d.show_drop_hint = fld;
-                if !picking && fld {
-                    d.start_breadcrumb_hover_timer(&ihp, cx);
-                }
                 cx.notify();
             }),
         )

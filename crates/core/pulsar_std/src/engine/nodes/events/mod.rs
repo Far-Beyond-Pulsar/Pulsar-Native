@@ -45,7 +45,7 @@ pub fn begin_play() {
 }
 
 /// Retired placeholder for custom event dispatch. It does nothing, and the
-/// Blueprint compiler rejects it (`RETIRED_EVENT_NODES`).
+/// Blueprint compiler rejects it (`RETIRED_NODES`).
 ///
 /// Not offered in the Blueprint palette: engine events are handled
 /// and sent with the "On <Event>", "Send <Event> to" and "Broadcast

@@ -139,7 +139,9 @@ pub fn compute_friends_list() -> Result<Vec<FriendInfo>, FriendsError> {
         tracing::info!(
             "[mutual_detection] compute_friends_list: writing updated mutual cache to gist"
         );
-        let _ = gist_storage::write_engine_friends(&updated_entries);
+        if let Err(error) = gist_storage::write_engine_friends(&updated_entries) {
+            tracing::warn!("[mutual_detection] the friends list was not written: {error:?}");
+        }
     }
 
     let inbound = gist_storage::search_inbound_requests(&username);
@@ -168,16 +170,6 @@ pub fn compute_friends_list() -> Result<Vec<FriendInfo>, FriendsError> {
         result.len()
     );
     Ok(result)
-}
-
-pub fn check_mutual(username_a: &str, username_b: &str) -> Result<bool, FriendsError> {
-    let friends_a = gist_storage::read_engine_friends(username_a)?;
-    let friends_b = gist_storage::read_engine_friends(username_b)?;
-
-    let set_a: HashSet<&str> = friends_a.iter().map(|s| s.as_str()).collect();
-    let set_b: HashSet<&str> = friends_b.iter().map(|s| s.as_str()).collect();
-
-    Ok(set_a.contains(username_b) && set_b.contains(username_a))
 }
 
 /// Fetch home servers for all non-mutual friends by re-reading their gists.

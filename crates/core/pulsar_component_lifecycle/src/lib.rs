@@ -84,7 +84,7 @@ pub use session::{
 };
 
 use pulsar_events::EventHub;
-use pulsar_scenedb::{Component, ComponentId, Entity, World, component_id};
+use pulsar_scenedb::{component_id, Component, ComponentId, Entity, World};
 
 /// Why a `construct` ran.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

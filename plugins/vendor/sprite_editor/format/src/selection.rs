@@ -191,7 +191,7 @@ mod tests {
         let mut m = a.clone();
         m.combine(&b, Combine::Subtract);
         assert_eq!(m.count(), 1);
-        let mut m = a.clone();
+        let mut m = a;
         m.combine(&b, Combine::Intersect);
         assert_eq!(m.count(), 1);
     }

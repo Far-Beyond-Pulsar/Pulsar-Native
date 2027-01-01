@@ -1,5 +1,5 @@
 {
-  "$schema": "https://github.com/longbridge/gpui-component/raw/refs/heads/main/.theme-schema.json",
+  "$schema": "https://github.com/Far-Beyond-Pulsar/Pulsar-Native/raw/refs/heads/main/.theme-schema.json",
   "name": "macOS Classic",
   "author": "huacnlee",
   "url": "https://github.com/huacnlee/zed-theme-macos-classic",
@@ -24,7 +24,6 @@
         "list.head.background": "#F7F7F7",
         "muted.background": "#F7F7F7",
         "muted.foreground": "#505050",
-        "panel.background": "#F9F9F9",
         "popover.background": "#F7F7F7",
         "popover.foreground": "#000000",
         "primary.background": "#0064E1",
@@ -161,7 +160,6 @@
         "list.active.border": "#0059D1",
         "muted.background": "#1E1D1E",
         "muted.foreground": "#9D9D9D",
-        "panel.background": "#1E1D1E",
         "popover.background": "#1E1D1E",
         "popover.foreground": "#CACCCA",
         "primary.background": "#0059D1",

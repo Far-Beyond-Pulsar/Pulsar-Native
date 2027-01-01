@@ -8,12 +8,13 @@ use super::commit_list::render_commit_list;
 use super::diff::render_diff_panel;
 use crate::{DetailFocus, GitManager};
 use gpui::*;
+use rust_i18n::t;
 use ui::{ActiveTheme as _, h_flex, v_flex};
 
 const SIDEBAR_WIDTH: f32 = 300.0;
 const BRANCHES_HEIGHT: f32 = 230.0;
 
-fn section_title(text: &'static str, cx: &App) -> Div {
+fn section_title(text: impl Into<gpui::SharedString>, cx: &App) -> Div {
     let theme = cx.theme();
     div()
         .h(px(26.))
@@ -27,7 +28,7 @@ fn section_title(text: &'static str, cx: &App) -> Div {
         .bg(theme.tab_bar)
         .border_b_1()
         .border_color(theme.border)
-        .child(text)
+        .child(text.into())
 }
 
 pub(crate) fn render_tree_layout(
@@ -54,9 +55,9 @@ pub(crate) fn render_tree_layout(
                 .flex_shrink_0()
                 .border_r_1()
                 .border_color(border)
-                .child(section_title("CHANGES", cx))
+                .child(section_title(t!("Section.Changes"), cx))
                 .child(div().flex_1().min_h_0().overflow_hidden().child(changes))
-                .child(section_title("BRANCHES", cx))
+                .child(section_title(t!("Section.Branches"), cx))
                 .child(
                     div()
                         .h(px(BRANCHES_HEIGHT))
@@ -72,7 +73,7 @@ pub(crate) fn render_tree_layout(
                 .h_full()
                 .border_r_1()
                 .border_color(border)
-                .child(section_title("HISTORY", cx))
+                .child(section_title(t!("Section.History"), cx))
                 .child(div().flex_1().min_h_0().overflow_hidden().child(history)),
         )
         .child(

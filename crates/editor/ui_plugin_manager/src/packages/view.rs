@@ -1601,7 +1601,7 @@ fn text_line(text: String, cx: &App) -> AnyElement {
 }
 
 /// The icon carries the colour: small text in it is hard to read.
-fn warning_line(text: String, cx: &App) -> AnyElement {
+pub(crate) fn warning_line(text: String, cx: &App) -> AnyElement {
     h_flex()
         .w_full()
         .items_start()

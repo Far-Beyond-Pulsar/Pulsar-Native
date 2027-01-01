@@ -14,7 +14,10 @@ use pulsar_scenedb::{Entity, World as SceneWorld};
 use serde_json::json;
 use voxel_plugin::voxel_component::data::{VoxelBrushEdit, VoxelBrushOp, VoxelBrushShape};
 use voxel_plugin::voxel_component::runtime::wait_for_voxel_worlds;
-use voxel_plugin::voxel_component::world::{append_edits, terrain_world};
+use voxel_plugin::voxel_component::shapes::VoxelBlockForm;
+use voxel_plugin::voxel_component::world::{
+    append_edits, block_edit, form_material, terrain_world,
+};
 use voxel_plugin::voxel_component::{
     BlockData, VoxelTerrainComponent, VoxelTerrainLayersComponent,
 };
@@ -30,6 +33,9 @@ const TOP: f64 = 2.0;
 const BLOCK: f64 = 0.1;
 /// Small enough that every block is told of by itself.
 const RADIUS: f64 = 0.42;
+
+/// A built-in material.
+const STONE: u32 = 3;
 
 /// A block, by its place in the plane's grid.
 type Block = [i64; 3];
@@ -185,11 +191,49 @@ impl Play {
             material: 0,
             height: 0.0,
         };
+        self.with_ground(zone, |world, entity| {
+            append_edits(world, entity, vec![hole]).expect("a server digs");
+        });
+        self.edits += 1;
+    }
+
+    /// The server `zone` puts a block in the form `form` on the ground at `x`.
+    fn put(&mut self, zone: usize, x: f64, form: VoxelBlockForm) {
+        self.with_ground(zone, |world, entity| {
+            let block = form_material(world, entity, STONE, form, 0, false);
+            let grid = *terrain_world(world, entity).expect("built").grid();
+            let edit = block_edit(&grid, over(x), block.expect("there is a number"));
+            append_edits(world, entity, vec![edit]).expect("a server builds");
+        });
+        self.edits += 1;
+    }
+
+    fn with_ground(&mut self, zone: usize, change: impl FnOnce(&mut SceneWorld, Entity)) {
         let game = self.servers[zone].as_ref().expect("it is there");
         let mut store = game.scene_store.write_traced();
         let (entity, _) = terrain(&store.world).expect("in the level");
-        append_edits(&mut store.world, entity, vec![hole]).expect("a server digs");
-        self.edits += 1;
+        change(&mut store.world, entity);
+    }
+
+    /// The number of the block on the ground at each of `placed`, the same for
+    /// every server and player. It has its form.
+    #[track_caller]
+    fn numbers(&self, placed: &[(f64, VoxelBlockForm)]) -> Vec<u32> {
+        let of = |game: &TickLoop| -> Vec<u32> {
+            let store = game.scene_store.read_traced();
+            let (entity, _) = terrain(&store.world).expect("in the level");
+            let planet = terrain_world(&store.world, entity).expect("built");
+            let number = |(x, form): &(f64, VoxelBlockForm)| {
+                let number = planet.material(planet.grid().locate(over(*x)).0);
+                assert_eq!(planet.shapes().of(number), form.placed(0, false), "{x}");
+                number
+            };
+            placed.iter().map(number).collect()
+        };
+        let mut all = self.games().map(of);
+        let first = all.next().expect("a server is there");
+        assert!(all.all(|other| other == first), "other blocks");
+        first
     }
 
     /// Until every server and player has all edits: they come to the same, and
@@ -219,6 +263,11 @@ impl Play {
         let solid = all.into_iter().filter(|(_, is_solid)| *is_solid);
         solid.map(|(block, _)| block).collect()
     }
+}
+
+/// Within the block on the ground at `x`.
+fn over(x: f64) -> DVec3 {
+    DVec3::new(x + BLOCK / 2.0, TOP + BLOCK / 2.0, BLOCK / 2.0)
 }
 
 /// `told` as a set, when nothing is in it twice.
@@ -311,4 +360,37 @@ fn a_server_that_was_away_and_a_late_player_have_the_same_ground() {
         assert!(told[digs].is_empty() && !once(&told[away]).is_empty());
         play.rest();
     }
+}
+
+/// Two servers put blocks of shapes the level does not have at the same time: on
+/// every copy each block has the shape it was given, and the same number.
+#[test]
+fn shapes_that_servers_place_at_once_are_the_same_everywhere() {
+    let mut play = Play::new();
+    play.agree(&[]);
+    let (slab, stairs, post) = (
+        VoxelBlockForm::Slab,
+        VoxelBlockForm::Stairs,
+        VoxelBlockForm::Post,
+    );
+    // Each its own, and one of both.
+    let placed = [(-1.0, slab), (1.0, stairs), (-2.0, post), (2.0, post)];
+    for (x, form) in placed {
+        play.put(if x < 0.0 { WEST } else { EAST }, x, form);
+    }
+    let places = placed.map(|(x, _)| x);
+    let check = |play: &mut Play| {
+        play.agree(&places);
+        let blocks = play.numbers(&placed);
+        assert_eq!(blocks[2], blocks[3], "one shape has one number");
+        blocks
+    };
+    let blocks = check(&mut play);
+    // Who comes later has them, too: a player, and a server from its store.
+    play.join();
+    assert_eq!(check(&mut play), blocks);
+    play.rest();
+    play.servers[EAST] = None;
+    play.servers[EAST] = Some(play.shared.server("east"));
+    assert_eq!(check(&mut play), blocks);
 }

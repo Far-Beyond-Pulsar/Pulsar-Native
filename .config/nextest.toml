@@ -14,30 +14,10 @@ filter = """
 """
 test-group = "gpu-device"
 
-# Hosted CI runners have no GPU: wgpu falls back to lavapipe (Mesa's CPU
-# Vulkan). The `ci` profile leaves out, by name, the test binaries that render
-# real frames or need a real adapter, rather than letting them count as passed:
-#
-# - the meshes plugin's GPU mirror and content-dedup suites need an adapter and
-#   panic without one (Pulsar-Native#1036);
-# - the voxel planet's chunk, cloud, volume, foliage and pass-graph suites, GI's
-#   probe and cost suites, and the installed set's render acceptance
-#   and render-parity suites render full frames: on lavapipe they take
-#   1-7 minutes each and most die with SIGSEGV inside the driver (the p16 run
-#   lost ~90 tests that way and hit the step's 60-minute limit); the chunk
-#   bit-identity tests also bind 147 MB terrain tables, past lavapipe's 128 MB
-#   storage binding limit;
-# - one level-editor test saves a level while the renderer draws its voxels;
-# - the installed set's impostor, mesh instance set and `gpu_local` programs,
-#   and the default pipelines tests that open a device: with tests turned on in
-#   CI they crashed or passed the ten-minute limit on lavapipe. So did the
-#   mesh-object Clade, stored pose, runtime parity (all of it), virtual geometry
-#   acceptance and heap-over-ticks programs, or they gave up waiting for a
-#   frame; so did the cable mesh, absent plugin, rain and shader reload ones.
-#
-# Everything else (the CPU tests of the same crates included) still runs. Run
-# the GPU suites on a GPU machine: `cargo test -p <package> --test <binary>`.
+# The tests left out, per platform, with why and when to look again, are listed in test-exclusions.toml.
+# The filter below is written from it: edit the list, not this.
 [profile.ci]
+# BEGIN the default filter (test-exclusions.toml)
 default-filter = """
 not (
     (package(meshes_plugin) & (
@@ -82,6 +62,7 @@ not (
     ))
 )
 """
+# END the default filter
 
 # A test that hangs must not hold a runner. On 2026-10-13 a single physics_plugin
 # render test sat for 18,260 s (>5 h) on a hosted runner until the run was
@@ -90,10 +71,13 @@ not (
 # by name so the cause is visible instead of an opaque cancelled job.
 slow-timeout = { period = "60s", terminate-after = 10, grace-period = "10s" }
 
-# The results of a run, at target/nextest/ci/junit.xml. run-info.json beside it says what produced them
+# What every test printed is kept, so `scripts/gpu-skips.py` can count the ones that
+# passed because they skipped. The results of a run, at target/nextest/ci/junit.xml. run-info.json beside it says what produced them
 # (scripts/run-tests.sh writes it).
 [profile.ci.junit]
 path = "junit.xml"
+store-success-output = true
+store-failure-output = true
 
 # These follow something through a world that is built while it moves, by the
 # clock, and fail when other tests take the machine from them: run each alone.
@@ -103,6 +87,10 @@ package(installed_plugins) & binary(integration) & (
     test(=integration::npcs_planets::a_far_place_is_reached_over_ground_that_comes_on_the_way)
     | test(=integration::npcs_voxel::an_npc_walks_around_a_hole_dug_while_playing)
     | test(=integration::loose_ground_saved::a_saved_game_has_the_tracks_of_who_waded_there)
+    | test(=integration::npcs_level::a_level_left_mid_patrol_is_found_as_it_was_and_leaves_nothing_in_the_next)
+    | test(=integration::npcs_swim::an_npc_crosses_a_basin_of_the_engines_water)
+    | test(=integration::npcs_zones::each_npc_thinks_on_one_server_and_keeps_its_round_across_the_edge)
+    | test(=integration::npcs_zones::it_is_the_same_hour_on_every_server_whichever_was_away)
 )
 """
 threads-required = "num-test-threads"
@@ -125,6 +113,11 @@ package(installed_plugins) & (
     | (binary(lightning) & test(=lightning_lights_the_clouds_and_the_ground))
     | binary(pipelines_on_device)
     | binary(plugin_settings_rebuild)
+    | binary(stored_foliage_streams)
 )
 """
 threads-required = "num-test-threads"
+
+# What one platform leaves out on top of the default filter, written from test-exclusions.toml.
+# BEGIN one platform's filter (test-exclusions.toml)
+# END one platform's filter

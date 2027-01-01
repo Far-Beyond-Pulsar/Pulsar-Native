@@ -42,7 +42,7 @@ fn drawer<'a>(
     drawer.update(cx, |drawer, _| {
         drawer.selected_folder = Some(root.to_path_buf());
         let items = drawer.folder_reader().read_items_for_folder(root);
-        drawer.directory_cache = Some((root.to_path_buf(), items));
+        drawer.directory_cache = Some((root.to_path_buf(), items.into()));
     });
     (drawer, cx)
 }
@@ -58,7 +58,7 @@ fn project() -> tempfile::TempDir {
 
 /// The names shown, without the project's own data folder.
 fn shown(drawer: &mut FileManagerDrawer) -> Vec<FileItem> {
-    let mut items = drawer.get_filtered_items();
+    let mut items = drawer.get_filtered_items().to_vec();
     items.retain(|item| item.name != ".pulsar");
     items
 }
@@ -101,6 +101,54 @@ fn folders_come_first_and_the_name_filter_and_sort_hold(cx: &mut TestAppContext)
         );
         drawer.file_filter_query = ".TXT".into();
         assert_eq!(names(&shown(drawer)), ["b.txt", "a.txt"]);
+    });
+}
+
+/// The list is drawn many times a second, and only a change filters and sorts
+/// it again.
+#[gpui::test]
+fn the_shown_items_are_made_again_only_when_something_changed(cx: &mut TestAppContext) {
+    use crate::utils::git_integration::DeletedFileEntry;
+    use std::rc::Rc;
+
+    let dir = project();
+    let (drawer, cx) = drawer(dir.path(), false, cx);
+    drawer.update(cx, |drawer, cx| {
+        let mut last = drawer.get_filtered_items();
+        let mut made_again = |drawer: &mut FileManagerDrawer| {
+            let now = drawer.get_filtered_items();
+            assert!(Rc::ptr_eq(&now, &drawer.get_filtered_items()));
+            !Rc::ptr_eq(&now, &std::mem::replace(&mut last, now.clone()))
+        };
+        assert!(!made_again(drawer));
+        handlers::handle_select_all(drawer, cx);
+        drawer.hovered_drop_folder = Some(dir.path().join("z folder"));
+        assert!(!made_again(drawer));
+
+        let changes: [fn(&mut FileManagerDrawer); 8] = [
+            |d| d.sort_by = SortBy::Size,
+            |d| d.sort_order = SortOrder::Descending,
+            |d| d.show_hidden_files = !d.show_hidden_files,
+            |d| d.file_filter_query = "t".into(),
+            |d| d.type_filter = Some("Nothing".into()),
+            |d| d.show_deleted_files = true,
+            |d| {
+                d.deleted_files = Rc::new([DeletedFileEntry {
+                    path: "gone.txt".into(),
+                    commit_hash: "1".into(),
+                }]);
+            },
+            |d| {
+                let (folder, items) = d.directory_cache.take().unwrap();
+                d.directory_cache = Some((folder, items[1..].into()));
+            },
+        ];
+        for (at, change) in changes.into_iter().enumerate() {
+            change(drawer);
+            assert!(made_again(drawer), "change {at}");
+        }
+        let items = drawer.get_filtered_items();
+        assert!(items.last().is_some_and(|item| item.is_ghost));
     });
 }
 
@@ -271,12 +319,13 @@ fn selection_and_order_stay_put_while_thumbnails_and_new_files_arrive(cx: &mut T
 
     // Something else writes into the folder and the listing is read again.
     std::fs::write(dir.path().join("aa.txt"), [0u8]).unwrap();
-    drawer.update(cx, |drawer, cx| {
-        drawer.refresh(cx);
-        drawer.request_folder_listing(dir.path(), cx);
-    });
     let give_up = Instant::now() + Duration::from_secs(20);
-    while drawer.update(cx, |drawer, _| shown(drawer).len() < 5) {
+    // As a render does: ask for the listing, which is read again once the
+    // watcher has seen the file. Nothing refreshes by hand.
+    while drawer.update(cx, |drawer, cx| {
+        drawer.request_folder_listing(dir.path(), cx);
+        shown(drawer).len() < 5
+    }) {
         assert!(Instant::now() < give_up, "the new file was never listed");
         std::thread::sleep(Duration::from_millis(5));
         cx.run_until_parked();
@@ -287,5 +336,110 @@ fn selection_and_order_stay_put_while_thumbnails_and_new_files_arrive(cx: &mut T
             names(&shown(drawer)),
             ["z folder", "a.txt", "aa.txt", "b.txt", "c.png"]
         );
+    });
+}
+
+#[gpui::test]
+fn open_in_the_menu_of_an_item_opens_it(cx: &mut TestAppContext) {
+    use std::{cell::RefCell, rc::Rc};
+
+    let dir = project();
+    let (drawer, cx) = drawer(dir.path(), false, cx);
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    let seen = opened.clone();
+    let _events = cx.update(|_, cx| {
+        cx.subscribe(&drawer, move |_, event: &crate::FileSelected, _| {
+            seen.borrow_mut().push(event.path.clone())
+        })
+    });
+    let folder = dir.path().join("z folder");
+    for item in [dir.path().join("a.txt"), folder.clone()] {
+        let open = crate::utils::actions::OpenItem {
+            item_path: item.to_string_lossy().into_owned(),
+        };
+        drawer.update(cx, |drawer, cx| {
+            handlers::handle_open_item(drawer, &open, cx)
+        });
+    }
+    assert_eq!(*opened.borrow(), [dir.path().join("a.txt")]);
+    drawer.read_with(cx, |drawer, _| {
+        assert_eq!(drawer.selected_folder.as_ref(), Some(&folder))
+    });
+}
+
+/// The drawer beside a source of asset drags, which stands for a panel such as
+/// the level viewport: 200 px wide, on the left.
+struct BesideAPanel {
+    drawer: Entity<FileManagerDrawer>,
+}
+
+impl gpui::Render for BesideAPanel {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::prelude::*;
+        let payload = plugin_editor_api::AssetPayload::from_path(Path::new("b.txt"));
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_row()
+            .child(
+                gpui::div()
+                    .id("panel")
+                    .w(gpui::px(200.))
+                    .h_full()
+                    .on_drag(payload, |_, _, _, cx| cx.new(|_| gpui::Empty)),
+            )
+            .child(gpui::div().flex_1().h_full().child(self.drawer.clone()))
+    }
+}
+
+#[gpui::test]
+fn a_drag_outside_the_drawer_changes_nothing_in_it(cx: &mut TestAppContext) {
+    let dir = project();
+    let (drawer, cx) = drawer(dir.path(), false, cx);
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|_| BesideAPanel {
+            drawer: drawer.clone(),
+        });
+        ui::Root::new(view.into(), window, cx)
+    });
+    let folder = dir.path().join("z folder");
+    drawer.update(cx, |drawer, cx| {
+        drawer.selected_folder = Some(folder.clone());
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    let at = |x: f32, y: f32| gpui::point(gpui::px(x), gpui::px(y));
+    let hold = |cx: &mut VisualTestContext, to| {
+        cx.simulate_mouse_move(to, gpui::MouseButton::Left, Modifiers::default());
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+    };
+    cx.simulate_mouse_down(at(50., 50.), gpui::MouseButton::Left, Modifiers::default());
+    hold(cx, at(80., 80.));
+    hold(cx, at(100., 300.));
+    assert!(cx.update(|_, cx| cx.has_active_drag()), "the drag started");
+    drawer.update(cx, |drawer, _| {
+        assert!(!drawer.show_drop_hint);
+        assert_eq!(drawer.breadcrumb_hover_path, None);
+        assert_eq!(drawer.selected_folder.as_ref(), Some(&folder));
+    });
+
+    // Over the folder's contents the drawer offers the drop, and takes the
+    // offer back when the drag leaves.
+    let size = cx.update(|window, _| window.viewport_size());
+    hold(
+        cx,
+        at(f32::from(size.width) - 100., f32::from(size.height) / 2.),
+    );
+    drawer.update(cx, |drawer, _| assert!(drawer.show_drop_hint));
+    hold(cx, at(100., 300.));
+    drawer.update(cx, |drawer, _| {
+        assert!(!drawer.show_drop_hint);
+        assert_eq!(drawer.selected_folder.as_ref(), Some(&folder));
     });
 }

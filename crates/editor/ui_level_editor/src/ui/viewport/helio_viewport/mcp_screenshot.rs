@@ -44,22 +44,40 @@ impl HelioViewport {
                 "Render",
                 editor_task_queue::TaskDuration::Short,
             ),
-            move |task| {
-                task.set_phase("Rendering the frame");
-                let started = Instant::now();
-                let rendered =
-                    render_to_temp(&engine, &surface, &request, format, &temp_path, &state);
-                let result = rendered.and_then(|tiles| {
-                    task.set_phase("Writing the file");
-                    write_destination(&temp_path, &request, tiles, started)
+            {
+                // A task that panics or is cancelled still answers the tool and
+                // lets the next screenshot be taken.
+                let (held_state, reply) = (state.clone(), request.reply.clone());
+                let unanswered = Arc::new(std::sync::atomic::AtomicBool::new(true));
+                let still = unanswered.clone();
+                let release = editor_task_queue::OnDrop::new(move || {
+                    if still.load(std::sync::atomic::Ordering::Acquire) {
+                        answer(
+                            &held_state,
+                            &reply,
+                            Err("the screenshot task did not finish".into()),
+                        );
+                    }
                 });
-                remove_temp_screenshot(&temp_path);
-                if let Err(error) = &result {
-                    tracing::warn!("MCP viewport screenshot failed: {error}");
+                move |task: editor_task_queue::TaskContext| {
+                    let _release = release;
+                    task.set_phase("Rendering the frame");
+                    let started = Instant::now();
+                    let rendered =
+                        render_to_temp(&engine, &surface, &request, format, &temp_path, &state);
+                    let result = rendered.and_then(|tiles| {
+                        task.set_phase("Writing the file");
+                        write_destination(&temp_path, &request, tiles, started)
+                    });
+                    remove_temp_screenshot(&temp_path);
+                    if let Err(error) = &result {
+                        tracing::warn!("MCP viewport screenshot failed: {error}");
+                    }
+                    let status = result.as_ref().map(|_| ()).map_err(Clone::clone);
+                    unanswered.store(false, std::sync::atomic::Ordering::Release);
+                    finish(&state, &request, result);
+                    status
                 }
-                let status = result.as_ref().map(|_| ()).map_err(Clone::clone);
-                finish(&state, &request, result);
-                status
             },
         );
     }
@@ -71,13 +89,21 @@ fn finish(
     request: &McpScreenshotRequest,
     result: Result<McpScreenshotOutcome, String>,
 ) {
+    answer(state, &request.reply, result);
+}
+
+fn answer(
+    state: &Arc<parking_lot::RwLock<LevelEditorState>>,
+    reply: &std::sync::mpsc::Sender<Result<McpScreenshotOutcome, String>>,
+    result: Result<McpScreenshotOutcome, String>,
+) {
     {
         let mut state = state.write();
         state.build.screenshot_processing = false;
         state.build.screenshot_progress = None;
     }
     // The tool may have timed out and gone; nobody to tell then.
-    let _ = request.reply.send(result);
+    let _ = reply.send(result);
 }
 
 /// Draw the tiles into a temporary PNG with the grid, gizmo and overlay lines

@@ -18,6 +18,7 @@ pub use codegen::*;
 pub use drag_events::*;
 pub use errors::*;
 pub use index::*;
+pub use inventory;
 pub use text_edited::{text_edited, TextEditedType};
 pub use types::*;
 pub use validation::*;

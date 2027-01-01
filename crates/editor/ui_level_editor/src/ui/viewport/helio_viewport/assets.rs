@@ -2,6 +2,7 @@ use super::*;
 use crate::scene_edit::classes::{self, HeldClass};
 use crate::ui::viewport::renderer_lock::lock_for_ui;
 use editor_task_queue::{TaskDescription, TaskDuration};
+use engine_backend::scene::pick::standing_on;
 
 /// How soon a class that could not be read is read again while it is dragged.
 const CLASS_READ_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
@@ -159,6 +160,7 @@ impl HelioViewport {
     ) {
         let position = lock_for_ui(&self.gpu_engine)
             .and_then(|engine| engine.editor_placement_position(norm_x, norm_y, None));
+        let rotation = self.standing_rotation((norm_x, norm_y), None);
         let level = self.shared_state.read().scene.level_epoch;
         let name = payload.name.clone();
         self.placement_class = None;
@@ -169,8 +171,8 @@ impl HelioViewport {
             window,
             cx,
             move |viewport, read, window, cx| {
-                let placed =
-                    read.and_then(|held| viewport.place_held_class(&held, position, level));
+                let placed = read
+                    .and_then(|held| viewport.place_held_class(&held, position, rotation, level));
                 match placed {
                     Ok(()) => window.push_notification(
                         Notification::success(t!("Notification.Title.AddedToScene").to_string())
@@ -204,6 +206,7 @@ impl HelioViewport {
         &mut self,
         held: &HeldClass,
         position: Option<[f64; 3]>,
+        rotation: Option<[f32; 3]>,
         level: u64,
     ) -> Result<(), String> {
         let template = held
@@ -214,12 +217,14 @@ impl HelioViewport {
         if state.scene.level_epoch != level
             || state.scene.is_play_mode()
             || state.scene.is_loading()
+            || state.scene.is_out_of_sync()
         {
             return Err("The level it was dropped on is no longer open for editing".to_string());
         }
         let before = crate::scene_edit::history::capture_history_subset(&state.scene.world(), &[]);
         let transform = Transform {
             position,
+            rotation: rotation.unwrap_or_default(),
             ..Transform::default()
         };
         let id = classes::instantiate_template(
@@ -232,27 +237,43 @@ impl HelioViewport {
         )
         .and_then(|ids| ids.into_iter().next())
         .ok_or("Could not place the class")?;
-        Self::commit_placement(&mut state, id, before, None);
+        Self::commit_placement(&mut state, id, before, None, None);
         Ok(())
     }
 
-    /// Record a placed object as one undo step, move it to `release_position`
-    /// and select it.
+    /// With surface snapping on, the rotation that stands a dropped object on
+    /// the surface under the release point.
+    fn standing_rotation(
+        &self,
+        (norm_x, norm_y): (f32, f32),
+        ignore_id: Option<&str>,
+    ) -> Option<[f32; 3]> {
+        if !self.shared_state.read().editor.surface_snap {
+            return None;
+        }
+        lock_for_ui(&self.gpu_engine)
+            .and_then(|engine| engine.editor_placement_normal(norm_x, norm_y, ignore_id))
+            .map(|normal| standing_on(normal.into()))
+    }
+
+    /// Record a placed object as one undo step, move it to `release_position`,
+    /// stand it at `release_rotation` and select it.
     fn commit_placement(
         state: &mut LevelEditorState,
         id: String,
         before: crate::scene_edit::SceneHistorySnapshot,
         release_position: Option<[f64; 3]>,
+        release_rotation: Option<[f32; 3]>,
     ) {
         // The shared session saw the object where the placement started; the
         // drop is one more edit of it.
         let shared_before = state.scene.collab_capture(std::slice::from_ref(&id));
-        if let Some(position) = release_position {
+        if release_position.is_some() || release_rotation.is_some() {
             crate::scene_edit::objects::set_transform(
                 &state.scene.world(),
                 &id,
-                Some(position),
-                None,
+                release_position,
+                release_rotation,
                 None,
             );
         }
@@ -290,7 +311,7 @@ impl HelioViewport {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !Self::supports_asset_placement(payload) {
+        if !Self::supports_asset_placement(payload) || self.refuses_drop() {
             return;
         }
         let path = PathBuf::from(&payload.engine_path);
@@ -466,7 +487,7 @@ impl HelioViewport {
     }
 
     fn start_placement_monitor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let this = cx.entity().clone();
+        let this = cx.entity();
         cx.spawn_in(window, async move |_, cx| {
             loop {
                 cx.background_executor()
@@ -521,8 +542,9 @@ impl HelioViewport {
         // renderer. A busy renderer leaves the object where the preview is.
         let release_position = lock_for_ui(&self.gpu_engine)
             .and_then(|engine| engine.editor_placement_position(norm_x, norm_y, Some(&id)));
+        let release_rotation = self.standing_rotation((norm_x, norm_y), Some(&id));
         let mut state = self.shared_state.write();
-        Self::commit_placement(&mut state, id, before, release_position);
+        Self::commit_placement(&mut state, id, before, release_position, release_rotation);
         true
     }
 
@@ -562,6 +584,16 @@ impl HelioViewport {
         );
     }
 
+    /// Whether nothing may be dropped because this copy may not be edited: a
+    /// drop writes to the world itself. The person is told.
+    fn refuses_drop(&mut self) -> bool {
+        if !self.shared_state.read().scene.is_out_of_sync() {
+            return false;
+        }
+        self.remove_placement_preview();
+        self.shared_state.write().scene.refuses_edits()
+    }
+
     /// Handle an asset being dropped on the viewport
     pub(super) fn handle_asset_drop(
         &mut self,
@@ -569,6 +601,9 @@ impl HelioViewport {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.refuses_drop() {
+            return;
+        }
         // MouseUp can be newer than the final MouseMove. The drop callback
         // still has the precise release position even though GPUI has already
         // cleared its active drag payload.

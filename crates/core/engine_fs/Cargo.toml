@@ -12,11 +12,11 @@ p2p = ["dep:futures", "dep:pulsar-multiplayer-core"]
 editor_task_queue = { workspace = true }
 # Mounted content and the index's registrations are origin-gated contributions.
 pulsar_plugins = { workspace = true }
-# The watcher publishes asset updates (`AssetChangeKind`).
-pulsar_events = { workspace = true }
 ui_types_common = { workspace = true }
 uuid = { workspace = true }
 anyhow = { workspace = true }
+# The home folder, which reports leave out (src/private_paths.rs).
+directories = { workspace = true }
 # Project sync: content hashes, parallel hashing, line merge, `.gitignore`.
 sha2 = { workspace = true }
 rayon = { workspace = true }
@@ -40,6 +40,8 @@ rusqlite = { workspace = true }
 tokio = { workspace = true, features = ["sync"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# Named here, not inherited: the workspace turns every feature of tokio on,
+# sockets among them.
 tokio = { version = "1", default-features = false, features = ["sync"] }
 # The packaged content is fetched over HTTP (src/providers/packaged.rs).
 js-sys = { workspace = true }
@@ -48,6 +50,8 @@ wasm-bindgen-futures = { workspace = true }
 web-sys = { workspace = true, features = ["Response", "Window"] }
 
 [dev-dependencies]
+# The sync tests listen for the asset updates the watcher publishes.
+pulsar_events = { workspace = true }
 tempfile = { workspace = true }
 async-trait = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros"] }

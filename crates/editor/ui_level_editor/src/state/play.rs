@@ -40,6 +40,10 @@ pub struct PieControl {
     pub game_had_world: bool,
     /// True while the background build runs (nothing to show yet).
     pub building: bool,
+    /// True while the project's files are looked through for whether it plays
+    /// in the editor or as a game of its own ([`Self::choose_window`]).
+    /// [`Self::building`] is true then too.
+    pub choosing: bool,
     /// Set on Stop; the viewport tears down the host and clears it.
     pub stop_requested: bool,
     /// Which Play the running build belongs to: bumped by every Play and
@@ -86,6 +90,13 @@ pub struct PieControl {
     /// A screenshot of the running game a tool waits for, taken by the Game
     /// tab on the game's next tick, painted or not.
     pub pending_screenshot: Option<GameScreenshotRequest>,
+    /// A camera flight a tool asked of the running game (`viewport_flight`
+    /// with `camera` `"play"`), which the game's thread takes once its tab is
+    /// on screen. One that is dropped here ends the tool's wait.
+    pub pending_flight: Option<engine_backend::subsystems::render::camera_flight::CameraFlight>,
+    /// The editor camera when the running game was started, where its free
+    /// camera began: what a relative flight is measured from.
+    pub start_view: Option<engine_backend::subsystems::render::EditorCameraState>,
 }
 
 /// A screenshot of the running game (`viewport_screenshot` with `camera`
@@ -104,6 +115,35 @@ impl PieControl {
     pub fn take_error(&mut self) -> Option<(String, bool)> {
         let draw_failed = std::mem::take(&mut self.draw_failed);
         self.last_error.take().map(|error| (error, draw_failed))
+    }
+
+    /// Play was pressed and where the project plays is being found out: shown
+    /// as a build. What it returns goes to [`Self::window_chosen`].
+    pub fn choose_window(&mut self) -> u64 {
+        self.choosing = true;
+        self.building = true;
+        self.build_generation = self.build_generation.wrapping_add(1);
+        self.build_generation
+    }
+
+    /// Forget the Play being prepared, whatever it waits for. A build still
+    /// running belongs to it: its result must not start a game once it finishes.
+    pub fn drop_build(&mut self) {
+        self.pending_start = None;
+        self.building = false;
+        self.choosing = false;
+        self.build_generation = self.build_generation.wrapping_add(1);
+    }
+
+    /// Where the project plays is known. Whether that Play is still wanted: a
+    /// Stop in between ended it.
+    pub fn window_chosen(&mut self, choice: u64) -> bool {
+        if !self.choosing || self.build_generation != choice {
+            return false;
+        }
+        self.choosing = false;
+        self.building = false;
+        true
     }
 }
 
@@ -162,5 +202,21 @@ mod pie_error_tests {
         assert_eq!(pie.take_error(), None);
         pie.last_error = Some("cargo".into());
         assert_eq!(pie.take_error(), Some(("cargo".into(), false)));
+    }
+
+    /// Where a project plays takes a search of its files: a Stop, or a Stop and
+    /// another Play, before that is done leaves the first Play without effect.
+    #[test]
+    fn a_play_stopped_while_its_window_is_chosen_does_not_start() {
+        let mut pie = PieControl::default();
+        let first = pie.choose_window();
+        assert!(pie.building, "shown as a build");
+        pie.drop_build();
+        assert!(!pie.building);
+        assert!(!pie.window_chosen(first), "stopped");
+        let second = pie.choose_window();
+        assert!(!pie.window_chosen(first), "the first");
+        assert!(pie.window_chosen(second));
+        assert!(!pie.building && !pie.choosing);
     }
 }

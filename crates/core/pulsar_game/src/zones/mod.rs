@@ -29,6 +29,7 @@ pub(crate) mod says;
 pub(crate) mod search;
 #[cfg(test)]
 pub(crate) mod test_random;
+mod view;
 pub(crate) mod world;
 
 /// What the server of a zone hears of another one's.
@@ -60,9 +61,14 @@ pub(crate) trait Wire: Send {
         Vec::new()
     }
     fn say_to_gateway(&mut self, _to: u8, _says: Says) {}
+    /// Connections refused since it began.
+    fn refused(&self) -> u64 {
+        0
+    }
 }
 
 use crate::logs::rules::Says;
 
 pub use map::{Area, MapError, Zone, ZoneMap, MAX_ZONES};
+pub use view::{view, ZoneBox, ZoneView};
 pub use moves::ZoneError;

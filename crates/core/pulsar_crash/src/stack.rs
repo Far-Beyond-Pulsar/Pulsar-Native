@@ -56,6 +56,20 @@ impl Stack {
         modules
     }
 
+    /// The part of a report that says where in the code it was: the calls, and
+    /// the build of each module they are in. Empty for an empty stack.
+    #[must_use]
+    pub fn report(&self) -> String {
+        if self.is_empty() {
+            return String::new();
+        }
+        let mut text = format!("Where in the code\n\n{self}\nThe builds these are from\n\n");
+        for module in self.modules() {
+            text.push_str(&format!("{}: {}\n", module.name, module.build_name()));
+        }
+        text
+    }
+
     /// Add the next call out; `false` once it is full, or at the thread's end.
     #[cfg_attr(
         not(any(windows, target_os = "linux", target_os = "macos")),
@@ -105,6 +119,12 @@ mod tests {
         let program = program.file_name().unwrap().to_string_lossy().into_owned();
         assert!(text.contains(&format!("{program}+0x")), "{text}");
         assert!(!text.contains(['/', '\\']), "{text}");
+        let report = stack.report();
+        assert!(report.contains(&text), "{report}");
+        let build = crate::program().unwrap();
+        let build = format!("{program}: {}\n", build.build_name());
+        assert!(report.contains(&build), "{report}");
+        assert_eq!(Stack::default().report(), "");
     }
 
     /// The id is read from memory, and is the one the file has.

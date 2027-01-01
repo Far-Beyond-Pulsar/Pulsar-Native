@@ -13,6 +13,7 @@ use pulsar_game::tick::TickLoop;
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments;
 use serde_json::json;
+use voxel_plugin::voxel_component::asteroids::append_rock_edits;
 use voxel_plugin::voxel_component::data::{VoxelBrushEdit, VoxelBrushOp, VoxelBrushShape};
 use voxel_plugin::voxel_component::runtime::wait_for_voxel_worlds;
 use voxel_plugin::voxel_component::world::{append_edits, terrain_world};
@@ -187,7 +188,7 @@ fn players_have_the_ground_the_server_dug() {
         let store = game.scene_store.read_traced();
         let field = on(&store.world, "rocks", "AsteroidFieldComponent");
         let field = store.world.get::<AsteroidFieldComponent>(field);
-        field.map_or(Vec::new(), |field| field.edits.clone())
+        field.map(|field| field.edits.clone()).unwrap_or_default()
     };
     {
         let mut store = games[0].scene_store.write_traced();
@@ -198,13 +199,10 @@ fn players_have_the_ground_the_server_dug() {
             radius: 2.0,
             material: 0,
         };
-        let mut field = store
-            .world
-            .get_mut::<AsteroidFieldComponent>(field)
-            .unwrap();
-        field.edits.push(edit);
+        append_rock_edits(&mut store.world, field, vec![edit]).unwrap();
     }
     let dug = rocks(&games[0]);
+    assert_eq!(dug.len(), 1);
     run_until(&mut games, "the rock is dug everywhere", |g| {
         g[1..].iter().all(|player| rocks(player) == dug)
     });

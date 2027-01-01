@@ -138,26 +138,18 @@ pub(crate) struct TypedNumber {
 impl NumberField {
     /// The text changed. A number is typed digit by digit, and most of what
     /// stands there on the way is not meant: it is written after a pause.
-    fn typed(
-        &self,
-        screen: &mut SettingsScreen,
-        window: &mut Window,
-        cx: &mut Context<SettingsScreen>,
-    ) {
+    fn typed(&self, screen: &mut SettingsScreen, cx: &mut Context<SettingsScreen>) {
         if self.shows_the_setting(cx) {
             screen.typed_numbers.remove(&self.id);
             return;
         }
         let field = self.clone();
-        let pause = cx.spawn_in(window, async move |screen, cx| {
-            cx.background_executor().timer(TYPING_PAUSE).await;
-            let _ = screen.update(cx, |screen, cx| {
-                // One out of range may be the start of one in range: that
-                // waits for Enter or until the field is left.
-                if let Some(value) = field.number(cx).filter(|value| field.holds(*value)) {
-                    field.write(value, screen, cx);
-                }
-            });
+        let pause = ui_common::after_pause(TYPING_PAUSE, cx, move |screen, cx| {
+            // One out of range may be the start of one in range: that waits
+            // for Enter or until the field is left.
+            if let Some(value) = field.number(cx).filter(|value| field.holds(*value)) {
+                field.write(value, screen, cx);
+            }
         });
         let typed = TypedNumber {
             field: self.clone(),
@@ -211,6 +203,47 @@ impl NumberField {
         store::read(&self.id)
             .is_some_and(|held| value_text(&held) == self.input.read(cx).value().trim())
     }
+}
+
+/// How long a text rests, and a dragged color waits, before it is written. A
+/// write of an appearance setting builds the themes again and redraws every
+/// window.
+const WRITE_PAUSE: Duration = Duration::from_millis(300);
+
+/// A chosen text or color that is not written yet.
+pub(crate) struct Waiting {
+    value: ConfigValue,
+    restart: bool,
+    _pause: Task<()>,
+}
+
+/// Write `value` after a pause. A new value replaces the waiting one, and with
+/// `rest` the pause starts again, so that a text is written when the typing
+/// stops. Without it a drag is written once in each pause.
+pub(super) fn write_later(
+    screen: &mut SettingsScreen,
+    id: &SettingId,
+    value: ConfigValue,
+    restart: bool,
+    rest: bool,
+    cx: &mut Context<SettingsScreen>,
+) {
+    if !rest {
+        if let Some(waiting) = screen.waiting.get_mut(id) {
+            waiting.value = value;
+            return;
+        }
+    }
+    let setting = id.clone();
+    let pause = ui_common::after_pause(WRITE_PAUSE, cx, move |screen, cx| {
+        screen.write_waiting(&setting, cx)
+    });
+    let waiting = Waiting {
+        value,
+        restart,
+        _pause: pause,
+    };
+    screen.waiting.insert(id.clone(), waiting);
 }
 
 /// A float as short as it was written: one that came from an `f32` shows as
@@ -307,8 +340,33 @@ pub(super) fn commit(
 }
 
 impl SettingsScreen {
-    /// Write the numbers that were typed a moment ago, before a save or a close.
+    /// Whether something was typed or picked that is not written yet.
+    pub(crate) fn is_typing(&self) -> bool {
+        !self.typed_numbers.is_empty() || !self.waiting.is_empty()
+    }
+
+    /// Forget what was typed or picked and is not written yet.
+    pub(crate) fn forget_typing(&mut self) {
+        self.typed_numbers.clear();
+        self.waiting.clear();
+    }
+
+    /// Write the text or color of `id` that waits, if one does.
+    fn write_waiting(&mut self, id: &SettingId, cx: &mut Context<Self>) {
+        let Some(waiting) = self.waiting.remove(id) else {
+            return;
+        };
+        if store::read(id).as_ref() != Some(&waiting.value) {
+            commit(self, id, waiting.value, waiting.restart, cx);
+        }
+    }
+
+    /// Write what was typed or picked a moment ago, before a save or a close.
     pub(crate) fn finish_typing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let waiting: Vec<_> = self.waiting.keys().cloned().collect();
+        for id in waiting {
+            self.write_waiting(&id, cx);
+        }
         for typed in std::mem::take(&mut self.typed_numbers).into_values() {
             typed.field.finish(self, window, cx);
         }
@@ -665,7 +723,7 @@ impl SettingsScreen {
             &input,
             window,
             move |this, _, event: &InputEvent, window, cx| match event {
-                InputEvent::Change => field.typed(this, window, cx),
+                InputEvent::Change => field.typed(this, cx),
                 InputEvent::PressEnter { .. } | InputEvent::Blur => {
                     if let Some(typed) = this.typed_numbers.remove(&field.id) {
                         typed.field.finish(this, window, cx);
@@ -713,7 +771,7 @@ impl SettingsScreen {
     }
 
     #[expect(clippy::too_many_arguments)]
-    fn text_state(
+    pub(super) fn text_state(
         &mut self,
         id: &SettingId,
         current: &ConfigValue,
@@ -741,15 +799,25 @@ impl SettingsScreen {
         let like = current.clone();
         let setting = id.clone();
         let sub = cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
-            if !matches!(event, InputEvent::Change) {
-                return;
+            match event {
+                InputEvent::Change => {}
+                // In a text of several lines Enter is a line break.
+                InputEvent::PressEnter { .. } if multiline => return,
+                InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                    this.write_waiting(&setting, cx);
+                    return;
+                }
+                _ => return,
             }
             let raw = input.read(cx).value().to_string();
-            if store::read(&setting).map(|v| value_text(&v)).as_deref() == Some(raw.as_str()) {
-                return;
-            }
-            if let Some(value) = parse_like(&raw, &like) {
-                commit(this, &setting, value, restart, cx);
+            let held = store::read(&setting).map(|held| value_text(&held));
+            match parse_like(&raw, &like) {
+                Some(value) if held.as_deref() != Some(raw.as_str()) => {
+                    write_later(this, &setting, value, restart, true, cx);
+                }
+                _ => {
+                    this.waiting.remove(&setting);
+                }
             }
         });
         self.fields
@@ -757,7 +825,7 @@ impl SettingsScreen {
         input
     }
 
-    fn color_state(
+    pub(super) fn color_state(
         &mut self,
         id: &SettingId,
         current: &ConfigValue,
@@ -778,13 +846,8 @@ impl SettingsScreen {
             let ColorPickerEvent::Change(Some(hsla)) = event else {
                 return;
             };
-            commit(
-                this,
-                &setting,
-                ConfigValue::Color(to_color(*hsla)),
-                restart,
-                cx,
-            );
+            let color = ConfigValue::Color(to_color(*hsla));
+            write_later(this, &setting, color, restart, false, cx);
         });
         self.fields
             .insert(id.clone(), FieldState::Color(state.clone(), vec![sub]));

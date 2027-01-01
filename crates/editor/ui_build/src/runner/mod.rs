@@ -849,7 +849,7 @@ async fn report_build_result(
         }
         Some(Err(StepError::Failed(message))) => {
             audio::play_build_error();
-            crate::findings::build_failed(&name, &message);
+            crate::findings::build_failed(&project_root, &name, &message);
             let _ = async_app.update_window(window_handle, |_, window, cx| {
                 window.push_notification(
                     Notification::error(t!("Build.Notification.Failed").to_string())
@@ -862,7 +862,11 @@ async fn report_build_result(
         }
         Some(Err(StepError::Missing(platform, missing))) => {
             audio::play_build_error();
-            crate::findings::build_failed(&name, &pulsar_platforms::missing_text(&missing));
+            crate::findings::build_failed(
+                &project_root,
+                &name,
+                &pulsar_platforms::missing_text(&missing),
+            );
             let _ = async_app.update_window(window_handle, |_, window, cx| {
                 window.push_notification(
                     Notification::error(t!("Build.Notification.Failed").to_string())
@@ -942,7 +946,8 @@ fn execute(
                 platform,
                 invocation,
             } => {
-                let invocation = for_platform(invocation, *platform, &platforms);
+                let mut invocation = for_platform(invocation, *platform, &platforms);
+                for_players(plan.profile, &mut invocation, *platform, project_root);
                 let (invocation, _) = prepared(invocation, *platform, project_root)?;
                 cargo::run_compiling(&invocation, project_root, &slice, &cancel)?;
             }
@@ -950,7 +955,8 @@ fn execute(
                 platform,
                 invocation,
             } => {
-                let invocation = for_platform(invocation, *platform, &platforms);
+                let mut invocation = for_platform(invocation, *platform, &platforms);
+                for_players(plan.profile, &mut invocation, *platform, project_root);
                 // Before the build: what changes while it runs is then seen.
                 let source = hot_reload::source(&invocation, project_root);
                 let (invocation, manifest, known) = build_step(
@@ -989,6 +995,11 @@ fn execute(
                     if !warnings.contains(&warning) {
                         warnings.push(warning);
                     }
+                }
+                if plan.profile == BuildProfile::Shipping
+                    && let Some(artifact) = &artifact
+                {
+                    warnings.extend(maker_paths(artifact, project_root));
                 }
                 made.push(Built {
                     triple: *platform,
@@ -1120,6 +1131,45 @@ fn for_platform(
     invocation
 }
 
+/// A Shipping build is what players get: its program names no folder of this
+/// machine.
+fn for_players(
+    profile: BuildProfile,
+    invocation: &mut plan::Invocation,
+    platform: Option<TargetPlatform>,
+    project_root: &std::path::Path,
+) {
+    if profile != BuildProfile::Shipping {
+        return;
+    }
+    let Some(platform) = platform.or(TargetPlatform::host()) else {
+        return;
+    };
+    let args = pulsar_platforms::keep_paths_out(platform, project_root, &mut invocation.envs);
+    // Before what the configuration gives the program (`-- ...`).
+    let at = invocation
+        .args
+        .iter()
+        .position(|arg| arg == "--")
+        .unwrap_or(invocation.args.len());
+    invocation.args.splice(at..at, args);
+}
+
+/// The warnings of what was packaged as `artifact`, a program in a folder of its
+/// own or a folder, that names folders of this machine.
+fn maker_paths(artifact: &std::path::Path, project_root: &std::path::Path) -> Vec<String> {
+    let folder = if engine_fs::virtual_fs::is_dir(artifact) {
+        artifact
+    } else {
+        artifact.parent().unwrap_or(artifact)
+    };
+    let found = pulsar_platforms::maker_paths_in(folder, project_root);
+    for problem in &found {
+        tracing::warn!(target: "package", "{problem}");
+    }
+    found
+}
+
 /// `invocation` building what `platform` prepared for the project, when it
 /// prepares something, with the manifest it made.
 fn prepared(
@@ -1186,6 +1236,10 @@ mod tests {
     fn what_a_build_leaves_out_of_the_game_is_said() {
         // A build can be cancelled through the engine context.
         engine_state::EngineContext::new().set_global();
+        // The test program can lie outside the checkout, where its SDK is not found.
+        let checkout = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
+        // SAFETY: std reads and sets the environment under one lock, and no test here reads it from C.
+        unsafe { std::env::set_var(pulsar_project::sdk::SDK_ENV, checkout) };
         let dir = tempfile::tempdir().unwrap();
         let write = |path: &str, text: &str| {
             let path = dir.path().join(path);
@@ -1209,8 +1263,9 @@ mod tests {
             warnings: Vec::new(),
         };
         let progress = Progress::new(Default::default(), Default::default());
-        let Ok(done) = execute(&plan, dir.path(), &progress, &Default::default(), false) else {
-            panic!("the project is synced");
+        let done = match execute(&plan, dir.path(), &progress, &Default::default(), false) {
+            Ok(done) => done,
+            Err(error) => panic!("the project is not synced: {error:?}"),
         };
         assert!(
             done.warnings.iter().any(|w| w.contains("acme.talk")),

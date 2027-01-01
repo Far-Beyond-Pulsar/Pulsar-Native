@@ -93,6 +93,12 @@ pub(super) struct CardDefaults {
 /// transform, the icon row, the component tree and the diagnostic banner.
 pub(super) const LEADING_ITEMS: usize = 5;
 
+/// A class generation and the class an instance names.
+type UnbuiltKey = (u64, pulsar_class::ClassId, String);
+
+/// A class as it was read from the project.
+type UnbuiltClass = (pulsar_class::ClassDefinition, pulsar_class::ClassVariables);
+
 pub struct ObjectTypeFieldsSection {
     pub(super) object_id: String,
     pub(super) scene_db: SharedScene,
@@ -171,8 +177,10 @@ pub struct ObjectTypeFieldsSection {
     class_variables: Option<(ClassVariablesKey, pulsar_class::ClassVariables)>,
     /// What the last read of them was asked for.
     class_variables_asked: Option<ClassVariablesKey>,
-    /// The project's classes, for an instance that was never built.
-    unbuilt_classes: ScannedOnce<pulsar_class::ClassRegistry>,
+    /// The class of an instance that was never built, read off the UI thread.
+    unbuilt_class: Option<(UnbuiltKey, Option<Arc<UnbuiltClass>>)>,
+    /// That read while it runs.
+    unbuilt_class_task: Option<Task<()>>,
     /// The read in flight: one at a time, however often the world changes.
     class_variables_task: Option<Task<()>>,
     /// The world changed while it ran, so what it brings may be old.
@@ -186,7 +194,9 @@ pub struct ObjectTypeFieldsSection {
     /// its row is first drawn and kept until the card's values or defaults change.
     pub(super) changed_values: HashMap<(String, usize), Vec<Option<bool>>>,
     /// Which rows differ across a selection edited as one.
-    pub(super) mixed: mixed::MixedValues,
+    mixed: mixed::MixedValues,
+    /// The fields that last drew a held value: `((class, card), property)`.
+    pub(super) showing_held: std::collections::HashSet<((String, usize), usize)>,
     /// The class variables card data, when this object is a class root.
     pub(crate) class_view: Option<crate::scene_edit::classes::ClassInstanceView>,
     /// Re-read `slot_defaults` / `class_view` on the next render.
@@ -294,17 +304,25 @@ impl ObjectTypeFieldsSection {
             class_variables: None,
             class_variables_asked: None,
             class_variables_task: None,
-            unbuilt_classes: ScannedOnce::default(),
+            unbuilt_class: None,
+            unbuilt_class_task: None,
             class_variables_behind: false,
             slot_defaults: HashMap::new(),
             card_defaults: HashMap::new(),
             changed_values: HashMap::new(),
             mixed: Default::default(),
+            showing_held: Default::default(),
             class_view: None,
             class_cache_dirty: true,
             class_defs_generation: 0,
             class_view_revision: 0,
         }
+    }
+
+    /// How many fields drew a held value in place of the object's.
+    #[cfg(test)]
+    pub(crate) fn held_fields(&self) -> usize {
+        self.showing_held.len()
     }
 
     /// The text the card of `class_name` shows for its string property `name`.
@@ -380,15 +398,22 @@ impl ObjectTypeFieldsSection {
             let world = self.scene_db.read_traced();
             crate::scene_edit::classes::built_slot_defaults(&world.world, &self.object_id)
         };
-        self.slot_defaults = built.unwrap_or_else(|| {
+        self.slot_defaults = match built {
+            Some(built) => built,
             // An instance that was never built: its class may be in the
             // project all the same.
-            let registry = self
-                .unbuilt_classes
-                .get(generation, crate::scene_edit::classes::project_registry);
-            let world = self.scene_db.read_traced();
-            crate::scene_edit::classes::slot_defaults(&world.world, &self.object_id, &registry)
-        });
+            None => {
+                let class = self.unbuilt_class(generation, cx).flatten();
+                let world = self.scene_db.read_traced();
+                class.map_or_else(Default::default, |class| {
+                    crate::scene_edit::classes::slot_defaults_of(
+                        &world.world,
+                        &self.object_id,
+                        &class.0,
+                    )
+                })
+            }
+        };
         self.refresh_class_view(generation, revision, cx);
     }
 
@@ -404,16 +429,16 @@ impl ObjectTypeFieldsSection {
             (definition, unbuilt)
         };
         let Some(definition) = definition else {
-            self.class_view = None;
-            if unbuilt {
-                // Such a card is refreshed on every change of the world, every
-                // frame while a game plays: the project is scanned once.
-                let registry = self
-                    .unbuilt_classes
-                    .get(generation, classes::project_registry);
+            if !unbuilt {
+                self.class_view = None;
+                return;
+            }
+            // While it is read, what the card shows stays.
+            if let Some(class) = self.unbuilt_class(generation, cx) {
                 let world = self.scene_db.read_traced();
+                let found = class.as_deref().map(|(def, variables)| (def, variables));
                 self.class_view =
-                    classes::class_instance_view(&world.world, &self.object_id, &registry);
+                    classes::class_instance_view_of(&world.world, &self.object_id, found);
             }
             return;
         };
@@ -441,6 +466,57 @@ impl ObjectTypeFieldsSection {
             }
         }
         self.ask_class_variables(key, definition, cx);
+    }
+
+    /// The class of the inspected instance, which was never built. `None`:
+    /// it is being read, and the caches are rebuilt when it has arrived.
+    /// `Some(None)`: the project has no such class.
+    ///
+    /// Finding a class scans the project, so it runs in a task, once for each
+    /// class and generation: this is asked on every change of the world.
+    fn unbuilt_class(
+        &mut self,
+        generation: u64,
+        cx: &mut Context<Self>,
+    ) -> Option<Option<Arc<UnbuiltClass>>> {
+        use crate::scene_edit::classes;
+        let instance = {
+            let world = self.scene_db.read_traced();
+            let root = classes::class_root_of(&world.world, &self.object_id);
+            root.and_then(|root| pulsar_class::world::class_instance_of(&world.world, root))
+        };
+        let Some(instance) = instance else {
+            return Some(None);
+        };
+        let key = (
+            generation,
+            instance.class.clone(),
+            instance.class_name.clone(),
+        );
+        if let Some((held, class)) = &self.unbuilt_class {
+            if *held == key {
+                return Some(class.clone());
+            }
+        }
+        if self.unbuilt_class_task.is_none() {
+            self.unbuilt_class_task = Some(cx.in_task(
+                TaskDescription::new("Find an object's class", "classes", TaskDuration::Short),
+                move |_| {
+                    let definition = classes::project_registry().definition_for(&instance);
+                    definition.map(|def| {
+                        let variables = def.class_variables();
+                        Arc::new((def, variables))
+                    })
+                },
+                move |this: &mut Self, class, cx| {
+                    this.unbuilt_class_task = None;
+                    this.unbuilt_class = Some((key, class));
+                    this.class_cache_dirty = true;
+                    cx.notify();
+                },
+            ));
+        }
+        None
     }
 
     fn ask_class_variables(
@@ -523,44 +599,6 @@ impl ObjectTypeFieldsSection {
                     .child(message.to_string()),
             )
             .into_any_element()
-    }
-}
-
-/// What a scan of the project found, kept until the class definitions change
-/// (`classes::class_defs_generation()`).
-struct ScannedOnce<T>(Option<(u64, std::rc::Rc<T>)>);
-
-impl<T> Default for ScannedOnce<T> {
-    fn default() -> Self {
-        Self(None)
-    }
-}
-
-impl<T> ScannedOnce<T> {
-    fn get(&mut self, generation: u64, scan: impl FnOnce() -> T) -> std::rc::Rc<T> {
-        match &self.0 {
-            Some((of, found)) if *of == generation => found.clone(),
-            _ => {
-                let found = std::rc::Rc::new(scan());
-                self.0 = Some((generation, found.clone()));
-                found
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-mod scanned_once_tests {
-    use super::ScannedOnce;
-
-    #[test]
-    fn a_project_is_scanned_again_only_when_its_classes_changed() {
-        let mut held = ScannedOnce::default();
-        let mut scans = 0;
-        for generation in [3, 3, 3, 4, 4] {
-            held.get(generation, || scans += 1);
-        }
-        assert_eq!(scans, 2);
     }
 }
 

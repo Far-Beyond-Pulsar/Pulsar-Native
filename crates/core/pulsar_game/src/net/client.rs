@@ -123,6 +123,8 @@ pub(super) struct Client {
     held: Vec<Call>,
     /// When the level the server is in began there.
     since: u32,
+    /// The server's level and what it holds there, until this one is compared.
+    server_level: Option<(String, u64)>,
     logs: Waiting,
     states: states::Waiting,
 }
@@ -153,6 +155,7 @@ impl Client {
             corrections: 0,
             held: Vec::new(),
             since: 0,
+            server_level: None,
             logs: Waiting::default(),
             states: states::Waiting::default(),
         }
@@ -261,6 +264,22 @@ impl Client {
         Some(Object::new(entity, true))
     }
 
+    /// Leave a server whose level holds something else than the one here.
+    fn compare_level(&mut self, game: &TickLoop) {
+        let Some((level, hash)) = &self.server_level else {
+            return;
+        };
+        // Not loaded yet.
+        if game.current_level() != Some(level.as_str()) {
+            return;
+        }
+        if game.level_hash().is_some_and(|here| here != *hash) {
+            let why = format!("The server has another version of the level {level}");
+            self.remote.turn_back(FailureKind::Version, why);
+        }
+        self.server_level = None;
+    }
+
     /// Apply queued messages, in order, until one needs a level loaded.
     fn apply(&mut self, game: &mut TickLoop) {
         let store = game.scene_store.clone();
@@ -272,9 +291,11 @@ impl Client {
                 ServerMessage::Welcome {
                     player,
                     level,
+                    hash,
                     since,
                     ..
                 } => {
+                    self.server_level = level.clone().zip(hash);
                     self.become_player(game, PlayerId::from(player));
                     self.ready = Some(since);
                     self.since = since;
@@ -282,7 +303,8 @@ impl Client {
                         self.change_level(game, level, since);
                     }
                 }
-                ServerMessage::Level { tick, level } => {
+                ServerMessage::Level { tick, level, hash } => {
+                    self.server_level = level.clone().zip(hash);
                     self.ready = Some(tick);
                     self.since = tick;
                     self.change_level(game, level, tick);
@@ -710,7 +732,7 @@ impl Client {
             let store = game.scene_store.read_traced();
             let waits = self.expected.keys().filter(|net| {
                 let base = remote.state(**net).map(|(_, on, _)| *on);
-                base.is_some_and(|on| heard.base(&store.world, on, None).is_none())
+                base.is_some_and(|on| heard.base(&store.world, on).is_none())
             });
             let waits: HashSet<u32> = waits.copied().collect();
             move |net: &u32| !waits.contains(net)
@@ -740,7 +762,7 @@ impl Client {
                 continue;
             };
             // It begins where it is in the world.
-            let Some(base) = self.heard.base(&store.world, *on, None) else {
+            let Some(base) = self.heard.base(&store.world, *on) else {
                 continue;
             };
             let lanes = if *on == LEVEL_FRAME {
@@ -824,15 +846,20 @@ impl Client {
         {
             let store = game.scene_store.read_traced();
             let (world, heard) = (&store.world, &self.heard);
+            let on = |entity| {
+                let mut objects = self.objects.values();
+                Some(objects.find(|object| object.entity == entity)?.on)
+            };
             let seen_from = |from, to, at, lanes: &Lanes| {
                 let there = to_matrix(&transform_of(lanes));
-                let there = heard.base(world, from, at)? * there;
-                Some(lanes_of(&seen_from(&heard.base(world, to, at)?, &there)))
+                let there = heard.base_at(world, from, at, on)? * there;
+                let base = heard.base_at(world, to, at, on)?;
+                Some(lanes_of(&seen_from(&base, &there)))
             };
             for net in self.objects.keys() {
                 // Until what it is on is here, it stays where it is.
                 let state = self.remote.state(*net);
-                let state = state.filter(|(_, on, _)| heard.base(world, *on, None).is_some());
+                let state = state.filter(|(_, on, _)| heard.base(world, *on).is_some());
                 if let Some(state) = state {
                     shown.hear(*net, state, &seen_from);
                 }
@@ -930,7 +957,7 @@ impl Client {
             let base = match on {
                 On::Level | On::Under(_) => None,
                 On::Aboard(_) | On::Ground(_) => {
-                    let Some(base) = self.heard.base(world, key, None) else {
+                    let Some(base) = self.heard.base(world, key) else {
                         continue;
                     };
                     Some(base)
@@ -1018,6 +1045,7 @@ impl Client {
         if !loading {
             self.apply(game);
             if !game.level_load_pending() {
+                self.compare_level(game);
                 if let Some(since) = self.ready.take() {
                     self.remote.say(&ClientMessage::Ready { since });
                 }

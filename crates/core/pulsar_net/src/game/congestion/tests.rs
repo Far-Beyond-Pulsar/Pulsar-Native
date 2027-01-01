@@ -233,6 +233,25 @@ fn chance_does_not_starve_a_small_game() {
 }
 
 #[test]
+fn a_loss_that_passes_does_not_starve_a_small_game() {
+    // Two rounds lose much by chance, over a way whose trips are 16 ms longer
+    // than the shortest of late. That is no queue, and the game sends a
+    // fraction of what it may, so no cut can make either of them go away.
+    let mut way = Way::new(1e6, 200);
+    way.datagram = 100;
+    way.noise = 5;
+    let mut rate = Congestion::new(0);
+    run(&mut way, &mut rate, 6_000.0, 5);
+    way.trip_us += 16_000;
+    way.noise = 40;
+    run(&mut way, &mut rate, 6_000.0, 1);
+    way.noise = 5;
+    let end = run(&mut way, &mut rate, 6_000.0, 8);
+    assert!(end.slowest >= 12_000.0, "{}", end.slowest);
+    assert_eq!(rate.rate(), START);
+}
+
+#[test]
 fn a_single_loss_is_no_outage() {
     let mut rate = Congestion::new(0);
     rate.lost();

@@ -61,9 +61,6 @@ impl SessionView {
     /// Once the view stops moving, redraw what describes it.
     pub(super) fn settle_later(&mut self, cx: &mut Context<Self>) {
         // Replacing the pending task drops its timer.
-        self.settle = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SETTLE).await;
-            let _ = this.update(cx, |_, cx| cx.notify());
-        }));
+        self.settle = Some(ui_common::after_pause(SETTLE, cx, |_, cx| cx.notify()));
     }
 }

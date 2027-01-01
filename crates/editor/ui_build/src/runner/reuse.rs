@@ -253,7 +253,7 @@ mod tests {
         reads_a_file.args.push("--config=extra.toml".into());
         assert!(!eligible(&plan, None, &reads_a_file, host));
 
-        let mut fresh = plan.clone();
+        let mut fresh = plan;
         fresh.steps.push(Step::Clean(invocation.clone()));
         assert!(!eligible(&fresh, None, &invocation, host));
     }

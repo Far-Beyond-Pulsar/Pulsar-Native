@@ -19,6 +19,7 @@ pub mod time;
 pub mod timeline;
 mod timeline_surface;
 
+use rust_i18n::t;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -728,25 +729,21 @@ impl SessionView {
         // Debounced: a resize drag changes it on every mouse move.
         // Replacing the pending task drops its timer, so only the last
         // change is written.
-        self.layout_save = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SAVE_DELAY).await;
-            let _ = this.update(cx, |_, cx| {
-                cx.in_task(
-                    TaskDescription::new("Save profiler layout", "profiler", TaskDuration::Short),
-                    move |_| {
-                        let text =
-                            serde_json::to_string_pretty(&docks).map_err(|e| e.to_string())?;
-                        engine_fs::virtual_fs::write_file(&path, text.as_bytes())
-                            .map_err(|e| e.to_string())
-                    },
-                    |_: &mut Self, result: Result<(), String>, _| {
-                        if let Err(e) = result {
-                            tracing::warn!("profiler layout not saved: {e}");
-                        }
-                    },
-                )
-                .detach();
-            });
+        self.layout_save = Some(ui_common::after_pause(SAVE_DELAY, cx, move |_, cx| {
+            cx.in_task(
+                TaskDescription::new("Save profiler layout", "profiler", TaskDuration::Short),
+                move |_| {
+                    let text = serde_json::to_string_pretty(&docks).map_err(|e| e.to_string())?;
+                    engine_fs::virtual_fs::write_file(&path, text.as_bytes())
+                        .map_err(|e| e.to_string())
+                },
+                |_: &mut Self, result: Result<(), String>, _| {
+                    if let Err(e) = result {
+                        tracing::warn!("profiler layout not saved: {e}");
+                    }
+                },
+            )
+            .detach();
         }));
     }
 
@@ -1112,7 +1109,7 @@ impl SessionView {
                 .child(s.to_owned())
                 .into_any_element()
         };
-        let button = |id: &'static str, text: &'static str, cx: &App| {
+        let button = |id: &'static str, text: std::borrow::Cow<'static, str>, cx: &App| {
             style::control(id, false, &p, cx).child(style::caption(text))
         };
 
@@ -1160,7 +1157,7 @@ impl SessionView {
                     )
                 })
             });
-        let export_entity = this.clone();
+        let export_entity = this;
         let export = style::control("profiler-export", false, &p, cx)
             .child(style::choice("Export".into(), 0.0))
             .dropdown_menu_with_anchor(Corner::TopRight, move |menu, _, _| {
@@ -1182,11 +1179,11 @@ impl SessionView {
             .overflow_hidden()
             .whitespace_nowrap()
             .child(
-                button("profiler-new", "Record", cx)
+                button("profiler-new", t!("Flamegraph.Record"), cx)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SessionEvent::NewRecording))),
             )
             .child(
-                button("profiler-open", "Open", cx)
+                button("profiler-open", "Open".into(), cx)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SessionEvent::Open))),
             )
             .child(export)
@@ -1209,11 +1206,11 @@ impl SessionView {
                     .on_click(cx.listener(|v, _, _, cx| v.step_frame(1, cx))),
             )
             .child(
-                button("profiler-spike", "Next spike", cx)
+                button("profiler-spike", "Next spike".into(), cx)
                     .on_click(cx.listener(|v, _, _, cx| v.next_spike(cx))),
             )
             .child(
-                button("profiler-fit", "Fit", cx).on_click(cx.listener(|v, _, _, cx| {
+                button("profiler-fit", "Fit".into(), cx).on_click(cx.listener(|v, _, _, cx| {
                     v.fit();
                     cx.notify();
                 })),

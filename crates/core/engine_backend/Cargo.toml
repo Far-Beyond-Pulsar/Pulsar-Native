@@ -35,6 +35,8 @@ pulsar_plugins = { workspace = true }
 pulsar_findings = { workspace = true }
 helio-scene-join = { workspace = true, optional = true }
 inventory = { workspace = true }
+# What other programs take of the processor during a camera flight.
+sysinfo = { workspace = true, features = ["system"] }
 helio-core = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 # What a session says of the level's layers (`scene::level_streaming::layers`).
@@ -72,10 +74,11 @@ pulsar_script_object_model.workspace = true
 # Shared scene loading — canonical implementation used by both engine and game
 pulsar_scene.workspace = true
 helio_component.workspace = true
+helio_textures.workspace = true
 helio-pass-postprocess = { workspace = true, optional = true }
 engine_fs.workspace = true
 # The project's content key, compiled into the generated game.
-pulsar_content = { workspace = true }
+twox-hash = { workspace = true }
 # The level's roles a game session hands its plugins (`game_hooks::PossessionContext`).
 pulsar_traits.workspace = true
 
@@ -123,8 +126,11 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 default = ["render", "editor-ui", "pie"]
 # The renderer. What it needs of the crates below it is behind their `gpu`
 # features: a build without `render` (a dedicated server) has no wgpu.
-render     = ["dep:helio", "dep:helio-core", "dep:helio-presets", "dep:helio-scene-derivations", "dep:helio-graph-asset", "dep:pollster", "dep:helio-pass-postprocess", "dep:helio-scene-join", "dep:wgpu", "dep:bytemuck", "pulsar_scenedb/gpu", "pulsar_scene_model/gpu", "helio_component/gpu", "engine_state/gpu", "dep:helio-feature-api", "dep:helio-frame-api", "dep:ash", "dep:windows"]
+render     = ["dep:helio", "dep:helio-core", "dep:helio-presets", "dep:helio-scene-derivations", "dep:helio-graph-asset", "dep:pollster", "dep:helio-pass-postprocess", "dep:helio-scene-join", "dep:wgpu", "dep:bytemuck", "pulsar_scenedb/gpu", "pulsar_scene_model/gpu", "helio_component/gpu", "helio_textures/gpu", "engine_state/gpu", "dep:helio-feature-api", "dep:helio-frame-api", "dep:ash", "dep:windows"]
 # The live SceneDB inspector bridge (a shared-memory debug agent). Not part of `render`: only a debugging session needs it.
+# Nothing turns it on: build by hand with `cargo build -p pulsar_engine --features engine_backend/scenedb-inspector`
+# and start the editor from the `scenedb_inspector` client, which sets `SCENEDB_INSPECTOR_SHM` (without it, the agent
+# does nothing). See the `scenedb-inspector-agent` crate's documentation.
 scenedb-inspector = ["render", "dep:scenedb-inspector-agent"]
 editor-ui  = ["dep:gpui-ce", "dep:ui"]
 # Loads a game library into the editor to play it. It reaches into the renderer, so it brings `render`.
@@ -145,12 +151,14 @@ ash = { workspace = true, optional = true }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `std::time` panics in a browser (the `clock` module).
 web-time = { workspace = true }
+# Named here, not inherited: the workspace turns every feature of tokio on,
+# sockets among them.
 tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [target.'cfg(windows)'.dependencies]
 # `services::gpu_clock` reads a DX12 queue's clock calibration, `services::card_memory` its adapter's memory.
-windows = { workspace = true, optional = true, features = ["Win32_Foundation", "Win32_Media", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi"] }
+windows = { workspace = true, optional = true, features = ["Win32_Foundation", "Win32_Media", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-# `services::gpu_clock` reads CLOCK_MONOTONIC.
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+# `services::gpu_clock` reads CLOCK_MONOTONIC, `services::memory_peaks` the process's peak resident set.
 libc = { workspace = true }

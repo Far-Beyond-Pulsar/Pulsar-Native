@@ -9,6 +9,7 @@
 
 use anyhow::Result;
 use colored::Colorize;
+use opentelemetry_sdk::trace::SdkTracer;
 use tracing_subscriber::{
     fmt::format::FmtSpan, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter, Registry,
 };
@@ -23,7 +24,9 @@ use crate::config::Config;
 /// - Timestamp with millisecond precision
 /// - Target module names
 /// - Span tracking for async operations
-pub fn init(config: &Config) -> Result<()> {
+///
+/// With a `tracer` (see [`crate::telemetry::init_telemetry`]), spans also go to it.
+pub fn init(config: &Config, tracer: Option<SdkTracer>) -> Result<()> {
     let env_filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(&config.log_level));
 
@@ -42,6 +45,7 @@ pub fn init(config: &Config) -> Result<()> {
     // Build the subscriber
     Registry::default()
         .with(env_filter)
+        .with(tracer.map(crate::telemetry::layer))
         .with(fmt_layer)
         .try_init()?;
 
@@ -88,15 +92,6 @@ pub fn log_config(config: &Config) {
     );
     log_config_item("Log Level", &config.log_level.to_uppercase(), "📝");
 
-    if let Some(db_url) = &config.database_url {
-        let sanitized = sanitize_connection_string(db_url);
-        log_config_item("Database", &sanitized, "💾");
-    }
-
-    if let Some(storage_dir) = &config.storage_dir {
-        log_config_item("Local Storage", storage_dir, "📁");
-    }
-
     if config.tls_cert_path.is_some() {
         log_config_item("TLS", "Enabled (custom cert)", "🔒");
     } else {
@@ -137,18 +132,6 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
-/// Sanitize database connection strings to hide passwords
-fn sanitize_connection_string(conn_str: &str) -> String {
-    if let Some(at_pos) = conn_str.find('@') {
-        if let Some(protocol_end) = conn_str.find("://") {
-            let protocol = &conn_str[..protocol_end + 3];
-            let rest = &conn_str[at_pos..];
-            return format!("{}***:***{}", protocol, rest);
-        }
-    }
-    "***".to_string()
-}
-
 /// Log a status message with an icon
 pub fn log_status(icon: &str, message: &str, status: &str, is_success: bool) {
     let colored_status = if is_success {
@@ -180,13 +163,5 @@ mod tests {
         assert_eq!(format_bytes(1024), "1.00 KB");
         assert_eq!(format_bytes(1024 * 1024), "1.00 MB");
         assert_eq!(format_bytes(1024 * 1024 * 1024), "1.00 GB");
-    }
-
-    #[test]
-    fn test_sanitize_connection_string() {
-        let conn = "postgresql://user:password@localhost:5432/db";
-        let sanitized = sanitize_connection_string(conn);
-        assert!(!sanitized.contains("password"));
-        assert!(sanitized.contains("@localhost"));
     }
 }

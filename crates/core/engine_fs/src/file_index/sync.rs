@@ -175,6 +175,25 @@ impl ProjectFileIndex {
             })
     }
 
+    /// Files a session's sync put in place: list them, and take the ids the
+    /// project's manifest records for them (all of them when the manifest is
+    /// one of the files; it can arrive before or after what it names).
+    pub(crate) fn adopt_synced(&self, files: &[std::path::PathBuf]) {
+        let mut arrived = std::collections::HashSet::new();
+        for file in files {
+            if let Err(error) = self.refresh_path(file) {
+                tracing::warn!(%error, path = %file.display(), "Could not index a synced file");
+            }
+            arrived.extend(self.relative_path(file));
+        }
+        let all = arrived.contains(super::ASSET_ID_MANIFEST);
+        if let Err(error) =
+            self.restore_project_asset_ids(|relative| all || arrived.contains(relative))
+        {
+            tracing::warn!(%error, "Could not take the asset ids of synced files");
+        }
+    }
+
     /// Refresh one local file or directory from the active VFS metadata.
     #[track_caller]
     pub fn refresh_path(&self, path: &Path) -> Result<()> {

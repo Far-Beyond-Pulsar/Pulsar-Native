@@ -5,8 +5,9 @@
 
 use anyhow::Result;
 use axum::{
-    extract::{ConnectInfo, Path, State, WebSocketUpgrade},
-    http::{HeaderMap, StatusCode},
+    extract::{ConnectInfo, MatchedPath, Path, Request, State, WebSocketUpgrade},
+    http::{HeaderMap, Method, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Json, Response},
     routing::{get, post},
     Router,
@@ -14,7 +15,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
@@ -244,9 +245,36 @@ fn create_router(state: AppState) -> Router {
             get(notifications_websocket_handler),
         )
         .route("/api/v1/users/{username}/online", get(user_online_handler))
+        .route_layer(middleware::from_fn(count_requests))
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+/// Counts and times each request to a route. The path is the route's, with its
+/// `{id}`, so that a caller cannot make new metrics.
+async fn count_requests(request: Request, next: Next) -> Response {
+    let method = match *request.method() {
+        Method::GET => "GET",
+        Method::POST => "POST",
+        _ => "other",
+    };
+    let path = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map_or("unmatched", MatchedPath::as_str)
+        .to_owned();
+    let started = Instant::now();
+    let response = next.run(request).await;
+    METRICS
+        .http_request_duration
+        .with_label_values(&[method, &path])
+        .observe(started.elapsed().as_secs_f64());
+    METRICS
+        .http_requests
+        .with_label_values(&[method, &path, response.status().as_str()])
+        .inc();
+    response
 }
 
 async fn health_check(State(state): State<AppState>) -> impl IntoResponse {
@@ -260,7 +288,7 @@ async fn liveness_check(State(state): State<AppState>) -> impl IntoResponse {
 }
 
 async fn readiness_check(State(state): State<AppState>) -> impl IntoResponse {
-    let status = state.health.check_health().await;
+    let status = state.health.check_readiness().await;
     match status.status.as_str() {
         "healthy" => (StatusCode::OK, Json(status)),
         "degraded" => (StatusCode::OK, Json(status)),
@@ -317,7 +345,7 @@ async fn create_session(
     info!("🔨 Creating session in session manager...");
     let session = state
         .sessions
-        .create_session(req.host_id.clone(), metadata)
+        .create_session(req.host_id, metadata)
         .map_err(|e| {
             error!("❌ Session creation failed: {}", e);
             ErrorResponse {
@@ -650,11 +678,17 @@ async fn relay_notification_handler(
     Ok(StatusCode::ACCEPTED)
 }
 
+/// The longest message taken from a client of the notification socket.
+const NOTIFICATION_MESSAGE_LIMIT: usize = 64 * 1024;
+
 async fn notifications_websocket_handler(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| state.notifications.clone().handle_websocket(socket))
+    // A client sends its token and then only pings.
+    ws.max_message_size(NOTIFICATION_MESSAGE_LIMIT)
+        .max_frame_size(NOTIFICATION_MESSAGE_LIMIT)
+        .on_upgrade(move |socket| state.notifications.handle_websocket(socket))
 }
 
 async fn user_online_handler(
@@ -724,6 +758,22 @@ mod tests {
         let app = app.into_make_service_with_connect_info::<SocketAddr>();
         tokio::spawn(async move { axum::serve(listener, app).await });
         (state, address)
+    }
+
+    #[tokio::test]
+    async fn requests_are_counted_and_timed_by_route() {
+        let (_state, address) = relay().await;
+        let url = format!("{address}/v1/sessions/no-such-session");
+        reqwest::get(url).await.unwrap();
+        let path = "/v1/sessions/{id}";
+        let timed = METRICS
+            .http_request_duration
+            .with_label_values(&["GET", path]);
+        assert!(timed.get_sample_count() > 0);
+        let text = METRICS.encode().unwrap();
+        assert!(
+            text.contains("pulsar_http_requests_total{method=\"GET\",path=\"/v1/sessions/{id}\"")
+        );
     }
 
     async fn post(url: String, token: Option<&str>, body: serde_json::Value) -> StatusCode {
@@ -878,5 +928,36 @@ mod tests {
         assert_eq!(post(relay.clone(), Some(&token), body.clone()).await, 403);
         assert_eq!(post(relay, None, body).await, 401);
         assert!(bob.notifications.take_notifications("bob").is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_notification_socket_takes_no_long_message() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (_state, address) = relay().await;
+        let host = address.trim_start_matches("http://");
+        let mut socket = tokio::net::TcpStream::connect(host).await.unwrap();
+        let upgrade = format!(
+            "GET /api/v1/notifications/ws HTTP/1.1\r\nHost: {host}\r\nConnection: Upgrade\r\n\
+             Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+        );
+        socket.write_all(upgrade.as_bytes()).await.unwrap();
+        let mut reply = Vec::new();
+        while !reply.ends_with(b"\r\n\r\n") {
+            reply.push(socket.read_u8().await.unwrap());
+        }
+        assert!(reply.starts_with(b"HTTP/1.1 101"));
+
+        // The head of a masked text frame that claims a megabyte.
+        let mut frame = vec![0x81, 0xff];
+        frame.extend((1u64 << 20).to_be_bytes());
+        frame.extend([0; 4]);
+        socket.write_all(&frame).await.unwrap();
+        let mut rest = Vec::new();
+        let closed = std::time::Duration::from_secs(5);
+        tokio::time::timeout(closed, socket.read_to_end(&mut rest))
+            .await
+            .expect("the relay closes the connection")
+            .ok();
     }
 }

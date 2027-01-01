@@ -3,7 +3,7 @@
 //! (`engine_backend::services::script_debug`).
 
 use engine_backend::services::script_debug::{
-    ClassNodes, Frame, Object, Pin, Reply, Request, Step, Stop,
+    ClassNodes, Frame, Object, Pin, Ran, Reply, Request, Step, Stop,
 };
 use pulsar_scenedb::World;
 use pulsar_script_runtime::ClassBreakpoints;
@@ -32,6 +32,7 @@ impl ScriptDriver {
                 class: class.class,
                 nodes: class.nodes,
                 object: class.object,
+                watch: class.watch,
             })
             .collect();
         self.runtime_mut().set_class_breakpoints(config);
@@ -83,7 +84,16 @@ impl ScriptDriver {
             .filter(|object| names.contains(&object.class))
             .take(MAX_OBJECTS)
             .collect();
-        Reply { objects, stop }
+        let ran = self
+            .runtime_mut()
+            .take_ran_nodes()
+            .into_iter()
+            .map(|(class, nodes)| Ran {
+                class,
+                nodes: nodes.into_iter().collect(),
+            })
+            .collect();
+        Reply { objects, stop, ran }
     }
 
     /// Let the objects of `classes` go on: the debugger does not look at them

@@ -18,17 +18,6 @@ pub fn format_file_size(size: u64) -> String {
     }
 }
 
-pub fn format_modified_time(time: Option<std::time::SystemTime>) -> String {
-    time.and_then(|t| {
-        t.duration_since(std::time::UNIX_EPOCH).ok().map(|d| {
-            chrono::DateTime::<chrono::Local>::from(std::time::UNIX_EPOCH + d)
-                .format("%b %d, %Y %H:%M")
-                .to_string()
-        })
-    })
-    .unwrap_or_else(|| "Unknown".to_string())
-}
-
 pub fn get_icon_color_for_file_type(
     item: &FileItem,
     theme: &ui::Theme,

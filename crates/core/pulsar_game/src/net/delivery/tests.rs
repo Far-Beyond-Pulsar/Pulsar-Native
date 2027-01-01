@@ -12,7 +12,7 @@ use pulsar_scenedb::cells::Range;
 use super::*;
 use crate::net::bot::Bot;
 use crate::net::grid::Grid;
-use crate::net::orders::News;
+use crate::net::orders::{News, Spot};
 
 /// The server's socket. Those who come from this machine come from `far`.
 struct Way {
@@ -224,7 +224,9 @@ fn a_flood_reaches_the_game_only_as_fast_as_a_player_may_ask() {
     let (mut calls, mut asks, mut steers) = (0, 0, 0);
     let mut number = 0;
     server.until(10, "two seconds of it", |now| {
-        for _ in 0..4 {
+        // By the clock: between two looks a PC may sleep 3 ms or 16.
+        let due = began.elapsed().as_millis() as u32;
+        while number < due {
             number += 1;
             client.send(Channel::Main, &encode(&call(0)));
             let some = Loose::Asks {
@@ -359,7 +361,18 @@ impl Sea {
         let until = Instant::now() + Duration::from_secs(1);
         while Instant::now() < until {
             self.publish(News {
-                views: character.into_iter().collect(),
+                views: character
+                    .map(|(player, at)| {
+                        (
+                            player,
+                            Spot {
+                                on: LEVEL_FRAME.0,
+                                at,
+                            },
+                        )
+                    })
+                    .into_iter()
+                    .collect(),
                 ..News::default()
             });
             bot.tick(self.server.now());

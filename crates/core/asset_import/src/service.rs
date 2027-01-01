@@ -9,13 +9,17 @@ use engine_fs::virtual_fs;
 use parking_lot::Mutex;
 use plugin_editor_api::SourceSurface;
 
-use crate::db::{hash_file, relative_key, ImportDb, ImportOutput, ImportRecord};
+use crate::db::{ImportDb, ImportOutput, ImportRecord, hash_file, relative_key};
 use crate::importer::{
-    importer_by_id, importer_for, Imported, ImportedPart, Importer, OptionValues, Previous,
+    Imported, ImportedPart, Importer, OptionValues, Previous, importer_by_id, importer_for,
 };
 use crate::model_class::Made;
 
 const TASK_CATEGORY: &str = "Import";
+
+/// The task series of every conversion: one runs at a time, so a bulk import
+/// takes one long worker and leaves the rest to other work.
+const IMPORT_SERIES: &str = "asset-import";
 
 /// Serializes read-modify-write of the database across concurrent tasks.
 static DB_LOCK: Mutex<()> = Mutex::new(());
@@ -130,10 +134,6 @@ impl From<String> for ImportError {
     }
 }
 
-/// The stage (`TaskSnapshot::detail`) of an import whose turn has not come.
-/// Until then it can be cancelled.
-pub const STAGE_WAITING: &str = "Waiting";
-
 /// Says once how the import of a source ended: also when its task is dropped,
 /// which is what happens to one cancelled while it is queued.
 struct Report {
@@ -163,14 +163,14 @@ impl Drop for Report {
     }
 }
 
-/// Import `request`, one task per source, in the order of its sources. The
-/// sources of a request convert one at a time. `done` hears how each ended,
-/// on the task's thread.
+/// Import `request`, one task per source, in the order of its sources.
+/// Imports convert one at a time: a task whose turn has not come is queued,
+/// and cancelling it says so at once. `done` hears how each ended, on the
+/// task's thread, or on the cancelling one for a task that never ran.
 pub fn submit(
     request: ImportRequest,
     done: Arc<dyn Fn(ImportOutcome) + Send + Sync>,
 ) -> Vec<TaskId> {
-    let turn = Arc::new(Mutex::new(()));
     let request = Arc::new(request);
     let verb = match request.mode {
         ImportMode::ConvertInPlace => "Convert",
@@ -185,14 +185,12 @@ pub fn submit(
                 TASK_CATEGORY,
                 TaskDuration::Long,
             );
-            let (request, turn) = (Arc::clone(&request), Arc::clone(&turn));
+            let request = Arc::clone(&request);
             let mut report = Report {
                 source: source.clone(),
                 done: Some(Arc::clone(&done)),
             };
-            editor_task_queue::global().submit(description, move |task| {
-                task.report_progress(0.0, STAGE_WAITING);
-                let _turn = turn.lock();
+            editor_task_queue::global().submit_in_series(IMPORT_SERIES, description, move |task| {
                 let result = convert(&request, &report.source, &task);
                 let status = match &result {
                     Ok(_) => Ok(()),
@@ -248,12 +246,14 @@ fn convert(
 
     task.report_progress(0.3, "Converting");
     // What an earlier import of this source wrote, so it keeps its ids.
-    let earlier = ImportDb::load(project_root)
-        .find_source(&key)
+    let earlier_record = ImportDb::load(project_root).find_source(&key).cloned();
+    let earlier = earlier_record
+        .as_ref()
         .map(|record| record.outputs.clone())
         .unwrap_or_default();
     let ext = source.extension().and_then(|e| e.to_str()).unwrap_or("");
-    let options = importer.stored_options(&asset, ext, Some(&request.options));
+    let mut options = importer.stored_options(&asset, ext, Some(&request.options));
+    importer.settle_options(&mut options, &asset, earlier_record.as_ref());
     let previous = Previous {
         project_root,
         outputs: &earlier,
@@ -295,7 +295,7 @@ fn convert(
         })
         .map_err(|problem| {
             failed(
-                problem.to_string(),
+                problem,
                 "The asset is written but not recorded: check that .pulsar/ can be written, \
                  then import it again",
             )
@@ -320,7 +320,13 @@ fn convert(
                     task.report_progress(0.95, "Converted; source left in place");
                 }
             }
-            with_db(project_root, |db| db.remove_source(&key))?
+            with_db(project_root, |db| db.remove_source(&key)).map_err(|problem| {
+                failed(
+                    problem,
+                    "The asset is written, but the link to the source is not removed: check \
+                     that .pulsar/ can be written",
+                )
+            })?
         }
     }
     say_missing(source, &missing, task);
@@ -532,7 +538,7 @@ pub fn submit_reimport(project_root: PathBuf, source: &str) -> Option<TaskId> {
         TaskDuration::Long,
     );
     Some(
-        editor_task_queue::global().submit(description, move |task| {
+        editor_task_queue::global().submit_in_series(IMPORT_SERIES, description, move |task| {
             let importer = importer_by_id(&record.importer)
                 .ok_or_else(|| format!("unknown importer '{}'", record.importer))?;
             let source = project_root.join(&record.source);
@@ -546,7 +552,8 @@ pub fn submit_reimport(project_root: PathBuf, source: &str) -> Option<TaskId> {
                 return Err("cancelled".into());
             }
             task.report_progress(0.3, "Converting");
-            let options = importer.stored_options(&asset, ext, record.options.as_ref());
+            let mut options = importer.stored_options(&asset, ext, record.options.as_ref());
+            importer.settle_options(&mut options, &asset, Some(&record));
             let mut imported = importer.import(
                 &source,
                 &asset,
@@ -665,6 +672,30 @@ mod tests {
     }
 
     #[test]
+    fn an_import_waiting_for_its_turn_is_queued_and_cancels_at_once() {
+        let queue = editor_task_queue::global();
+        let (release, held) = mpsc::channel::<()>();
+        queue.submit_in_series(
+            IMPORT_SERIES,
+            TaskDescription::new("Hold the turn", TASK_CATEGORY, TaskDuration::Long),
+            move |_| {
+                let _ = held.recv_timeout(Duration::from_secs(30));
+                Ok(())
+            },
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let tasks = submit(
+            request(dir.path(), &["a.fbx"]),
+            Arc::new(move |outcome| tx.send(outcome).unwrap()),
+        );
+        assert!(queue.cancel(tasks[0]));
+        let outcome: ImportOutcome = rx.try_recv().expect("said before its turn");
+        assert_eq!(outcome.result, Err(ImportError::Cancelled));
+        release.send(()).unwrap();
+    }
+
+    #[test]
     fn a_file_nothing_imports_says_which_and_what_to_do() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("notes.xyz"), b"n").unwrap();
@@ -679,6 +710,26 @@ mod tests {
         };
         assert!(error.starts_with("notes.xyz: "), "{error}");
         assert!(error.contains("enable the plugin"), "{error}");
+    }
+
+    #[test]
+    fn a_conversion_that_cannot_be_recorded_says_which_file_and_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("a.fbx"), b"a").unwrap();
+        // A file where the database's folder goes.
+        std::fs::write(root.join(".pulsar"), b"").unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut request = request(root, &["a.fbx"]);
+        request.mode = ImportMode::ConvertInPlace;
+        submit(request, Arc::new(move |outcome| tx.send(outcome).unwrap()));
+        let outcome: ImportOutcome = rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        let Err(ImportError::Failed(error)) = outcome.result else {
+            panic!("{:?}", outcome.result);
+        };
+        assert!(error.starts_with("a.fbx: "), "{error}");
+        assert!(error.contains(".pulsar"), "{error}");
+        assert!(error.contains("os error"), "{error}");
     }
 
     #[test]

@@ -84,6 +84,9 @@ actions!(
         // View operations
         ToggleGrid,
         ToggleWireframe,
+        ToggleBounds,
+        ToggleIsolation,
+        KeepPlayChanges,
         ToggleLighting,
         TogglePerformanceOverlay,
         ToggleCameraModeSelector,
@@ -114,6 +117,28 @@ actions!(
         Cut,
     ]
 );
+
+/// Put the panel column back as the editor starts it.
+#[derive(gpui::Action, Clone, PartialEq, Deserialize, JsonSchema)]
+#[action(namespace = level_editor)]
+pub struct ResetLevelLayout;
+
+/// Ask for a name and save the panel column's arrangement under it.
+#[derive(gpui::Action, Clone, PartialEq, Deserialize, JsonSchema)]
+#[action(namespace = level_editor)]
+pub struct SaveLevelLayout;
+
+#[derive(gpui::Action, Clone, PartialEq, Deserialize, JsonSchema)]
+#[action(namespace = level_editor)]
+pub struct ApplyLevelLayout {
+    pub name: String,
+}
+
+#[derive(gpui::Action, Clone, PartialEq, Deserialize, JsonSchema)]
+#[action(namespace = level_editor)]
+pub struct DeleteLevelLayout {
+    pub name: String,
+}
 
 #[derive(gpui::Action, Clone, PartialEq, Deserialize, JsonSchema)]
 #[action(namespace = level_editor)]

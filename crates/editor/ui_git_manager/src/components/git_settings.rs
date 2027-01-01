@@ -3,6 +3,7 @@ use gpui::{
     AppContext as _, Context, Div, Entity, IntoElement, ParentElement as _, Render, Styled as _,
     Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
+use rust_i18n::t;
 use ui::{
     ActiveTheme as _, Disableable as _, IconName, StyledExt as _,
     alert::Alert,
@@ -52,7 +53,7 @@ impl GitSettingsForm {
         let initial_identity = identity.clone();
         let name_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Your name")
+                .placeholder(t!("Settings.NamePlaceholder"))
                 .default_value(identity.name)
         });
         let email_input = cx.new(|cx| {
@@ -126,7 +127,7 @@ impl GitSettingsForm {
 
 impl Render for GitSettingsForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let form = cx.entity().clone();
+        let form = cx.entity();
         let auto_fetch = self.auto_fetch;
         let identity_error = self.load_errors.identity.clone();
         let auto_fetch_error = self.load_errors.auto_fetch.clone();
@@ -145,7 +146,7 @@ impl Render for GitSettingsForm {
             .pr_2()
             .gap_6()
             .child(
-                settings_section("Identity")
+                settings_section(t!("Settings.Identity"))
                     .when_some(identity_error, |this, error| {
                         this.child(section_load_error("git-identity-load-error", error))
                     })
@@ -154,7 +155,7 @@ impl Render for GitSettingsForm {
                             .w_full()
                             .gap_4()
                             .child(form_field(
-                                "Name",
+                                t!("Settings.Name"),
                                 TextInput::new(&self.name_input)
                                     .w_full()
                                     .appearance(true)
@@ -162,7 +163,7 @@ impl Render for GitSettingsForm {
                                     .disabled(identity_disabled),
                             ))
                             .child(form_field(
-                                "Email",
+                                t!("Settings.Email"),
                                 TextInput::new(&self.email_input)
                                     .w_full()
                                     .appearance(true)
@@ -172,7 +173,7 @@ impl Render for GitSettingsForm {
                     ),
             )
             .child(
-                settings_section("Background Fetch")
+                settings_section(t!("Settings.BackgroundFetch"))
                     .when_some(auto_fetch_error, |this, error| {
                         this.child(section_load_error("git-auto-fetch-load-error", error))
                     })
@@ -185,7 +186,7 @@ impl Render for GitSettingsForm {
                                     .w_full()
                                     .justify_between()
                                     .gap_4()
-                                    .child(field_label("Enabled"))
+                                    .child(field_label(t!("Settings.Enabled")))
                                     .child(
                                         Switch::new("git-auto-fetch")
                                             .checked(auto_fetch)
@@ -208,7 +209,7 @@ impl Render for GitSettingsForm {
                                     ),
                             )
                             .child(form_field(
-                                "Interval (minutes)",
+                                t!("Settings.Interval"),
                                 NumberInput::new(&self.interval_input)
                                     .w_full()
                                     .disabled(auto_fetch_disabled || !auto_fetch),
@@ -216,7 +217,7 @@ impl Render for GitSettingsForm {
                     ),
             )
             .child(
-                settings_section("Git Hooks")
+                settings_section(t!("Settings.Hooks"))
                     .when_some(hooks_error, |this, error| {
                         this.child(section_load_error("git-hooks-load-error", error))
                     })
@@ -239,7 +240,7 @@ impl Render for GitSettingsForm {
                                     .child(
                                         Switch::new(("git-hook-enabled", hook_id))
                                             .checked(hook_enabled)
-                                            .label("Enabled")
+                                            .label(t!("Settings.Enabled").to_string())
                                             .disabled(hooks_disabled)
                                             .on_click(move |checked, _, cx| {
                                                 form_for_toggle.update(cx, |this, cx| {
@@ -252,7 +253,7 @@ impl Render for GitSettingsForm {
                                             .ghost()
                                             .compact()
                                             .icon(IconName::Trash)
-                                            .tooltip("Remove hook")
+                                            .tooltip(t!("Settings.RemoveHook"))
                                             .disabled(hooks_disabled)
                                             .on_click(move |_, _, cx| {
                                                 form_for_remove.update(cx, |this, cx| {
@@ -262,7 +263,7 @@ impl Render for GitSettingsForm {
                                     ),
                             )
                             .child(form_field(
-                                "Hook name",
+                                t!("Settings.HookName"),
                                 TextInput::new(&hook.name_input)
                                     .w_full()
                                     .appearance(true)
@@ -270,7 +271,7 @@ impl Render for GitSettingsForm {
                                     .disabled(hooks_disabled),
                             ))
                             .child(form_field(
-                                "Script",
+                                t!("Settings.Script"),
                                 TextInput::new(&hook.script_input)
                                     .w_full()
                                     .appearance(true)
@@ -284,16 +285,16 @@ impl Render for GitSettingsForm {
                                 .py_3()
                                 .text_sm()
                                 .text_color(cx.theme().muted_foreground)
-                                .child("No hooks configured."),
+                                .child(t!("Settings.NoHooks").to_string()),
                         )
                     })
                     .child(
                         Button::new("add-git-hook")
                             .icon(IconName::Plus)
-                            .label("Add Hook")
+                            .label(t!("Settings.AddHook"))
                             .disabled(hooks_disabled)
                             .on_click({
-                                let form = form.clone();
+                                let form = form;
                                 move |_, window, cx| {
                                     form.update(cx, |this, cx| add_hook(this, window, cx));
                                 }
@@ -310,19 +311,19 @@ fn section_load_error(id: &'static str, error: String) -> Alert {
             "Could not load existing settings: {error}\nThis section is read-only and will not be saved."
         ),
     )
-    .title("Section protected")
+    .title(t!("Settings.Protected"))
 }
 
-fn settings_section(label: &'static str) -> Div {
+fn settings_section(label: impl Into<gpui::SharedString>) -> Div {
     v_flex().w_full().gap_3().child(
         div()
             .text_base()
             .font_weight(gpui::FontWeight::SEMIBOLD)
-            .child(label),
+            .child(label.into()),
     )
 }
 
-fn form_field(label: &'static str, input: impl IntoElement) -> Div {
+fn form_field(label: impl Into<gpui::SharedString>, input: impl IntoElement) -> Div {
     v_flex()
         .w_full()
         .gap_2()
@@ -330,9 +331,9 @@ fn form_field(label: &'static str, input: impl IntoElement) -> Div {
         .child(input)
 }
 
-fn field_label(label: &'static str) -> Div {
+fn field_label(label: impl Into<gpui::SharedString>) -> Div {
     div()
         .text_sm()
         .font_weight(gpui::FontWeight::MEDIUM)
-        .child(label)
+        .child(label.into())
 }

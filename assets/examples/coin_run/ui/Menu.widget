@@ -210,10 +210,34 @@
           "prop": "text"
         }
       ]
+    },
+    {
+      "id": 18,
+      "name": "LookSpeed",
+      "type": "text",
+      "default": "Look speed: Normal",
+      "targets": [
+        {
+          "node": 64,
+          "prop": "text"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "InvertY",
+      "type": "text",
+      "default": "Invert look: Off",
+      "targets": [
+        {
+          "node": 66,
+          "prop": "text"
+        }
+      ]
     }
   ],
-  "next_node_id": 63,
-  "next_param_id": 18,
+  "next_node_id": 67,
+  "next_param_id": 20,
   "root": {
     "id": 1,
     "name": "Root",
@@ -661,6 +685,74 @@
                     "kind": "text",
                     "props": {
                       "text": "Bloom: On",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 63,
+                "name": "LookSpeedButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 64,
+                    "name": "LookSpeedLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Look speed: Normal",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 65,
+                "name": "InvertButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 66,
+                    "name": "InvertLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Invert look: Off",
                       "font_size": 20,
                       "justify": "center",
                       "color": "#f2f4f8"

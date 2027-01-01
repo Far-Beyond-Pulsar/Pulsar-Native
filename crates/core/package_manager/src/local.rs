@@ -217,3 +217,26 @@ pub fn edit_in_project(ctx: &Context<'_>, project: &Path, id: &str) -> Result<()
     }
     result
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_anywhere_on_the_way_is_refused() {
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path().join("project");
+        let outside = temp.path().join("outside");
+        std::fs::create_dir_all(project.join("packages/real/content")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, project.join("packages/link")).unwrap();
+
+        assert!(check_no_links(&project, "packages/real/content").is_ok());
+        assert!(check_no_links(&project, "packages/not-there").is_ok());
+        for through in ["packages/link", "packages/link/content"] {
+            let why = check_no_links(&project, through).unwrap_err();
+            assert!(why.to_string().contains("is a link"), "{why}");
+        }
+    }
+}

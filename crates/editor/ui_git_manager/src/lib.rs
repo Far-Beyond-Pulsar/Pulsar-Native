@@ -17,6 +17,7 @@ rust_i18n::i18n!("locales", fallback = "en");
 
 mod auto_fetch;
 mod avatar_loader;
+mod commit_search;
 mod components;
 mod diff_pane;
 mod editor_shell;
@@ -32,6 +33,7 @@ mod views;
 
 use gpui::ClipboardItem;
 use gpui::*;
+use rust_i18n::t;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -289,6 +291,10 @@ pub struct GitManager {
     pub(crate) commit_list: ListState,
     pub(crate) commit_filter_input: Entity<InputState>,
     pub(crate) commit_filter: String,
+    /// The lower-case text the filter searches, one for each of `commits`.
+    pub(crate) search_texts: Arc<Vec<Arc<str>>>,
+    /// The filter still waiting for typing to pause, or being searched for.
+    pub(crate) commit_filter_wait: Option<Task<()>>,
     /// Indices into `commits` of the commits matching the filter; `None`
     /// while no filter is typed.
     pub(crate) commit_matches: Option<Rc<Vec<usize>>>,
@@ -344,12 +350,12 @@ impl GitManager {
     pub fn new(project_path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let commit_message_input = cx.new(|cx| {
             let mut input = InputState::new(window, cx);
-            input.set_placeholder("Summary (required)", window, cx);
+            input.set_placeholder(t!("Field.Summary"), window, cx);
             input
         });
         let commit_description_input = cx.new(|cx| {
             let mut input = InputState::new(window, cx).multi_line().auto_grow(2, 5);
-            input.set_placeholder("Description (optional)", window, cx);
+            input.set_placeholder(t!("Field.Description"), window, cx);
             input
         });
         cx.subscribe(
@@ -364,7 +370,7 @@ impl GitManager {
 
         let branch_filter_input = cx.new(|cx| {
             let mut input = InputState::new(window, cx);
-            input.set_placeholder("Filter or create a branch", window, cx);
+            input.set_placeholder(t!("Field.Branch"), window, cx);
             input
         });
         cx.subscribe(
@@ -383,7 +389,7 @@ impl GitManager {
 
         let changes_filter_input = cx.new(|cx| {
             let mut input = InputState::new(window, cx);
-            input.set_placeholder("Filter changed files", window, cx);
+            input.set_placeholder(t!("Field.Files"), window, cx);
             input
         });
         cx.subscribe(
@@ -400,11 +406,7 @@ impl GitManager {
 
         let commit_filter_input = cx.new(|cx| {
             let mut input = InputState::new(window, cx);
-            input.set_placeholder(
-                "Filter commits by message, author, hash or branch",
-                window,
-                cx,
-            );
+            input.set_placeholder(t!("Field.Commits"), window, cx);
             input
         });
         cx.subscribe(
@@ -420,12 +422,12 @@ impl GitManager {
 
         let auth_username_input = cx.new(|cx| {
             let mut input = InputState::new(window, cx);
-            input.set_placeholder("Username", window, cx);
+            input.set_placeholder(t!("Field.Username"), window, cx);
             input
         });
         let auth_password_input = cx.new(|cx| {
             let mut input = InputState::new(window, cx);
-            input.set_placeholder("Password / Token", window, cx);
+            input.set_placeholder(t!("Field.Password"), window, cx);
             input.set_masked(true, window, cx);
             input
         });
@@ -461,6 +463,8 @@ impl GitManager {
             commit_list: ListState::default(),
             commit_filter_input,
             commit_filter: String::new(),
+            commit_filter_wait: None,
+            search_texts: Arc::default(),
             commit_matches: None,
             selected_commit: None,
             commit_detail: None,

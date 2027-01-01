@@ -16,8 +16,8 @@ use pulsar_scenedb::{Entity, World};
 use pulsar_solids::{loose::LooseSource, Ray, Region};
 use pulsar_world_registry::{attach_value, tick_live_components, ComponentRuntimeState};
 use voxel_plugin::voxel_component::{
-    asteroids::field::Field, component::VoxelSurface, runtime::wait_for_voxel_worlds,
-    AsteroidFieldComponent,
+    asteroids::append_rock_edits, asteroids::field::Field, component::VoxelSurface,
+    runtime::wait_for_voxel_worlds, AsteroidFieldComponent,
 };
 
 struct Space {
@@ -180,12 +180,7 @@ fn stand_and_dig(surface: VoxelSurface) {
 
     let edits = space.rocks().edits_at(DVec3::new(0.0, ground, 0.0), 5.0, 0);
     assert_eq!(edits.len(), 1);
-    space
-        .world
-        .get_mut::<AsteroidFieldComponent>(space.field)
-        .unwrap()
-        .edits
-        .extend(edits);
+    append_rock_edits(&mut space.world, space.field, edits).unwrap();
     space.settle();
     space.play(2.0);
     let fell = space.at(walker);

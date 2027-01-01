@@ -63,6 +63,9 @@ pub struct LaunchOptions {
     /// Write what the program offers to scripts to this file and exit
     /// (`--export-natives`), for the packager.
     pub export_natives: Option<PathBuf>,
+    /// Print what this build can do on this computer
+    /// ([`crate::capabilities`]) as JSON, and exit (`--capabilities`).
+    pub capabilities: bool,
     /// Render the movie this job file describes, with a renderer and no
     /// window, and exit (`--render-movie`).
     pub render_movie: Option<PathBuf>,
@@ -90,7 +93,7 @@ pub const DEFAULT_HEADLESS_FRAMES: u64 = 60;
 pub const HEADLESS_REPORT_PREFIX: &str = "PULSAR_HEADLESS_REPORT ";
 
 pub const USAGE: &str =
-    "usage: <game> [--headless] [--frames N] [--content DIR] [--pulsar-profile]\n\
+    "usage: <game> [--headless] [--frames N] [--content DIR] [--pulsar-profile] [--capabilities]\n\
     \n              [--listen [PORT] | --serve [PORT] | --connect HOST:PORT] [--password TEXT]\n\
     \n              [--session-service NAME] [--net-latency MS] [--net-loss PERCENT]\n\
     \n  --headless       run the game loop without a window or renderer\
@@ -155,6 +158,7 @@ impl LaunchOptions {
                 "--export-natives" => {
                     options.export_natives = Some(PathBuf::from(value("--export-natives")?));
                 }
+                "--capabilities" => options.capabilities = true,
                 "--render-movie" => {
                     options.render_movie = Some(PathBuf::from(value("--render-movie")?));
                 }
@@ -260,6 +264,7 @@ pub(crate) fn own_compute_pool() {
                 // In the editor's own process, and in tests.
                 tracing::debug!("{error}");
             }
+            editor_task_queue::helio::install_for_game();
         });
     }
 }
@@ -283,6 +288,7 @@ pub fn install_content(options: &LaunchOptions) -> Result<ContentRoot, String> {
 /// `assets/...` paths against.
 pub fn prepare_engine(content: &ContentRoot) -> Result<(), String> {
     engine_state::EngineContext::new().set_global();
+    engine_backend::services::task_counters::record_queue_waits();
     crate::save::earlier::bring_over(content);
     let assets = load_settings(content)?;
     engine_state::set_project_path(assets.display().to_string());
@@ -509,6 +515,14 @@ pub fn run_with(
         crate::scripting::write_native_manifest(path)?;
         return Ok(None);
     }
+    if options.capabilities {
+        let report = crate::capabilities::probe();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?
+        );
+        return Ok(None);
+    }
     #[cfg(feature = "alloc-profile")]
     crate::alloc_profile::start_reporter();
     // A shipped game doesn't edit shaders: keep Helio's file watcher (a
@@ -558,6 +572,8 @@ pub fn run_with(
     });
     if options.headless {
         let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, threads);
+        #[cfg(not(target_arch = "wasm32"))]
+        game.control().quit_on_stop_signals();
         setup(&mut game).map_err(|e| format!("Level setup failed: {e}"))?;
         if let Some(net) = options.net.clone() {
             game.set_net_launch(net);
@@ -662,6 +678,8 @@ fn run_windowed(
         return Ok(None);
     };
     let mut game = TickLoop::new(TickMode::default(), threads);
+    #[cfg(not(target_arch = "wasm32"))]
+    game.control().quit_on_stop_signals();
     setup(&mut game).map_err(|e| format!("Level setup failed: {e}"))?;
     if let Some(net) = net {
         game.set_net_launch(net);
@@ -985,6 +1003,41 @@ mod tests {
                 .get("project", "test_saved_load", "greeting")
                 .unwrap(),
             "saved".into()
+        );
+    }
+
+    /// The engine's default level, then what the project chose, then what
+    /// the launch names (`--play-level`): each wins over the ones before it.
+    #[test]
+    fn the_launch_wins_over_the_project_and_the_project_over_the_engine() {
+        pulsar_settings::register_all_settings(engine_state::settings::global_config());
+        let project = tempfile::tempdir().unwrap();
+        let write = |file: &str, text: &str| {
+            let path = project.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        for level in ["default", "chosen", "launched"] {
+            write(&format!("scenes/{level}.level"), "{}");
+        }
+        let starts = |launched: Option<&str>| {
+            let content = ContentRoot::project(project.path());
+            let mut game = TickLoop::new(TickMode::default(), 1);
+            if let Some(level) = launched {
+                game.start_from_level(level, project.path().join(level));
+            }
+            start_game(&mut game, &content)
+        };
+
+        assert_eq!(starts(None).as_deref(), Some("scenes/default.level"));
+        write(
+            "Pulsar/project.json",
+            r#"{ "startup_level": "scenes/chosen.level" }"#,
+        );
+        assert_eq!(starts(None).as_deref(), Some("scenes/chosen.level"));
+        assert_eq!(
+            starts(Some("scenes/launched.level")).as_deref(),
+            Some("scenes/launched.level")
         );
     }
 

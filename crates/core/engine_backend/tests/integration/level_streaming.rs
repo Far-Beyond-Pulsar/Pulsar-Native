@@ -4,7 +4,7 @@
 use engine_backend::scene::content::{is_arriving, Content, ContentRegistration};
 use engine_backend::scene::level_streaming::{
     cook, cooked_path, heads, layers, layers::LayerState, missed, open_cooked, placeless, sources,
-    AreaState, HowFar, KeptGroup, KeptReason, LevelStreaming, SolidClassRegistration,
+    AreaState, HowFar, KeptGroup, KeptReason, LevelStreaming, PlannedCell, SolidClassRegistration,
     StreamedCells, StreamingBodiesRegistration, StreamingBody, StreamingClassRegistration,
     StreamingRole, StreamingRoleRegistration, StreamingSource,
 };
@@ -24,6 +24,7 @@ mod files;
 mod on_the_way;
 mod scenery;
 mod shared;
+mod squares;
 mod travel;
 
 mod unload;
@@ -370,6 +371,21 @@ fn load_on_disk(objects: Vec<Value>) -> (World, Option<StreamedCells>) {
     let mut cells = cells.unwrap();
     assert!(cells.keep_on_disk(&folder.path().join("cells")).unwrap() > 0);
     (world, Some(cells))
+}
+
+#[test]
+fn cells_of_a_level_that_changed_and_kept_its_size_are_not_used() {
+    let classes = pulsar_class::ClassRegistry::default();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.level");
+    let level = level_of(100.0, vec![object("alone", 0.0, None, block(1.0))]);
+    let cooked = cook(level.as_bytes(), &classes).unwrap().unwrap();
+    std::fs::write(cooked_path(&path), cooked).unwrap();
+    std::fs::write(&path, &level).unwrap();
+    assert!(open_cooked(&path, &classes).unwrap().is_some());
+
+    std::fs::write(&path, level.replace("alone", "other")).unwrap();
+    assert!(open_cooked(&path, &classes).unwrap().is_none());
 }
 
 type Load = fn(Vec<Value>) -> (World, Option<StreamedCells>);
@@ -2039,6 +2055,49 @@ fn cells_on_disk_are_in_memory_only_while_they_are_needed() {
     }
 }
 
+/// A viewer that flies back and forth faster than the disk may answer, with a
+/// frame's budget: what is in memory stays bounded, and wherever it stops all
+/// that is near comes in, lap after lap.
+#[test]
+fn a_fast_viewer_leaves_no_holes_and_no_pile_in_memory() {
+    let objects = (0..100)
+        .map(|n| object(&format!("o{n:02}"), f64::from(n) * 20.0, None, block(1.0)))
+        .collect();
+    let (mut world, cells) = load_on_disk(objects);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let stops = [0.0, 1000.0, 1980.0];
+    let mut first = Vec::new();
+    for lap in 0..20 {
+        // 10 m a tick: 600 m/s at 60 ticks a second.
+        for tick in 0..=396 {
+            let x = 1980.0 - f64::from(tick - 198).abs() * 10.0;
+            let _ = streaming.step(&mut world, &[[x, 0.0, 0.0]], Duration::from_micros(200));
+            let held = streaming.cells_in_memory();
+            assert!(held < 50, "{held} cells in memory at {x}, lap {lap}");
+        }
+        for (stop, x) in stops.into_iter().enumerate() {
+            let started = std::time::Instant::now();
+            while !streaming.step(&mut world, &[[x, 0.0, 0.0]], Duration::from_micros(200)) {
+                assert!(started.elapsed() < Duration::from_secs(20), "lap {lap}, at {x}");
+                std::thread::yield_now();
+            }
+            // What one stopping there for the first time gets.
+            let near = (0..100).filter(|n| (f64::from(*n) * 20.0 - x).abs() <= 100.0);
+            let there = ids(&world);
+            for n in near {
+                assert!(there.contains(&format!("o{n:02}")), "a hole: o{n:02}, lap {lap}");
+            }
+            if lap == 0 {
+                first.push((there.len(), streaming.cells_in_memory()));
+            }
+            let (objects, held) = first[stop];
+            assert!(there.len() <= objects + 4, "lap {lap}, at {x}: {there:?}");
+            let now = streaming.cells_in_memory();
+            assert!(now <= held + 4, "lap {lap}, at {x}: {now} cells, {held} at first");
+        }
+    }
+}
+
 #[test]
 fn a_split_that_is_not_of_this_level_is_not_used() {
     let classes = pulsar_class::ClassRegistry::default();
@@ -2290,6 +2349,80 @@ fn a_body_on_a_moving_planet_has_only_its_ground() {
     }
 }
 
+/// The level, a ship, a lift in it and another ship have something at the same
+/// place, each in its own axes, and a room of another content does too. A region
+/// is of one of them only, by the frame it is in, and is the same one in the
+/// editor and in a package.
+#[test]
+fn regions_of_several_spaces_are_told_apart_in_a_package_too() {
+    use engine_backend::scene::{frames, partitions};
+    let frame = |id: &str, x: f64, parent: Option<&str>| {
+        let mut frame = object(id, x, parent, undeclared(""));
+        frame["props"] = json!({ "rigid_frame": true });
+        frame["transform"]["rotation"] = json!([0.0, 0.0, 0.0]);
+        frame
+    };
+    let level = || {
+        let mut room = object("room", 0.0, None, block(1.0));
+        room["props"] = json!({ "content_space": 4 });
+        let mut objects = vec![
+            frame("ship", 1000.0, None),
+            frame("lift", 5000.0, Some("ship")),
+            frame("other ship", -3000.0, None),
+            room,
+        ];
+        for space in [None, Some("ship"), Some("lift"), Some("other ship")] {
+            let id = format!("in {}", space.unwrap_or("the level"));
+            objects.push(object(&id, 0.0, space, block(1.0)));
+        }
+        objects
+    };
+    let stays = ["lift", "other ship", "room", "ship"];
+    let mut seen = Vec::new();
+    for load in WAYS {
+        let (mut world, cells) = load(level());
+        let mut streaming = LevelStreaming::new(cells.unwrap());
+        assert_eq!(streaming.cells().1, 4, "one region for each space");
+        let room = world.entity_for("room").unwrap();
+        assert_eq!(partitions::space_of(&world, room), 4, "it has its tag");
+
+        let mut regions = Vec::new();
+        for (x, space) in [
+            (0.0, None),
+            (1000.0, Some("ship")),
+            (6000.0, Some("lift")),
+            (-3000.0, Some("other ship")),
+        ] {
+            go(&mut streaming, &mut world, x);
+            let inside = format!("in {}", space.unwrap_or("the level"));
+            let mut here: Vec<&str> = stays.to_vec();
+            here.push(&inside);
+            here.sort_unstable();
+            assert_eq!(ids(&world), here, "at {x}");
+
+            let object = world.entity_for(&inside).unwrap();
+            let above = world.parent_of(object);
+            assert_eq!(above, space.and_then(|space| world.entity_for(space)));
+            let key = above.and_then(|above| frames::frame_key_of(&world, above));
+            assert_eq!(key, space.map(frames::frame_key), "the same key everywhere");
+
+            let reports = streaming.cell_reports();
+            let [region] = &reports[..] else {
+                panic!("at {x}: {reports:?}");
+            };
+            assert_eq!(region.cell.frame.as_deref(), space);
+            regions.push(region.cell.clone());
+        }
+        let mut distinct: Vec<_> = regions.iter().map(|region| region.id).collect();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(distinct.len(), 4, "at one place, and still four regions");
+        seen.push(regions);
+    }
+    assert_eq!(seen[0], seen[1], "with its regions on disk");
+    assert_eq!(seen[0], seen[2], "in a package");
+}
+
 /// Two rooms 1 km apart, 10 m cells.
 fn two_places() -> (World, LevelStreaming) {
     let (world, cells) = load(vec![
@@ -2528,4 +2661,24 @@ fn a_head_names_every_asset_of_a_reach() {
     assert_eq!(more(0)["assets"], both(b));
     assert_eq!(more(1)["assets"], both(b));
     assert_eq!(more(2), json!({"reach": {"StreamingBlock": 2.0}}));
+}
+
+#[test]
+fn the_planned_cells_are_where_the_objects_are() {
+    let mut prepared = prepare(vec![
+        object("near", 0.0, None, block(1.0)),
+        object("far", 4096.0, None, block(1.0)),
+    ]);
+    prepared.validate().unwrap();
+    let cells = prepared
+        .split_for_streaming(&Default::default())
+        .expect("the level streams")
+        .planned_cells();
+    assert_eq!(cells.iter().map(|cell| cell.objects).sum::<usize>(), 2);
+    for x in [0.0, 4096.0] {
+        let holds = |cell: &&PlannedCell| cell.min[0] <= x && x <= cell.max[0];
+        let cell = cells.iter().find(holds).expect("a cell around each");
+        assert_eq!((cell.frame.as_deref(), cell.layer.as_deref()), (None, None));
+        assert!(!cell.scenery);
+    }
 }

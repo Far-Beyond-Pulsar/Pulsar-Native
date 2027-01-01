@@ -8,25 +8,28 @@ use std::sync::OnceLock;
 use super::rules::Rules;
 use crate::sync_status::store;
 
-/// A participant tried to change the project before their copy was synced.
+/// A participant tried to change the project before their copy was synced, or
+/// while the host lets them only look.
 #[derive(Debug)]
 pub struct EditLocked {
     pub path: PathBuf,
+    view_only: bool,
 }
 
 impl std::fmt::Display for EditLocked {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "'{}' cannot be changed until the session has finished syncing",
-            self.path.display()
-        )
+        let why = if self.view_only {
+            ": the host lets you look at this project, but not change it"
+        } else {
+            " until the session has finished syncing"
+        };
+        write!(f, "'{}' cannot be changed{why}", self.path.display())
     }
 }
 
 impl std::error::Error for EditLocked {}
 
-/// Whether a write was refused because the copy is not synced yet.
+/// Whether a write was refused because this copy may not be changed now.
 pub fn is_edit_locked(error: &anyhow::Error) -> bool {
     error.chain().any(|e| e.is::<EditLocked>())
 }
@@ -61,11 +64,12 @@ pub(crate) fn shared(path: &Path) -> Option<String> {
     (!ignored).then_some(relative)
 }
 
-/// Refuse a change to a shared path while this copy is not synced.
+/// Refuse a change to a shared path while this copy may not be edited.
 pub(crate) fn check(path: &Path) -> anyhow::Result<()> {
     if !store().may_edit() && shared(path).is_some() {
         return Err(EditLocked {
             path: path.to_path_buf(),
+            view_only: store().is_synced() && store().is_view_only(),
         }
         .into());
     }

@@ -23,6 +23,7 @@ use pulsar_world_registry::InstanceValue;
 use super::format::{
     ComponentKey, ParentState, RulesState, SaveData, Spawned, SpawnedKind, TransformState,
 };
+use super::logs::Component;
 use super::sublevels::Shown;
 use super::track::ChangeTracker;
 use crate::roles::RoleEntity;
@@ -128,7 +129,7 @@ pub(crate) struct CapturedComponent {
     pub enabled: bool,
     /// `None`: a component this build cannot decode, which nothing in play
     /// can have changed.
-    pub value: Option<Box<dyn std::any::Any + Send + Sync>>,
+    pub value: Option<Component>,
 }
 
 /// Which objects of a world a save can hold.
@@ -424,7 +425,7 @@ pub(super) fn capture_component(
         key: key.clone(),
         enabled: snapshot.enabled,
         value: match snapshot.value {
-            InstanceValue::Value(value) => Some(value),
+            InstanceValue::Value(value) => Some(value.into()),
             InstanceValue::Unresolved(_) => None,
         },
     })

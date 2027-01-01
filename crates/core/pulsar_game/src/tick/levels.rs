@@ -51,11 +51,14 @@
 use engine_backend::scene::frames;
 use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::HashSet;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::Duration;
+use std::time::Instant;
 
+use engine_backend::scene::level_streaming::squares::{bake::find_level, FarSquares};
 use engine_backend::scene::level_streaming::{
     self as level_streaming, bodies, events, layers, missed, sources, LevelStreaming,
     StreamedCells, StreamingSettings,
@@ -139,6 +142,8 @@ struct Prepared {
     layers: Vec<String>,
     roles: pulsar_traits::WorldRoles,
     pipeline: Option<String>,
+    /// [`TickLoop::level_hash`].
+    hash: Option<u64>,
 }
 
 #[derive(Default)]
@@ -175,6 +180,7 @@ struct Incoming {
     roles: pulsar_traits::WorldRoles,
     editor_camera: Option<EditorCamera>,
     saved: Option<SavedLevel>,
+    hash: Option<u64>,
 }
 
 /// The level requests of one tick loop; see the module doc.
@@ -185,6 +191,8 @@ pub(crate) struct LevelFlow {
     stage: Stage,
     /// The level in the world, content-relative.
     current: Option<String>,
+    /// [`TickLoop::level_hash`].
+    hash: Option<u64>,
     /// Whether a level has been put into this world: only then is there an
     /// old level to end.
     active: bool,
@@ -282,7 +290,7 @@ pub(crate) fn read_level(
     content: &ContentRoot,
     name: &str,
     source: Option<PathBuf>,
-) -> Result<(PathBuf, PreparedLevelFile), String> {
+) -> Result<PreparedLevelFile, String> {
     let path = match source {
         Some(path) => path,
         None => {
@@ -294,8 +302,7 @@ pub(crate) fn read_level(
     };
     open_file_index();
     let registry = pulsar_class::ClassRegistry::scan(content.root());
-    let prepared = RuntimeLevel::prepare(&path, &registry).map_err(|e| e.to_string())?;
-    Ok((path, prepared))
+    RuntimeLevel::prepare(&path, &registry).map_err(|e| e.to_string())
 }
 
 /// The level as its package has it split, if it does: read without reading all
@@ -321,6 +328,17 @@ fn open_cooked(content: &ContentRoot, level: &str) -> Option<(PreparedLevelFile,
             None
         }
     }
+}
+
+/// What shows the far places of the level in `path`, as its package has it.
+fn packaged_squares(path: &Path) -> Option<FarSquares> {
+    FarSquares::open(path).unwrap_or_else(|error| {
+        tracing::warn!(
+            "The far places of {} are not shown: {error}",
+            path.display()
+        );
+        None
+    })
 }
 
 /// The project's file index is what components resolve an asset id through
@@ -382,15 +400,20 @@ fn prepare(
         .iter()
         .find(|(name, _)| same_level(name, &level))
         .map(|(_, file)| file.clone());
+    // One read from another file is the editor's, which other games do not have.
+    let hash = match source {
+        Some(_) => None,
+        None => content_hash(&content.path(&level)),
+    };
     if let (None, None, None) = (&source, &saved, &shape.zone) {
         // The objects of classes in its cells would come and go.
         let is_usable = |cells: &StreamedCells| !(shape.classes_stay && cells.has_classes());
         let cooked = open_cooked(content, &level).filter(|(_, cells)| is_usable(cells));
-        if let Some((mut prepared, cells)) = cooked {
+        if let Some((mut prepared, mut cells)) = cooked {
+            cells.show_far(packaged_squares(&content.path(&level)));
             prepared.read_classes();
             prepared.validate().map_err(|e| e.to_string())?;
-            let settings = serde_json::json!({ "world_settings": prepared.world_settings() });
-            let settings = settings.to_string();
+            let settings = settings_alone(&prepared);
             return Ok(Prepared {
                 roles: pulsar_traits::WorldRoles::for_level(&settings, &root),
                 pipeline: crate::level_pipeline::level_pipeline_for(&root, Some(&settings)),
@@ -401,13 +424,17 @@ fn prepare(
                 part: Default::default(),
                 layers: cells.layers().to_vec(),
                 cells: Some(cells),
+                hash,
             });
         }
     }
-    let (path, mut prepared) = read_level(content, &level, source)?;
+    let started = Instant::now();
+    let mut prepared = read_level(content, &level, source)?;
+    let read_ms = started.elapsed().as_millis() as u64;
     // Here, not as the tick builds the instances. Before the sublevels take
     // a copy of the registry.
     prepared.read_classes();
+    let assets_ms = started.elapsed().as_millis() as u64 - read_ms;
     if shape.classes_stay {
         prepared.keep_classes_loaded();
     }
@@ -428,9 +455,9 @@ fn prepare(
         gone = patch_all_but(&mut prepared, &saved.save, &layered);
     }
     prepared.validate().map_err(|e| e.to_string())?;
-    let json = level_files::read_text(&path).map_err(|e| format!("{e:#}"))?;
-    let roles = pulsar_traits::WorldRoles::for_level(&json, &root);
-    let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&json));
+    let settings = settings_alone(&prepared);
+    let roles = pulsar_traits::WorldRoles::for_level(&settings, &root);
+    let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&settings));
     // What the save knows about is there from the start, and leaves later like
     // anything play changed. What only this zone has stays: no other server
     // could say where it is. Its folders stay too, in every zone, for it to
@@ -445,13 +472,27 @@ fn prepare(
         .map_or_else(HashSet::new, |saved| saved.save.strings());
     let kept = part.shared_out.iter().chain(part.folders.ids());
     let kept = kept.cloned().collect();
-    let cells = prepared
-        .split_for_save(&kept, &known)
-        .map(|cells| keep_cells_on_disk(cells.without(&gone), content));
+    let cells = prepared.split_for_save(&kept, &known).map(|cells| {
+        let mut cells = cells.without(&gone);
+        // No zone has all that a square shows.
+        if zone.is_none() {
+            let packaged = packaged_squares(&content.path(&level));
+            let found = || find_level(&prepared, &cells, &root);
+            let (squares, missing) = match packaged {
+                Some(squares) => (Some(squares), None),
+                None => found().map_or((None, None), |(squares, missing)| (Some(squares), missing)),
+            };
+            cells.show_far(squares);
+            cells.make_far(missing);
+        }
+        keep_cells_on_disk(cells, content)
+    });
     if !gone.is_empty() {
         // Those that are in no cell never come back.
         prepared.patch_objects(&|object| gone.contains(&object.id), Vec::new());
     }
+    let ms = started.elapsed().as_millis() as u64;
+    tracing::info!(level, read_ms, assets_ms, ms, "Level prepared");
     Ok(Prepared {
         level,
         saved,
@@ -462,7 +503,32 @@ fn prepare(
         layers,
         roles,
         pipeline,
+        hash,
     })
+}
+
+/// A number for what the file in `path` holds, read a piece at a time (FNV-1a).
+/// Carriage returns are left out: a checkout on another system has others.
+fn content_hash(path: &Path) -> Option<u64> {
+    profiling::profile_scope!("level-prepare: hash");
+    let mut file = engine_fs::virtual_fs::open_read(path).ok()?;
+    let mut piece = vec![0; 64 * 1024];
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    loop {
+        let read = file.read(&mut piece).ok()?;
+        if read == 0 {
+            return Some(hash);
+        }
+        for byte in piece[..read].iter().filter(|byte| **byte != b'\r') {
+            hash = (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+}
+
+/// The text of a level that has the settings of `prepared` and nothing else: for
+/// who reads settings from a level's file, which need not be read again.
+fn settings_alone(prepared: &PreparedLevelFile) -> String {
+    serde_json::json!({ "world_settings": prepared.world_settings() }).to_string()
 }
 
 /// The cells of a level wait on disk while they are out. Where they cannot, the
@@ -546,6 +612,13 @@ impl TickLoop {
         self.levels.current.as_deref()
     }
 
+    /// A number for what the file of the current level holds: games that have
+    /// the same level have the same. `None`: the level was not read from its
+    /// own file.
+    pub fn level_hash(&self) -> Option<u64> {
+        self.levels.hash
+    }
+
     /// Whether a level request is waiting or being loaded.
     pub fn level_load_pending(&self) -> bool {
         self.levels.requested.is_some() || !matches!(self.levels.stage, Stage::Idle)
@@ -587,6 +660,7 @@ impl TickLoop {
     /// and a later switch ends it like any level.
     pub fn adopt_open_level(&mut self, level: &str) {
         self.levels.current = Some(level.to_owned());
+        self.levels.hash = None;
         self.levels.active = true;
         self.pace_sublevels(!self.paused);
         if let Some(driver) = &self.scripts {
@@ -648,7 +722,7 @@ impl TickLoop {
                 }
                 None => {
                     let level = level.ok_or("no level is loaded")?;
-                    read_level(&content, &level, source).map(|(_, level)| level)
+                    read_level(&content, &level, source)
                 }
             }
         };
@@ -738,13 +812,16 @@ impl TickLoop {
         let streaming = self.levels.streaming.take();
         let mut store = self.scene_store.write_traced();
         let world = &mut store.world;
-        // The next level starts running, also when a pause menu asked for it.
+        // The next level starts running at full speed, also when a pause menu
+        // or a slow-motion effect asked for it.
         if let Some(presentation) =
             pulsar_world_registry::pulsar_scene_model::presentation::get(world)
         {
             presentation.set_game_paused(false);
+            presentation.set_game_time_scale(1.0);
         }
         if let Some(mut streaming) = streaming {
+            streaming.end_far(world);
             let gone = streaming.end();
             events::tell(world, self.component_runtime.scope_mut(), &gone);
         }
@@ -797,6 +874,7 @@ impl TickLoop {
             "Level ended"
         );
         self.levels.current = None;
+        self.levels.hash = None;
         self.levels.active = false;
         self.frames_started = None;
         self.forget_changes();

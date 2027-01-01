@@ -96,7 +96,7 @@ pub fn start_file_index_watcher(
                     apply_events(&file_index, ops);
                     // A change made outside the editor is on the event bus
                     // for nobody; what is derived from the project reads this.
-                    crate::events::note_change();
+                    crate::events::note_disk_change();
                 }
                 ctx.heartbeat();
             }
@@ -470,7 +470,7 @@ fn apply_move(file_index: &ProjectFileIndex, from: &Path, to: &Path) {
 
 /// What kind of asset update a changed file is, for the plugins whose files
 /// reload when they change on disk (an image, a material, an animation): the
-/// file index watcher publishes an [`AssetUpdated`](pulsar_events::AssetUpdated)
+/// file index watcher publishes an `AssetUpdated` (`pulsar_events`)
 /// of the first kind a registration names. A kind that publishes its own
 /// updates when it writes (a re-imported mesh, a saved class) registers none,
 /// so nothing reloads twice.
@@ -497,15 +497,54 @@ pulsar_plugins::registration!(AssetChangeKind);
 
 /// Publish the asset update a file changed on disk is, if a plugin names one.
 fn publish_asset_update(path: &Path) {
-    let Some(kind) =
-        pulsar_plugins::registered::<AssetChangeKind>().find_map(|change| (change.kind_of)(path))
-    else {
-        return;
-    };
+    if let Some(kind) = registered_kind(path) {
+        publish(kind, path);
+    }
+}
+
+fn registered_kind(path: &Path) -> Option<ui_types_common::AssetKind> {
+    pulsar_plugins::registered::<AssetChangeKind>().find_map(|change| (change.kind_of)(path))
+}
+
+fn publish(kind: ui_types_common::AssetKind, path: &Path) {
     if crate::virtual_fs::is_file(path) {
-        pulsar_events::publish_asset_updated(
-            pulsar_events::AssetUpdated::new(kind).with_path(path),
-        );
+        for publisher in ui_types_common::inventory::iter::<ui_types_common::AssetPublisher> {
+            (publisher.0)(kind.clone(), path);
+        }
+    }
+}
+
+/// Files a session's sync put in place under `project_root`: what names them
+/// may have been applied before they arrived, and have remembered that they
+/// were missing. An open index lists them and their ids now, and each asset
+/// is published as updated, so that it is loaded (again).
+///
+/// Unlike [`publish_asset_update`] this covers the kinds whose writer publishes
+/// for itself (an imported mesh): here that was on another machine.
+pub(crate) fn adopt_synced_files(project_root: &Path, files: &[PathBuf]) {
+    use ui_types_common::AssetKind;
+    if files.is_empty() {
+        return;
+    }
+    // Before the updates: whoever hears one resolves ids.
+    if let Some(index) = crate::project_file_index_for_path(project_root) {
+        index.adopt_synced(files);
+    }
+    for path in files {
+        let by_extension = || {
+            let extension = path.extension()?.to_str()?;
+            let kind = AssetKind::from_extension(extension);
+            // Data says nothing of what reads it, and a class update names
+            // the class's folder, not a file.
+            (!matches!(
+                kind,
+                AssetKind::Unknown | AssetKind::Data | AssetKind::Blueprint
+            ))
+            .then_some(kind)
+        };
+        if let Some(kind) = registered_kind(path).or_else(by_extension) {
+            publish(kind, path);
+        }
     }
 }
 
@@ -804,7 +843,7 @@ mod tests {
         );
         let (from, to) = (root.join("a.ext"), root.join(new_name));
         std::fs::write(&from, b"asset").unwrap();
-        let index = ProjectFileIndex::open(root.clone()).unwrap();
+        let index = ProjectFileIndex::open(root).unwrap();
         let id = index.ensure_typed_asset_id("test", &from).unwrap();
         std::fs::rename(&from, &to).unwrap();
 
@@ -893,7 +932,7 @@ mod tests {
         let index = Arc::new(ProjectFileIndex::open(root.clone()).unwrap());
         let id = index.ensure_typed_asset_id("test", &kept).unwrap();
         let gone = index.ensure_typed_asset_id("test", &deleted).unwrap();
-        start_file_index_watcher(root.clone(), Arc::clone(&index)).unwrap();
+        start_file_index_watcher(root, Arc::clone(&index)).unwrap();
         let until = |what: &str, done: &dyn Fn() -> bool| {
             let end = Instant::now() + Duration::from_secs(20);
             while !done() {
@@ -938,7 +977,7 @@ mod tests {
         );
         let (old, new) = (root.join("a.ext"), root.join("b.ext"));
         std::fs::write(&old, b"").unwrap();
-        let index = ProjectFileIndex::open(root.clone()).unwrap();
+        let index = ProjectFileIndex::open(root).unwrap();
         index.ensure_typed_asset_id("test", &old).unwrap();
         std::fs::rename(&old, &new).unwrap();
         assert!(!index.holds_same_content(&old, &new));
@@ -953,7 +992,7 @@ mod tests {
         );
         let [a, b, c] = ["a.ext", "b.ext", "c.ext"].map(|name| root.join(name));
         std::fs::write(&a, b"asset").unwrap();
-        let index = ProjectFileIndex::open(root.clone()).unwrap();
+        let index = ProjectFileIndex::open(root).unwrap();
         let id = index.ensure_typed_asset_id("test", &a).unwrap();
         std::fs::rename(&a, &c).unwrap();
 

@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use collab::Lane;
+use engine_fs::sync_status::SyncStatusStore;
 
+use crate::health::{Health, SILENT};
 use crate::level::{LevelPort, Table};
 use crate::link::{Conn, Event, Transport, HOST};
 use crate::protocol::{self, Ctrl, Person};
@@ -42,6 +44,13 @@ pub(crate) enum Cmd {
     SyncFailed(String),
     /// Our participant's colour changed.
     Color(u32),
+    /// Host: let a participant only look, or edit again.
+    ViewOnly {
+        id: u32,
+        view_only: bool,
+    },
+    /// Host: the same for those who join from now on.
+    NewcomersViewOnly(bool),
     Stop,
 }
 
@@ -63,7 +72,15 @@ pub(crate) struct Net {
     by_id: HashMap<u32, Conn>,
     keys: HashMap<u64, u32>,
     next_id: u32,
+    /// Also who may only look, by participant number (which stays with `key`).
     table: Table,
+    /// A participant: the host's choice for us, for the status store.
+    view_only: bool,
+    store: Arc<SyncStatusStore>,
+    /// Host: how each participant's connection is doing.
+    health: Health,
+    /// A participant: when the host last asked.
+    host_asked: Instant,
     backlog: HashMap<Conn, VecDeque<Vec<u8>>>,
     stopping: bool,
 }
@@ -77,6 +94,7 @@ pub(crate) struct NetArgs {
     pub key: u64,
     pub commands: Sender<Cmd>,
     pub sync: Sender<SyncCmd>,
+    pub store: Arc<SyncStatusStore>,
 }
 
 impl Net {
@@ -90,6 +108,7 @@ impl Net {
             key,
             commands,
             sync,
+            store,
         } = args;
         let net = Self {
             shared,
@@ -107,6 +126,10 @@ impl Net {
             keys: HashMap::new(),
             next_id: 1,
             table: Table::default(),
+            view_only: false,
+            store,
+            health: Health::new(Instant::now()),
+            host_asked: Instant::now(),
             backlog: HashMap::new(),
             stopping: false,
         };
@@ -116,6 +139,9 @@ impl Net {
                 name: net.name.clone(),
                 color: net.color,
                 connected: true,
+                view_only: false,
+                lag_ms: None,
+                stalled: false,
             };
             net.shared.update(|s| {
                 s.me = 0;
@@ -157,6 +183,7 @@ impl Net {
                 self.event(event);
             }
             self.flush_backlog();
+            self.watch_health(Instant::now());
         }
         self.finish();
     }
@@ -276,7 +303,11 @@ impl Net {
                     self.event(Event::Down(conn));
                 }
             }
-            Cmd::SyncOpened => self.shared.update(|s| s.sync_open = true),
+            Cmd::SyncOpened => {
+                // Opening the project began the store anew.
+                self.store.set_view_only(self.view_only);
+                self.shared.update(|s| s.sync_open = true);
+            }
             Cmd::SyncFailed(why) => self.fail(why),
             Cmd::Color(color) => {
                 // Also what the next hello says.
@@ -289,6 +320,16 @@ impl Net {
                         Lane::Reliable,
                         &protocol::ctrl(&Ctrl::Color { color }),
                     );
+                }
+            }
+            Cmd::ViewOnly { id, view_only } => {
+                if self.host && id != 0 {
+                    self.set_view_only(id, view_only);
+                }
+            }
+            Cmd::NewcomersViewOnly(view_only) => {
+                if self.host {
+                    self.shared.update(|s| s.newcomers_view_only = view_only);
                 }
             }
             Cmd::Stop => self.stopping = true,
@@ -357,6 +398,33 @@ impl Net {
         }
     }
 
+    /// The host asks everybody and tells how they answer; a participant
+    /// notices a host that has stopped asking.
+    fn watch_health(&mut self, now: Instant) {
+        if self.host {
+            if let Some(stamp) = self.health.ask(now) {
+                let message = protocol::ctrl(&Ctrl::Ping { stamp });
+                self.broadcast(Lane::Reliable, &message);
+                let mut people = self.people();
+                if self.health.update(&mut people, now) {
+                    self.publish_people(people);
+                }
+            }
+        } else if self.welcomed {
+            self.mark_host(now.duration_since(self.host_asked) >= SILENT);
+        }
+    }
+
+    /// A participant: whether the host's row says it is not responding.
+    fn mark_host(&mut self, stalled: bool) {
+        let mut people = self.people();
+        let host = people.iter_mut().find(|p| p.id == 0);
+        if let Some(host) = host.filter(|p| p.stalled != stalled) {
+            host.stalled = stalled;
+            self.shared.update(|s| s.people = people);
+        }
+    }
+
     fn people(&self) -> Vec<Person> {
         self.shared.status.lock().people.clone()
     }
@@ -371,6 +439,7 @@ impl Net {
 
     fn participant_left(&mut self, id: u32) {
         self.by_id.remove(&id);
+        self.health.left(id);
         let _ = self.sync.send(SyncCmd::Disconnect { peer: id });
         self.shared.share_in(ShareIn::Left(id));
         for path in self.table.held_by(id) {
@@ -439,6 +508,34 @@ impl Net {
         }
     }
 
+    /// Host: `id` may only look, or may edit again.
+    fn set_view_only(&mut self, id: u32, view_only: bool) {
+        let mut people = self.people();
+        let Some(person) = people.iter_mut().find(|p| p.id == id) else {
+            return;
+        };
+        person.view_only = view_only;
+        let moved = self.table.set_view_only(id, view_only);
+        // Before the participant hears of it, so what they send next is judged
+        // by it.
+        let _ = self.sync.send(SyncCmd::ViewOnly {
+            peer: id,
+            view_only,
+        });
+        self.publish_people(people);
+        for path in moved {
+            self.notify_level(&path);
+        }
+    }
+
+    /// A participant: take the host's choice for us from the people list.
+    fn follow_view_only(&mut self, people: &[Person]) {
+        if let Some(me) = people.iter().find(|p| p.id == self.me) {
+            self.view_only = me.view_only;
+            self.store.set_view_only(me.view_only);
+        }
+    }
+
     fn host_frame(&mut self, conn: Conn, channel: u8, body: &[u8]) {
         let Some(&id) = self.conns.get(&conn) else {
             return;
@@ -467,6 +564,9 @@ impl Net {
                     }
                 }
                 (Ctrl::Color { color }, Some(id)) => self.recolor(id, color),
+                (Ctrl::Pong { stamp }, Some(id)) => {
+                    self.health.answered(id, stamp, Instant::now());
+                }
                 (Ctrl::Bye, _) => {
                     self.transport.kick(conn);
                     self.event(Event::Down(conn));
@@ -483,6 +583,10 @@ impl Net {
                     bytes: body.to_vec(),
                 });
             }
+            // Shared fields are written by whoever sends the change, so a
+            // view-only participant's changes stop here.
+            protocol::CH_SHARE
+                if self.table.view_only.contains(&id) && protocol::is_share_edit(body) => {}
             protocol::CH_SHARE => self.shared.share_in(ShareIn::Data {
                 from: id,
                 bytes: body.to_vec(),
@@ -515,11 +619,17 @@ impl Net {
             );
             return;
         }
+        let newcomer = !self.keys.contains_key(&key);
         let id = *self.keys.entry(key).or_insert_with(|| {
             let id = self.next_id;
             self.next_id += 1;
             id
         });
+        // Someone who was here before keeps what was chosen for them.
+        if newcomer && self.shared.status.lock().newcomers_view_only {
+            self.table.set_view_only(id, true);
+        }
+        let view_only = self.table.view_only.contains(&id);
         // The same participant again, before its old connection timed out.
         if let Some(old) = self.by_id.get(&id).copied() {
             self.transport.kick(old);
@@ -537,7 +647,11 @@ impl Net {
             name,
             color,
             connected: true,
+            view_only,
+            lag_ms: None,
+            stalled: false,
         });
+        self.health.joined(id, Instant::now());
         let welcome = Ctrl::Welcome {
             id,
             people: people.clone(),
@@ -546,6 +660,7 @@ impl Net {
         let _ = self.sync.send(SyncCmd::Connect {
             peer: id,
             authority: false,
+            view_only,
         });
         self.publish_people(people);
         self.shared.share_in(ShareIn::Joined(id));
@@ -559,7 +674,16 @@ impl Net {
                 };
                 match message {
                     Ctrl::Welcome { id, people } => self.welcomed_as(id, people),
-                    Ctrl::People { people } => self.shared.update(|s| s.people = people),
+                    Ctrl::People { people } => {
+                        self.follow_view_only(&people);
+                        self.shared.update(|s| s.people = people);
+                    }
+                    Ctrl::Ping { stamp } => {
+                        self.host_asked = Instant::now();
+                        self.mark_host(false);
+                        let answer = protocol::ctrl(&Ctrl::Pong { stamp });
+                        self.send(HOST, Lane::Reliable, &answer);
+                    }
                     Ctrl::Level {
                         path,
                         channel,
@@ -602,6 +726,8 @@ impl Net {
     fn welcomed_as(&mut self, id: u32, people: Vec<Person>) {
         self.me = id;
         self.welcomed = true;
+        self.host_asked = Instant::now();
+        self.follow_view_only(&people);
         self.shared.update(|s| {
             s.me = id;
             s.people = people;
@@ -611,6 +737,7 @@ impl Net {
         let _ = self.sync.send(SyncCmd::Connect {
             peer: 0,
             authority: true,
+            view_only: false,
         });
         self.shared.share_in(ShareIn::Joined(0));
         let open: Vec<String> = self.shared.levels.lock().keys().cloned().collect();

@@ -22,11 +22,18 @@ const KEPT_MANY: usize = 500;
 const KEPT_SHARE: f64 = 0.2;
 /// The causes listed one by one; the rest are summed up.
 const LISTED: usize = 10;
+/// The component that sends an object to other players.
+const REPLICATION_CLASS: &str = "ReplicationComponent";
 
 /// Levels saved since the editor started: a change asks for a new report.
 static SAVES: AtomicU64 = AtomicU64::new(0);
 /// Objects a finding's button asked to select, and their level.
 static ASKED: Mutex<Option<(PathBuf, Vec<String>)>> = Mutex::new(None);
+
+/// How often a level was saved since the editor started.
+pub(crate) fn saves() -> u64 {
+    SAVES.load(Ordering::Relaxed)
+}
 
 pub(crate) fn level_saved() {
     SAVES.fetch_add(1, Ordering::Relaxed);
@@ -228,6 +235,12 @@ fn describe(reason: &KeptReason, name: impl Fn(&str) -> String) -> (String, Stri
             "rigid frames or content spaces".into(),
             "What defines or belongs to a space always stays.",
         ),
+        KeptReason::UndeclaredClass(class) if class == REPLICATION_CLASS => (
+            "replicated".into(),
+            "sent to other players".into(),
+            "An object with a Replication component stays loaded for now. Remove the component if \
+             the object does not need to be sent to players.",
+        ),
         KeptReason::UndeclaredClass(class) => (
             format!("class|{class}"),
             format!("class `{class}` does not stream"),
@@ -371,5 +384,13 @@ mod tests {
             "500 objects stay loaded: class `Door` does not stream"
         );
         assert_eq!(many[0].key, "class|Door");
+    }
+
+    #[test]
+    fn a_replicated_object_is_not_told_to_move_its_component() {
+        let reason = KeptReason::UndeclaredClass(REPLICATION_CLASS.into());
+        let (_, cause, advice) = describe(&reason, str::to_owned);
+        assert_eq!(cause, "sent to other players");
+        assert!(advice.contains("Remove the component"), "{advice}");
     }
 }

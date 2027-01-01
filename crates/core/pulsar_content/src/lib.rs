@@ -26,7 +26,7 @@
 //!
 //! | Module | What |
 //! |--------|------|
-//! | [`asset_ids`] | [`AssetIdReader`]: how a plugin's files say their own id, for the file index and the cook |
+//! | [`asset_ids`] | [`AssetIdReader`]: how a plugin's files say their own id, for the file index and the cook; [`ScriptNamedFiles`]: files a script may name by file name |
 //! | [`references`](mod@references) | which files of a project name which, for the editor's References view |
 //! | [`moved`] | [`MovedReferences`]: what names a file that is renamed or moved gets its new path |
 //! | [`path_files`] | [`PathFileReader`]: which of a plugin's files are named by path, for the cook |
@@ -54,7 +54,9 @@ pub mod registry;
 pub mod root;
 pub mod settings;
 
-pub use asset_ids::{index_asset_ids, AssetIdReader, AssetReferenceReader, FileAssetId};
+pub use asset_ids::{
+    index_asset_ids, AssetIdReader, AssetReferenceReader, FileAssetId, ScriptNamedFiles,
+};
 pub use moved::{MovedReferences, Updated};
 pub use packer::{packer, ContentPacker, PackJob};
 pub use pak::{
@@ -71,7 +73,7 @@ pub use root::{
     EDITOR_RUN_ENV, PROJECT_ROOT_ENV,
 };
 /// Where a game holds what the project says of single textures, content-relative
-/// (`helio_component::texture_groups::OVERRIDES_FILE`, whose crate this one does
+/// (`helio_textures::texture_groups::OVERRIDES_FILE`, whose crate this one does
 /// not know).
 pub const TEXTURE_OVERRIDES_FILE: &str = ".pulsar/texture_groups.json";
 

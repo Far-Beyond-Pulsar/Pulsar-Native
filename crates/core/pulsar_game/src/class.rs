@@ -25,8 +25,20 @@
 //! }
 //! ```
 //!
+//! A new instance gets a clone of the class's default value. A field that
+//! shares what it points to (an `Arc`) therefore points to the same thing in
+//! every instance until an instance assigns its own, in `begin_play` for
+//! example.
+//!
 //! Methods Blueprints and scripts can call go in a `#[pulsar::methods]` block
 //! with `#[reflect_method]`, as on any component.
+//!
+//! A class hears events with [`Cx::listen`] (the keys are
+//! [`KeyDown`](pulsar_events::builtin::KeyDown) and `KeyUp`),
+//! [`Cx::listen_own`] and [`Cx::listen_named`]. It saves and loads with
+//! [`Cx::save_game`] and [`Cx::load_game`], and ends a match or restarts the
+//! level with [`Cx::end_match`] and [`Cx::restart_level`].
+//! `tests/rust_gameplay/gameplay.rs` shows these with components and spawning.
 //!
 //! A method that panics stops that one instance: it is not called again in the
 //! session, the other objects go on, and the host is given a script problem that
@@ -41,13 +53,27 @@
 
 use std::collections::HashSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::{Arc, Mutex, PoisonError};
 
+use pulsar_class::replication;
 use pulsar_component_lifecycle::ActorCx;
+use pulsar_events::gamma::{Channel, DynEvent, Event, SubscribeOptions, SyncSubscription};
 use pulsar_events::ScriptProblem;
 use pulsar_scenedb::{Component, Entity, World};
 use pulsar_world_registry::pulsar_scene_model::{attachments, camera_cuts};
 
+use crate::game_control::{GameControl, HostRequest};
 use crate::view_target::{ViewBlend, ViewTargets, LOCAL_PLAYER};
+
+// What the file manager writes into a new `.rs` file of a project's `src/`,
+// beside the API it shows; `tests/starter_class.rs` compiles and runs it.
+pulsar_plugins::inventory::submit! {
+    pulsar_language::StarterSource {
+        origin: pulsar_plugins::engine_origin!(),
+        extension: "rs",
+        text: include_str!("templates/starter_class.rs"),
+    }
+}
 
 pub use pulsar_class::code::{check, classes, export, CodeClass};
 pub use pulsar_macros::class;
@@ -78,6 +104,15 @@ pub trait Class: Component + Default {
 ///
 /// `self` is taken out of the world for the call, so read and write the class's
 /// own data through `self`, not through `world`.
+///
+/// The world is borrowed for that call only: a class keeps an [`Entity`], not a
+/// reference into the world, and asks for the world again the next time.
+///
+/// ```compile_fail
+/// fn keep(cx: &mut pulsar_game::class::Cx) {
+///     let _kept: &'static mut _ = cx.world;
+/// }
+/// ```
 pub struct Cx<'a, 's> {
     pub world: &'a mut World,
     /// The object this instance of the class is.
@@ -132,6 +167,169 @@ impl Cx<'_, '_> {
     /// ```
     pub fn cut_camera(&mut self) {
         camera_cuts::cut(self.world);
+    }
+
+    /// Hear every `E` published for the whole game from now on. Keep what
+    /// this returns in a field, usually from `begin_play`: the class hears
+    /// while it does.
+    ///
+    /// ```ignore
+    /// self.keys = cx.listen::<KeyDown>();   // keys: Heard<KeyDown>
+    /// for KeyDown { key } in self.keys.take() { .. }
+    /// ```
+    pub fn listen<E: Event + Clone + Send>(&self) -> Heard<E> {
+        self.listen_on(Channel::Global)
+    }
+
+    /// [`listen`](Self::listen) to what is sent to this object alone, such as
+    /// [`BeginOverlap`](pulsar_events::builtin::BeginOverlap) of its own
+    /// collider.
+    ///
+    /// ```ignore
+    /// self.overlaps = cx.listen_own::<BeginOverlap>();
+    /// ```
+    pub fn listen_own<E: Event + Clone + Send>(&self) -> Heard<E> {
+        self.listen_on(Channel::Entity(self.entity.bits()))
+    }
+
+    fn listen_on<E: Event + Clone + Send>(&self, channel: Channel) -> Heard<E> {
+        let (events, keep) = Heard::<E>::keeper();
+        let listening = self
+            .lifecycle
+            .events
+            .bus()
+            .subscribe_with(SubscribeOptions::channel(channel), move |event: &E| {
+                keep(event.clone())
+            });
+        Heard::new(events, listening)
+    }
+
+    /// Hear every event registered as `name`, sent to the whole game: the
+    /// events a script hears by name and that have no Rust type, such as a
+    /// plugin's `Interacted`. An object is named in a field as its
+    /// [`Entity::bits`]. Hears nothing, with a warning, for a name that no
+    /// event has.
+    ///
+    /// ```ignore
+    /// self.used = cx.listen_named("Interacted");   // used: Heard<DynEvent>
+    /// ```
+    pub fn listen_named(&self, name: &str) -> Heard<DynEvent> {
+        let Some(descriptor) = self.lifecycle.events.descriptor_by_name(name) else {
+            tracing::warn!("No event is called {name}; nothing is heard");
+            return Heard::default();
+        };
+        let (events, keep) = Heard::<DynEvent>::keeper();
+        let listening = self.lifecycle.events.bus().subscribe_dyn(
+            descriptor.id,
+            SubscribeOptions::default(),
+            move |event: &DynEvent| keep(event.clone()),
+        );
+        Heard::new(events, listening)
+    }
+
+    /// Whether `entity` belongs to the player at this machine, as the Is Mine
+    /// node says: true for their own character.
+    pub fn is_mine(&self, entity: Entity) -> bool {
+        replication::owner_of(self.world, entity) == Some(replication::local_player(self.world))
+    }
+
+    /// Start this level again, as the Restart Level node does.
+    pub fn restart_level(&self) {
+        self.ask(HostRequest::RestartLevel);
+    }
+
+    /// End the level's match as won or lost, as the End Match node does. The
+    /// first result counts, and only the server's.
+    pub fn end_match(&self, won: bool) {
+        self.ask(HostRequest::EndMatch(won));
+    }
+
+    /// Save the game to `slot`, replacing what it held, as the Save Game node
+    /// does: `GameSaved` says when it is written, or why it was not.
+    pub fn save_game(&self, slot: impl Into<String>) {
+        self.ask(HostRequest::SaveGame(slot.into()));
+    }
+
+    /// Load the game saved in `slot`, as the Load Game node does: the level
+    /// starts again as it was saved, and `GameLoaded` follows.
+    pub fn load_game(&self, slot: impl Into<String>) {
+        self.ask(HostRequest::LoadGame(slot.into()));
+    }
+
+    fn ask(&self, request: HostRequest) {
+        match self.lifecycle.session.resource::<GameControl>() {
+            Some(control) => control.ask(request),
+            None => tracing::warn!(?request, "No game is running to ask this of"),
+        }
+    }
+}
+
+/// The events of one type a class has heard and not yet taken
+/// ([`Cx::listen`]). The newest [`Heard::KEPT`] are kept.
+pub struct Heard<E> {
+    events: Arc<Mutex<Vec<E>>>,
+    /// Ends when the last holder is dropped.
+    listening: Option<Arc<Mutex<SyncSubscription>>>,
+}
+
+impl<E> Heard<E> {
+    /// How many events wait at most: the oldest goes first.
+    pub const KEPT: usize = 256;
+
+    /// What was heard since the last call, oldest first.
+    pub fn take(&self) -> Vec<E> {
+        std::mem::take(&mut *self.events.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+/// Where the events heard wait, and what adds one to them.
+type Kept<E> = Arc<Mutex<Vec<E>>>;
+
+impl<E: Send + 'static> Heard<E> {
+    fn keeper() -> (Kept<E>, impl Fn(E) + Send + Sync + 'static) {
+        let events: Kept<E> = Arc::default();
+        let heard = Arc::clone(&events);
+        (events, move |event| {
+            let mut heard = heard.lock().unwrap_or_else(PoisonError::into_inner);
+            if heard.len() >= Self::KEPT {
+                heard.remove(0);
+            }
+            heard.push(event);
+        })
+    }
+
+    fn new(events: Kept<E>, listening: SyncSubscription) -> Self {
+        Self {
+            events,
+            listening: Some(Arc::new(Mutex::new(listening))),
+        }
+    }
+}
+
+/// Hears nothing: what a class's field holds before [`Cx::listen`].
+impl<E> Default for Heard<E> {
+    fn default() -> Self {
+        Self {
+            events: Arc::default(),
+            listening: None,
+        }
+    }
+}
+
+impl<E> Clone for Heard<E> {
+    fn clone(&self) -> Self {
+        Self {
+            events: Arc::clone(&self.events),
+            listening: self.listening.clone(),
+        }
+    }
+}
+
+impl<E> std::fmt::Debug for Heard<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Heard")
+            .field("listening", &self.listening.is_some())
+            .finish_non_exhaustive()
     }
 }
 

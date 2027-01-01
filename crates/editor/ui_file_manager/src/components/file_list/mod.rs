@@ -8,6 +8,7 @@ use gpui::prelude::*;
 use gpui::*;
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::rc::Rc;
 use ui::{input::InputState, resizable::ResizableState, scroll::ScrollbarState, ActiveTheme as _};
 use ui_common::tokens;
 
@@ -47,6 +48,9 @@ pub struct FileManagerDrawer {
     pub(crate) show_drop_hint: bool,
     pub(crate) breadcrumb_hover_timer: Option<gpui::Task<()>>,
     pub(crate) breadcrumb_hover_path: Option<PathBuf>,
+    /// Where the element a drag is held over is: only leaving that element
+    /// stops the wait, as another may show the same folder.
+    pub(crate) breadcrumb_hover_bounds: Option<gpui::Bounds<gpui::Pixels>>,
     pub(crate) asset_drag_emitted: bool,
     pub(crate) resizable_state: Entity<ResizableState>,
     pub(crate) view_mode: ViewMode,
@@ -63,7 +67,9 @@ pub struct FileManagerDrawer {
     pub(crate) folder_search_state: Entity<InputState>,
     pub(crate) file_filter_query: String,
     pub(crate) file_filter_state: Entity<InputState>,
-    pub(crate) directory_cache: Option<(PathBuf, Vec<FileItem>)>,
+    pub(crate) directory_cache: Option<(PathBuf, Rc<[FileItem]>)>,
+    /// The filtered and sorted listing ([`Self::get_filtered_items`]).
+    pub(crate) shown_items: crate::utils::shown_items::ShownItems,
     pub(crate) directory_cache_dirty: bool,
     /// The folder being read for the listing, and its task (dropping it skips the result).
     pub(crate) directory_load: Option<(PathBuf, gpui::Task<()>)>,
@@ -72,6 +78,7 @@ pub struct FileManagerDrawer {
     /// An item [`Self::reveal`] asked to scroll into view on the next render.
     pub(crate) pending_reveal: Option<PathBuf>,
     pub(crate) fs_event_listener: Option<gpui::Task<()>>,
+    disk_listener: Option<gpui::Task<()>>,
     /// The running folder-tree rebuild ([`Self::refresh_folder_tree`]).
     pub(crate) folder_tree_refresh: Option<gpui::Task<()>>,
     /// Another rebuild was asked for while one ran.
@@ -98,7 +105,7 @@ pub struct FileManagerDrawer {
     pub(crate) selected_deleted_commit: Option<String>,
     /// The deletes and switch changes made here, for Ctrl+Z.
     pub(crate) history: plugin_editor_api::History<crate::utils::history::DrawerEdit>,
-    pub(crate) deleted_files: Vec<crate::utils::git_integration::DeletedFileEntry>,
+    pub(crate) deleted_files: Rc<[crate::utils::git_integration::DeletedFileEntry]>,
     pub(crate) recent_commits: Vec<crate::utils::git_integration::CommitInfo>,
     pub(crate) commit_picker: gpui::Entity<crate::components::commit_picker::CommitPicker>,
     /// Show only the folder's contents, without the folder tree beside them.
@@ -249,6 +256,7 @@ impl FileManagerDrawer {
             show_drop_hint: false,
             breadcrumb_hover_timer: None,
             breadcrumb_hover_path: None,
+            breadcrumb_hover_bounds: None,
             asset_drag_emitted: false,
             resizable_state,
             renaming_item: None,
@@ -261,12 +269,14 @@ impl FileManagerDrawer {
             file_filter_query: String::new(),
             file_filter_state,
             directory_cache: None,
+            shown_items: Default::default(),
             directory_cache_dirty: true,
             directory_load: None,
             tree_files: Default::default(),
             content_revision: 0,
             pending_reveal: None,
             fs_event_listener: None,
+            disk_listener: None,
             folder_tree_refresh: None,
             folder_tree_stale: false,
             import_watch: None,
@@ -291,7 +301,7 @@ impl FileManagerDrawer {
             show_deleted_files: false,
             selected_deleted_commit: None,
             history: Default::default(),
-            deleted_files: Vec::new(),
+            deleted_files: Rc::default(),
             recent_commits: Vec::new(),
             commit_picker,
             folder_tree_hidden: false,
@@ -365,6 +375,19 @@ impl FileManagerDrawer {
                     }
                     cx.notify();
                 });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        }));
+
+        // What another program writes is in the file index but sends no file
+        // event: the watcher only says that something on disk changed.
+        this.disk_listener = Some(cx.spawn(async move |drawer, cx| {
+            use tokio::sync::broadcast::error::RecvError;
+            let mut changes = engine_fs::events::subscribe_disk_changes();
+            while !matches!(changes.recv().await, Err(RecvError::Closed)) {
+                let alive = drawer.update(cx, |drawer, cx| drawer.refresh(cx));
                 if alive.is_err() {
                     break;
                 }
@@ -455,6 +478,9 @@ impl FileManagerDrawer {
             }))
             .on_action(cx.listener(|_, _: &DockFileManager, _w, cx| {
                 cx.emit(DockFileManagerEvent);
+            }))
+            .on_action(cx.listener(|this, a: &OpenItem, _w, cx| {
+                crate::handlers::handle_open_item(this, a, cx)
             }))
             .on_action(cx.listener(|this, a: &CreateAsset, _w, cx| {
                 crate::handlers::handle_create_asset(this, a, cx)

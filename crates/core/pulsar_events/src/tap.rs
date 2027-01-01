@@ -35,6 +35,20 @@ pub struct EventsSnapshot {
     /// Every registered event with its global-channel subscriber count,
     /// sorted by name.
     pub events: Vec<SnapshotEvent>,
+    /// What else the game shows of itself, a hub adds none.
+    #[serde(default)]
+    pub tables: Vec<DebugTable>,
+}
+
+/// Something of a running game as rows of text, for the editor to show.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DebugTable {
+    pub title: String,
+    /// A line on the whole of it.
+    pub summary: String,
+    pub columns: Vec<String>,
+    /// Each as long as `columns`.
+    pub rows: Vec<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]

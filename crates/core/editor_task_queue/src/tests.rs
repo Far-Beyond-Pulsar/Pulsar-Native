@@ -124,6 +124,29 @@ fn cancelling_queued_task_prevents_it_from_running() {
 }
 
 #[test]
+fn a_series_runs_one_task_at_a_time_and_holds_one_worker() {
+    let queue = TaskQueue::new();
+    queue.set_worker_counts(2, 2);
+    let (release, held) = mpsc::channel::<()>();
+    let first = queue.submit_in_series("batch", desc(TaskDuration::Long), move |_| {
+        let _ = held.recv_timeout(TIMEOUT);
+        Ok(())
+    });
+    wait_for(&queue, first, TaskStatus::Running);
+    let second = queue.submit_in_series("batch", desc(TaskDuration::Long), |_| Ok(()));
+    let third = queue.submit_in_series("batch", desc(TaskDuration::Long), |_| Ok(()));
+    // The other worker is free for work outside the series.
+    let other = queue.submit(desc(TaskDuration::Long), |_| Ok(()));
+    wait_for(&queue, other, TaskStatus::Succeeded);
+    assert_eq!(status(&queue, second), TaskStatus::Queued);
+    assert!(queue.cancel(second));
+    assert_eq!(status(&queue, second), TaskStatus::Cancelled);
+    assert_eq!(status(&queue, third), TaskStatus::Queued);
+    release.send(()).unwrap();
+    wait_for(&queue, third, TaskStatus::Succeeded);
+}
+
+#[test]
 fn cancel_of_unknown_or_finished_task_returns_false() {
     let queue = TaskQueue::new();
     assert!(!queue.cancel(TaskId(9_999_999)));
@@ -950,6 +973,9 @@ fn the_timeline_shows_what_a_task_waited_behind_and_who_submitted_it() {
         *found.lock() = Some(submitter.submit(desc(TaskDuration::Short), |_| Ok(())));
     });
     let child = child.lock().unwrap();
+    // How long the queued task is held behind the blocker, at least.
+    let held = Duration::from_millis(50);
+    std::thread::sleep(held);
     release.send(()).unwrap();
     wait_for(&queue, queued, TaskStatus::Succeeded);
     wait_for(&queue, child, TaskStatus::Succeeded);
@@ -958,10 +984,33 @@ fn the_timeline_shows_what_a_task_waited_behind_and_who_submitted_it() {
     let rows = crate::timeline(&queue.snapshots(), crate::clock::SystemTime::now());
     let row = |id| rows.iter().find(|row| row.id == id).unwrap();
     assert!(row(queued).ran_meanwhile.contains(&blocker));
-    assert!(row(queued).waited >= row(blocker).waited);
+    // Not compared with the blocker's own wait: that is how long a worker took
+    // to pick it up, which on a loaded machine is any length.
+    assert!(row(queued).waited >= held);
+    assert!(row(blocker).ran >= held);
     assert_eq!(row(queued).parent, None);
     assert!(row(child).parent.is_some());
     assert!(rows
         .windows(2)
         .all(|pair| pair[0].submitted <= pair[1].submitted));
+}
+
+#[test]
+fn the_observer_hears_how_long_a_job_waited() {
+    static HEARD: std::sync::Mutex<Vec<Duration>> = std::sync::Mutex::new(Vec::new());
+    crate::observe_queue_waits(|wait| {
+        // Other tests' jobs are taken too.
+        if wait.category == "observed" {
+            HEARD.lock().unwrap().push(wait.waited);
+        }
+    });
+    let (queue, _blocker, release) = queue_with_blocked_short_worker();
+    let description = TaskDescription::new("waits", "observed", TaskDuration::Short);
+    let waiting = queue.submit(description, |_| Ok(()));
+    std::thread::sleep(Duration::from_millis(50));
+    release.send(()).unwrap();
+    wait_for(&queue, waiting, TaskStatus::Succeeded);
+    let heard = HEARD.lock().unwrap();
+    assert_eq!(heard.len(), 1);
+    assert!(heard[0] >= Duration::from_millis(50), "{:?}", heard[0]);
 }

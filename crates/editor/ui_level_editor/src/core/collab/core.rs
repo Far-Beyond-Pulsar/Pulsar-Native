@@ -32,6 +32,7 @@ use engine_backend::scene::SceneWorldExt as _;
 use engine_collaboration::{
     plugin_changes, ApplyScope, Edit, PluginChange, SceneAdapter, SceneBackend, SceneOp, SceneUndo,
 };
+use engine_fs::sync_status::SyncStatusStore;
 use parking_lot::Mutex;
 use pulsar_scene_model::{hierarchy_transform::write_transforms, Transform, TransformValue};
 use pulsar_scenedb::World;
@@ -326,6 +327,8 @@ pub struct NetCore {
     name: String,
     closed: bool,
     pub(super) last_busy: bool,
+    /// While it refuses edits, nothing of this editor's own is sent.
+    pub(super) gate: Option<&'static SyncStatusStore>,
 }
 
 impl NetCore {
@@ -376,6 +379,7 @@ impl NetCore {
             name: String::new(),
             closed: false,
             last_busy: false,
+            gate: None,
         }
     }
 
@@ -464,6 +468,10 @@ impl NetCore {
     /// Time from a clock set by hand (tests), or the real one.
     pub(super) fn set_clock(&mut self, ms: Option<u64>) {
         self.clock_ms = ms;
+    }
+
+    fn refuses_edits(&self) -> bool {
+        self.gate.is_some_and(|store| !store.may_edit())
     }
 
     fn now_us(&self) -> u64 {
@@ -593,6 +601,9 @@ impl NetCore {
         for id in &ids {
             self.streaming.remove(id);
         }
+        if self.refuses_edits() {
+            return Ok(());
+        }
         let r = self.record_with(before, after, undoable, now);
         if let Err(e) = &r {
             tracing::warn!("a shared edit was not accepted: {e:?}");
@@ -696,6 +707,9 @@ impl NetCore {
         changes: Vec<PluginChange>,
         now: u64,
     ) -> Result<(), LocalError> {
+        if self.refuses_edits() {
+            return Ok(());
+        }
         let id = self.id.clone();
         let (op, u) = plugin_changes(changes);
         match &mut self.side {
@@ -763,6 +777,9 @@ impl NetCore {
 
     pub(super) fn undo_step(&mut self, undo: bool, now: u64) -> Result<bool, LocalError> {
         profiling::profile_scope!("collab::net::undo");
+        if self.refuses_edits() {
+            return Ok(false);
+        }
         let id = self.id.clone();
         let scene = self.scene.clone();
         let done = match &mut self.side {
@@ -1176,6 +1193,15 @@ impl NetCore {
             return false;
         }
         let scene = self.scene.clone();
+        if self.refuses_edits() {
+            // Read and forgotten, so that none of it is sent later either.
+            let mut w = self.watch.lock();
+            scene.with_world(|world| w.collect(world, now_us));
+            w.dirty.clear();
+            w.removed.clear();
+            self.streaming.clear();
+            return false;
+        }
         let mut ready: Vec<(String, Dirty, bool)> = Vec::new();
         let mut removed: Vec<String> = Vec::new();
         {

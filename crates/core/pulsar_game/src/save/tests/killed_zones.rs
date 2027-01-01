@@ -1,6 +1,7 @@
 //! The servers of a world in zones are killed at random moments, again and
 //! again, while things go from one to another and trade: nothing is lost or
-//! doubled.
+//! doubled. Each writes into a log that all have, which is the same everywhere in
+//! the end.
 //!
 //! Each server is this test program, started again
 //! ([`the_zone_that_is_killed`]), with a store of its own on the disk; they
@@ -20,8 +21,10 @@ use pulsar_class::replication::Copied;
 
 use super::gateway::{map_text, NAMES};
 use super::killed::Random;
+use super::logs::{with_a_diary, WALL};
 use super::zones::land_project;
 use super::*;
+use crate::logs::diary::{lines, pages, write};
 use crate::zones::ZoneMap;
 
 const PROJECT: &str = "PULSAR_ZONE_KILLED_PROJECT";
@@ -63,7 +66,9 @@ fn the_zone_that_is_killed() {
     };
     pulsar_settings::register_all_settings(engine_state::settings::global_config());
     let root = Path::new(&root);
-    let mut random = Random(seed.parse().unwrap());
+    // No other server has it, before or after.
+    let writer: u32 = seed.parse().unwrap();
+    let mut random = Random(writer.into());
     let map = std::fs::read_to_string(root.join("zones.json")).unwrap();
     let map = Arc::new(ZoneMap::read(&map).unwrap());
     let me = map.named(&zone).unwrap();
@@ -97,10 +102,15 @@ fn the_zone_that_is_killed() {
                 let has = here.iter().map(|id| format!("{id}={}", coins(&game, id)));
                 let has = has.collect::<Vec<_>>().join(" ");
                 println!("{SAYS}has {} {has}", game.parcels_waiting());
+                let log = (pages(&game, WALL), lines(&game, WALL));
+                println!("{SAYS}log {}", format!("{log:?}").replace(' ', ""));
             }
         } else {
             let stay: Vec<&String> = here.iter().filter(|id| !sent.contains(*id)).collect();
             play(&game, &stay, &mut random, &mut sent, &zone);
+            if random.below(100) == 0 {
+                write(&game, WALL, writer, [random.below(1 << 31) as u32]);
+            }
         }
         std::thread::sleep(Duration::from_millis(1));
     }
@@ -138,6 +148,8 @@ fn play(
 struct Server {
     process: Child,
     says: Receiver<String>,
+    /// What it said last of the log.
+    log: String,
 }
 
 fn start(root: &Path, zone: usize, seed: u64) -> Server {
@@ -163,12 +175,13 @@ fn start(root: &Path, zone: usize, seed: u64) -> Server {
             }
         }
     });
-    Server { process, says }
+    let log = String::new();
+    Server { process, says, log }
 }
 
 /// What it said since the last time: how many things left it, and the last it
 /// said of what it has.
-fn hear(server: &Server) -> (u64, Option<(usize, BTreeMap<String, i32>)>) {
+fn hear(server: &mut Server) -> (u64, Option<(usize, BTreeMap<String, i32>)>) {
     let (mut left, mut has) = (0, None);
     for said in server.says.try_iter() {
         let mut words = said.split(' ').filter(|word| !word.is_empty());
@@ -182,6 +195,7 @@ fn hear(server: &Server) -> (u64, Option<(usize, BTreeMap<String, i32>)>) {
                 });
                 has = Some((waiting, things.collect()));
             }
+            Some("log") => server.log = words.next().unwrap().to_owned(),
             _ => {}
         }
     }
@@ -192,7 +206,7 @@ fn hear(server: &Server) -> (u64, Option<(usize, BTreeMap<String, i32>)>) {
 fn killed_at_any_moment_nothing_between_zones_is_lost_or_doubled() {
     let kills = std::env::var("PULSAR_ZONE_KILLS").ok();
     let kills: u64 = kills.and_then(|kills| kills.parse().ok()).unwrap_or(6);
-    let dir = land_project(THINGS);
+    let dir = with_a_diary(land_project(THINGS));
     let root = dir.path();
     std::fs::write(root.join("zones.json"), map_text()).unwrap();
     let mut random = Random(0x2059_4D0E_5EED);
@@ -220,17 +234,23 @@ fn killed_at_any_moment_nothing_between_zones_is_lost_or_doubled() {
     let give_up = Instant::now() + Duration::from_secs(60);
     let mut all: [Option<(usize, BTreeMap<String, i32>)>; 3] = Default::default();
     loop {
-        for (server, last) in servers.iter().zip(&mut all) {
+        for (server, last) in servers.iter_mut().zip(&mut all) {
             let (left, has) = hear(server);
             moves += left;
             *last = has.or(last.take());
         }
         let known: Vec<_> = all.iter().flatten().collect();
         let count: usize = known.iter().map(|(_, things)| things.len()).sum();
-        if known.len() == 3 && known.iter().all(|(waiting, _)| *waiting == 0) && count == THINGS {
+        let nothing_waits = known.len() == 3 && known.iter().all(|(waiting, _)| *waiting == 0);
+        let log = &servers[0].log;
+        let same = !log.is_empty() && servers.iter().all(|server| server.log == *log);
+        if nothing_waits && count == THINGS && same {
             break;
         }
-        assert!(Instant::now() < give_up, "it does not settle: {all:?}");
+        if Instant::now() > give_up {
+            let logs: Vec<_> = servers.iter().map(|server| &server.log).collect();
+            panic!("it does not settle: {all:?}, {logs:?}");
+        }
         std::thread::sleep(Duration::from_millis(50));
     }
     for server in &mut servers {
@@ -246,4 +266,5 @@ fn killed_at_any_moment_nothing_between_zones_is_lost_or_doubled() {
     assert_eq!(found.values().sum::<i32>(), total, "{found:?}");
     println!("{kills} kills in {:?}, {moves} moves", started.elapsed());
     assert!(moves > kills, "hardly anything moved");
+    assert_ne!(servers[0].log, "([],[])", "nothing was written");
 }

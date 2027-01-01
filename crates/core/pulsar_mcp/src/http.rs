@@ -111,7 +111,9 @@ pub(crate) fn read_request(stream: &mut TcpStream) -> Result<Request, Response> 
     let mut used = 0usize;
     let mut next_line = |reader: &mut BufReader<&mut TcpStream>, line: &mut String| {
         line.clear();
-        match reader.read_line(line) {
+        // No more than the headers may be long is read, however long the line.
+        let left = (MAX_HEADERS - used) as u64 + 1;
+        match reader.by_ref().take(left).read_line(line) {
             Ok(0) => Err(Response::text(
                 400,
                 "Bad Request",
@@ -329,5 +331,22 @@ mod tests {
         assert!(!same_secret("abc", "abd"));
         assert!(!same_secret("abc", "abcd"));
         assert!(!same_secret("", "a"));
+    }
+
+    #[test]
+    fn a_line_that_never_ends_is_refused_at_the_header_limit() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let sender = std::thread::spawn(move || {
+            let mut client = TcpStream::connect(address).unwrap();
+            // The server may answer and close before all of it is sent.
+            let _ = client.write_all(&vec![b'a'; MAX_HEADERS * 4]);
+            client
+        });
+        let (mut server, _) = listener.accept().unwrap();
+        let refused = read_request(&mut server).err().expect("refused");
+        assert_eq!(refused.status, 431);
+        drop(server);
+        drop(sender.join());
     }
 }

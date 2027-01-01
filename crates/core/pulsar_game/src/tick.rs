@@ -111,7 +111,10 @@ pub struct TickLoop {
     pub(crate) play_content: crate::play_content::PlayContent,
     /// The player's head while a headset shows the game; set by its host (see
     /// [`head_view`](Self::head_view)).
-    head_view: crate::head_view::HeadView,
+    head_view: crate::host_view::HostView,
+    /// The free camera, or one pushed to the window; set by the host (see
+    /// [`free_view`](Self::free_view)).
+    free_view: crate::host_view::HostView,
     /// Set by [`run_with_windows`][Self::run_with_windows]; game code can
     /// clone this to open/close/configure windows from actors and systems.
     #[cfg(feature = "client")]
@@ -318,7 +321,8 @@ impl TickLoop {
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
             play_content: Default::default(),
-            head_view: crate::head_view::HeadView::new(),
+            head_view: crate::host_view::HostView::new(),
+            free_view: crate::host_view::HostView::new(),
             #[cfg(feature = "client")]
             window_manager: None,
             clock: Clock::new(max_delta),
@@ -416,7 +420,8 @@ impl TickLoop {
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
             play_content: Default::default(),
-            head_view: crate::head_view::HeadView::new(),
+            head_view: crate::host_view::HostView::new(),
+            free_view: crate::host_view::HostView::new(),
             #[cfg(feature = "client")]
             window_manager: None,
             clock: Clock::new(max_delta),
@@ -610,8 +615,15 @@ impl TickLoop {
 
     /// Where a player in a headset looks from. Clone it before the loop moves
     /// to its thread: the headset's host sets it each frame.
-    pub fn head_view(&self) -> crate::head_view::HeadView {
+    pub fn head_view(&self) -> crate::host_view::HostView {
         self.head_view.clone()
+    }
+
+    /// Where the camera is that shows a world without one, and that a player
+    /// flies. Clone it before the loop moves to its thread: every host that
+    /// draws through a free camera sets it.
+    pub fn free_view(&self) -> crate::host_view::HostView {
+        self.free_view.clone()
     }
 
     /// What the script phase did so far (instances started, objects
@@ -793,24 +805,43 @@ impl TickLoop {
         time
     }
 
-    /// What scripts asked of the host: level loads go to the level flow, the
+    /// What scripts and Rust classes asked of the host: level loads go to the level flow, the
     /// input mode and quitting to the host's shared [`GameControl`].
     ///
     /// [`GameControl`]: crate::game_control::GameControl
+    /// What the local player looks through now.
+    fn spectator_start(&self) -> Option<crate::game_control::SpectatorStart> {
+        let store = self.scene_store.read_traced();
+        let seen = self.view_targets.local_view();
+        let camera = crate::camera_selection::select_world_camera(&store, seen)?;
+        Some(crate::game_control::SpectatorStart {
+            position: camera.position,
+            forward: camera.forward,
+            coordinate_space: camera.coordinate_space,
+        })
+    }
+
     pub(super) fn apply_host_requests(&mut self) {
-        let Some(driver) = &self.scripts else {
-            return;
-        };
-        let requests = driver
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take_host_requests();
+        let mut requests = self.control.take_asked();
+        if let Some(driver) = &self.scripts {
+            requests.extend(
+                driver
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .take_host_requests(),
+            );
+        }
         for request in requests {
             match request {
                 HostRequest::LoadLevel(level) => self.request_level(level),
                 HostRequest::SetInputMode(mode) => {
                     tracing::info!(?mode, "Input mode set");
                     self.control.set_input_mode(mode);
+                }
+                HostRequest::SetSpectating(on) => {
+                    tracing::info!(on, "Spectating set");
+                    let start = on.then(|| self.spectator_start()).flatten();
+                    self.control.set_spectating(on, start);
                 }
                 HostRequest::SetCursorFree(free) => self.control.set_cursor_free(free),
                 HostRequest::SetCursorHeld(held) => self.control.set_cursor_held(held),
@@ -832,6 +863,13 @@ impl TickLoop {
                 HostRequest::DeleteSave(slot) => self.delete_save(slot),
                 HostRequest::ForgetLevel(level) => self.forget_level(&level),
                 HostRequest::ForgetLevels => self.forget_levels(),
+                HostRequest::EndMatch(won) => match &self.scripts {
+                    Some(scripts) => scripts
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .end_match(&mut self.scene_store.write().world, won),
+                    None => tracing::warn!("No game is running a match to end"),
+                },
                 HostRequest::RestartLevel => match self.levels.current_level().map(str::to_owned) {
                     Some(level) => self.request_level(level),
                     None => tracing::warn!("game::restart_level: no level is loaded"),
@@ -924,6 +962,7 @@ impl TickLoop {
     pub fn run_blocking(&mut self) {
         self.running.store(true, Ordering::SeqCst);
         self.clock.reset();
+        let watch = watch_tick_loop();
 
         let target_dt = match self.mode {
             TickMode::Fixed { dt } => dt,
@@ -938,6 +977,7 @@ impl TickLoop {
         let mut due = crate::clock::Instant::now();
         let mut away = false;
         while self.running.load(Ordering::Relaxed) {
+            watch.context().heartbeat();
             // Nothing is simulated in the background, and the time away is not
             // game time.
             if self.control.in_background() {
@@ -980,6 +1020,8 @@ impl TickLoop {
             }
         }
 
+        // A long goodbye is not a stalled tick.
+        drop(watch);
         // Loop is shutting down: end the session (components, then scripts;
         // see `end_session`).
         self.end_session();
@@ -1159,7 +1201,7 @@ impl TickLoop {
         self.control.set_load_progress(None);
         self.pace_sublevels(false);
         // What the player saved is on disk before the game is gone.
-        self.poll_save_jobs(true);
+        self.finish_save_jobs(saves::SAVE_LIMIT);
         let game_instance = self.scripts.as_ref().and_then(|driver| {
             let running = driver
                 .lock()
@@ -1190,6 +1232,7 @@ impl TickLoop {
             presentation.reset();
         }
         self.control.set_input_locked(false);
+        self.control.set_spectating(false, None);
         self.control.set_time_scale(1.0);
         if let Some(driver) = &game_instance {
             let mut store = self.scene_store.write_traced();
@@ -1242,6 +1285,20 @@ impl Drop for TickLoop {
     fn drop(&mut self) {
         self.end_component_runtime();
     }
+}
+
+/// The longest a game's tick may take before the log says it stalled.
+const TICK_STALL: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The tick loop as a task that beats once a tick: the task queue's watchdog
+/// writes to the game's log when a tick takes [`TICK_STALL`] or more, and again
+/// when it moves on. The renderer's and the network's threads are watched the
+/// same way.
+pub(crate) fn watch_tick_loop() -> editor_task_queue::PersistentTask {
+    editor_task_queue::global().persistent_task(
+        editor_task_queue::TaskDescription::persistent("Game tick", "game"),
+        Some(TICK_STALL),
+    )
 }
 
 /// A `TickLoop` wrapped in `Arc<Mutex<…>>` for sharing between threads.

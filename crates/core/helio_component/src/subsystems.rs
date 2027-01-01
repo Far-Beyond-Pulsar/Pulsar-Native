@@ -2,7 +2,13 @@ use std::path::{Path, PathBuf};
 
 /// The engine's built-in assets (`assets/` at the repository root): the last
 /// place [`resolve_asset_path`] looks.
-const ENGINE_ASSETS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../assets");
+///
+/// Empty in a build that must name no folder of its machine (a Shipping game,
+/// `PULSAR_NO_SOURCE_PATHS`): it has no engine sources to look in.
+const ENGINE_ASSETS_DIR: &str = match option_env!("PULSAR_NO_SOURCE_PATHS") {
+    Some(_) => "",
+    None => concat!(env!("CARGO_MANIFEST_DIR"), "/../../../assets"),
+};
 
 fn project_exists(path: &Path) -> bool {
     engine_fs::virtual_fs::exists(path).unwrap_or(false)

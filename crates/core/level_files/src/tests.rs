@@ -647,7 +647,7 @@ fn an_interrupted_save_is_finished_or_never_was() {
     let mut changes = Changes::default();
     changes
         .write
-        .insert(inn.clone(), text.replace("\"Inn\"", "\"Tavern\""));
+        .insert(inn, text.replace("\"Inn\"", "\"Tavern\""));
     changes.delete.push(mill);
 
     // Not whole: the save did not begin.
@@ -1625,6 +1625,33 @@ fn a_closed_region_is_not_read_when_the_level_opens() {
     assert!(split.unread().is_empty());
 }
 
+/// What a level that shows this one reads when it opens a region of it.
+#[test]
+fn only_the_files_of_the_wanted_regions_are_read() {
+    let project = split_town();
+    let cache = project.folder.path().join("cache/heads.json");
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    change(&mut level, "Lamp")["transform"] = json!({"position": [5000.0, 0.0, 0.0]});
+    change(&mut level, "Town")["transform"] = json!({"position": [1.0, 0.0, 1.0]});
+    save(&project, &mut split.unwrap(), &level, &[]);
+    let whole = read(&project.level).unwrap().level;
+    let size = RegionSize::DEFAULT;
+    let far = BTreeSet::from([size.region_at([5000.0, 0.0, 0.0])]);
+
+    // The files of the others can be anything behind their heads.
+    let file = objects_folder(&project.level).join(file_of(&id_of(&whole, "Inn")));
+    let text = std::fs::read_to_string(&file).unwrap();
+    let end = text.find("\n  }").unwrap() + 4;
+    std::fs::write(&file, format!("{}, <<<<<<<", &text[..end])).unwrap();
+
+    let only = read_only(&project.level, size, &far, Some(&cache)).unwrap();
+    assert_eq!(names(&only.unwrap().level), ["Lamp"]);
+    let other = read_only(&project.level, RegionSize::LOWEST, &far, Some(&cache));
+    assert!(other.unwrap().is_none(), "regions of another size");
+}
+
 /// A copy of the level or a game reads objects too, and the editor does not have
 /// what they read.
 #[test]
@@ -1697,7 +1724,7 @@ fn what_has_no_place_is_in_no_region() {
     let project = split_town();
     let Read { level, split, .. } = read(&project.level).unwrap();
     let town = id_of(&level, "Town");
-    let placeless = HashSet::from([town.clone()]);
+    let placeless = HashSet::from([town]);
     let regions = regions_of(&level, RegionSize::DEFAULT, &placeless);
     assert_eq!(
         regions.keys().collect::<Vec<_>>(),
@@ -1860,7 +1887,7 @@ fn a_save_leaves_what_another_program_changed() {
     let list = level["objects"].as_array_mut().unwrap();
     list.retain(|it| it["name"] != "Lamp");
     let saved = save(&project, &mut split, &level, &[&lamp]);
-    let mut both = vec![inn.clone(), lamp.clone()];
+    let mut both = vec![inn, lamp.clone()];
     both.sort_unstable();
     assert_eq!(saved.conflicts, both);
     assert!(saved.header_conflict);
@@ -1957,7 +1984,7 @@ fn only_what_another_program_wrote_is_a_change() {
     let found = look(&split);
     assert_eq!(found.changed.len(), 1);
     assert_eq!(found.changed[0].descriptor.name, "Tavern");
-    assert_eq!(found.deleted, [town.clone()]);
+    assert_eq!(found.deleted, [town]);
     assert_eq!(found.unreadable.len(), 1);
     assert_eq!(found.unreadable[0].0, file(&lamp));
 

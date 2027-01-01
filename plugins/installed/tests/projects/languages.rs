@@ -338,6 +338,19 @@ fn a_disabled_plugins_server_settings_group_is_withdrawn() {
     );
 }
 
+/// What the editor asks before it plays a project: one with code runs as a game of
+/// its own where the editor cannot load that code.
+#[test]
+fn a_project_has_code_once_it_has_a_rust_file() {
+    let _guard = session();
+    pulsar_plugins::deactivate();
+    let root = tempfile::tempdir().unwrap();
+    assert!(!pulsar_project::has_code(root.path()), "scripts only");
+    std::fs::create_dir_all(root.path().join("src")).unwrap();
+    std::fs::write(root.path().join("src/door.rs"), "pub struct Door;").unwrap();
+    assert!(pulsar_project::has_code(root.path()));
+}
+
 #[test]
 fn rust_is_a_default_plugin_that_registers_the_rust_language() {
     let _guard = session();
@@ -636,4 +649,36 @@ fn disabling_rust_stops_its_server_and_clears_its_diagnostics(cx: &mut gpui::Tes
 
     pulsar_plugins::deactivate();
     pulsar_settings::plugin::sync(engine_state::global_config());
+}
+
+/// rust-analyzer reads any `rust-analyzer.toml` in a workspace as its own
+/// configuration, so Pulsar's overrides of its settings are not saved under
+/// that name, and what an earlier editor saved there is carried over.
+#[test]
+fn rust_server_settings_are_not_saved_as_rust_analyzer_toml() {
+    use engine_state::plugin_settings;
+    let _session = session();
+    let project = tempfile::tempdir().unwrap();
+    let folder = project.path().join(".pulsar/plugin/pulsar.rust");
+    let earlier = project.path().join(".pulsar/plugin/engine.pulsar_lsp");
+    std::fs::create_dir_all(&earlier).unwrap();
+    std::fs::write(earlier.join("rust-analyzer.toml"), "path = \"/opt/ra\"\n").unwrap();
+
+    pulsar_plugins::activate_project(
+        project.path(),
+        engine_state::project_plugins(project.path()),
+    );
+    plugin_settings::activate(Some(project.path()));
+    let owner = format!("{RUST}/rust-analyzer");
+    plugin_settings::set(&owner, "trace", "messages".into()).unwrap();
+    plugin_settings::save().unwrap();
+
+    assert!(!folder.join("rust-analyzer.toml").exists());
+    assert!(!earlier.join("rust-analyzer.toml").exists());
+    let saved = std::fs::read_to_string(folder.join("rust-analyzer.server.toml")).unwrap();
+    assert!(
+        saved.contains("messages") && saved.contains("/opt/ra"),
+        "{saved}"
+    );
+    plugin_settings::activate(None);
 }

@@ -285,7 +285,7 @@ impl DemandPrediction {
     }
 
     /// The mode takes an extrapolated feedback view's entries
-    /// (`helio_component::texture_demand::submit_predicted`).
+    /// (`helio_textures::texture_demand::submit_predicted`).
     pub fn takes_view(self) -> bool {
         matches!(self, Self::MipTrendAndView | Self::CameraView)
     }
@@ -359,7 +359,7 @@ pub mod ranges {
 
 /// The values of the texture streaming settings, typed. Read once from the
 /// database ([`Self::from_config`]) and held by whoever applies them; nothing on
-/// a frame reads the database for them (see `helio_component::texture_policy`,
+/// a frame reads the database for them (see `helio_textures::texture_policy`,
 /// which keeps one and refreshes it when the owner changes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StreamingPolicy {
@@ -367,7 +367,7 @@ pub struct StreamingPolicy {
     /// 0 is no limit.
     pub texture_vram_budget_mb: u64,
     /// On a phone, the percent of its memory textures and the asset cache may
-    /// take together (0: no share; `helio_component::device_memory`).
+    /// take together (0: no share; `helio_textures::device_memory`).
     pub shared_memory_budget_percent: u32,
     /// Time a frame may spend binding finished asset loads (0: no limit).
     pub asset_bind_budget_ms: u64,
@@ -1060,7 +1060,7 @@ mod tests {
     }
 
     /// Keys of the owner a reader outside the policy applies: the texture quality
-    /// groups' legacy values (`helio_component::texture_groups::Quality`) and the
+    /// groups' legacy values (`helio_textures::texture_groups::Quality`) and the
     /// two caches (SceneDB's residency cache, the derived-data cache), what a new
     /// level starts as, and the scenery distance.
     const READ_ELSEWHERE: [&str; 7] = [

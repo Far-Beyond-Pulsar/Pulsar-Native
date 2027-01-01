@@ -14,6 +14,8 @@ impl DiscordPresence {
         anyhow::bail!("Discord Rich Presence is not available in a browser")
     }
 
+    pub fn refresh(&self) {}
+
     pub fn update_all(
         &self,
         _project_name: Option<String>,
