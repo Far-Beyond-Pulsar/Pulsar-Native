@@ -271,6 +271,15 @@ pub fn find_level(
     let there: HashMap<_, _> = run.keys.keys().filter_map(there).collect();
     let is_whole = |square| there.get(square).is_some_and(|it: &Record| !it.is_partial);
     let is_missing = !run.keys.keys().all(is_whole);
+    // Those that were used last are the last to be removed, and a game that is
+    // played with all of them there makes none. One that is not whole is left to
+    // the bake, which may be writing its folder.
+    for (square, record) in there.iter().filter(|(_, record)| !record.is_partial) {
+        if let Err(error) = write_json(&run.folder(*square).join(RECORD), record) {
+            tracing::debug!("a far square is not marked as used: {error}");
+            break;
+        }
+    }
     let mut squares = run.list(&there);
     let missing = run.keys.keys().filter(|square| !there.contains_key(square));
     squares.squares.extend(missing.map(|square| FarSquare {
