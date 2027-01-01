@@ -48,7 +48,10 @@ impl LanguageServer {
 
     /// The `languageId` this server uses for `path`.
     pub fn language_id_of(&self, path: &Path) -> &'static str {
-        self.language.language_id_of(path)
+        pulsar_language::LanguageRegistry::current()
+            .for_path(path)
+            .unwrap_or(self.language)
+            .language_id_of(path)
     }
 
     pub fn did_change_file(&self, path: &Path, content: &str, version: i32) -> Result<()> {

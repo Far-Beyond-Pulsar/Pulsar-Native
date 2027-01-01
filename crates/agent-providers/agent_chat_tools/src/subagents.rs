@@ -398,9 +398,3 @@ pub fn dequeue_subagent_completion_event() -> Option<Value> {
     }
     event
 }
-
-pub fn queued_subagent_completion_count() -> usize {
-    let store = subagent_store();
-    let guard = store.read();
-    guard.completion_queue.len()
-}

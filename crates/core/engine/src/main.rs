@@ -109,12 +109,7 @@ mod steps;
 pub mod uri; // URI scheme handling
 
 // --- Engine context re-exports ---
-pub use engine_state::{
-    EngineContext,
-    // sender/receiver removed as messaging is no longer used
-    LaunchContext,
-    WindowRequest,
-};
+pub use engine_state::{EngineContext, LaunchContext, WindowRequest};
 
 use init::{init_task, task_ids::*, InitContext, InitGraph};
 
