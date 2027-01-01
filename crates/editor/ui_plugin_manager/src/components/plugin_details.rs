@@ -210,6 +210,7 @@ fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl I
                         .child(format!("{} · {}", entry.id, entry.source)),
                 ),
         )
+        .children(super::settings_button::render(entry))
 }
 
 /// Each set of a vendor's files that `entry` needs, with the way to its license.
