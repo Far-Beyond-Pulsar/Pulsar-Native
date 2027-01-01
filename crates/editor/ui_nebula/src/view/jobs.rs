@@ -79,13 +79,13 @@ impl<K: PartialEq + Clone + 'static, T: Send + Sync + 'static> Job<K, T> {
         let description = TaskDescription::new(title, "nebula", TaskDuration::Short);
         // Replacing the task drops the old one, so a stale result is never
         // applied.
-        self.task = Some(cx.in_task(
+        self.task = Some(cx.try_in_task(
             description,
             move |_| work(&progress).map_err(|e| e.to_string()),
             move |view: &mut V, result, cx| {
                 let job = field(view);
                 job.running = false;
-                match result {
+                match result.unwrap_or_else(|failed| Err(failed.to_string())) {
                     Ok(Some(value)) => job.done = Some((key, Arc::new(value))),
                     Ok(None) => job.asked = None,
                     Err(e) => {

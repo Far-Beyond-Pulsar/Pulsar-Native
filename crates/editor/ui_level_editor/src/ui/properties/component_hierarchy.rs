@@ -130,9 +130,9 @@ impl HierarchyItem for ComponentItem {
                 IconName::Close
             })
             .tooltip(if enabled {
-                "Disable component"
+                t!("LevelEditor.Properties.DisableComponent")
             } else {
-                "Enable component"
+                t!("LevelEditor.Properties.EnableComponent")
             })
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();
@@ -162,29 +162,37 @@ impl HierarchyItem for ComponentItem {
         let delete_index = self.index;
         let delete_state = self.state_arc.clone();
 
-        menu.menu_handler_with_icon("Duplicate", IconName::Copy, move |_, app| {
-            let _ = app;
-            execute_command(
-                &mut duplicate_state.write(),
-                SceneCommand::DuplicateComponent {
-                    id: duplicate_object_id.clone(),
-                    component_index: duplicate_index,
-                },
-            );
-        })
-        .menu_handler_with_icon("Delete", IconName::Trash, move |_, app| {
-            let _ = app;
-            let mut state = delete_state.write();
-            execute_command(
-                &mut state,
-                SceneCommand::RemoveComponent {
-                    id: delete_object_id.clone(),
-                    component_index: delete_index,
-                },
-            );
-            // Indices past the removed one shift down: drop the selection.
-            state.hierarchy.selected_component = None;
-        })
+        menu.menu_handler_with_icon(
+            t!("LevelEditor.Hierarchy.Duplicate"),
+            IconName::Copy,
+            move |_, app| {
+                let _ = app;
+                execute_command(
+                    &mut duplicate_state.write(),
+                    SceneCommand::DuplicateComponent {
+                        id: duplicate_object_id.clone(),
+                        component_index: duplicate_index,
+                    },
+                );
+            },
+        )
+        .menu_handler_with_icon(
+            t!("LevelEditor.Hierarchy.Delete"),
+            IconName::Trash,
+            move |_, app| {
+                let _ = app;
+                let mut state = delete_state.write();
+                execute_command(
+                    &mut state,
+                    SceneCommand::RemoveComponent {
+                        id: delete_object_id.clone(),
+                        component_index: delete_index,
+                    },
+                );
+                // Indices past the removed one shift down: drop the selection.
+                state.hierarchy.selected_component = None;
+            },
+        )
     }
 }
 
@@ -340,7 +348,7 @@ impl ComponentHierarchyPanel {
             widget_title: Some(t!("LevelEditor.Properties.Components").to_string()),
             widget_icon: Some(IconName::Component),
             widget_add_button: Some(add_button),
-            empty_message: "No components — click + to add".to_string(),
+            empty_message: t!("LevelEditor.Properties.NoComponents").to_string(),
 
             // Drag-and-drop options
             disable_nesting: false, // Allow component nesting
@@ -377,7 +385,7 @@ impl ComponentHierarchyPanel {
             }),
             on_drop: Arc::new({
                 let object_id = self.object_id.clone();
-                let entity = notify_entity.clone();
+                let entity = notify_entity;
                 move |payload: ComponentDragPayload,
                       target_idx: &usize,
                       modifiers: &Modifiers,

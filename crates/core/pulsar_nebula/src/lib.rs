@@ -7,21 +7,81 @@
 //! [`Event`]s, which [`Local::events`] reads from any point and an
 //! [`Observer`] is told as it happens.
 //!
-//! The crate knows no object kind: whoever owns a kind of work names it in
-//! [`JobSpec::kind`] and gives the job its closure.
+//! [`run`] is how the engine runs a build: on the cluster that
+//! [`cluster_config`] names (feature `cluster`), else in [`local`]'s lanes.
+//!
+//! The crate knows no object kind. A plugin that owns a kind of work
+//! registers a [`Builder`] for it, and [`Build::builder_job`] runs one on
+//! input bytes. Work that cannot leave the process is a closure
+//! ([`Build::job`]).
 //!
 //! [`Event`]: nebula_proto::Event
 //! [`JobSpec::kind`]: nebula_proto::JobSpec
 
+#[cfg(feature = "bake")]
+pub mod baking;
 mod build;
+mod builder;
+#[cfg(feature = "cluster")]
+pub mod cluster;
+mod config;
+mod job;
 mod local;
+mod machines;
 #[cfg(feature = "record")]
 pub mod record;
+pub mod share;
+mod store;
 
-pub use build::{Build, JobContext, Status};
+pub use build::{Build, BuilderJob, Input, JobContext, Status};
+pub use builder::{BUILDER_ABI, BuildFn, Builder, Resources, ResultStore, describe, installed};
+pub use config::{ClusterConfig, cargo_env, cluster_available, cluster_config, set_cluster_source};
+/// For [`Builder`] registrations.
+pub use inventory;
+pub use job::{call, decode, encode, run_job};
 pub use local::{Lanes, Local, Observer, Report, local};
+pub use machines::machine_name;
+#[cfg(feature = "disk")]
+pub use store::DirStore;
+pub use store::{ByteStore, NamedOutput};
 
 /// The bakers.
 #[cfg(feature = "bake")]
 pub use nebula as bakers;
 pub use nebula_proto as proto;
+
+/// Run `build` and wait for it: on the configured cluster when there is one and
+/// it can run it, else on this machine. Closure jobs always run here.
+///
+/// It blocks the calling thread.
+pub fn run(build: Build<'_>) -> Report {
+    share::run(build)
+}
+
+/// Run one job on the calling thread, once a lane of its kind is free on this
+/// machine: [`Local::run_here`] of the process's executor, which a plugin
+/// library reaches too. For work that cannot move to another thread.
+///
+/// It blocks the calling thread.
+pub fn run_here(
+    id: proto::BuildId,
+    spec: proto::JobSpec,
+    work: impl FnOnce(&JobContext<'_>) -> Result<Status, String>,
+) -> proto::Outcome {
+    share::run_here(id, spec, Box::new(work))
+}
+
+fn run_own(build: Build<'_>) -> Report {
+    #[cfg(feature = "cluster")]
+    if let Some(config) = cluster_config() {
+        return cluster::run(local(), &config, build);
+    }
+    #[cfg(not(feature = "cluster"))]
+    if cluster_config().is_some() && !build.builders().is_empty() {
+        tracing::warn!(
+            "a build cluster is configured but this program was built without cluster support; \
+             building here"
+        );
+    }
+    local().run(build)
+}

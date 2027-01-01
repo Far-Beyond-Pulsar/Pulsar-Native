@@ -416,7 +416,7 @@ fn packaged_game_runs_from_a_clean_directory() {
         "shipped modules are binary"
     );
 
-    let mut loose = options.clone();
+    let mut loose = options;
     loose.out = work.path().join("out-loose");
     loose.loose = true;
     pulsar_package::package(&loose).expect("package (loose)");
@@ -1043,4 +1043,65 @@ fn a_packaged_game_has_its_textures_ready_for_the_gpu() {
     }
     assert_eq!(pulsar_scenedb::derived_stats().misses, before);
     pulsar_scenedb::set_derived_cache_dir(None);
+}
+
+/// Every file under `root`, by its path below it.
+fn files_under(root: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let mut found = std::collections::BTreeMap::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let name = path.strip_prefix(root).unwrap().to_string_lossy();
+                found.insert(name.replace('\\', "/"), std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    found
+}
+
+/// The same project packages into the same bytes, wherever it is and whenever
+/// it is built: a release can be checked against its sources, and an update
+/// only carries what changed.
+#[test]
+fn the_same_project_packages_into_the_same_bytes() {
+    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    engine_fs::virtual_fs::serve_packaged_folders(None);
+    engine_fs::virtual_fs::reset_to_local();
+    let work = tempfile::tempdir().unwrap();
+    let first = work.path().join("first/project");
+    copy_dir(&fixture(), &first);
+    install_modules(&first);
+    // The key is the project's own, and goes where the project goes.
+    pulsar_content::ContentKey::load_or_create(&first).unwrap();
+    let second = work.path().join("somewhere else/project");
+    copy_dir(&first, &second);
+
+    for loose in [false, true] {
+        let build = |project: &Path, out: &str| {
+            let mut options = pulsar_package::PackageOptions::new(project, work.path().join(out));
+            options.profile = BuildProfile::Shipping;
+            options.skip_build = true;
+            options.loose = loose;
+            pulsar_package::package(&options).expect("package");
+            files_under(&options.out)
+        };
+        let one = build(&first, if loose { "one-loose" } else { "one" });
+        // Past the second that a file's time is kept to.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let other = build(&second, if loose { "other-loose" } else { "other" });
+        assert!(!one.is_empty());
+        assert_eq!(
+            one.keys().collect::<Vec<_>>(),
+            other.keys().collect::<Vec<_>>()
+        );
+        let differ: Vec<&String> = one
+            .keys()
+            .filter(|name| one[*name] != other[*name])
+            .collect();
+        assert!(differ.is_empty(), "loose {loose}: {differ:?}");
+    }
 }

@@ -277,7 +277,9 @@ fn run_level(
     }
     let mut status = Instant::now() + STATUS_EVERY;
     let mut ran = 0;
+    let watch = crate::tick::watch_tick_loop();
     while options.ticks.is_none_or(|ticks| ran < ticks) {
+        watch.context().heartbeat();
         if control.quit_requested() || !(turn.goes_on)(game, &mut pace) {
             break;
         }
@@ -306,6 +308,8 @@ fn run_level(
             std::thread::sleep(wait);
         }
     }
+    // A long goodbye is not a stalled tick.
+    drop(watch);
     tracing::info!(ticks = ran, "The server stops");
     Ok(standalone::finish_run(
         game,

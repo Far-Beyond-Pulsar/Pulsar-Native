@@ -25,9 +25,18 @@ impl Machine {
     }
 
     fn share(&mut self, anew: bool) -> Vec<Shared> {
+        let is_told_of = |id: &str| id == "replicated";
         let mut shared = self
             .streaming
-            .share(&self.world, anew, usize::MAX, &|id| id == "replicated");
+            .share(&self.world, anew, usize::MAX, &is_told_of);
+        // A cell that is on disk is read without waiting for it.
+        while self.streaming.has_more_to_share() {
+            std::thread::yield_now();
+            let more = self
+                .streaming
+                .share(&self.world, false, usize::MAX, &is_told_of);
+            shared.extend(more);
+        }
         shared.sort_by(|a, b| a.unit.cmp(&b.unit));
         shared
     }
@@ -37,8 +46,16 @@ impl Machine {
             // As it is sent.
             let sent = serde_json::to_vec(&unit.now).unwrap();
             let now: Option<UnitNow> = serde_json::from_slice(&sent).unwrap();
-            let world = &mut self.world;
-            let heard = self.streaming.hear_shared(world, &unit.unit, now.as_ref());
+            let mut hear = || {
+                let world = &mut self.world;
+                self.streaming.hear_shared(world, &unit.unit, now.as_ref())
+            };
+            let mut heard = hear();
+            // Its cell is still to be read.
+            while heard == Ok(false) {
+                std::thread::yield_now();
+                heard = hear();
+            }
             assert_eq!(heard, Ok(true), "{}", unit.unit);
         }
     }

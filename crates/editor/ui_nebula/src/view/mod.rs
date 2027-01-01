@@ -12,13 +12,13 @@ mod input;
 mod jobs;
 pub mod layout;
 mod overview;
-mod panels;
+pub(crate) mod panels;
 pub mod queries;
 mod render;
 mod state;
 mod strip;
-mod style;
-mod tables;
+pub(crate) mod style;
+pub(crate) mod tables;
 pub(crate) mod time;
 mod timeline;
 mod timeline_surface;
@@ -51,6 +51,9 @@ use queries::{Details, JobRef, Load, Model};
 use style::{local_x, Palette};
 use time::{count, duration, Window as TimeWindow};
 
+/// What the lanes show until the view is moved or a build is chosen: this
+/// long up to the latest thing that happened.
+const RECENT_NS: u64 = 30 * 60 * 1_000_000_000;
 /// Chunks one loader task reads before the view paints again.
 const LOAD_BATCH: usize = 96;
 /// The parts the load strip divides its range into.
@@ -64,6 +67,9 @@ pub(crate) enum SessionEvent {
     /// Back to the start screen.
     Start,
     Open,
+    /// Show the cluster that the settings name.
+    #[cfg(feature = "cluster")]
+    Cluster,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +128,8 @@ pub(crate) struct SessionView {
     time: TimeWindow,
     /// The window follows what it was fitted to until it is moved.
     following: bool,
+    /// The whole recording was asked for, not just its latest.
+    whole: bool,
     scroll_y: f32,
     selected: Option<Selected>,
     hover: Option<Hover>,
@@ -161,7 +169,19 @@ impl Focusable for SessionView {
     }
 }
 
-fn now_ns() -> u64 {
+/// A tab of the toolbar, with how many things it has to say.
+pub(crate) fn tab_button(title: &'static str, selected: bool, says: Option<usize>) -> Button {
+    Button::new(title)
+        .small()
+        .ghost()
+        .selected(selected)
+        .label(match says {
+            Some(n) => format!("{title} ({})", count(n as u64)),
+            None => title.to_owned(),
+        })
+}
+
+pub(crate) fn now_ns() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos() as u64)

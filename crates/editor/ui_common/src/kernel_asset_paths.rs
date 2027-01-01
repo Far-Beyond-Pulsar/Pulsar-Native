@@ -1,10 +1,10 @@
-//! The pickers of `helio_component`'s asset-path types: that crate has no GPUI
-//! code, so they are registered here.
+//! The pickers of the engine's shared asset-path types
+//! (`pulsar_world_registry::builtin_asset_paths`), which have no GPUI code.
 
 use crate::asset_path_editor::{asset_path_editor, AssetPathValue};
 use gpui::{App, Window};
-use helio_component::asset_paths::{LevelPath, TexturePath};
 use pulsar_reflection::{BoundPropertyEditor, PropertyEditorArgs, PropertyEditorFactory};
+use pulsar_world_registry::builtin_asset_paths::{LevelPath, TexturePath};
 
 macro_rules! path_picker {
     ($ty:ty, $editor:ident, $empty:literal) => {

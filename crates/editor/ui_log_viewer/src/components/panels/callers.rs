@@ -3,6 +3,7 @@
 use crate::utils::caller_tracking::{refresh_snapshot, CallerRow, CALLER_SNAPSHOT};
 use crate::utils::tracking_allocator::{disable_tracking, enable_tracking, is_tracking_active};
 use gpui::*;
+use rust_i18n::t;
 use std::rc::Rc;
 use ui::{
     dock::{Panel, PanelEvent},
@@ -206,7 +207,7 @@ impl Panel for CallerSitesPanel {
         "caller_sites"
     }
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "Callers".into_any_element()
+        t!("CallerSites.TabTitle").into_owned().into_any_element()
     }
 }
 
@@ -251,7 +252,7 @@ impl Render for CallerSitesPanel {
             });
 
         let item_sizes = Rc::new(vec![size(px(0.0), px(28.0)); row_count]);
-        let view = cx.entity().clone();
+        let view = cx.entity();
         let cached_rows = self.cached_rows.clone();
 
         let live_total_color = if tot_live < 0 {

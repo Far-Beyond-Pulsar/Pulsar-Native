@@ -45,7 +45,9 @@ jobs:
       - uses: ./.github/actions/setup-rust
 
       - name: clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
+        env:
+          CARGO_BUILD_WARNINGS: deny
+        run: cargo clippy --locked --all-targets
 
       - name: test
         run: cargo test --locked

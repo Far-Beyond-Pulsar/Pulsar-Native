@@ -3,6 +3,7 @@
 use crate::utils::performance_metrics::SharedPerformanceMetrics;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use rust_i18n::t;
 use ui::{
     dock::{Panel, PanelEvent},
     v_flex, ActiveTheme, StyledExt,
@@ -22,7 +23,7 @@ impl ResourceMonitorPanel {
     }
 
     fn io_chart_card<D: Clone + 'static>(
-        label: &'static str,
+        label: String,
         value_str: String,
         data: Vec<D>,
         y_fn: impl Fn(&D) -> f64 + 'static,
@@ -118,7 +119,7 @@ impl Render for ResourceMonitorPanel {
                         .text_base()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.foreground)
-                        .child("System Resources"),
+                        .child(t!("ResourceMonitor.Heading").to_string()),
                 ),
             )
             // CPU
@@ -140,7 +141,7 @@ impl Render for ResourceMonitorPanel {
                                     .text_xs()
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(theme.muted_foreground)
-                                    .child("CPU Usage"),
+                                    .child(t!("ResourceMonitor.CPUUsage").to_string()),
                             )
                             .child(
                                 div()
@@ -187,7 +188,7 @@ impl Render for ResourceMonitorPanel {
                                     .text_xs()
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(theme.muted_foreground)
-                                    .child("Memory Usage"),
+                                    .child(t!("ResourceMonitor.MemoryUsage").to_string()),
                             )
                             .child(
                                 div()
@@ -233,7 +234,7 @@ impl Render for ResourceMonitorPanel {
                                     .text_xs()
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(theme.muted_foreground)
-                                    .child("GPU VRAM Used"),
+                                    .child(t!("ResourceMonitor.GpuVramUsed").to_string()),
                             )
                             .child(
                                 div()
@@ -266,7 +267,7 @@ impl Render for ResourceMonitorPanel {
             )
             // Network / Disk I/O
             .child(Self::io_chart_card(
-                "Network In",
+                t!("ResourceMonitor.NetworkIn").to_string(),
                 if current_net_rx_kbps >= 1024.0 {
                     format!("{:.1} MB/s", current_net_rx_kbps / 1024.0)
                 } else {
@@ -278,7 +279,7 @@ impl Render for ResourceMonitorPanel {
                 cx,
             ))
             .child(Self::io_chart_card(
-                "Network Out",
+                t!("ResourceMonitor.NetworkOut").to_string(),
                 if current_net_tx_kbps >= 1024.0 {
                     format!("{:.1} MB/s", current_net_tx_kbps / 1024.0)
                 } else {
@@ -290,7 +291,7 @@ impl Render for ResourceMonitorPanel {
                 cx,
             ))
             .child(Self::io_chart_card(
-                "Disk Read",
+                t!("ResourceMonitor.DiskRead").to_string(),
                 if current_disk_read_kbps >= 1024.0 {
                     format!("{:.1} MB/s", current_disk_read_kbps / 1024.0)
                 } else {
@@ -302,7 +303,7 @@ impl Render for ResourceMonitorPanel {
                 cx,
             ))
             .child(Self::io_chart_card(
-                "Disk Write",
+                t!("ResourceMonitor.DiskWrite").to_string(),
                 if current_disk_write_kbps >= 1024.0 {
                     format!("{:.1} MB/s", current_disk_write_kbps / 1024.0)
                 } else {
@@ -321,6 +322,8 @@ impl Panel for ResourceMonitorPanel {
         "resource_monitor"
     }
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "Resources".into_any_element()
+        t!("MissionControl.Resources")
+            .into_owned()
+            .into_any_element()
     }
 }

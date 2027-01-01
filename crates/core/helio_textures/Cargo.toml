@@ -18,6 +18,8 @@ gpu = [
 ]
 
 [dependencies]
+# The asset seams textures register with (`asset_component`).
+helio_component = { workspace = true }
 # CPU scopes of the texture path (residency, cooking, upload).
 profiling = { workspace = true }
 # The plugin gate (registrations name their origin; `pulsar_plugins::registered`).
@@ -56,6 +58,7 @@ intel_tex_2 = { workspace = true, optional = true }
 web-time = { workspace = true }
 
 [dev-dependencies]
+pulsar_fuzz = { workspace = true }
 pollster = { workspace = true }
 bytemuck = { workspace = true }
 tempfile = { workspace = true }

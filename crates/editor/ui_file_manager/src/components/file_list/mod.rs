@@ -48,6 +48,9 @@ pub struct FileManagerDrawer {
     pub(crate) show_drop_hint: bool,
     pub(crate) breadcrumb_hover_timer: Option<gpui::Task<()>>,
     pub(crate) breadcrumb_hover_path: Option<PathBuf>,
+    /// Where the element a drag is held over is: only leaving that element
+    /// stops the wait, as another may show the same folder.
+    pub(crate) breadcrumb_hover_bounds: Option<gpui::Bounds<gpui::Pixels>>,
     pub(crate) asset_drag_emitted: bool,
     pub(crate) resizable_state: Entity<ResizableState>,
     pub(crate) view_mode: ViewMode,
@@ -75,6 +78,7 @@ pub struct FileManagerDrawer {
     /// An item [`Self::reveal`] asked to scroll into view on the next render.
     pub(crate) pending_reveal: Option<PathBuf>,
     pub(crate) fs_event_listener: Option<gpui::Task<()>>,
+    disk_listener: Option<gpui::Task<()>>,
     /// The running folder-tree rebuild ([`Self::refresh_folder_tree`]).
     pub(crate) folder_tree_refresh: Option<gpui::Task<()>>,
     /// Another rebuild was asked for while one ran.
@@ -252,6 +256,7 @@ impl FileManagerDrawer {
             show_drop_hint: false,
             breadcrumb_hover_timer: None,
             breadcrumb_hover_path: None,
+            breadcrumb_hover_bounds: None,
             asset_drag_emitted: false,
             resizable_state,
             renaming_item: None,
@@ -271,6 +276,7 @@ impl FileManagerDrawer {
             content_revision: 0,
             pending_reveal: None,
             fs_event_listener: None,
+            disk_listener: None,
             folder_tree_refresh: None,
             folder_tree_stale: false,
             import_watch: None,
@@ -369,6 +375,19 @@ impl FileManagerDrawer {
                     }
                     cx.notify();
                 });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        }));
+
+        // What another program writes is in the file index but sends no file
+        // event: the watcher only says that something on disk changed.
+        this.disk_listener = Some(cx.spawn(async move |drawer, cx| {
+            use tokio::sync::broadcast::error::RecvError;
+            let mut changes = engine_fs::events::subscribe_disk_changes();
+            while !matches!(changes.recv().await, Err(RecvError::Closed)) {
+                let alive = drawer.update(cx, |drawer, cx| drawer.refresh(cx));
                 if alive.is_err() {
                     break;
                 }

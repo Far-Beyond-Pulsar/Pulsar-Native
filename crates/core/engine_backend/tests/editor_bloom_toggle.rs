@@ -63,7 +63,7 @@ fn toolbar_bloom_toggle_updates_the_resolver_baseline() {
     };
     let scene: engine_backend::scene::SharedScene =
         std::sync::Arc::new(parking_lot::RwLock::new(engine_backend::scene::new_scene()));
-    let mut renderer = HelioRenderer::new(scene.clone());
+    let mut renderer = HelioRenderer::new(scene);
     let mailbox = renderer.editor_mailbox();
 
     // No project settings registered: the schema defaults (bloom on).

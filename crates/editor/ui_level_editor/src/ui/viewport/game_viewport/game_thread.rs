@@ -351,13 +351,14 @@ impl Running {
 
     /// Advance the game to now, and see to what it shows and reports.
     fn frame(&mut self) {
-        // Whether Stop was asked for, and a screenshot is waited for. A lock
-        // that is taken answers next time.
-        let Some((stopping, screenshot)) = self.host.shared_state.try_read().map(|state| {
+        // Whether Stop was asked for, and a screenshot or a flight is waited
+        // for. A lock that is taken answers next time.
+        let Some((stopping, screenshot, flight)) = self.host.shared_state.try_read().map(|state| {
             let pie = &state.play.pie;
             (
                 pie.stop_requested || pie.restore_after_stop,
                 pie.pending_screenshot.is_some(),
+                pie.pending_flight.is_some(),
             )
         }) else {
             return;
@@ -382,6 +383,18 @@ impl Running {
             self.game.resize(size.0, size.1);
         }
         self.game.set_drawing(draw);
+        // Only a game on screen is measured: an unseen one draws no frames.
+        if flight && self.painted {
+            let flight = self
+                .host
+                .shared_state
+                .try_write()
+                .and_then(|mut state| state.play.pie.pending_flight.take());
+            if let Some(flight) = flight {
+                let paced_hz = self.interval().as_secs_f32().recip();
+                self.game.fly(flight, paced_hz);
+            }
+        }
         if draw != self.drawing {
             self.drawing = draw;
             self.host.frame_times.gap();

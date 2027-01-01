@@ -14,11 +14,11 @@ use super::time::{count, duration, percent};
 use super::{layout, now_ns, Selected, SessionView};
 
 /// The width of the panel beside the lanes, and of the overview's right side.
-pub(super) const SIDE: f32 = 340.0;
+pub(crate) const SIDE: f32 = 340.0;
 /// Slowest jobs listed beside the lanes.
 const BESIDE: usize = 10;
 
-pub(super) fn heading(title: &str) -> Div {
+pub(crate) fn heading(title: &str) -> Div {
     div()
         .pt_2()
         .text_sm()
@@ -27,7 +27,7 @@ pub(super) fn heading(title: &str) -> Div {
 }
 
 /// A name and its value, on one line.
-pub(super) fn fact(label: &str, value: String, cx: &App) -> Div {
+pub(crate) fn fact(label: &str, value: String, cx: &App) -> Div {
     h_flex()
         .w_full()
         .gap_3()
@@ -49,7 +49,7 @@ pub(super) fn fact(label: &str, value: String, cx: &App) -> Div {
 }
 
 /// A share as a bar.
-pub(super) fn meter(share: f64, color: Hsla, cx: &App) -> Div {
+pub(crate) fn meter(share: f64, color: Hsla, cx: &App) -> Div {
     div()
         .w_full()
         .h_1p5()
@@ -65,7 +65,7 @@ pub(super) fn meter(share: f64, color: Hsla, cx: &App) -> Div {
 }
 
 /// A figure to read at a glance.
-fn figure(label: &str, value: String, cx: &App) -> Div {
+pub(crate) fn figure(label: &str, value: String, cx: &App) -> Div {
     v_flex()
         .min_w_32()
         .px_3()

@@ -2,6 +2,7 @@
 // shadows the built-in `#[test]` attribute.
 use super::{check_not_newer, Document, Kind, Status, Text};
 use engine_fs::virtual_fs;
+use futures::FutureExt as _;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use std::path::PathBuf;
 
@@ -96,4 +97,132 @@ fn a_file_from_a_newer_version_is_not_written_over() {
     write(&path, r#"{"version":1}"#);
     assert!(check_not_newer(&path, format).is_ok());
     let _ = virtual_fs::delete_path(&path);
+}
+
+fn read(path: &std::path::Path) -> String {
+    virtual_fs::read_to_string(path).unwrap()
+}
+
+/// Let the writes, and what hears of them, finish.
+fn settle(cx: &mut TestAppContext) {
+    cx.run_until_parked();
+    ui_common::document_io::wait_for_writes();
+    cx.run_until_parked();
+}
+
+/// A document with an unsaved 2 over a file that says 1, which then becomes 7
+/// behind the editor's back.
+fn changed_under(cx: &mut TestAppContext, name: &str) -> (PathBuf, Entity<Document<Number, u32>>) {
+    cx.executor().allow_parking();
+    let path = temp(name);
+    engine_fs::virtual_fs::write_file(&path, br#"{"value":1}"#).unwrap();
+    let doc = open(cx, path.clone());
+    doc.update(cx, |d, cx| d.edit("set", None, cx, |v| *v = 2));
+    engine_fs::virtual_fs::write_file(&path, br#"{"value":7}"#).unwrap();
+    (path, doc)
+}
+
+fn save(cx: &mut TestAppContext, doc: &Entity<Document<Number, u32>>) -> Result<(), String> {
+    let saved = doc.update(cx, |d, cx| d.save_then(cx));
+    settle(cx);
+    saved.now_or_never().unwrap()
+}
+
+#[gpui::test]
+fn a_save_over_a_changed_file_writes_nothing_and_asks(cx: &mut TestAppContext) {
+    let (path, doc) = changed_under(cx, "asks");
+    assert!(save(cx, &doc).is_err());
+    assert_eq!(read(&path), r#"{"value":7}"#);
+    doc.read_with(cx, |d, _| {
+        assert!(d.changed_on_disk() && d.is_dirty());
+        assert_eq!(*d.asset(), 2);
+    });
+    // Saving again is no answer.
+    assert!(save(cx, &doc).is_err());
+    assert_eq!(read(&path), r#"{"value":7}"#);
+
+    doc.update(cx, |d, cx| d.cancel_save(cx));
+    assert!(!doc.read_with(cx, |d, _| d.changed_on_disk()));
+    assert_eq!(read(&path), r#"{"value":7}"#);
+    assert!(save(cx, &doc).is_err(), "the next save asks again");
+    assert!(doc.read_with(cx, |d, _| d.changed_on_disk()));
+}
+
+#[gpui::test]
+fn keep_mine_writes_over_the_version_asked_about_only(cx: &mut TestAppContext) {
+    let (path, doc) = changed_under(cx, "mine");
+    assert!(save(cx, &doc).is_err());
+    engine_fs::virtual_fs::write_file(&path, br#"{"value":8}"#).unwrap();
+    doc.update(cx, |d, cx| d.keep_mine(cx));
+    settle(cx);
+    assert_eq!(read(&path), r#"{"value":8}"#, "a newer version asks again");
+    assert!(doc.read_with(cx, |d, _| d.changed_on_disk()));
+
+    doc.update(cx, |d, cx| d.keep_mine(cx));
+    settle(cx);
+    assert_eq!(read(&path), r#"{"version":1,"value":2}"#);
+    doc.read_with(cx, |d, _| {
+        assert!(!d.changed_on_disk() && !d.is_dirty());
+    });
+}
+
+#[gpui::test]
+fn load_theirs_takes_the_file_and_writes_nothing(cx: &mut TestAppContext) {
+    let (path, doc) = changed_under(cx, "theirs");
+    assert!(save(cx, &doc).is_err());
+    doc.update(cx, |d, cx| d.load_theirs(cx));
+    settle(cx);
+    assert_eq!(read(&path), r#"{"value":7}"#);
+    doc.read_with(cx, |d, _| {
+        assert_eq!((*d.asset(), d.is_dirty(), d.can_undo()), (7, false, false));
+        assert!(!d.changed_on_disk());
+    });
+}
+
+#[gpui::test]
+fn saves_one_after_another_do_not_ask(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let path = temp("twice");
+    let doc = open(cx, path.clone());
+    let both = doc.update(cx, |d, cx| {
+        d.edit("set", None, cx, |v| *v = 2);
+        let first = d.save_then(cx);
+        d.edit("set", None, cx, |v| *v = 3);
+        (first, d.save_then(cx))
+    });
+    settle(cx);
+    assert_eq!(both.0.now_or_never().unwrap(), Ok(()));
+    assert_eq!(both.1.now_or_never().unwrap(), Ok(()));
+    assert_eq!(read(&path), r#"{"version":1,"value":3}"#);
+    assert!(!doc.read_with(cx, |d, _| d.is_dirty()));
+}
+
+#[gpui::test]
+fn only_a_document_with_nothing_unsaved_follows_the_file(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let path = temp("follow");
+    engine_fs::virtual_fs::write_file(&path, br#"{"value":1}"#).unwrap();
+    let doc = open(cx, path.clone());
+    engine_fs::virtual_fs::write_file(&path, br#"{"value":5}"#).unwrap();
+    doc.update(cx, |d, cx| d.look_again(cx));
+    settle(cx);
+    doc.read_with(cx, |d, _| {
+        assert_eq!((*d.asset(), d.is_dirty()), (5, false));
+    });
+
+    // Half written: what is shown stays.
+    engine_fs::virtual_fs::write_file(&path, br#"{"val"#).unwrap();
+    doc.update(cx, |d, cx| d.look_again(cx));
+    settle(cx);
+    doc.read_with(cx, |d, _| {
+        assert_eq!((*d.asset(), d.unreadable()), (5, None));
+    });
+
+    doc.update(cx, |d, cx| d.edit("set", None, cx, |v| *v = 6));
+    engine_fs::virtual_fs::write_file(&path, br#"{"value":9}"#).unwrap();
+    doc.update(cx, |d, cx| d.look_again(cx));
+    settle(cx);
+    doc.read_with(cx, |d, _| {
+        assert_eq!((*d.asset(), d.is_dirty()), (6, true));
+    });
 }

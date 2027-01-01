@@ -155,7 +155,7 @@ impl Render for VrPreview {
             // Registers the mouse listeners each time the card paints.
             .child(canvas(
                 |_, _, _| (),
-                move |_, (), window, _| crate::forward::listen(listener.clone(), window),
+                move |_, (), window, _| crate::forward::listen(listener, window),
             ))
     }
 }

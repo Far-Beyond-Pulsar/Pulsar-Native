@@ -51,7 +51,7 @@ pub struct LanguageServers {
     settings_rx: flume::Receiver<&'static str>,
     /// One listener per spec on its plugin settings; attached once the group
     /// is registered.
-    setting_watches: HashMap<&'static str, pulsar_settings::plugin::Subscription>,
+    setting_watches: HashMap<&'static str, Vec<pulsar_settings::plugin::Subscription>>,
     plugin_generation: u64,
     /// The watcher of the image that created the service: the editor's, which
     /// the file index thread serves. Plugins call into the service too.
@@ -353,15 +353,26 @@ impl LanguageServers {
         if self.setting_watches.contains_key(spec.id) {
             return;
         }
-        let Some(handle) = pulsar_settings::plugin::handle(language.origin, spec.id) else {
-            return;
-        };
-        let tx = self.settings_tx.clone();
-        let id = spec.id;
-        let subscription = handle.on_any_change(move |_| {
-            let _ = tx.send(id);
-        });
-        self.setting_watches.insert(spec.id, subscription);
+        // The project's group and the person's: a change to either restarts
+        // the server as needed.
+        let handles = [
+            pulsar_settings::plugin::handle(language.origin, spec.id),
+            pulsar_settings::plugin::editor_handle(language.origin, spec.id),
+        ];
+        let subscriptions: Vec<_> = handles
+            .into_iter()
+            .flatten()
+            .map(|handle| {
+                let tx = self.settings_tx.clone();
+                let id = spec.id;
+                handle.on_any_change(move |_| {
+                    let _ = tx.send(id);
+                })
+            })
+            .collect();
+        if !subscriptions.is_empty() {
+            self.setting_watches.insert(spec.id, subscriptions);
+        }
     }
 
     fn tick(&mut self, cx: &mut Context<Self>) {

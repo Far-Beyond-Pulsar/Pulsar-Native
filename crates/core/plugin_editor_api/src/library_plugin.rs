@@ -76,6 +76,7 @@ macro_rules! export_plugin_build {
         $crate::__link_shared_dylibs!();
         $crate::pulsar_plugins::export_library!();
         $crate::helio_core::export_runtime_attach!();
+        $crate::pulsar_nebula::export_attach!();
     };
 }
 

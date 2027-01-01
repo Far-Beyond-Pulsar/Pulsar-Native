@@ -15,6 +15,7 @@ pub mod components;
 mod controller;
 // The pointer capture moved to `ui_helio_viewport` (the Clade editor's preview uses it too); same code.
 pub use ui_helio_viewport::cursor;
+mod cells_overlay;
 pub mod game_viewport;
 pub mod helio_viewport;
 pub(crate) mod input_latch;
@@ -27,6 +28,7 @@ pub(crate) mod renderer_lock;
 mod spaces_overlay;
 mod tool_overlay;
 pub(crate) mod view_settings;
+mod zones_overlay;
 
 use std::cell::RefCell;
 use std::rc::Rc;

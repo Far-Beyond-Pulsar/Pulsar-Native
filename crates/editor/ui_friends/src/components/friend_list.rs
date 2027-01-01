@@ -285,7 +285,7 @@ pub fn render_pending_inbound_actions(
                 )
                 .tooltip("Decline")
                 .on_click({
-                    let uname = username.clone();
+                    let uname = username;
                     cx.listener(move |this, _, _, cx| {
                         crate::handlers::on_decline_request(this, &uname, cx);
                     })

@@ -215,19 +215,31 @@ fn play_in_editor(
             };
             let _ = cx.update(|window, cx| {
                 let name = t!("Notification.Title.PlayInEditor").to_string();
-                ui_build::show_missing_tools(platform, missing, name, window, cx)
+                if let Some(build) = crate::play_build::play_build() {
+                    build.show_missing_tools(platform, missing, name, window, cx);
+                }
             });
         })
         .detach();
 
-    let shared = shared_state.clone();
+    let shared = shared_state;
     editor_task_queue::global().submit(
         editor_task_queue::TaskDescription::new(
             "Build game for Play In Editor",
             "Build",
             editor_task_queue::TaskDuration::Long,
         ),
-        move |task| {
+        {
+            // A build that panics or is cancelled is not left as running.
+            let held = shared.clone();
+            let release = editor_task_queue::OnDrop::new(move || {
+                let mut st = held.write();
+                if st.play.pie.build_generation == generation {
+                    st.play.pie.building = false;
+                }
+            });
+        move |task: editor_task_queue::TaskContext| {
+            let _release = release;
             task.report_progress(0.02, "Preparing project build");
             task.set_phase("Writing the scene for Play");
             // Another Play before a Stop keeps the copy of the first.
@@ -302,6 +314,7 @@ fn play_in_editor(
                     Err(error)
                 }
             }
+        }
         },
     );
 }
@@ -412,7 +425,7 @@ fn play_in_own_window(
             written
         },
     );
-    let stopped = shared_state.clone();
+    let stopped = shared_state;
     window
         .spawn(cx, async move |cx| {
             let Ok(written) = written_rx.recv().await else {
@@ -421,7 +434,11 @@ fn play_in_own_window(
             let _ = cx.update(|window, cx| match written {
                 // Stopped while the level was written.
                 _ if stopped.read().play.pie.build_generation != generation => {}
-                Ok(()) => ui_build::run_for_play(args, window, cx),
+                Ok(()) => {
+                    if let Some(build) = crate::play_build::play_build() {
+                        build.run_for_play(args, window, cx);
+                    }
+                }
                 Err(error) => window.push_notification(
                     Notification::error(t!("Notification.Title.PlayInEditor").to_string()).message(
                         t!("Notification.Message.FailedToWriteScene", error => error).to_string(),
@@ -493,10 +510,11 @@ fn snapshot_streams(path: &Path) -> bool {
 /// what scripts spawned. Without a running game it restores now.
 pub(crate) fn end_pie(shared_state: Arc<parking_lot::RwLock<LevelEditorState>>) {
     // A Play in a window of its own that is still building.
-    ui_build::cancel_play_build();
+    crate::play_build::cancel_play_build();
     let mut st = shared_state.write();
     st.play.pie.drop_build();
     st.play.pie.pause_request = None;
+    st.play.pie.pending_flight = None;
     st.play.pie.step_request = 0;
     if st.play.pie.active {
         st.play.pie.stop_requested = true;
@@ -573,7 +591,7 @@ fn build_pie_dylib(
             Default::default()
         } else {
             task.report_progress(0.95, "Reading the project for Play");
-            pulsar_game::play_content::PlayContent::read(root, scene_path)
+            crate::play_game::read_content(root, scene_path)
         };
         return Ok(PieStartRequest {
             content,
@@ -755,10 +773,7 @@ pub(crate) fn restart_play(
                 ..loaded
             };
             if req.library.is_none() {
-                req.content = pulsar_game::play_content::PlayContent::read(
-                    &req.project_root,
-                    &req.scene_path,
-                );
+                req.content = crate::play_game::read_content(&req.project_root, &req.scene_path);
             }
             let read = read_for_start(req);
             let mut st = shared.write();
@@ -821,15 +836,7 @@ fn announce_reload(
 fn compile_for_play(root: &Path, task: &editor_task_queue::TaskContext) -> Result<(), String> {
     task.report_progress(0.1, "Compiling scripts");
     task.set_phase("Compiling scripts");
-    let Some(plugins) = plugin_manager::global() else {
-        return Err("No scripting languages are loaded".into());
-    };
-    // The natives the game runs with, which is the editor's copy of them.
-    let runtime = pulsar_game::scripting::new_runtime();
-    plugins
-        .read()
-        .compile_scripts(root, runtime.natives())
-        .map_err(|errors| format!("Scripts failed to compile:\n{errors}"))?;
+    crate::play_game::compile_scripts(root)?;
     if task.is_cancelled() {
         return Err("Build cancelled".into());
     }

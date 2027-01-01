@@ -58,6 +58,16 @@ impl LevelEditorPanel {
         self.notify_tool_views(cx);
     }
 
+    pub(in crate::ui::panel) fn on_keep_play_changes(
+        &mut self,
+        _: &KeepPlayChanges,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.shared_state.write().scene.keep_play_changes();
+        cx.notify();
+    }
+
     pub(in crate::ui::panel) fn on_toggle_isolation(
         &mut self,
         _: &ToggleIsolation,

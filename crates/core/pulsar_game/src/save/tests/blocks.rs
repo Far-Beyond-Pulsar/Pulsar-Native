@@ -260,7 +260,7 @@ fn a_damaged_log_stops_the_server_and_changes_nothing() {
     let components = record["components"].as_array_mut().unwrap();
     let diary = components.iter_mut().find(|it| it["class"] == "Diary");
     diary.unwrap()["fields"]["enabled"] = json!("perhaps");
-    let mut other = whole.clone();
+    let mut other = whole;
     other.insert(key, pack(serde_json::to_vec(&record).unwrap()));
     shelf.books().values = other;
     let before = values(&shelf);

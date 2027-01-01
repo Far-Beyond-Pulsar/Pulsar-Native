@@ -24,6 +24,9 @@ ui_common.workspace = true
 graphy-gpui = { workspace = true, features = ["gpui"] }
 ui_types_common.workspace = true
 ui_level_editor.workspace = true
+# Handed to the level editor, which does not depend on it.
+ui_build.workspace = true
+pulsar_platforms.workspace = true
 # The content drawer is a VR panel.
 ui_vr = { workspace = true }
 ui_multiplayer.workspace = true
@@ -48,6 +51,11 @@ ui_friends.workspace = true
 
 
 # Engine
+# The game Play runs in the editor's own process, handed to the level editor.
+pulsar_game = { workspace = true }
+# The types of that game's input and picture.
+pulsar_pie_abi = { workspace = true }
+wgpu = { workspace = true }
 engine_state.workspace = true
 engine_fs = { workspace = true }
 pulsar_content = { workspace = true }
@@ -88,6 +96,7 @@ rfd = { workspace = true }
 workspace = true
 
 [dev-dependencies]
+proptest = { workspace = true }
 # Headless `TestAppContext` windows for the unified sidebar test
 # (`app/nav_sidebar/tests.rs`). Test binaries only.
 gpui-ce = { workspace = true, features = ["test-support"] }

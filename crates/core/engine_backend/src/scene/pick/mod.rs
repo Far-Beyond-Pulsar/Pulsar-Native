@@ -15,7 +15,7 @@ mod volume;
 #[cfg(feature = "render")]
 pub use floor::drop_to_floor;
 #[cfg(feature = "render")]
-pub use surface::Surfaces;
+pub use surface::{standing_on, Surfaces};
 
 #[cfg(feature = "render")]
 pub(crate) use proxy::proxy_of;

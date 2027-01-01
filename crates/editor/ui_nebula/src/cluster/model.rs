@@ -1,0 +1,384 @@
+//! What the views make of a [`Snapshot`]: the rows of the tree of cells,
+//! machines and lanes, the alerts and the plugins' spread over the agents.
+
+use pulsar_nebula::proto::wire::{AgentStatus, CellStatus, RefusedPlugin};
+use pulsar_nebula::proto::LaneKind;
+use ui_common::chrome::Severity;
+
+use super::watch::{LaneJob, Snapshot, Wants};
+
+/// One row of the tree.
+#[derive(Clone, Debug)]
+pub enum Row {
+    Cell {
+        cell: CellStatus,
+        open: bool,
+    },
+    Machine {
+        cell: String,
+        agent: AgentStatus,
+        open: bool,
+    },
+    Lane {
+        label: String,
+        job: Option<LaneJob>,
+        /// The jobs that ended on it, oldest first.
+        past: Vec<LaneJob>,
+        /// The machine runs jobs that no lane is known for, so an empty lane
+        /// may not be idle.
+        unsure: bool,
+    },
+    /// Why something is not shown.
+    Note(String),
+}
+
+/// The jobs an agent can run at once.
+pub fn lanes_of(agent: &AgentStatus) -> u32 {
+    agent.cpu_lanes + agent.gpus.len() as u32
+}
+
+fn machines(snapshot: &Snapshot, cell: &str, wants: &Wants, lanes: bool, rows: &mut Vec<Row>) {
+    let Some(status) = snapshot.agents(cell) else {
+        rows.push(Row::Note(match snapshot.cell(cell) {
+            Some(Err(why)) => format!("This cell does not answer: {why}"),
+            _ => "Asking the cell…".to_owned(),
+        }));
+        return;
+    };
+    if status.agents.is_empty() {
+        rows.push(Row::Note("No agent has joined.".to_owned()));
+    }
+    for agent in &status.agents {
+        let key = (cell.to_owned(), agent.name.clone());
+        let open = lanes && wants.machines.contains(&key);
+        rows.push(Row::Machine {
+            cell: cell.to_owned(),
+            agent: agent.clone(),
+            open,
+        });
+        if !open {
+            continue;
+        }
+        let jobs = snapshot.jobs.get(&key);
+        let past = snapshot.past.get(&key);
+        // A cluster does not tell the events of a job borrowed from another
+        // cell until it ends.
+        let unknown = jobs.map_or(0, |jobs| {
+            (agent.running as usize).saturating_sub(jobs.len())
+        });
+        let lane = |kind: LaneKind, index: u32| Row::Lane {
+            label: format!("{} {}", kind.label(), index + 1),
+            job: jobs.and_then(|jobs| {
+                jobs.iter()
+                    .find(|j| j.kind == kind && j.index == index)
+                    .cloned()
+            }),
+            past: past
+                .into_iter()
+                .flatten()
+                .filter(|j| j.kind == kind && j.index == index)
+                .cloned()
+                .collect(),
+            unsure: unknown > 0,
+        };
+        rows.extend((0..agent.cpu_lanes).map(|i| lane(LaneKind::Cpu, i)));
+        rows.extend((0..agent.gpus.len() as u32).map(|i| lane(LaneKind::Gpu, i)));
+        if unknown > 0 {
+            rows.push(Row::Note(format!(
+                "Running jobs with no lane told: {unknown}. A job borrowed from another cell \
+                 is told when it ends."
+            )));
+        }
+    }
+}
+
+/// The cells, if the cluster has them, and the machines of the open ones; with
+/// `lanes`, the lanes of the open machines.
+pub fn tree(snapshot: &Snapshot, wants: &Wants, lanes: bool) -> Vec<Row> {
+    let mut rows = Vec::new();
+    if snapshot.status.cells.is_empty() {
+        machines(snapshot, "", wants, lanes, &mut rows);
+        return rows;
+    }
+    for cell in &snapshot.status.cells {
+        let open = wants.cells.contains(&cell.name);
+        rows.push(Row::Cell {
+            cell: cell.clone(),
+            open,
+        });
+        if open {
+            machines(snapshot, &cell.name, wants, lanes, &mut rows);
+        }
+    }
+    rows
+}
+
+/// What is wrong, worst first. `lost` is why the cluster did not answer.
+pub fn alerts(snapshot: Option<&Snapshot>, lost: Option<&str>) -> Vec<(Severity, String)> {
+    let mut alerts = Vec::new();
+    if let Some(why) = lost {
+        alerts.push((
+            Severity::Error,
+            format!(
+                "No contact with the cluster: {why}. Either too few coordinators are left to \
+                 choose a leader, or their addresses cannot be reached."
+            ),
+        ));
+    }
+    let Some(snapshot) = snapshot else {
+        return alerts;
+    };
+    let coordinators = &snapshot.status.coordinators;
+    let alive = coordinators.iter().filter(|c| c.alive).count();
+    let needed = coordinators.len() / 2 + 1;
+    for coordinator in coordinators.iter().filter(|c| !c.alive) {
+        alerts.push((
+            Severity::Error,
+            format!(
+                "Coordinator {} ({}) does not answer.",
+                coordinator.id, coordinator.addr
+            ),
+        ));
+    }
+    if !coordinators.is_empty() && alive < needed {
+        alerts.push((
+            Severity::Error,
+            format!(
+                "Quorum is lost: {alive} of {} coordinators are alive and {needed} are needed.",
+                coordinators.len()
+            ),
+        ));
+    } else if alive == needed && alive < coordinators.len() {
+        alerts.push((
+            Severity::Warning,
+            "One more coordinator failing loses the quorum.".to_owned(),
+        ));
+    }
+    for cell in snapshot.status.cells.iter().filter(|c| !c.alive) {
+        alerts.push((Severity::Error, format!("Cell {} is down.", cell.name)));
+    }
+    for (_, status) in snapshot.statuses() {
+        for agent in &status.agents {
+            if !agent.alive {
+                alerts.push((Severity::Error, format!("Agent {} is lost.", agent.name)));
+            }
+            if let Some(why) = &agent.sync_error {
+                alerts.push((
+                    Severity::Warning,
+                    format!("Agent {} did not sync the plugin set: {why}", agent.name),
+                ));
+            }
+            alerts.extend(
+                agent
+                    .refused
+                    .iter()
+                    .map(|refused| left_out(&agent.name, refused)),
+            );
+        }
+    }
+    for (_, name) in &snapshot.gone {
+        alerts.push((
+            Severity::Error,
+            format!("Agent {name} is lost: the cluster no longer lists it."),
+        ));
+    }
+    for build in snapshot.builds() {
+        if build.failed > 0 {
+            alerts.push((
+                Severity::Error,
+                format!(
+                    "{}: {} of {} jobs failed.",
+                    build.label, build.failed, build.jobs
+                ),
+            ));
+        }
+    }
+    alerts.extend(no_agent_for(
+        snapshot,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    ));
+    alerts.sort_by_key(|(severity, _)| !matches!(severity, Severity::Error));
+    alerts
+}
+
+/// Rust code compiles only on an agent with the platform of the machine that
+/// asks, so say when no live agent has it. A cluster of cells lists its agents
+/// one cell at a time, so nothing is known of it.
+fn no_agent_for(snapshot: &Snapshot, os: &str, arch: &str) -> Option<(Severity, String)> {
+    let agents = &snapshot.status.agents;
+    let any = agents.iter().any(|a| a.alive);
+    let same = agents
+        .iter()
+        .any(|a| a.alive && a.os == os && a.arch == arch);
+    (snapshot.status.cells.is_empty() && any && !same).then(|| {
+        (
+            Severity::Info,
+            format!(
+                "No agent runs {os} on {arch}, the platform of this machine, so its Rust code \
+                 compiles here."
+            ),
+        )
+    })
+}
+
+/// What to say of a plugin `agent` runs without: one it could not fetch is
+/// being fetched again, and jobs wait for it; another is refused for good.
+pub fn left_out(agent: &str, plugin: &RefusedPlugin) -> (Severity, String) {
+    let RefusedPlugin {
+        id,
+        version,
+        reason,
+        retrying,
+        ..
+    } = plugin;
+    if *retrying {
+        (
+            Severity::Info,
+            format!("Agent {agent} is still fetching plugin {id} {version}: {reason}"),
+        )
+    } else {
+        (
+            Severity::Warning,
+            format!("Agent {agent} refused plugin {id} {version}: {reason}"),
+        )
+    }
+}
+
+/// How many of the known live agents run the plugin `id` of the current set,
+/// and how many there are.
+pub fn synced(snapshot: &Snapshot, id: &str) -> (usize, usize) {
+    let set = snapshot.set.number;
+    let live: Vec<_> = snapshot
+        .statuses()
+        .flat_map(|(_, status)| status.agents.iter())
+        .filter(|a| a.alive)
+        .collect();
+    let have = live
+        .iter()
+        .filter(|a| a.ready_set >= set && !a.refused.iter().any(|r| r.set == set && r.id == id))
+        .count();
+    (have, live.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use pulsar_nebula::proto::wire::{ClusterStatus, CoordinatorStatus};
+
+    use super::super::watch::Seen;
+    use super::*;
+
+    fn agent(name: &str, alive: bool) -> AgentStatus {
+        AgentStatus {
+            name: name.into(),
+            os: "linux".into(),
+            arch: "x86_64".into(),
+            cpu_lanes: 2,
+            gpus: Vec::new(),
+            memory_bytes: 0,
+            free_memory_bytes: 0,
+            running: 0,
+            ready_set: 1,
+            sync_error: None,
+            refused: Vec::new(),
+            paused: false,
+            alive,
+        }
+    }
+
+    fn snapshot(alive: &[bool]) -> Snapshot {
+        let coordinators = alive
+            .iter()
+            .enumerate()
+            .map(|(i, &alive)| CoordinatorStatus {
+                id: i as u64 + 1,
+                addr: format!("c{i}"),
+                alive,
+            })
+            .collect();
+        Snapshot {
+            status: ClusterStatus {
+                coordinators,
+                agents: vec![agent("a", true), agent("b", false)],
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_dead_coordinator_and_agent_are_alerts_and_quorum_is_counted() {
+        let said = |alive: &[bool]| {
+            alerts(Some(&snapshot(alive)), None)
+                .into_iter()
+                .map(|(_, text)| text)
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let one = said(&[true, true, false]);
+        assert!(
+            one.contains("Coordinator 3") && one.contains("One more"),
+            "{one}"
+        );
+        assert!(one.contains("Agent b is lost"), "{one}");
+        assert!(said(&[true, false, false]).contains("Quorum is lost"));
+        assert!(!said(&[true, true, true]).contains("Coordinator"));
+    }
+
+    #[test]
+    fn a_cluster_with_no_agent_of_this_platform_says_rust_compiles_here() {
+        let snapshot = snapshot(&[true]);
+        assert!(no_agent_for(&snapshot, "linux", "x86_64").is_none());
+        let (_, said) = no_agent_for(&snapshot, "windows", "x86_64").unwrap();
+        assert!(
+            said.contains("windows") && said.contains("compiles here"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn a_plugin_still_being_fetched_is_not_called_refused() {
+        let mut plugin = RefusedPlugin {
+            set: 1,
+            id: "p".into(),
+            version: "1.0".into(),
+            reason: "timed out".into(),
+            retrying: true,
+        };
+        let (severity, text) = left_out("a", &plugin);
+        assert!(matches!(severity, Severity::Info));
+        assert!(
+            text.contains("fetching") && !text.contains("refused"),
+            "{text}"
+        );
+        plugin.retrying = false;
+        let (severity, text) = left_out("a", &plugin);
+        assert!(matches!(severity, Severity::Warning));
+        assert!(text.contains("refused"), "{text}");
+    }
+
+    #[test]
+    fn an_agent_that_is_no_longer_listed_is_gone() {
+        let mut seen = Seen::default();
+        let mut status = snapshot(&[true]).status;
+        assert!(seen.gone("", &status).is_empty());
+        status.agents.remove(0);
+        assert_eq!(seen.gone("", &status), [(String::new(), "a".to_owned())]);
+    }
+
+    #[test]
+    fn only_open_machines_have_lane_rows() {
+        let snapshot = snapshot(&[true]);
+        let mut wants = Wants::default();
+        assert_eq!(tree(&snapshot, &wants, true).len(), 2);
+        wants.machines.insert((String::new(), "a".into()));
+        assert_eq!(tree(&snapshot, &wants, true).len(), 4);
+        // A running job with no known lane is said, not shown as idle.
+        let mut busy = snapshot.clone();
+        busy.status.agents[0].running = 1;
+        busy.jobs.insert((String::new(), "a".into()), Vec::new());
+        assert!(matches!(tree(&busy, &wants, true)[3], Row::Note(_)));
+        assert_eq!(tree(&snapshot, &wants, false).len(), 2);
+        assert_eq!(synced(&snapshot, "p"), (1, 1));
+    }
+}

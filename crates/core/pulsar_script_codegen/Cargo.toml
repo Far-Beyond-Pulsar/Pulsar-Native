@@ -8,5 +8,8 @@ description = "Generates Rust from a verified script module (pulsar_script_modul
 # Not pulsar_script_vm: build scripts use this crate, and that one links the shared SceneDB library.
 pulsar_script_module = { workspace = true }
 
+[dev-dependencies]
+insta = { workspace = true }
+
 [lints]
 workspace = true

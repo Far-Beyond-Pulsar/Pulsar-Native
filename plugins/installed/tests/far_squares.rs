@@ -10,6 +10,7 @@ use installed_plugins as _;
 mod common;
 use common::impostor_scene::{add_sun, read_texture, shipped_pipeline, FORMAT};
 use common::pictures::device;
+use common::settled_frames::settled_frames;
 use engine_backend::scene::level_streaming::squares::bake::bake_level;
 use engine_backend::scene::level_streaming::squares::FarSquares;
 use engine_backend::scene::level_streaming::LevelStreaming;
@@ -31,7 +32,8 @@ use ui_level_editor::scene_edit::Transform;
 use ui_level_editor::LevelEditorState;
 
 const SIZE: [u32; 2] = [640, 360];
-/// Frames that a camera is given before its picture is taken.
+/// Frames between the steps of a picture, and with every pipeline there before
+/// it is taken.
 const SETTLE: usize = 24;
 /// The camera looks along -Z, and the town begins at 1000 m.
 const EYE: [f64; 3] = [0.0, 90.0, 2000.0];
@@ -240,7 +242,7 @@ fn picture(
         texture_binding_view_dimension: None,
     });
     let view = texture.create_view(&Default::default());
-    for frame in 0..SETTLE * 3 {
+    let mut draw = |frame: usize| {
         if frame == SETTLE {
             let mut world = state.scene.world_mut();
             for id in gone {
@@ -274,7 +276,23 @@ fn picture(
         device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("the device is alive");
+    };
+    for frame in 0..SETTLE * 2 {
+        draw(frame);
     }
+    // A frame draws without the pipelines that still compile, glass included,
+    // and a driver can take longer for one than any count of frames. What was
+    // compiled for one picture is quick to make for the next one of the device.
+    println!(
+        "{name}: {} pipelines compile after {} frames",
+        helio_core::compile::in_flight(),
+        SETTLE * 2
+    );
+    let mut frame = SETTLE * 2;
+    settled_frames(SETTLE, |_| {
+        draw(frame);
+        frame += 1;
+    });
     if let Some(streaming) = &streaming {
         let (cells, all) = streaming.cells();
         let (shown, there) = streaming.far_squares();

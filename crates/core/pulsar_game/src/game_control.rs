@@ -72,6 +72,9 @@ pub enum HostRequest {
     LoadGame(String),
     /// Delete the save in this slot.
     DeleteSave(String),
+    /// End the level's match as won (`true`) or lost, for a Rust class;
+    /// scripts do this through their driver.
+    EndMatch(bool),
     /// Forget how the player left this level.
     ForgetLevel(String),
     /// Forget how the player left every level.
@@ -439,8 +442,8 @@ mod tests {
     fn the_cursor_is_captured_and_not_held_until_the_game_says_otherwise() {
         let control = GameControl::default();
         assert!(!control.cursor_free() && !control.cursor_held());
-        control.clone().set_cursor_free(true);
-        control.clone().set_cursor_held(true);
+        control.set_cursor_free(true);
+        control.set_cursor_held(true);
         assert!(control.cursor_free() && control.cursor_held());
         control.set_cursor_held(false);
         assert!(control.cursor_free() && !control.cursor_held());
@@ -471,7 +474,7 @@ mod tests {
         assert_eq!(control.frame_rate_cap(), None);
         control.set_frame_rate_cap(0);
         assert_eq!(control.frame_rate_cap(), Some(0));
-        control.clone().set_frame_rate_cap(60);
+        control.set_frame_rate_cap(60);
         assert_eq!(control.frame_rate_cap(), Some(60));
     }
 

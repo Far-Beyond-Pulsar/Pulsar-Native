@@ -99,13 +99,14 @@ Details: "Submodule pins" in `docs/public/docs/engine-dev/foundations/crates.md`
   format checks, run as `cargo repo-check`) and `set-logo` (run as `cargo set-logo
   <png>`). `plugin_builder`, `hot_reload`, `live_edit`, `net_bots` and
   `render_regress` are described in the engine documentation (`docs/public/docs/engine-dev/`). There are also
-  PowerShell and shell helpers: `pre-release-check.*` (mirrors the release
-  pipeline locally), `bump-plugins.ps1`, `dep_analysis.ps1`, `setup/init_mac.sh`.
+  PowerShell and shell helpers: `bump-plugins.ps1`, `setup/init_mac.sh`.
+  `just pre-release` runs the checks to pass before a release.
 
 ## Configuration files
 
 The tracked `.env` holds only the public GitHub OAuth client ID; see
-`.env.example`. Do not add secrets to it.
+`.env.example`. The editor takes only the sign-in settings listed there from a
+`.env` file; set other variables in your shell. Do not add secrets to it.
 
 ## Conventions (enforced as a ratchet)
 
