@@ -2,12 +2,14 @@
 """Count the instructions that the script VM's and Graphy's benchmarks execute (Linux, needs valgrind).
 
 Time on a shared machine varies too much to compare, so this counts instructions under callgrind instead.
+The file that --save writes also says what was counted and with what, under "environment".
 
     python3 scripts/bench-count.py --save before.json       # on the old commit
     python3 scripts/bench-count.py --compare before.json    # on the new one
 """
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -36,6 +38,17 @@ VM_CASES = {
     "list push": 1000,
     "fibonacci recursive": 1000,  # the count is ignored: it always computes fib(31)
 }
+
+
+def environment():
+    """The revision, target, settings and tools that the counts belong to."""
+    spec = importlib.util.spec_from_file_location("run_info", ROOT / ".github" / "scripts" / "run_info.py")
+    run_info = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run_info)
+    record = run_info.run_info(sys.argv, os.environ)
+    record["harness"] = {name: value for name, value in record["harness"].items() if name != "nextest"}
+    record["harness"]["valgrind"] = run_info.output(["valgrind", "--version"])
+    return record
 
 
 def run(command, **options):
@@ -109,7 +122,8 @@ def main():
     before = json.loads(options.compare.read_text()) if options.compare else {}
     results = measure()
     if options.save:
-        options.save.write_text(json.dumps(results, indent=2) + "\n")
+        saved = {**results, "environment": environment()}
+        options.save.write_text(json.dumps(saved, indent=2) + "\n")
 
     slower = []
     print("| Benchmark | Instructions | Change |\n|---|---:|---:|")
