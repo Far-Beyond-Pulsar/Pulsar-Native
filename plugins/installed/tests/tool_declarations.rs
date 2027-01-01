@@ -185,11 +185,13 @@ fn a_declaration_takes_no_question_from_the_chat() {
         unasked,
         [
             "behavior_read",
+            "behavior_task_read",
             "blueprint_debug_state",
             "blueprint_find_uses",
             "blueprint_inspect",
             "level_editor_get_geometry",
             "level_editor_list_geometry",
+            "material_graph_compile",
             "npc_list",
         ]
     );

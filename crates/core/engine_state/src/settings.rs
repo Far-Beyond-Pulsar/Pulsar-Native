@@ -1338,6 +1338,11 @@ mod tests {
 
     use super::*;
 
+    /// Every `ProjectSettings` here shares one set of values: a test's
+    /// `save_changed` writes the other tests' owners into its project, and its
+    /// `load_all` reads them back over what they have set since.
+    static PROJECT_VALUES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
     struct SettingsFixture {
         settings: GlobalSettings,
         handle: OwnerHandle,
@@ -1517,6 +1522,7 @@ mod tests {
 
     #[test]
     fn save_keys_writes_one_project_setting_and_leaves_the_rest() {
+        let _values = PROJECT_VALUES.lock();
         let owner = format!("save_keys_{}", std::process::id());
         let schema = NamespaceSchema::new("Test settings", "")
             .setting("selected", SchemaEntry::new("Selected", 0_i64))
@@ -1987,6 +1993,7 @@ unknown_extension = "keep me"
     /// put back to its default leaves its file (issue #2222).
     #[test]
     fn a_build_saves_the_settings_it_runs_and_writes_nothing_when_nothing_changed() {
+        let _values = PROJECT_VALUES.lock();
         let fixture = ProjectFixture::new("save_changed");
         let owner = "tests/save_changed";
         let path = fixture.path_for_owner(owner);
@@ -2070,6 +2077,7 @@ unknown_extension = "keep me"
     /// and corrected since, keeps what it sets.
     #[test]
     fn a_file_corrected_after_the_project_opened_keeps_its_settings() {
+        let _values = PROJECT_VALUES.lock();
         let project = tempfile::tempdir().expect("project folder");
         let settings = ProjectSettings::new(project.path()).expect("project settings");
         let register = |owner: &str| {
