@@ -323,6 +323,7 @@ Build.Finding.LaunchFailed: "The game could not be started"
 Build.Finding.Crashed: "The game crashed"
 Build.Finding.OpenTasks: "Open the Tasks window"
 Build.Finding.OpenReport: "Open the crash report"
+Build.Finding.OpenSource: "Open %{at}"
 
 # Build dashboard window
 Build.Dashboard.Title: "Build Dashboard"

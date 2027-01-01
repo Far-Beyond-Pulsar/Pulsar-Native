@@ -320,6 +320,8 @@ pub(super) fn render_clickable_breadcrumb(
             }
             let cp = path.clone();
             let hp = path.clone();
+            let hpe = hp.clone();
+            let hpa = hp.clone();
             let dp = path.clone();
             let dap = path.clone();
             let dep = path;
@@ -372,11 +374,21 @@ pub(super) fn render_clickable_breadcrumb(
                     .on_drop(cx.listener(move |d, ext: &ExternalPaths, w, cx| {
                         d.handle_external_drop_on_folder(&dep, ext.paths(), w, cx);
                     }))
-                    .on_mouse_move(cx.listener(move |d, _: &MouseMoveEvent, _w, cx| {
-                        if cx.has_active_drag() {
-                            d.start_breadcrumb_hover_timer(&hp, cx);
-                        }
-                    }))
+                    .on_drag_move(
+                        cx.listener(move |d, e: &DragMoveEvent<DraggedFile>, _w, cx| {
+                            d.drag_over_folder(e, &hp, cx);
+                        }),
+                    )
+                    .on_drag_move(cx.listener(
+                        move |d, e: &DragMoveEvent<ExternalPaths>, _w, cx| {
+                            d.drag_over_folder(e, &hpe, cx);
+                        },
+                    ))
+                    .on_drag_move(cx.listener(
+                        move |d, e: &DragMoveEvent<plugin_editor_api::AssetPayload>, _w, cx| {
+                            d.drag_over_folder(e, &hpa, cx);
+                        },
+                    ))
                     .into_any_element(),
             );
             els
