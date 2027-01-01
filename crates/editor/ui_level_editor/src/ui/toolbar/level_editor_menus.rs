@@ -14,9 +14,9 @@ use crate::ui::actions::{
     AddObjectOfType, ApplyLevelLayout, ConvertToOneFile, Copy, Cut, DeleteLevelLayout,
     DeleteObject, DropToFloor, DuplicateObject, FocusSelected, NewScene, OpenEnvironmentConfig,
     OpenHighResScreenshot, OpenScene, Paste, ResetLevelLayout, SaveLevelLayout, SaveScene,
-    SaveSceneAs, SplitIntoRegions, ToggleBloom, ToggleCameraModeSelector, ToggleGrid,
-    ToggleLighting, TogglePerformanceOverlay, ToggleRealtime, ToggleViewportOptions,
-    ToggleWireframe,
+    SaveSceneAs, SplitIntoRegions, ToggleBloom, ToggleBounds, ToggleCameraModeSelector, ToggleGrid,
+    ToggleIsolation, ToggleLighting, TogglePerformanceOverlay, ToggleRealtime,
+    ToggleViewportOptions, ToggleWireframe,
 };
 use crate::ui::panel::layout_presets::store;
 use crate::LevelEditorState;
@@ -65,6 +65,8 @@ impl LevelEditorMenus {
                     .action(t!("LevelEditor.Menu.ToggleGrid"), ToggleGrid)
                     .action(t!("LevelEditor.Menu.ToggleWireframe"), ToggleWireframe)
                     .action(t!("LevelEditor.Menu.ToggleLighting"), ToggleLighting)
+                    .action(t!("LevelEditor.Menu.ToggleBounds"), ToggleBounds)
+                    .action(t!("LevelEditor.Menu.IsolateSelection"), ToggleIsolation)
                     .action("Toggle realtime", ToggleRealtime)
                     .action("Toggle bloom", ToggleBloom)
                     .action(

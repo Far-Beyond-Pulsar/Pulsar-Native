@@ -28,6 +28,11 @@ impl ViewportPanel {
             let view = self.view_state.read();
             super::spaces_overlay::is_among(&view.overlays.state.debug_overlays)
         };
+        if crate::core::scene_edit::view_aids::isolation_is_stale(&shared.read()) {
+            if let Some(mut state) = shared.try_write() {
+                crate::core::scene_edit::view_aids::sync_isolation(&mut state);
+            }
+        }
         let mut overlay = {
             let state = shared.read();
             // A playing game has no tool over it.
@@ -43,6 +48,17 @@ impl ViewportPanel {
             let world = state.scene.world();
             let eye = glam::DVec3::from_array(eye);
             super::spaces_overlay::add_to(&mut overlay, &world, selected.as_deref(), eye);
+        }
+        {
+            let state = shared.read();
+            if state.editor.show_bounds && state.scene.is_edit_mode() && !state.play.pie.active {
+                let selected = state.scene.selected_objects();
+                let lines = crate::core::scene_edit::view_aids::bounds_lines(
+                    &state.scene.world(),
+                    &selected,
+                );
+                overlay.lines.extend(lines);
+            }
         }
         let has_labels = !overlay.labels.is_empty();
         mailbox.set_tool_overlay(overlay);

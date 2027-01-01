@@ -165,9 +165,9 @@ pub async fn package(request: PackageRequest, naming: Naming) -> Result<PathBuf,
     fresh(&folder)?;
     let name = format!("{}{}", request.game.name, naming.program_suffix);
     let made = assemble(&request, &found, &name, &folder, &folder)?;
-    // Windows files have no executable bit, so a folder made there for a system
-    // that needs it does not start until someone sets it. The archive has it.
-    if cfg!(windows) && naming.program_suffix.is_empty() {
+    // A folder made where files have no executable bit does not start on Linux
+    // until someone sets it. The archive has it.
+    if let Some(step) = run_step(naming, &name, cfg!(unix)) {
         let runs: BTreeSet<&str> = found
             .libraries
             .iter()
@@ -178,12 +178,24 @@ pub async fn package(request: PackageRequest, naming: Naming) -> Result<PathBuf,
             .output_dir
             .join(format!("{}.tar.gz", request.game.name));
         archive(&folder, &packed, &runs)?;
-        tracing::info!(
-            "Copy {} to the other system and unpack it there: its program can be started",
+        tracing::warn!(
+            target: "package",
+            "Copy {} to Linux and unpack it there, or: {step}",
             packed.display()
         );
     }
     Ok(made)
+}
+
+/// What the player of a Linux folder has to do when the machine that made it
+/// could not mark `program` as executable.
+fn run_step(naming: Naming, program: &str, host_has_modes: bool) -> Option<String> {
+    (naming.library_suffix == ".so" && !host_has_modes).then(|| {
+        format!(
+            "This computer cannot mark files as executable. On Linux, in the game's folder, \
+             run once: chmod +x \"{program}\""
+        )
+    })
 }
 
 /// Write `folder`, under its own name, as a gzipped tar at `to`. The files of
@@ -424,6 +436,20 @@ mod tests {
         ] {
             assert_eq!(virtual_fs::read_to_string(&out.join(path)).unwrap(), text);
         }
+    }
+
+    #[test]
+    fn a_linux_folder_made_without_file_modes_says_what_to_run() {
+        let step = run_step(NAMING, "My Game", false).unwrap();
+        assert!(step.ends_with("chmod +x \"My Game\""), "{step}");
+        assert_eq!(run_step(NAMING, "My Game", true), None);
+        let windows = Naming {
+            program_suffix: ".exe",
+            library_prefix: "",
+            library_suffix: ".dll",
+            any_case: true,
+        };
+        assert_eq!(run_step(windows, "My Game.exe", false), None);
     }
 
     #[test]

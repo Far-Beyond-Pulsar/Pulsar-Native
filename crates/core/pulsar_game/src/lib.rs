@@ -131,6 +131,9 @@ pub mod tick;
 // The Blueprints a level assigns to the engine roles, resolved for the spawn step.
 pub mod roles;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod stop_signal;
+
 // Saved games: what play changed in a level, on disk, and back.
 pub mod save;
 

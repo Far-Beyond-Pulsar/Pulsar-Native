@@ -263,6 +263,62 @@ fn a_child_has_a_position_in_its_parent_and_one_in_the_world() {
     assert_eq!(read("world_position"), Vec3::new(2.0, 4.0, 6.0));
 }
 
+/// Scripts see a right-handed world with Y up, where an object faces -Z, and a
+/// scale of 1 leaves lengths as they are.
+#[test]
+fn an_unturned_object_has_unit_scale_and_right_handed_axes() {
+    let mut world = World::new();
+    let e = world.spawn();
+    world.insert(e, Transform::new(TransformValue::default()));
+    let transform = pulsar_scenedb::component_id::<Transform>();
+    let read = |world: &mut World, entity: Entity, method: &str| {
+        let value = world.call_component_method(entity, transform, method, &mut []);
+        *value.unwrap().unwrap().downcast::<Vec3>().unwrap()
+    };
+
+    assert_eq!(read(&mut world, e, "scale"), Vec3::ONE);
+    let right = read(&mut world, e, "right_vector");
+    let up = read(&mut world, e, "up_vector");
+    let forward = read(&mut world, e, "forward_vector");
+    assert_eq!((right, up, forward), (Vec3::X, Vec3::Y, Vec3::NEG_Z));
+    assert_eq!(right.cross(up), -forward);
+
+    run(
+        &call_with_vec3("set_rotation_degrees", vec3_const(0.0, 90.0, 0.0)),
+        &mut world,
+        e,
+    )
+    .unwrap();
+    let forward = read(&mut world, e, "forward_vector");
+    assert!(forward.distance(Vec3::NEG_X) < 1e-6, "{forward}");
+
+    // One unit in a child is one unit in the world until the parent is scaled.
+    let child = world.spawn();
+    world.insert(
+        child,
+        Transform::new(TransformValue {
+            position: [1.0, 0.0, 0.0],
+            ..Default::default()
+        }),
+    );
+    world.insert(child, pulsar_scene_model::Parent(e));
+    run(
+        &call_with_vec3("set_rotation_degrees", vec3_const(0.0, 0.0, 0.0)),
+        &mut world,
+        e,
+    )
+    .unwrap();
+    assert_eq!(read(&mut world, child, "world_position"), Vec3::X);
+    run(
+        &call_with_vec3("set_scale", vec3_const(2.0, 2.0, 2.0)),
+        &mut world,
+        e,
+    )
+    .unwrap();
+    assert_eq!(read(&mut world, child, "position"), Vec3::X);
+    assert_eq!(read(&mut world, child, "world_position"), Vec3::X * 2.0);
+}
+
 #[test]
 fn stale_and_missing_targets_fail_instead_of_writing() {
     let mut world = World::new();
