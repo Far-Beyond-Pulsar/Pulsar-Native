@@ -1,7 +1,8 @@
 //! The 2D world drawn end to end, headless: every installed plugin, the
 //! `world2d` pipeline, the editor's front orthographic view, and the pixels read
-//! back. Sprites (placement, colour, sorting layers, flips), 2D lights, their
-//! occluders, and the plain unlit image when a level has no light.
+//! back. Sprites (placement, colour, sorting layers, flips), painted tilemaps,
+//! 2D lights, their occluders, and the plain unlit image when a level has no
+//! light.
 //!
 //! Every scene is drawn at the world origin and again far from it: the rows the
 //! 2D passes draw are relative to the frame's origin, which moves with the
@@ -16,11 +17,15 @@ use crate::common::session::session;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use engine_backend::scene::SceneWorldExt;
 use engine_backend::subsystems::render::helio_renderer::pipelines;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer, ViewKind};
 use installed_plugins as _;
-use serde_json::{json, Value};
-use ui_level_editor::commands::{execute_command, SceneCommand};
+use pulsar_world_registry::pulsar_scene_model::attachments;
+use serde_json::{Value, json};
+use sprites_plugin::sprites_component::{TileSet, Tilemap2DComponent, cell_of};
+use sprites_plugin::sprites_editor::level2d;
+use ui_level_editor::commands::{SceneCommand, execute_command};
 use ui_level_editor::scene_edit::components;
 use ui_level_editor::scene_edit::{ObjectType, Transform};
 use ui_level_editor::{LevelEditorState, SceneObjectData};
@@ -151,8 +156,9 @@ impl Level {
         level
     }
 
-    /// An object at `at` (relative to the level's place) carrying one component.
-    fn add(&mut self, name: &str, at: [f64; 2], class: &str, data: Value) {
+    /// An object at `at` (relative to the level's place) carrying one
+    /// component; its id.
+    fn add(&mut self, name: &str, at: [f64; 2], class: &str, data: Value) -> String {
         let mut transform = Transform::default();
         transform.position = [self.place[0] + at[0], self.place[1] + at[1], 0.0];
         let result = execute_command(
@@ -182,6 +188,25 @@ impl Level {
         let mut world = self.state.scene.world_mut();
         components::add_component(&mut world, &id, class.to_string(), data)
             .unwrap_or_else(|| panic!("{class} was not added"));
+        drop(world);
+        id
+    }
+
+    /// Paint a cell of the tilemap of object `id`, as the Tile Paint mode does.
+    fn paint(&mut self, id: &str, at: (i32, i32), tile: u32) {
+        {
+            let mut world = self.state.scene.world_mut();
+            let owner = world.entity_for(id).expect("the tilemap's object");
+            let instance = attachments::instances(&world, owner)
+                .into_iter()
+                .next()
+                .expect("the tilemap component");
+            let mut tilemap = world
+                .get_mut::<Tilemap2DComponent>(instance)
+                .expect("a tilemap");
+            tilemap.map.set(at.0, at.1, cell_of(tile, false, false));
+        }
+        self.state.scene.bump_revision(true);
     }
 
     /// A `width` by `height` sprite of one colour.
@@ -407,6 +432,90 @@ fn flips_mirror_the_image() {
         assert_colour(&image, [2.0, middle], right, "the right half");
         assert_colour(&image, [0.5, band_at], band, "the image's top band");
     }
+}
+
+/// A tile set of two 8 by 8 tiles, red then blue.
+fn test_tile_set() -> String {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let image = dir.join("render_2d_tiles.png");
+    image::RgbaImage::from_fn(16, 8, |x, _| {
+        image::Rgba(if x < 8 {
+            [255, 0, 0, 255]
+        } else {
+            [0, 0, 255, 255]
+        })
+    })
+    .save(&image)
+    .expect("write the tiles");
+    let set = TileSet {
+        image: image.to_string_lossy().replace('\\', "/"),
+        tile_width: 8,
+        tile_height: 8,
+        ..Default::default()
+    };
+    let path = dir.join("render_2d.tileset");
+    std::fs::write(&path, set.to_json().expect("a tile set")).expect("write the tile set");
+    path.to_string_lossy().replace('\\', "/")
+}
+
+/// Painted tiles appear: strokes on a tilemap the renderer already shows
+/// empty, as in the editor, and again in a renderer made afterwards, as after
+/// a restart.
+#[test]
+fn painted_tiles_appear() {
+    let _session = session();
+    let Some(gpu) = gpu("painted_tiles_appear") else {
+        return;
+    };
+    let tile_set = test_tile_set();
+    for place in PLACES {
+        let mut level = Level::new(place);
+        let map = level.add(
+            "Tilemap",
+            [0.0, 0.0],
+            "Tilemap2DComponent",
+            json!({ "tile_set": tile_set, "cell_size": [2.0, 2.0] }),
+        );
+        let mut renderer = level.renderer();
+        level.frames(&gpu, &mut renderer, SETTLE_FRAMES);
+
+        level.paint(&map, (0, 0), 0);
+        level.paint(&map, (1, 0), 1);
+        let shown = |image: &Image| image.at(1.0, 1.0) == RED && image.at(3.0, 1.0) == BLUE;
+        let start = Instant::now();
+        let mut image = level.frames(&gpu, &mut renderer, SETTLE_FRAMES);
+        while !shown(&image) && start.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(50));
+            image = level.frames(&gpu, &mut renderer, SETTLE_FRAMES);
+        }
+        image.dump("tiles");
+        assert_colour(&image, [1.0, 1.0], RED, "the first tile");
+        assert_colour(&image, [3.0, 1.0], BLUE, "the second tile");
+        assert_colour(&image, [-1.0, 1.0], GREY, "no tile left of them");
+        assert_colour(&image, [1.0, 3.0], GREY, "no tile above them");
+
+        let image = level.render_until(&gpu, "tiles_reopened", shown);
+        assert_colour(&image, [1.0, 1.0], RED, "the first tile, drawn anew");
+        assert_colour(&image, [3.0, 1.0], BLUE, "the second tile, drawn anew");
+    }
+}
+
+/// The editor says tiles are not drawn exactly where they are not: a level
+/// whose pipeline is not the 2D world's.
+#[test]
+fn only_the_2d_world_pipeline_draws_tilemaps() {
+    let _session = session();
+    let mut state = LevelEditorState::new();
+    let mut draws = |pipeline: String| {
+        state.scene.world_settings.render_pipeline = Some(pipeline);
+        level2d::draws_2d_world(&state)
+    };
+    assert!(draws(
+        pipelines::pipeline_for_role("world2d").expect("a plugin ships a 2D pipeline")
+    ));
+    assert!(!draws(
+        pipelines::fallback_pipeline().expect("a plugin ships a 3D pipeline")
+    ));
 }
 
 /// The level's own lighting, so the test does not depend on the project's.
