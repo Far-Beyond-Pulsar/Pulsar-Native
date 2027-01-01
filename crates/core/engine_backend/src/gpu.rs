@@ -605,4 +605,126 @@ mod tests {
             assert!(matches!(readback.take(), TextureCopy::Empty));
         }
     }
+
+    /// Every error the device reports from here on, rather than a panic in
+    /// whichever call ran its callback.
+    fn errors(device: &wgpu::Device) -> Arc<Mutex<Vec<String>>> {
+        let errors = Arc::<Mutex<Vec<String>>>::default();
+        let seen = errors.clone();
+        device.on_uncaptured_error(Arc::new(move |error| {
+            seen.lock().unwrap().push(error.to_string());
+        }));
+        errors
+    }
+
+    /// Bytes the device's allocator holds, where the backend reports it.
+    fn allocated(device: &wgpu::Device) -> Option<u64> {
+        device
+            .generate_allocator_report()
+            .map(|report| report.total_allocated_bytes)
+    }
+
+    /// Dropping a ring cancels its readbacks, mapping or only recorded: their
+    /// callbacks run without an error and its buffers are freed.
+    #[test]
+    fn a_dropped_ring_frees_the_buffers_of_cancelled_readbacks() {
+        const BYTES: u64 = 4 * 1024 * 1024;
+        let Some((device, queue)) = gpu() else {
+            return;
+        };
+        let errors = errors(&device);
+        let source = storage(&device, BYTES);
+        queue.submit([]);
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let before = allocated(&device);
+        for _ in 0..8 {
+            let mut ring = ReadbackRing::new("gpu objects test readback", 3);
+            let mut encoder = device.create_command_encoder(&Default::default());
+            assert!(ring.copy(&device, &mut encoder, &source, BYTES));
+            queue.submit([encoder.finish()]);
+            ring.after_submit(); // mapping
+            let mut encoder = device.create_command_encoder(&Default::default());
+            assert!(ring.copy(&device, &mut encoder, &source, BYTES));
+            queue.submit([encoder.finish()]); // recorded, never mapped
+            drop(ring);
+            let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        }
+        if let (Some(before), Some(after)) = (before, allocated(&device)) {
+            assert!(
+                after < before + BYTES,
+                "cancelled readbacks kept their buffers: {before} then {after}"
+            );
+        }
+        assert!(errors.lock().unwrap().is_empty(), "{errors:?}");
+    }
+
+    /// A readback that does not complete keeps its slot: the ring hands over
+    /// nothing and refuses further copies rather than growing, and takes
+    /// copies again once the device has been polled.
+    #[test]
+    fn readbacks_that_have_not_completed_hold_their_slots() {
+        let Some((device, queue)) = gpu() else {
+            return;
+        };
+        let errors = errors(&device);
+        let source = storage(&device, 16);
+        let mut ring = ReadbackRing::new("gpu objects test readback", 2);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        assert!(ring.copy(&device, &mut encoder, &source, 16));
+        assert!(ring.copy(&device, &mut encoder, &source, 16));
+        // Not yet submitted or mapped, as with an abandoned frame.
+        for _ in 0..4 {
+            let _ = device.poll(wgpu::PollType::Poll);
+            assert!(ring.read_latest(|_| ()).is_none());
+            assert!(!ring.has_free_slot());
+        }
+        queue.submit([encoder.finish()]);
+        ring.after_submit();
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        assert!(ring.read_latest(|_| ()).is_some());
+        assert!(ring.has_free_slot());
+        assert_eq!(ring.created(), 2);
+        assert!(errors.lock().unwrap().is_empty(), "{errors:?}");
+    }
+
+    /// Dropping a texture readback while its copy is on the GPU cancels it
+    /// without an error.
+    #[test]
+    fn a_dropped_texture_readback_cancels_cleanly() {
+        let Some((device, queue)) = gpu() else {
+            return;
+        };
+        let errors = errors(&device);
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 512,
+                height: 512,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        queue.submit([]);
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let before = allocated(&device);
+        for _ in 0..8 {
+            let readback = TextureReadback::new(&device, "gpu objects test readback", (512, 512));
+            readback.copy(&device, &queue, &texture);
+            drop(readback);
+            let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        }
+        if let (Some(before), Some(after)) = (before, allocated(&device)) {
+            assert!(
+                after < before + 512 * 512 * 4,
+                "cancelled readbacks kept their buffers: {before} then {after}"
+            );
+        }
+        assert!(errors.lock().unwrap().is_empty(), "{errors:?}");
+    }
 }
