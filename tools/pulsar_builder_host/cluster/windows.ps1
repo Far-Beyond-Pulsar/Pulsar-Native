@@ -4,6 +4,7 @@
 # Run `up.ps1` once first.
 #
 #   windows.ps1 start    build the agents, start the cluster and one of them
+#                        (-LinuxAgents also keeps the two Linux agents running)
 #   windows.ps1 check    build a few small libraries on the agents, in a minute or two
 #   windows.ps1 build    build the editor from nothing on the agents
 #   windows.ps1 stop     stop the agents (the containers keep running)
@@ -11,6 +12,9 @@ param(
     [ValidateSet("start", "check", "build", "stop")] [string] $Action = "start",
     # One: agents on one machine would each keep their own copy of every file.
     [int] $Agents = 1,
+    # They cannot run Windows compiles, but copies of files are kept on them,
+    # which writes each file to this disk again.
+    [switch] $LinuxAgents,
     # Short, because a compile keeps whole source paths below it.
     [string] $Work = (Join-Path (Split-Path -Qualifier $PSScriptRoot) "\nw")
 )
@@ -85,6 +89,10 @@ if ($Action -eq "start") {
         docker compose -p pulsar-cluster exec -T agent-cpu timeout 5 bash -c "exec 3<>/dev/tcp/host.docker.internal/$port"
         $word = if ($LASTEXITCODE -eq 0) { "reach" } else { "DO NOT reach" }
         Write-Host "the containers $word windows-$i (port $port)"
+    }
+    if (-not $LinuxAgents) {
+        docker compose -p pulsar-cluster -f (Join-Path $PSScriptRoot "compose.yaml") stop agent-cpu agent-gpu
+        Check "stopping the Linux agents"
     }
     Write-Host ""
     Write-Host "Open the editor, then Tools > Nebula > Connect to Cluster > Build lanes. Then: windows.ps1 check, and windows.ps1 build"
