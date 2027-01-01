@@ -198,7 +198,19 @@ fn parse_watchers(entry: &Value, state: &mut State) -> Vec<Watcher> {
 fn parse_watcher(item: &Value, state: &mut State) -> Option<Watcher> {
     let kind = item["kind"].as_u64().unwrap_or(ALL_KINDS);
     let (base, pattern) = match item.get("globPattern")? {
-        Value::String(pattern) => (state.workspace_root.clone(), pattern.to_owned()),
+        Value::String(pattern) => {
+            let path = Path::new(pattern);
+            if path.is_absolute() {
+                let Ok(relative) = path.strip_prefix(&state.workspace_root) else {
+                    log_outside_project(state, path);
+                    return None;
+                };
+                let relative = relative.to_string_lossy().replace('\\', "/");
+                (state.workspace_root.clone(), relative)
+            } else {
+                (state.workspace_root.clone(), pattern.to_owned())
+            }
+        }
         Value::Object(relative) => (
             canonical_or(&uri_to_path(relative.get("baseUri")?.as_str()?)),
             relative.get("pattern")?.as_str()?.to_owned(),
@@ -206,19 +218,23 @@ fn parse_watcher(item: &Value, state: &mut State) -> Option<Watcher> {
         _ => return None,
     };
     if !base.starts_with(&state.project_root) {
-        if !state.logged_outside {
-            state.logged_outside = true;
-            tracing::debug!(
-                server = %state.label,
-                path = %base.display(),
-                "file watcher outside the project is not watched"
-            );
-        }
+        log_outside_project(state, &base);
         return None;
     }
     let mut glob = GlobBuilder::new(pattern.trim_start_matches("./"));
     let glob = glob.literal_separator(true).build().ok()?.compile_matcher();
     Some(Watcher { base, glob, kind })
+}
+
+fn log_outside_project(state: &mut State, path: &Path) {
+    if !state.logged_outside {
+        state.logged_outside = true;
+        tracing::debug!(
+            server = %state.label,
+            path = %path.display(),
+            "file watcher outside the project is not watched"
+        );
+    }
 }
 
 fn canonical_or(path: &Path) -> PathBuf {

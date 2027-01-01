@@ -512,6 +512,26 @@ fn a_server_that_stops_reading_does_not_block_the_index_watcher() {
     let _ = resume_tx.send(());
 }
 
+#[test]
+fn absolute_string_patterns_in_the_workspace_are_used_relatively() {
+    let root = project("absolute_pattern");
+    let inside = root.join("**").join("*.rs");
+    let outside = root.parent().unwrap().join("outside-*.rs");
+    let running = start(
+        &root,
+        json!([
+            { "globPattern": outside.to_string_lossy() },
+            { "globPattern": inside.to_string_lossy() }
+        ]),
+    );
+    std::fs::write(root.join("a.rs"), "x").unwrap();
+    running.wait_burst();
+    let notification = running.notification();
+    let changes = changes_of(&notification);
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(change_type(changes, "/a.rs"), CREATED);
+}
+
 fn opt_out_spec() -> &'static LanguageServerSpec {
     Box::leak(Box::new(LanguageServerSpec {
         id: "opt-out",
