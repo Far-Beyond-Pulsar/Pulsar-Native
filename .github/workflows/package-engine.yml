@@ -164,10 +164,22 @@ jobs:
       - name: Check that the packaged editor opens a project
         if: matrix.smoke
         shell: bash
+        env:
+          # Where a failed check leaves the editor's log and its crash reports.
+          PULSAR_FAILURE_DIR: ${{ github.workspace }}/smoke-failure
         run: |
           for archive in release-artifacts/*.zip release-artifacts/*.tar.gz; do
             if [ -f "$archive" ]; then scripts/smoke-release.sh "$archive"; fi
           done
+
+      - name: Keep what the failed editor wrote
+        if: ${{ failure() && matrix.smoke }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: smoke-failure-${{ matrix.platform }}
+          path: smoke-failure/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
