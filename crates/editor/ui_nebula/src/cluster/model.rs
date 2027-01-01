@@ -21,15 +21,71 @@ pub enum Row {
     },
     Lane {
         label: String,
+        /// The number on its square: two digits, or "GPU".
+        tag: String,
+        /// Every other lane of a machine is tinted.
+        stripe: bool,
         job: Option<LaneJob>,
         /// The jobs that ended on it, oldest first.
         past: Vec<LaneJob>,
-        /// The machine runs jobs that no lane is known for, so an empty lane
-        /// may not be idle.
-        unsure: bool,
     },
+    /// The times under a machine's lanes.
+    Axis,
     /// Why something is not shown.
     Note(String),
+}
+
+/// A bar narrower than this has no room for a name of its own.
+const NAMED_PX: f32 = 56.0;
+/// Narrow jobs this close to one another share a bar.
+const JOIN_PX: f32 = 6.0;
+
+/// One bar of a lane: a job, or several short ones that are too close to tell
+/// apart at this zoom.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bar {
+    /// Where its jobs are among the ones given, in order of time.
+    pub jobs: std::ops::Range<usize>,
+    pub start_ns: u64,
+    pub end_ns: u64,
+    /// The job that took longest, whose name the bar says.
+    pub named: usize,
+    pub failed: bool,
+}
+
+/// The bars of `jobs`, oldest first, on a track `width` pixels wide that shows
+/// `shown` nanoseconds. Running jobs keep a bar of their own.
+pub fn bars(jobs: &[&LaneJob], shown: u64, width: f32, now: u64) -> Vec<Bar> {
+    let px_of = |ns: u64| ns as f64 / shown.max(1) as f64 * f64::from(width);
+    let end_of = |job: &LaneJob| job.end_ns.unwrap_or(now).max(job.since_ns);
+    let narrow = |job: &LaneJob| {
+        job.end_ns.is_some() && px_of(end_of(job) - job.since_ns) < f64::from(NAMED_PX)
+    };
+    let mut out: Vec<Bar> = Vec::new();
+    for (at, job) in jobs.iter().enumerate() {
+        let (start, end) = (job.since_ns, end_of(job));
+        if let Some(last) = out.last_mut() {
+            let gap = px_of(start.saturating_sub(last.end_ns));
+            if narrow(job) && narrow(jobs[last.jobs.end - 1]) && gap <= f64::from(JOIN_PX) {
+                last.jobs.end = at + 1;
+                last.end_ns = last.end_ns.max(end);
+                last.failed |= job.failed;
+                let longest = jobs[last.named];
+                if end - start > end_of(longest) - longest.since_ns {
+                    last.named = at;
+                }
+                continue;
+            }
+        }
+        out.push(Bar {
+            jobs: at..at + 1,
+            start_ns: start,
+            end_ns: end,
+            named: at,
+            failed: job.failed,
+        });
+    }
+    out
 }
 
 /// The jobs an agent can run at once.
@@ -79,10 +135,22 @@ fn machines(snapshot: &Snapshot, cell: &str, wants: &Wants, lanes: bool, rows: &
                 .filter(|j| j.kind == kind && j.index == index)
                 .cloned()
                 .collect(),
-            unsure: unknown > 0,
+            tag: match kind {
+                LaneKind::Gpu => "GPU".to_owned(),
+                LaneKind::Cpu => format!("{index:02}"),
+            },
+            stripe: (index
+                + if kind == LaneKind::Gpu {
+                    agent.cpu_lanes
+                } else {
+                    0
+                })
+                % 2
+                == 1,
         };
         rows.extend((0..agent.cpu_lanes).map(|i| lane(LaneKind::Cpu, i)));
         rows.extend((0..agent.gpus.len() as u32).map(|i| lane(LaneKind::Gpu, i)));
+        rows.push(Row::Axis);
         if unknown > 0 {
             rows.push(Row::Note(format!(
                 "Running jobs with no lane told: {unknown}. A job borrowed from another cell \
@@ -325,6 +393,37 @@ mod tests {
         assert!(!said(&[true, true, true]).contains("Coordinator"));
     }
 
+    fn job(title: &str, start: u64, end: u64) -> LaneJob {
+        LaneJob {
+            build: "b".to_owned(),
+            title: title.to_owned(),
+            kind: LaneKind::Cpu,
+            index: 0,
+            since_ns: start,
+            end_ns: Some(end),
+            failed: false,
+            step: None,
+        }
+    }
+
+    #[test]
+    fn short_jobs_share_a_bar_and_long_ones_keep_their_own() {
+        // 1000 px show 1000 ns, so a nanosecond is a pixel.
+        let jobs = [
+            job("a", 0, 10),
+            job("b", 11, 50),
+            job("c", 52, 60),
+            job("long", 62, 400),
+            job("d", 401, 410),
+            job("far", 600, 610),
+        ];
+        let refs: Vec<_> = jobs.iter().collect();
+        let bars = bars(&refs, 1000, 1000.0, 1000);
+        let spans: Vec<_> = bars.iter().map(|b| (b.jobs.clone(), b.named)).collect();
+        assert_eq!(spans, [(0..3, 1), (3..4, 3), (4..5, 4), (5..6, 5)]);
+        assert_eq!((bars[0].start_ns, bars[0].end_ns), (0, 60));
+    }
+
     #[test]
     fn a_cluster_with_no_agent_of_this_platform_says_rust_compiles_here() {
         let snapshot = snapshot(&[true]);
@@ -372,12 +471,12 @@ mod tests {
         let mut wants = Wants::default();
         assert_eq!(tree(&snapshot, &wants, true).len(), 2);
         wants.machines.insert((String::new(), "a".into()));
-        assert_eq!(tree(&snapshot, &wants, true).len(), 4);
+        assert_eq!(tree(&snapshot, &wants, true).len(), 5);
         // A running job with no known lane is said, not shown as idle.
         let mut busy = snapshot.clone();
         busy.status.agents[0].running = 1;
         busy.jobs.insert((String::new(), "a".into()), Vec::new());
-        assert!(matches!(tree(&busy, &wants, true)[3], Row::Note(_)));
+        assert!(matches!(tree(&busy, &wants, true)[4], Row::Note(_)));
         assert_eq!(tree(&snapshot, &wants, false).len(), 2);
         assert_eq!(synced(&snapshot, "p"), (1, 1));
     }

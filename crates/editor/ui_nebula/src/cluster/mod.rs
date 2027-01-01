@@ -6,6 +6,7 @@ mod model;
 mod render;
 mod watch;
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Duration;
@@ -52,6 +53,10 @@ pub(crate) struct ClusterView {
     offered: HashSet<(String, String)>,
     /// How far back the lanes look.
     shown_ns: u64,
+    /// The last time the lanes show, when they are zoomed in; else now.
+    window_end: Option<u64>,
+    /// How wide a lane's line of time was when last laid out.
+    track_px: Rc<Cell<f32>>,
     /// The label of the build whose output is shown.
     log_of: String,
     tree_scroll: UniformListScrollHandle,
@@ -111,6 +116,8 @@ impl ClusterView {
             wants: Wants::default(),
             offered: HashSet::new(),
             shown_ns: watch::HISTORY_NS,
+            window_end: None,
+            track_px: Rc::new(Cell::new(1200.0)),
             log_of: String::new(),
             tree_scroll: UniformListScrollHandle::new(),
             tree_scrollbar: ScrollbarState::default(),
@@ -155,6 +162,7 @@ impl ClusterView {
 
     fn show_span(&mut self, shown_ns: u64, cx: &mut Context<Self>) {
         self.shown_ns = shown_ns;
+        self.window_end = None;
         cx.notify();
     }
 
