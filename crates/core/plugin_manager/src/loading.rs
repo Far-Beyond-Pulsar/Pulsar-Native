@@ -66,6 +66,7 @@ impl PluginManager {
             }
         }
 
+        self.refresh_file_types_and_editors();
         Ok(())
     }
 
@@ -97,7 +98,9 @@ impl PluginManager {
         cx: &gpui::App,
     ) -> Result<PluginId, PluginManagerError> {
         let prepared = Self::prepare_plugin(path.as_ref())?;
-        self.install_prepared_plugin(prepared, cx)
+        let plugin_id = self.install_prepared_plugin(prepared, cx)?;
+        self.refresh_file_types_and_editors();
+        Ok(plugin_id)
     }
 
     /// Every plugin library in `dir`, prepared in parallel on worker threads.
@@ -354,6 +357,9 @@ impl PluginManager {
             Err(error) => Err(error.to_string()),
         };
         crate::load_report::installed(&path, outcome);
+        if result.is_ok() {
+            self.refresh_file_types_and_editors();
+        }
         result
     }
 
@@ -435,11 +441,17 @@ impl PluginManager {
         let loaded_plugin = LoadedPlugin {
             plugin,
             library,
-            metadata: metadata,
+            metadata,
             editor_factories,
         };
 
-        self.plugins.insert(plugin_id.clone(), loaded_plugin);
+        if self
+            .plugins
+            .insert(plugin_id.clone(), loaded_plugin)
+            .is_none()
+        {
+            self.loaded_order.push(plugin_id.clone());
+        }
 
         Ok(plugin_id)
     }
@@ -682,6 +694,24 @@ impl PluginManager {
         })
     }
 
+    /// Ask every loaded plugin for its file types and editors again, in the
+    /// order the plugins loaded. A plugin's answer can depend on registrations
+    /// that arrived after it loaded (the code editor reads the language
+    /// registry). The last plugin to register an extension keeps it.
+    pub fn refresh_file_types_and_editors(&mut self) {
+        let ids = self.loaded_order.clone();
+        for id in &ids {
+            self.file_type_registry.unregister_by_plugin(id);
+            self.editor_registry.unregister_by_plugin(id);
+        }
+        for id in &ids {
+            let Some(plugin) = self.plugins.get(id).map(|loaded| loaded.plugin) else {
+                continue;
+            };
+            self.register_file_types_and_editors(plugin, id);
+        }
+    }
+
     /// Step 4a of install: add the plugin's file types and editors to the
     /// manager's registries.
     fn register_file_types_and_editors(
@@ -908,5 +938,144 @@ mod contained_tests {
                 if message == "on_load panicked: broken plugin"
         ));
         assert_eq!(contained("on_load", || 7).unwrap(), 7);
+    }
+}
+
+#[cfg(test)]
+mod refresh_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    struct FakeCodeEditor;
+
+    impl EditorPlugin for FakeCodeEditor {
+        fn metadata(&self) -> PluginMetadata {
+            PluginMetadata {
+                id: PluginId::new("test.fake-code-editor"),
+                name: "Fake code editor".into(),
+                version: "0".into(),
+                author: "test".into(),
+                description: String::new(),
+            }
+        }
+
+        fn file_types(&self) -> Vec<FileTypeDefinition> {
+            fn definition(id: String, extension: &str) -> FileTypeDefinition {
+                FileTypeDefinition {
+                    id: FileTypeId::new(id),
+                    extension: extension.into(),
+                    display_name: extension.to_uppercase(),
+                    icon: ui::IconName::Code,
+                    color: gpui::rgb(0x808080).into(),
+                    structure: FileStructure::Standalone,
+                    default_content: serde_json::json!(""),
+                    creation_directory: None,
+                    cook: file_types::copy_file_for_cook,
+                    categories: Vec::new(),
+                }
+            }
+            let mut types = vec![definition("existing".into(), "rs")];
+            for language in pulsar_language::LanguageRegistry::current().all() {
+                for extension in language.file_extensions {
+                    types.push(definition(format!("language_{extension}"), extension));
+                }
+            }
+            types
+        }
+
+        fn editors(&self) -> Vec<EditorMetadata> {
+            vec![EditorMetadata {
+                id: EditorId::new("fake-editor"),
+                display_name: "Fake editor".into(),
+                supported_file_types: self
+                    .file_types()
+                    .into_iter()
+                    .map(|file_type| file_type.id)
+                    .collect(),
+            }]
+        }
+    }
+
+    impl EditorPluginEditor for FakeCodeEditor {
+        fn register_editors(&'static self, _: &mut EditorFactoryRegistry) {}
+    }
+    impl EditorPluginAi for FakeCodeEditor {}
+    impl EditorPluginComponents for FakeCodeEditor {
+        fn component_definitions(&self) -> Vec<ComponentDefinition> {
+            Vec::new()
+        }
+    }
+    impl EditorPluginFull for FakeCodeEditor {}
+
+    static FAKE: FakeCodeEditor = FakeCodeEditor;
+
+    #[expect(clippy::disallowed_methods)]
+    fn fixture_library() -> PathBuf {
+        let deps = std::env::current_exe().unwrap();
+        let deps = deps.parent().unwrap();
+        let prefix = format!("{}plugin_loader_fixture", std::env::consts::DLL_PREFIX);
+        let suffix = std::env::consts::DLL_SUFFIX;
+        std::fs::read_dir(deps)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with(&prefix) && name.ends_with(suffix))
+            })
+            .expect("the plugin loader fixture library")
+    }
+
+    #[test]
+    fn a_language_registered_after_the_code_editor_gets_its_file_type_and_editor() {
+        let mut manager = PluginManager::new();
+        let id = PluginId::new("test.fake-code-editor");
+        manager.plugins.insert(
+            id.clone(),
+            LoadedPlugin {
+                plugin: &FAKE,
+                library: PermanentLibrary::new(fixture_library()).unwrap(),
+                metadata: FAKE.metadata(),
+                editor_factories: EditorFactoryRegistry::new(),
+            },
+        );
+        manager.loaded_order.push(id.clone());
+        manager.register_file_types_and_editors(&FAKE, &id);
+
+        let mut build = pulsar_plugins::PluginBuilder::new("late_language_plugin");
+        build.add(pulsar_language::Language {
+            origin: "late_language_plugin",
+            id: "late",
+            display_name: "Late",
+            file_extensions: &["latejson"],
+            language_ids: &[],
+            highlight_id: "late",
+            class_markers: &[],
+            config_files: &[],
+            compiler: None,
+            server: None,
+        });
+        pulsar_plugins::import_library(build);
+
+        manager.refresh_file_types_and_editors();
+
+        let resolves = |path: &str, file_type: &str| {
+            let file_type = FileTypeId::new(file_type);
+            assert_eq!(
+                manager
+                    .file_type_registry()
+                    .get_file_type_for_path(std::path::Path::new(path)),
+                Some(file_type.clone())
+            );
+            assert_eq!(
+                manager
+                    .editor_registry()
+                    .get_editor_for_file_type(&file_type),
+                Some(EditorId::new("fake-editor"))
+            );
+        };
+        resolves("/p/a.latejson", "language_latejson");
+        resolves("/p/a.rs", "existing");
     }
 }

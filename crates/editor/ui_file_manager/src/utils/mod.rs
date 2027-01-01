@@ -4,7 +4,7 @@
 pub mod actions;
 pub(crate) mod asset_switches;
 pub(crate) mod auto_import;
-mod drag_drop;
+pub(crate) mod drag_drop;
 pub(crate) mod export;
 pub mod fs_metadata;
 pub mod git_integration;
