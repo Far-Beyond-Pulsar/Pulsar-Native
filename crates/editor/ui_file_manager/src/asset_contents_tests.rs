@@ -4,10 +4,11 @@ use super::{Host, Ui};
 use engine_fs::virtual_fs;
 use gpui::{App, AppContext as _, Entity, TestAppContext};
 use plugin_editor_api::asset_contents::{AssetCheck, AssetChecked, AssetContentRegistration};
-use plugin_editor_api::UndoService;
+use plugin_editor_api::{DocumentId, OpenContents, OpenContentsState, UndoService};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use ui_asset_editor::document::{Document, Kind, Text};
 
 /// An asset that is one number below 100.
@@ -107,6 +108,7 @@ impl Project {
             project: self.dir.path().to_path_buf(),
             undo: self.undo.clone(),
             of_file,
+            limit: super::LIMIT,
         }
     }
 
@@ -122,10 +124,14 @@ impl Project {
         virtual_fs::read_to_string(&self.file).unwrap()
     }
 
-    fn write(&self, cx: &mut TestAppContext, revision: &Value, value: u32) -> Result<Value, String> {
-        self.host(cx).write(
-            &json!({"path": "a.number", "revision": revision, "contents": written(value)}),
-        )
+    fn write(
+        &self,
+        cx: &mut TestAppContext,
+        revision: &Value,
+        value: u32,
+    ) -> Result<Value, String> {
+        self.host(cx)
+            .write(&json!({"path": "a.number", "revision": revision, "contents": written(value)}))
     }
 
     fn read(&self, cx: &mut TestAppContext) -> Value {
@@ -138,10 +144,16 @@ fn a_file_that_is_not_open_is_saved(cx: &mut TestAppContext) {
     let project = Project::new();
     let before = project.read(cx);
     assert_eq!(before["contents"], written(1));
-    assert_eq!((&before["open"], &before["truncated"]), (&json!(false), &json!(false)));
+    assert_eq!(
+        (&before["open"], &before["truncated"]),
+        (&json!(false), &json!(false))
+    );
 
     let answer = project.write(cx, &before["revision"], 2).unwrap();
-    assert_eq!((&answer["open"], &answer["unsaved"]), (&json!(false), &json!(false)));
+    assert_eq!(
+        (&answer["open"], &answer["unsaved"]),
+        (&json!(false), &json!(false))
+    );
     assert_eq!(project.on_disk(), written(2));
     assert_eq!(answer["revision"], project.read(cx)["revision"]);
 }
@@ -153,7 +165,10 @@ fn an_open_file_is_changed_in_its_editor_and_can_be_undone(cx: &mut TestAppConte
     doc.update(cx, |doc, cx| doc.edit("set", None, cx, |value| *value = 5));
     let before = project.read(cx);
     assert_eq!(before["contents"], written(5));
-    assert_eq!((&before["open"], &before["unsaved"]), (&json!(true), &json!(true)));
+    assert_eq!(
+        (&before["open"], &before["unsaved"]),
+        (&json!(true), &json!(true))
+    );
 
     let answer = project.write(cx, &before["revision"], 7).unwrap();
     assert_eq!(answer["unsaved"], true);
@@ -162,6 +177,8 @@ fn an_open_file_is_changed_in_its_editor_and_can_be_undone(cx: &mut TestAppConte
         assert_eq!(*doc.asset(), 7);
         doc.undo(cx);
         assert_eq!(*doc.asset(), 5, "one step, and the unsaved edit is kept");
+        doc.redo(cx);
+        assert_eq!(*doc.asset(), 7);
     });
 
     // Once the editor is closed, the file is the only copy.
@@ -211,4 +228,87 @@ fn a_type_nobody_registered_and_a_path_outside_are_refused(cx: &mut TestAppConte
         assert!(error.contains("outside the open project"), "{error}");
     }
     assert_eq!(outside.on_disk(), written(1));
+}
+
+#[gpui::test]
+fn a_write_that_gave_up_waiting_never_happens(cx: &mut TestAppContext) {
+    let project = Project::new();
+    let seen = project.read(cx)["revision"].clone();
+    // Hold the file's place in the write queue.
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let holding = editor_task_queue::writes::write_to(
+        vec![project.file.clone()],
+        "Holding".to_string(),
+        move || held.recv().ok(),
+    );
+    let mut host = project.host(cx);
+    host.limit = std::time::Duration::ZERO;
+    let error = host
+        .write(&json!({"path": "a.number", "revision": seen, "contents": written(2)}))
+        .unwrap_err();
+    assert!(error.contains("nothing was written"), "{error}");
+
+    release.send(()).unwrap();
+    smol::block_on(holding).unwrap();
+    // A later job for the same file runs after the one that gave up.
+    smol::block_on(editor_task_queue::writes::write_to(
+        vec![project.file.clone()],
+        "After".to_string(),
+        || (),
+    ))
+    .unwrap();
+    assert_eq!(project.on_disk(), written(1));
+}
+
+/// An editor that takes a replacement it cannot undo.
+struct NoUndo(std::sync::Mutex<String>);
+
+impl OpenContents for NoUndo {
+    fn state(&self, _: &mut App) -> Result<OpenContentsState, String> {
+        Ok(OpenContentsState {
+            text: self.0.lock().unwrap().clone(),
+            unsaved: true,
+            cannot_undo: true,
+        })
+    }
+
+    fn replace(&self, _: &str, contents: &str, _: &mut App) -> Result<(), String> {
+        *self.0.lock().unwrap() = contents.to_string();
+        Ok(())
+    }
+}
+
+#[gpui::test]
+fn an_editor_that_cannot_undo_is_named_in_the_answer(cx: &mut TestAppContext) {
+    let project = Project::new();
+    let editor: Arc<dyn OpenContents> = Arc::new(NoUndo(written(1).into()));
+    project
+        .undo
+        .register_contents(&DocumentId::for_path(&project.file), &editor);
+    let before = project.read(cx);
+    assert_eq!(before["undoable"], false);
+
+    let answer = project.write(cx, &before["revision"], 2).unwrap();
+    assert_eq!(answer["undoable"], false);
+    let note = answer["note"].as_str().unwrap();
+    assert!(note.contains("cannot be undone"), "{note}");
+    assert_eq!(project.on_disk(), written(1));
+}
+
+#[gpui::test]
+fn a_write_while_a_save_runs_stays_unsaved(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let project = Project::new();
+    let doc = project.open(cx);
+    doc.update(cx, |doc, cx| doc.edit("set", None, cx, |value| *value = 5));
+    let seen = project.read(cx)["revision"].clone();
+    doc.update(cx, |doc, cx| doc.save(cx));
+    project.write(cx, &seen, 7).unwrap();
+
+    ui_common::document_io::wait_for_writes();
+    cx.run_until_parked();
+    doc.read_with(cx, |doc, _| {
+        assert_eq!((*doc.asset(), doc.is_dirty()), (7, true));
+    });
+    assert_eq!(project.on_disk(), written(5));
 }
