@@ -16,6 +16,9 @@ use uuid::Uuid;
 use crate::config::Config;
 use crate::metrics::METRICS;
 
+/// How long after an answer of the database it is asked again.
+const DATABASE_CHECK: Duration = Duration::from_secs(30);
+
 /// Session record in database
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct SessionRecord {
@@ -310,29 +313,28 @@ impl PersistenceLayer {
         )
     }
 
-    /// Health check for database
-    pub async fn check_database_health(&self) -> Result<bool> {
-        if let Some(ref pool) = self.db_pool {
-            match sqlx::query("SELECT 1").execute(pool.as_ref()).await {
-                Ok(_) => {
-                    METRICS.database_health.set(1.0);
-                    Ok(true)
-                }
-                Err(e) => {
-                    error!(error = %e, "Database health check failed");
-                    METRICS.database_health.set(0.0);
-                    Ok(false)
-                }
-            }
-        } else {
-            Ok(false)
+    /// Ask the database whether it is there, and note the answer for the
+    /// health check. False without a database.
+    pub async fn check_database_health(&self) -> bool {
+        let Some(pool) = &self.db_pool else {
+            return false;
+        };
+        let answer = sqlx::query("SELECT 1").execute(pool.as_ref()).await;
+        if let Err(error) = &answer {
+            error!(%error, "Database health check failed");
         }
+        METRICS
+            .database_health
+            .set(if answer.is_ok() { 1.0 } else { 0.0 });
+        answer.is_ok()
     }
 
-    /// Health check for storage (S3 removed - always returns false)
-    pub async fn check_s3_health(&self) -> Result<bool> {
-        // S3 removed - no health check needed
-        Ok(false)
+    /// Ask again and again, until the server ends.
+    pub async fn watch_database(self) {
+        while self.db_pool.is_some() {
+            tokio::time::sleep(DATABASE_CHECK).await;
+            self.check_database_health().await;
+        }
     }
 }
 
@@ -345,5 +347,28 @@ mod tests {
         let config = Config::default();
         let result = PersistenceLayer::new(config).await;
         assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_database_that_went_away_is_unhealthy() {
+        // Nothing listens on port 1.
+        let pool = PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(200))
+            .connect_lazy("postgres://nobody@127.0.0.1:1/none")
+            .unwrap();
+        let persistence = PersistenceLayer {
+            db_pool: Some(Arc::new(pool)),
+        };
+        METRICS.database_health.set(1.0);
+        assert!(!persistence.check_database_health().await);
+
+        let config = Config {
+            database_url: Some("postgres://nobody@127.0.0.1:1/none".into()),
+            ..Default::default()
+        };
+        let checker = crate::HealthChecker::new(Arc::new(config));
+        assert_eq!(checker.check_health().await.status, "unhealthy");
+        // Sessions do not need it.
+        assert_eq!(checker.check_readiness().await.status, "healthy");
     }
 }

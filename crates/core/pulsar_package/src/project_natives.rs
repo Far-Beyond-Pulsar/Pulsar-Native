@@ -36,7 +36,9 @@ pub(crate) fn compile_scripts(
         "Scripts did not compile against the engine alone; building the project's game to ask what \
          it offers them"
     );
-    let manifest = of_game(project, release).map_err(|why| {
+    // As the game is built afterwards, so that one build serves both.
+    let shipping = release && settings.profile == pulsar_content::BuildProfile::Shipping;
+    let manifest = of_game(project, release, shipping).map_err(|why| {
         let problems: Vec<String> = output.problems.iter().map(ToString::to_string).collect();
         PackageError::Build(format!(
             "listing what the project's code offers to scripts: {why}\nscript errors:\n  {}",
@@ -52,11 +54,12 @@ pub(crate) fn compile_scripts(
 }
 
 /// Build the project's game for this machine and have it list its natives.
-fn of_game(project: &Path, release: bool) -> Result<NativeManifest, String> {
+fn of_game(project: &Path, release: bool, shipping: bool) -> Result<NativeManifest, String> {
     pulsar_project::sync(project)
         .and_then(pulsar_project::SyncReport::ready_to_build)
         .map_err(|e| e.to_string())?;
-    let built = build_program(project, None, release, false).map_err(|e| e.to_string())?;
+    let built =
+        build_program(project, None, release, false, shipping).map_err(|e| e.to_string())?;
     // Beside Cargo's own output; one file, rewritten each time.
     let path = built.target_dir.join("pulsar").join("natives.json");
     let library_path = smol::block_on(pulsar_platforms::build_library_path(project, &built.dir))?;

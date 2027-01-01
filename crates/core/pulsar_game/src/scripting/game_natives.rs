@@ -90,6 +90,29 @@ inventory::submit! {
 inventory::submit! {
     NativeRegistration {
         build: || {
+            NativeFn::builder("game::set_spectating")
+                .doc(
+                    "Make the player here a spectator: a free camera takes over from where \
+                     they look (WASD, Space and Shift move, the mouse looks) and their \
+                     character hears no input. Off again, they look through the character. \
+                     A level load ends it.",
+                )
+                .attr("category", "Game")
+                .attr("display_name", "Set Spectating")
+                .params(["spectating"])
+                .build(|spectating: bool| {
+                    request(
+                        "game::set_spectating",
+                        HostRequest::SetSpectating(spectating),
+                    )
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
             NativeFn::builder("game::set_cursor_free")
                 .doc(
                     "For a game whose player points with the mouse: while on, a click in the \

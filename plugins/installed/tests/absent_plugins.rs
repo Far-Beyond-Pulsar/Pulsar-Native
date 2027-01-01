@@ -12,6 +12,8 @@
 //!   and starter setups are simply not registered (`ui_level_editor::extend`);
 //! - a mesh still renders, unlit, with its own albedo.
 //!
+//! Every preset also builds with each plugin that draws turned off in turn.
+//!
 //! Re-enabling them (another project) brings them back. A game built for
 //! such a project does not even link them: `generated_game_links_only_enabled
 //! _plugins` in engine_backend's project builder tests checks its manifest.
@@ -226,6 +228,31 @@ fn a_disabled_plugin_is_absent() {
     assert!(registered("LightComponent"));
 
     meshes_absent();
+    each_plugin_absent_from_presets();
+}
+
+/// Every preset builds, with its wiring whole, with each plugin that brings
+/// render features turned off in turn (PLUG-005).
+fn each_plugin_absent_from_presets() {
+    let Some((device, queue)) = device() else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: presets without each plugin");
+        return;
+    };
+    let drawing: std::collections::BTreeSet<&str> = pulsar_plugins::contributions()
+        .iter()
+        .filter(|summary| summary.category == "render.features")
+        .filter_map(|summary| pulsar_plugins::plugin_of(summary.origin))
+        .map(|plugin| plugin.id.as_str())
+        .collect();
+    assert!(drawing.contains("pulsar.water"), "{drawing:?}");
+    for id in drawing {
+        // Named first, so a panic below says which plugin was off.
+        eprintln!("presets without {id}");
+        let off = project_listing(&[id], Some(false));
+        engine_state::set_project_path(off.path().display().to_string());
+        assert!(!pulsar_plugins::is_enabled(id), "{id} is disabled");
+        preset_passes(&device, &queue);
+    }
 }
 
 /// A project without the meshes (Phase C step 3 part B): no mesh class,
@@ -383,6 +410,9 @@ fn preset_passes(
                 owns_device: false,
                 scene_db: scene_db.clone(),
             });
+            if let Err(error) = graph.validate_dependencies() {
+                panic!("{}: {error}", preset.name());
+            }
             let passes = graph
                 .pass_identities()
                 .into_iter()

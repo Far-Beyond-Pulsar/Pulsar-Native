@@ -17,6 +17,10 @@ use crate::model_class::Made;
 
 const TASK_CATEGORY: &str = "Import";
 
+/// The task series of every conversion: one runs at a time, so a bulk import
+/// takes one long worker and leaves the rest to other work.
+const IMPORT_SERIES: &str = "asset-import";
+
 /// Serializes read-modify-write of the database across concurrent tasks.
 static DB_LOCK: Mutex<()> = Mutex::new(());
 
@@ -130,10 +134,6 @@ impl From<String> for ImportError {
     }
 }
 
-/// The stage (`TaskSnapshot::detail`) of an import whose turn has not come.
-/// Until then it can be cancelled.
-pub const STAGE_WAITING: &str = "Waiting";
-
 /// Says once how the import of a source ended: also when its task is dropped,
 /// which is what happens to one cancelled while it is queued.
 struct Report {
@@ -163,14 +163,14 @@ impl Drop for Report {
     }
 }
 
-/// Import `request`, one task per source, in the order of its sources. The
-/// sources of a request convert one at a time. `done` hears how each ended,
-/// on the task's thread.
+/// Import `request`, one task per source, in the order of its sources.
+/// Imports convert one at a time: a task whose turn has not come is queued,
+/// and cancelling it says so at once. `done` hears how each ended, on the
+/// task's thread, or on the cancelling one for a task that never ran.
 pub fn submit(
     request: ImportRequest,
     done: Arc<dyn Fn(ImportOutcome) + Send + Sync>,
 ) -> Vec<TaskId> {
-    let turn = Arc::new(Mutex::new(()));
     let request = Arc::new(request);
     let verb = match request.mode {
         ImportMode::ConvertInPlace => "Convert",
@@ -185,14 +185,12 @@ pub fn submit(
                 TASK_CATEGORY,
                 TaskDuration::Long,
             );
-            let (request, turn) = (Arc::clone(&request), Arc::clone(&turn));
+            let request = Arc::clone(&request);
             let mut report = Report {
                 source: source.clone(),
                 done: Some(Arc::clone(&done)),
             };
-            editor_task_queue::global().submit(description, move |task| {
-                task.report_progress(0.0, STAGE_WAITING);
-                let _turn = turn.lock();
+            editor_task_queue::global().submit_in_series(IMPORT_SERIES, description, move |task| {
                 let result = convert(&request, &report.source, &task);
                 let status = match &result {
                     Ok(_) => Ok(()),
@@ -532,7 +530,7 @@ pub fn submit_reimport(project_root: PathBuf, source: &str) -> Option<TaskId> {
         TaskDuration::Long,
     );
     Some(
-        editor_task_queue::global().submit(description, move |task| {
+        editor_task_queue::global().submit_in_series(IMPORT_SERIES, description, move |task| {
             let importer = importer_by_id(&record.importer)
                 .ok_or_else(|| format!("unknown importer '{}'", record.importer))?;
             let source = project_root.join(&record.source);
@@ -662,6 +660,30 @@ mod tests {
         assert!(error.starts_with("missing.fbx: "), "{error}");
         assert!(error.contains("still there"), "{error}");
         assert_eq!(ImportDb::load(root).records.len(), 2);
+    }
+
+    #[test]
+    fn an_import_waiting_for_its_turn_is_queued_and_cancels_at_once() {
+        let queue = editor_task_queue::global();
+        let (release, held) = mpsc::channel::<()>();
+        queue.submit_in_series(
+            IMPORT_SERIES,
+            TaskDescription::new("Hold the turn", TASK_CATEGORY, TaskDuration::Long),
+            move |_| {
+                let _ = held.recv_timeout(Duration::from_secs(30));
+                Ok(())
+            },
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let tasks = submit(
+            request(dir.path(), &["a.fbx"]),
+            Arc::new(move |outcome| tx.send(outcome).unwrap()),
+        );
+        assert!(queue.cancel(tasks[0]));
+        let outcome: ImportOutcome = rx.try_recv().expect("said before its turn");
+        assert_eq!(outcome.result, Err(ImportError::Cancelled));
+        release.send(()).unwrap();
     }
 
     #[test]

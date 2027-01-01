@@ -1,7 +1,4 @@
-use crate::{
-    AliasAsset, EnumAsset, Result, StructAsset, TraitAsset, TypeAstNode, TypeIndex, TypeKind,
-    TypeRef, TypeSystemError, VariantPayload, PRIMITIVES,
-};
+use crate::{Result, TraitAsset, TypeIndex, TypeKind, TypeRef, TypeSystemError, PRIMITIVES};
 use regex::Regex;
 use std::collections::HashSet;
 
@@ -57,183 +54,8 @@ pub fn validate_type_ref(type_ref: &TypeRef, index: &TypeIndex) -> Result<()> {
     Ok(())
 }
 
-/// Validates generic arity for constructors
-pub fn validate_constructor_arity(name: &str, params: &[TypeAstNode]) -> Result<()> {
-    let expected = match name {
-        "Box" | "Arc" | "Rc" | "Option" | "Vec" | "Pin" | "Cell" | "RefCell" | "Mutex"
-        | "RwLock" => 1,
-        "Result" | "Cow" => 2,
-        "HashMap" | "HashSet" => {
-            if params.len() == 1 || params.len() == 2 {
-                return Ok(());
-            }
-            2
-        }
-        "PhantomData" => 1,
-        _ => return Ok(()), // Unknown constructors allowed for extensibility
-    };
-
-    if params.len() != expected {
-        return Err(TypeSystemError::InvalidArity {
-            constructor: name.to_string(),
-            expected,
-            actual: params.len(),
-        });
-    }
-
-    Ok(())
-}
-
 /// The `*.trait.json` `schemaVersion` this engine reads and writes.
 pub const TRAIT_SCHEMA_VERSION: u32 = 1;
-
-/// Validates a type AST node
-pub fn validate_ast_node(node: &TypeAstNode, index: &TypeIndex) -> Result<()> {
-    match node {
-        TypeAstNode::Primitive { name } => {
-            if !PRIMITIVES.contains(&name.as_str()) {
-                return Err(TypeSystemError::InvalidTypeReference(format!(
-                    "{} is not a valid primitive type",
-                    name
-                )));
-            }
-        }
-        TypeAstNode::Path { .. } => {
-            // Path types are assumed valid
-        }
-        TypeAstNode::AliasRef { alias } => {
-            if !index.exists(TypeKind::Alias, alias) {
-                return Err(TypeSystemError::AliasNotFound(alias.clone()));
-            }
-        }
-        TypeAstNode::Constructor { name, params, .. } => {
-            validate_constructor_arity(name, params)?;
-            for param in params {
-                validate_ast_node(param, index)?;
-            }
-        }
-        TypeAstNode::Tuple { elements } => {
-            for elem in elements {
-                validate_ast_node(elem, index)?;
-            }
-        }
-        TypeAstNode::FnPointer {
-            params,
-            return_type,
-        } => {
-            for param in params {
-                validate_ast_node(param, index)?;
-            }
-            validate_ast_node(return_type, index)?;
-        }
-        TypeAstNode::None => {
-            // None slots are valid, nothing to validate
-        }
-    }
-    Ok(())
-}
-
-/// Detects circular dependencies in aliases
-pub fn detect_alias_cycles(alias: &AliasAsset, index: &TypeIndex) -> Result<()> {
-    let mut visited = HashSet::new();
-    let mut stack = HashSet::new();
-
-    fn visit(
-        alias_name: &str,
-        node: &TypeAstNode,
-        index: &TypeIndex,
-        visited: &mut HashSet<String>,
-        stack: &mut HashSet<String>,
-    ) -> Result<()> {
-        if stack.contains(alias_name) {
-            return Err(TypeSystemError::CircularDependency(format!(
-                "Circular dependency involving alias '{}'",
-                alias_name
-            )));
-        }
-
-        if visited.contains(alias_name) {
-            return Ok(());
-        }
-
-        stack.insert(alias_name.to_string());
-
-        match node {
-            TypeAstNode::AliasRef { alias: ref_alias } => {
-                // Check if referenced alias exists and visit it
-                if let Some(_entry) = index.get(TypeKind::Alias, ref_alias) {
-                    // For full cycle detection, we'd need to load the referenced alias
-                    // For now, we just mark it as visited
-                    visit(ref_alias, node, index, visited, stack)?;
-                }
-            }
-            TypeAstNode::Constructor { params, .. } => {
-                for param in params {
-                    visit(alias_name, param, index, visited, stack)?;
-                }
-            }
-            TypeAstNode::Tuple { elements } => {
-                for elem in elements {
-                    visit(alias_name, elem, index, visited, stack)?;
-                }
-            }
-            TypeAstNode::FnPointer {
-                params,
-                return_type,
-            } => {
-                for param in params {
-                    visit(alias_name, param, index, visited, stack)?;
-                }
-                visit(alias_name, return_type, index, visited, stack)?;
-            }
-            _ => {}
-        }
-
-        stack.remove(alias_name);
-        visited.insert(alias_name.to_string());
-
-        Ok(())
-    }
-
-    visit(&alias.name, &alias.ast, index, &mut visited, &mut stack)
-}
-
-/// Validates a struct asset
-pub fn validate_struct(asset: &StructAsset, index: &TypeIndex) -> Result<()> {
-    validate_name(&asset.name)?;
-    validate_no_collision(index, &asset.name, Some(TypeKind::Struct))?;
-
-    for field in &asset.fields {
-        validate_name(&field.name)?;
-        validate_type_ref(&field.type_ref, index)?;
-    }
-
-    Ok(())
-}
-
-/// Validates an enum asset
-pub fn validate_enum(asset: &EnumAsset, index: &TypeIndex) -> Result<()> {
-    validate_name(&asset.name)?;
-    validate_no_collision(index, &asset.name, Some(TypeKind::Enum))?;
-
-    for variant in &asset.variants {
-        validate_name(&variant.name)?;
-        match &variant.payload {
-            VariantPayload::Unit => {}
-            VariantPayload::Single(type_ref) => {
-                validate_type_ref(type_ref, index)?;
-            }
-            VariantPayload::Struct(fields) => {
-                for field in fields {
-                    validate_name(&field.name)?;
-                    validate_type_ref(&field.type_ref, index)?;
-                }
-            }
-        }
-    }
-
-    Ok(())
-}
 
 /// Validates a trait asset
 pub fn validate_trait(asset: &TraitAsset, index: &TypeIndex) -> Result<()> {
@@ -284,15 +106,6 @@ pub fn validate_trait(asset: &TraitAsset, index: &TypeIndex) -> Result<()> {
         validate_type_ref(&method.signature.return_type, index)?;
     }
 
-    Ok(())
-}
-
-/// Validates an alias asset
-pub fn validate_alias(asset: &AliasAsset, index: &TypeIndex) -> Result<()> {
-    validate_name(&asset.name)?;
-    validate_no_collision(index, &asset.name, Some(TypeKind::Alias))?;
-    validate_ast_node(&asset.ast, index)?;
-    detect_alias_cycles(asset, index)?;
     Ok(())
 }
 

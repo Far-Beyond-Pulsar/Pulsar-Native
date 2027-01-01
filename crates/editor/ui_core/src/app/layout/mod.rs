@@ -496,12 +496,9 @@ impl PulsarApp {
         if !self.state.layout_persist || !self.state.layout_ready || self.state.layout_closing {
             return;
         }
-        self.state.layout_save_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SAVE_DEBOUNCE).await;
-            _ = this.update(cx, |app, cx| {
-                app.state.layout_save_task = None;
-                app.save_layout_now(false, cx);
-            });
+        self.state.layout_save_task = Some(ui_common::after_pause(SAVE_DEBOUNCE, cx, |app, cx| {
+            app.state.layout_save_task = None;
+            app.save_layout_now(false, cx);
         }));
     }
 

@@ -72,6 +72,11 @@ impl ObjectTypeFieldsSection {
                 !matches!(&variable.kind, VariableKind::Other(kind) if kind == "removed" || kind == "unresolved")
             })
             .map(|variable| variable.name.clone())
+            // A value its variable does not take is not the class's to have.
+            .filter(|name| {
+                let place = pulsar_class::OverridePlace::Variable(name.clone());
+                !view.conflicts.iter().any(|it| it.place == place)
+            })
             .collect()
     }
 

@@ -67,6 +67,7 @@ pub use device::{
 pub use driven::{DrivenFrame, DrivenRuntime};
 pub use headset::{HeadsetClaim, Picture};
 pub use offscreen::OffscreenTarget;
+pub(crate) use pacing::current as pacing_policy;
 pub use pacing::{FrameKind, Pace, PacingPolicy, Presence};
 pub use performance::RuntimePerformance;
 pub use play::{frees_pending, hold_for_external_game, hold_for_play, ExternalPlayHold, PlayHold};

@@ -13,7 +13,10 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject, TransformValue};
 use pulsar_class::world as class_world;
-use pulsar_class::{ClassDefinition, ClassInstance, ClassRegistry, ClassTemplate};
+use pulsar_class::{
+    ClassDefinition, ClassInstance, ClassRegistry, ClassTemplate, ClassVariables, Misfit,
+    OverridePlace,
+};
 use pulsar_scenedb::{Entity, World};
 use serde_json::Value;
 
@@ -338,6 +341,18 @@ pub struct ClassSlotView {
     pub overridden: Vec<OverriddenProperty>,
 }
 
+/// An override that does not fit the class, with what could take it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConflictView {
+    pub place: OverridePlace,
+    pub misfit: Misfit,
+    pub value: Value,
+    /// The component's class, for an override of one property.
+    pub class_name: Option<String>,
+    /// Where it could go: a variable or slot id, and how it is called.
+    pub targets: Vec<(String, String)>,
+}
+
 /// What the details panel shows for a class instance.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClassInstanceView {
@@ -347,6 +362,8 @@ pub struct ClassInstanceView {
     pub resolved: bool,
     pub variables: Vec<ClassVariableView>,
     pub slots: Vec<ClassSlotView>,
+    /// The overrides that are not used, because they do not fit the class.
+    pub conflicts: Vec<ConflictView>,
 }
 
 // The instance's own definition: what it was last built from, held by the
@@ -363,13 +380,13 @@ pub fn built_definition_of<'a>(world: &'a World, id: &str) -> Option<&'a ClassDe
 }
 
 /// [`class_instance_view`] from the definition the instance was built from and
-/// the class's `variables` (`ClassDefinition::variables`, which reads the
+/// the class's `variables` (`ClassDefinition::class_variables`, which reads the
 /// compiled module: the caller reads it off the UI thread). `None` when `id`
 /// has no built definition.
 pub fn built_instance_view(
     world: &World,
     id: &str,
-    variables: Vec<pulsar_class::ClassVariable>,
+    variables: &ClassVariables,
 ) -> Option<ClassInstanceView> {
     let def = built_definition_of(world, id)?;
     Some(view_of(world, entity(world, id)?, def, variables))
@@ -400,23 +417,27 @@ pub fn class_instance_view(
                 })
                 .collect(),
             slots: Vec::new(),
+            conflicts: Vec::new(),
         });
     };
-    let variables = def.variables();
-    Some(view_of(world, root, &def, variables))
+    Some(view_of(world, root, &def, &def.class_variables()))
 }
 
 fn view_of(
     world: &World,
     root: Entity,
     def: &ClassDefinition,
-    class_variables: Vec<pulsar_class::ClassVariable>,
+    class_variables: &ClassVariables,
 ) -> ClassInstanceView {
     let current = class_world::collect_overrides(world, root, def);
     let slots_at = class_world::slot_map(world, root);
+    let conflicts = conflicts_of(def, &current, class_variables);
+    let is_conflict = |place: &OverridePlace| conflicts.iter().any(|it| &it.place == place);
 
     let mut variables: Vec<ClassVariableView> = class_variables
-        .into_iter()
+        .list
+        .iter()
+        .cloned()
         .map(|var| {
             let over = current
                 .variable_overrides
@@ -432,8 +453,11 @@ fn view_of(
         })
         .collect();
     for (name, value) in &current.variable_overrides {
-        if !variables.iter().any(|v| &v.name == name) {
-            // An override for a variable the class no longer has: kept, shown.
+        if !variables.iter().any(|v| &v.name == name)
+            && !is_conflict(&OverridePlace::Variable(name.clone()))
+        {
+            // The class may have no such variable; it is not compiled, so
+            // nobody knows.
             variables.push(ClassVariableView {
                 name: name.clone(),
                 kind: pulsar_class::VariableKind::Other("removed".into()),
@@ -458,6 +482,12 @@ fn view_of(
             let overridden = match current.component_overrides.get(slot) {
                 Some(diff) if !removed => pulsar_class::overrides::leaf_paths(diff)
                     .into_iter()
+                    .filter(|(path, _)| {
+                        !is_conflict(&OverridePlace::Slot {
+                            slot_id: slot.clone(),
+                            path: Some(path.clone()),
+                        })
+                    })
                     .map(|(path, value)| OverriddenProperty {
                         default: pulsar_class::overrides::get_path(&default, &path)
                             .cloned()
@@ -484,7 +514,48 @@ fn view_of(
         resolved: true,
         variables,
         slots,
+        conflicts,
     }
+}
+
+fn conflicts_of(
+    def: &ClassDefinition,
+    current: &ClassInstance,
+    variables: &ClassVariables,
+) -> Vec<ConflictView> {
+    let components = || def.prefab.components.iter();
+    let template = pulsar_class::template(def);
+    let label = |slot_id: &String| {
+        let component = components().find(|it| &it.slot_id == slot_id)?;
+        let name = component.data.get(pulsar_class::NAME_KEY);
+        Some(match name.and_then(Value::as_str) {
+            Some(name) => format!("{} ({name})", component.class_name),
+            None => component.class_name.clone(),
+        })
+    };
+    pulsar_class::conflicts(&template, current, variables)
+        .into_iter()
+        .map(|conflict| {
+            let of_slot = match &conflict.place {
+                OverridePlace::Slot { slot_id, .. } => Some(slot_id),
+                OverridePlace::Variable(_) => None,
+            };
+            let targets = conflict.targets.into_iter().map(|target| {
+                let shown = of_slot.and_then(|_| label(&target));
+                let shown = shown.unwrap_or_else(|| target.clone());
+                (target, shown)
+            });
+            ConflictView {
+                class_name: of_slot
+                    .and_then(|slot| template.slot(slot))
+                    .map(|slot| slot.class_name.clone()),
+                targets: targets.collect(),
+                misfit: conflict.misfit,
+                value: conflict.value,
+                place: conflict.place,
+            }
+        })
+        .collect()
 }
 
 /// Set a script variable on the instance at `id` (stored as an override
@@ -626,6 +697,28 @@ fn revert_slot_in(
     }
     class_world::store_class_instance(world, root, &instance);
     rebuild_class_instance_from(world, root, template).is_some()
+}
+
+/// Give the override at `place` of the instance at `id`, which does not fit
+/// its class, to `target` ([`pulsar_class::move_override`]). Returns whether it
+/// moved. Reads no file.
+pub fn move_override(world: &mut World, id: &str, place: &OverridePlace, target: &str) -> bool {
+    let Some(root) = entity(world, id) else {
+        return false;
+    };
+    let Some(template) = built_template(world, root) else {
+        return false;
+    };
+    let mut instance = class_world::collect_overrides(world, root, &template.def);
+    if !pulsar_class::move_override(&template, &mut instance, place, target) {
+        return false;
+    }
+    class_world::store_class_instance(world, root, &instance);
+    let of_slot = matches!(place, OverridePlace::Slot { .. });
+    if of_slot || pulsar_class::construction::is_constructed(&template.def) {
+        rebuild_class_instance_from(world, root, &template);
+    }
+    true
 }
 
 /// Revert every override of the instance at `id` (variables and prefab slots)

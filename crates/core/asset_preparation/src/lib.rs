@@ -10,7 +10,9 @@
 //! Some settings live on a placed component rather than on the asset it draws
 //! (an instance that turns a representation on, or assigns other materials).
 //! Packaging asks about each of those too ([`prepare_placed`]), through the
-//! same registration.
+//! same registration. A component can place further things, with no component
+//! for each (a foliage volume's plants): its plugin says what
+//! ([`PlacingClass`]).
 //!
 //! All of it runs on the preparation threads, off the UI and the frame loop:
 //! one job at a time, or two when the editor setting allows it and the machine
@@ -170,6 +172,43 @@ impl pulsar_plugins::Contribution for AssetPreparer {
 }
 
 pulsar_plugins::registration!(AssetPreparer);
+
+/// A component that places further things with no component for each, such as a
+/// foliage volume with the plants of its file. Packaging prepares what those
+/// need as it does for the components a level places ([`prepare_placed`]).
+pub struct PlacingClass {
+    /// The plugin's root crate (`pulsar_plugins::origin!()`).
+    pub origin: &'static str,
+    pub class_name: &'static str,
+    /// What a component with this saved data places in the project: each kind
+    /// once, as the component that would draw it alone.
+    pub places: fn(project: &Path, data: &serde_json::Value) -> Result<Vec<Placed>, String>,
+}
+
+impl pulsar_plugins::Contribution for PlacingClass {
+    const CATEGORY: &'static str = "assets.placing";
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+    fn id(&self) -> String {
+        self.class_name.to_string()
+    }
+    fn label(&self) -> String {
+        self.class_name.to_string()
+    }
+}
+pulsar_plugins::registration!(PlacingClass);
+
+/// What `placed` places itself ([`PlacingClass`]): nothing for most classes.
+pub fn placed_within(project: &Path, placed: &Placed) -> Result<Vec<Placed>, String> {
+    let mut within = Vec::new();
+    for class in pulsar_plugins::registered::<PlacingClass>() {
+        if class.class_name == placed.class_name {
+            within.extend((class.places)(project, &placed.data)?);
+        }
+    }
+    Ok(within)
+}
 
 /// What the enabled preparers write beside assets ([`AssetPreparer::derived`]).
 /// Read once for a listing, then asked about each of its files.

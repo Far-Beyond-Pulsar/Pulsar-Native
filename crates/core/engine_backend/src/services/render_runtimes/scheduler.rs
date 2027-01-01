@@ -343,8 +343,12 @@ impl RenderRuntimes {
             self.draw(runtime, output, now, interval, mirrored)
         }));
         match drawn {
-            Err(_) => {
-                after_panic(runtime, output, "drawing a frame panicked");
+            Err(panic) => {
+                after_panic(
+                    runtime,
+                    output,
+                    why_panicked(&*panic, "drawing a frame panicked"),
+                );
                 return Step::Idle;
             }
             // Its owner took the renderer meanwhile: the turn is still owed.
@@ -495,8 +499,8 @@ impl RenderRuntimes {
                     // says so and a new output builds it again.
                     Ok(false) if output.is_lost() => Ok(()),
                     Ok(false) => Err("the renderer could not be built".to_string()),
-                    Err(_) => {
-                        let reason = "building the renderer panicked";
+                    Err(ref panic) => {
+                        let reason = why_panicked(&**panic, "building the renderer panicked");
                         after_panic(&runtime, &output, reason);
                         Err(reason.to_string())
                     }
@@ -601,6 +605,17 @@ impl RenderRuntimes {
             }
         }
         true
+    }
+}
+
+/// What a person reads of a panic while drawing: `reason`, unless the graphics
+/// card's memory ran out, which they can do something about.
+fn why_panicked(panic: &(dyn std::any::Any + Send), reason: &'static str) -> &'static str {
+    use crate::services::device_loss::{is_out_of_memory, OUT_OF_GPU_MEMORY};
+    if is_out_of_memory(&editor_task_queue::panic_message(panic)) {
+        OUT_OF_GPU_MEMORY
+    } else {
+        reason
     }
 }
 

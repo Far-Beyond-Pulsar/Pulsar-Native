@@ -68,6 +68,8 @@ fn a_package_appears_and_goes_while_the_project_is_open() {
         virtual_fs::read_file(&folder.join("a.txt")).unwrap(),
         b"alpha"
     );
+    let access = virtual_fs::access(&folder.join("a.txt")).unwrap();
+    assert!(access.readable && !access.writable);
     assert_eq!(
         mount_of(&folder.join("a.txt")).as_deref(),
         Some("plugins/acme.kit")
@@ -256,6 +258,7 @@ fn a_writable_package_is_changed_where_it_is_shown() {
     assert_eq!(mount_of(&shown.join("a.txt")), None);
     assert!(is_mounted(&shown.join("a.txt")));
     virtual_fs::write_file(&shown.join("a.txt"), b"beta").unwrap();
+    assert!(virtual_fs::access(&shown.join("a.txt")).unwrap().writable);
     virtual_fs::create_dir_all(&shown.join("new")).unwrap();
     virtual_fs::create_file(&shown.join("new/b.txt"), b"b").unwrap();
     virtual_fs::append_file(&shown.join("new/b.txt"), b"c").unwrap();

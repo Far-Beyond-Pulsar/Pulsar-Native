@@ -27,7 +27,33 @@ pub(super) struct ActiveFlight {
     awaiting_gpu: VecDeque<(u64, usize)>,
     /// The flown frame whose length the next frame's start will tell.
     open_frame: Option<(usize, Instant)>,
+    /// The compiles as of the last frame looked at.
+    compiles: Compiles,
     pictures: Vec<Picture>,
+}
+
+/// Shader and pipeline compiles as of one moment.
+#[derive(Clone, Copy, Debug, Default)]
+struct Compiles {
+    /// Whether one is running or a pipeline change waits.
+    busy: bool,
+    /// Compile jobs ever started, so one that ran and finished between two
+    /// looks is still seen.
+    started: usize,
+}
+
+impl Compiles {
+    fn now(renderer: &helio::Renderer) -> Self {
+        Self {
+            busy: helio_core::compile::in_flight() > 0 || renderer.pipeline_change_pending(),
+            started: helio_core::compile::started(),
+        }
+    }
+
+    /// Whether anything compiled from this moment to `later`.
+    fn until(self, later: Self) -> bool {
+        self.busy || later.busy || self.started != later.started
+    }
 }
 
 /// A picture on its way back from the GPU.
@@ -227,6 +253,7 @@ impl HelioRenderer {
             report: FlightReport::default(),
             awaiting_gpu: VecDeque::new(),
             open_frame: None,
+            compiles: Compiles::default(),
             pictures: Vec::new(),
         }));
     }
@@ -321,6 +348,9 @@ impl HelioRenderer {
                             Some(DrawnResolution::of(&renderer.renderer_config()));
                         active.report.start_settled = settled;
                         active.report.start_ms = took;
+                        let limit = crate::services::render_runtimes::pacing_policy().max_fps;
+                        active.report.fps_limit = (limit > 0.0).then_some(limit);
+                        active.compiles = Compiles::now(renderer);
                         active.stage = Stage::Fly {
                             since: None,
                             frames: 0,
@@ -342,6 +372,9 @@ impl HelioRenderer {
                 seconds,
             } => {
                 let frame = active.report.frames.len();
+                let compiles = Compiles::now(renderer);
+                let compiling = active.compiles.until(compiles);
+                active.compiles = compiles;
                 active.report.frames.push(FlightFrame {
                     seconds,
                     camera: self.editor_camera_state(),
@@ -351,6 +384,8 @@ impl HelioRenderer {
                     phases: self.last_phases.clone(),
                     gpu_ms: None,
                     passes: Vec::new(),
+                    render_scale: renderer.render_scale(),
+                    compiling,
                 });
                 active.open_frame = Some((frame, started));
                 active
@@ -433,5 +468,25 @@ mod tests {
         assert_eq!(total, Some(50.0));
         assert_eq!(passes, vec![("cull", 7.5), ("shade", 10.0)]);
         assert_eq!(gpu_times(&[], 0.5), (None, Vec::new()));
+    }
+
+    #[test]
+    fn a_compile_between_two_looks_is_seen_even_when_it_is_over() {
+        let quiet = Compiles {
+            busy: false,
+            started: 3,
+        };
+        let busy = Compiles {
+            busy: true,
+            ..quiet
+        };
+        let ran = Compiles {
+            started: 4,
+            ..quiet
+        };
+        assert!(!quiet.until(quiet));
+        assert!(quiet.until(busy));
+        assert!(busy.until(quiet), "it finished during the frame");
+        assert!(quiet.until(ran));
     }
 }

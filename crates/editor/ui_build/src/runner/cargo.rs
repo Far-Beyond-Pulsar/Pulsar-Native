@@ -146,6 +146,17 @@ fn watch_for_cancel(child: Arc<Mutex<Child>>, cancel: Arc<AtomicBool>, done: Arc
     );
 }
 
+/// Wait for `child` to end without keeping its lock, so that Cancel can still
+/// kill one that closed the pipe being read and went on running.
+fn wait_unlocked(child: &Mutex<Child>) -> std::io::Result<std::process::ExitStatus> {
+    loop {
+        if let Some(status) = child.lock().try_wait()? {
+            return Ok(status);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Pull `Updating …` / `Locking …` out of cargo's stderr for the status line.
 fn registry_activity(line: &str) -> Option<String> {
     let line = line.trim_start();
@@ -406,7 +417,7 @@ pub fn run_compiling(
     }
 
     let stderr_text = stderr_thread.join().unwrap_or_default();
-    let status = child.lock().wait();
+    let status = wait_unlocked(&child);
     done.store(true, Ordering::Release);
     progress.cargo_ended();
 
@@ -480,7 +491,7 @@ pub fn run_plain(
         output.push('\n');
     }
 
-    let status = child.lock().wait();
+    let status = wait_unlocked(&child);
     done.store(true, Ordering::Release);
     progress.cargo_ended();
 
@@ -508,6 +519,21 @@ pub fn run_plain(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn cancel_reaches_a_child_that_is_waited_for() {
+        let mut command = std::process::Command::new("sleep");
+        command.arg("30");
+        let child = super::Arc::new(super::Mutex::new(command.spawn().unwrap()));
+        let waiting = child.clone();
+        let waiter = std::thread::spawn(move || super::wait_unlocked(&waiting));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let start = std::time::Instant::now();
+        child.lock().kill().unwrap();
+        assert!(!waiter.join().unwrap().unwrap().success());
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+    }
+
     use super::*;
 
     #[test]

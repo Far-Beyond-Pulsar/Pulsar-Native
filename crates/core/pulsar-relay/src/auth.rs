@@ -384,6 +384,7 @@ mod tests {
         assert_eq!(claims.sub, "peer123");
         assert_eq!(claims.session_id, "session456");
         assert_eq!(claims.role, Role::Editor);
+        assert_eq!(claims.exp, claims.iat + 3600);
     }
 
     #[test]
@@ -410,6 +411,74 @@ mod tests {
         let (session_id, role) = auth.verify_join_token(&token).unwrap();
         assert_eq!(session_id, "session789");
         assert_eq!(role, Role::Host);
+    }
+
+    #[test]
+    fn a_join_token_is_its_own_relays_and_lasts_as_long_as_it_says() {
+        let auth = AuthService::new(&test_config()).unwrap();
+        let minute = Duration::from_secs(60);
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let made = |ago: u64| {
+            let at = now.as_secs() - ago;
+            auth.create_join_token_at(at, "s".into(), Role::Observer, minute)
+                .unwrap()
+        };
+        let good = made(0);
+        assert_eq!(
+            auth.verify_join_token(&good).unwrap(),
+            ("s".to_owned(), Role::Observer)
+        );
+        assert!(auth.verify_join_token(&made(61)).is_err(), "too old");
+        let read = auth.read_join_token(&made(61)).unwrap();
+        assert_eq!(read.expires_at, read.issued_at + 60);
+
+        // Another relay's, and one with another relay's signature.
+        let other = AuthService::new(&test_config()).unwrap();
+        assert!(other.verify_join_token(&good).is_err());
+        let hosts = auth
+            .create_join_token("s".into(), Role::Host, minute)
+            .unwrap();
+        let (says, _) = hosts.split_once('.').unwrap();
+        let (_, signature) = good.split_once('.').unwrap();
+        let mixed = format!("{says}.{signature}");
+        assert!(auth.verify_join_token(&mixed).is_err());
+        for broken in ["", ".", "nonsense", says] {
+            assert!(auth.verify_join_token(broken).is_err(), "{broken:?}");
+        }
+    }
+
+    /// Tokens as older relays made them: one hex number, signed at its end.
+    #[test]
+    fn a_join_token_of_the_older_form_is_read() {
+        let auth = AuthService::new(&test_config()).unwrap();
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let says = br#"{"session_id":"s","role":"host","exp":4102444800}"#;
+        let token = format!("{}{}", hex(says), hex(&auth.sign_data(says)));
+        let read = auth.read_join_token(&token).unwrap();
+        assert_eq!((&*read.session_id, read.role), ("s", Role::Host));
+        assert_eq!((read.issued_at, read.expires_at), (0, 4_102_444_800));
+
+        let other = AuthService::new(&test_config()).unwrap();
+        assert!(other.read_join_token(&token).is_err());
+        for broken in ["abc", "zz", "é", &hex(says), &token[2..]] {
+            assert!(auth.read_join_token(broken).is_err(), "{broken:?}");
+        }
+        assert_eq!(hex_decode("00ff10"), Ok(vec![0, 255, 16]));
+    }
+
+    #[tokio::test]
+    async fn the_shared_interface_makes_the_same_join_tokens() {
+        let auth = AuthService::new(&test_config()).unwrap();
+        let minute = Duration::from_secs(60);
+        let shared: &dyn SessionAuth = &auth;
+        let token = shared
+            .create_join_token("s", Role::Editor, minute)
+            .await
+            .unwrap();
+        let read = auth.verify_join_token(&token).unwrap();
+        assert_eq!(read, ("s".to_owned(), Role::Editor));
+        assert_eq!(shared.verify_join_token(&token).await.unwrap(), read);
+        assert!(shared.verify_join_token("nonsense").await.is_err());
     }
 
     #[test]

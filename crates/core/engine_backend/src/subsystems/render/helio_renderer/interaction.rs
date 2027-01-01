@@ -1,7 +1,6 @@
 //! Transform handles with shared solid geometry for drawing and picking.
 mod drag_update;
 mod gizmo_draw;
-mod legs;
 mod math;
 mod nudge;
 mod pick_query;

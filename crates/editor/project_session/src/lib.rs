@@ -10,6 +10,7 @@
 //! Joining is enough to be in the session: opening a level, a script or any
 //! other file needs no further step.
 
+mod health;
 mod level;
 mod link;
 mod net;
@@ -31,7 +32,7 @@ pub use collab::Lane;
 pub use engine_fs::sync::SyncMode;
 pub use level::{LevelPort, LevelRole};
 pub use link::{RelayPort, RelaySend};
-pub use protocol::Person;
+pub use protocol::{Connection, Person, SLOW_MS};
 
 use level::Held;
 use net::{Cmd, Net, NetArgs};
@@ -64,6 +65,8 @@ pub struct Status {
     /// Our participant number (the host is 0).
     pub me: u32,
     pub people: Vec<Person>,
+    /// The host's: whether those who join from now on may only look.
+    pub newcomers_view_only: bool,
     pub root: PathBuf,
     /// The project was read for sync.
     pub sync_open: bool,
@@ -246,6 +249,7 @@ impl Session {
             key: random(),
             commands: commands.clone(),
             sync: sync_tx.clone(),
+            store: store.clone(),
         };
         let sync = sync::spawn(sync::SyncArgs {
             root: root.clone(),
@@ -318,6 +322,18 @@ impl Session {
     /// free one if somebody has it.
     pub fn set_color(&self, color: u32) {
         let _ = self.commands.send(Cmd::Color(color));
+    }
+
+    /// Host: let participant `id` only look at the project, or edit it again.
+    /// The choice stays with them through a reconnect. A participant's call
+    /// does nothing.
+    pub fn set_view_only(&self, id: u32, view_only: bool) {
+        let _ = self.commands.send(Cmd::ViewOnly { id, view_only });
+    }
+
+    /// Host: the same for those who join from now on.
+    pub fn set_newcomers_view_only(&self, view_only: bool) {
+        let _ = self.commands.send(Cmd::NewcomersViewOnly(view_only));
     }
 
     /// Whether this copy may be edited now.

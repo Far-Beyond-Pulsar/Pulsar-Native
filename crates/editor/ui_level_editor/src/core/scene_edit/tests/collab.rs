@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use collab::host::ConnId;
 use collab::Lane;
 use engine_backend::scene::{new_scene, ObjectType, SceneWorldExt};
+use engine_fs::sync_status::SyncStatusStore;
 use installed_plugins::lights_plugin::lights_component::LightComponent;
 use parking_lot::RwLock;
 use serde_json::{json, Value};
@@ -696,6 +697,32 @@ fn cameras_and_text_carets_are_seen_by_the_others_in_the_senders_color() {
     assert_ne!(back[0].1, seen[0].1, "each has their own color");
 }
 
+/// Somebody else selecting an object or moving their caret redraws no window:
+/// only the level editor and the text fields that show carets.
+#[test]
+fn another_persons_selection_and_caret_redraw_no_window() {
+    let mut id = String::new();
+    let mut p = pair(|w| {
+        id = objects::add_object(w, object("cube", None), None);
+    });
+    p.settle();
+    p.guest.set_caret(Some((&id, "name", 3)));
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let seen: Vec<Pump> = p
+        .settle()
+        .into_iter()
+        .filter(|pump| pump.presence_changed)
+        .collect();
+    assert!(!seen.is_empty(), "the caret never arrived");
+    for pump in seen {
+        let redraw = pump.redraw();
+        assert!(
+            redraw.editor && redraw.text_fields && !redraw.everything,
+            "{pump:?}"
+        );
+    }
+}
+
 // ---- a drag, streamed and interpolated ------------------------------------------
 //
 // Time is stepped by hand (2 ms resolution): the sender's viewport writes the
@@ -1364,4 +1391,49 @@ fn a_writer_and_a_frame_reader_see_whole_transforms() {
 
 fn node_position(scene: &LiveScene, id: &str) -> Value {
     node(scene, id)["transform"]["position"].clone()
+}
+
+#[test]
+fn a_view_only_member_receives_the_level_and_sends_nothing_of_its_own() {
+    let mut id = String::new();
+    let mut other = String::new();
+    let mut p = pair(|w| {
+        id = objects::add_object(w, object("cube", None), None);
+        other = objects::add_object(w, object("sphere", None), None);
+    });
+    let store: &'static SyncStatusStore = Box::leak(Box::default());
+    store.begin(std::path::Path::new("/project"));
+    store.set_ready(true);
+    store.set_view_only(true);
+    p.guest.set_edit_gate(store);
+    let untouched = node(&p.host_scene, &id);
+
+    // A property edit, recorded and not (as a drag leaves the world).
+    let i = id.clone();
+    p.guest_edit(&[&id], |w| {
+        objects::set_name(w, &i, "guest name".into());
+    });
+    let i = id.clone();
+    p.guest_scene.with_world_mut(|w| {
+        objects::set_transform(w, &i, Some([9.0, 0.0, 0.0]), None, None);
+    });
+    p.settle();
+    assert!(!p.guest.undo().unwrap());
+    let i = id.clone();
+    p.guest_edit(&[&id], |w| {
+        objects::remove_object(w, &i);
+    });
+    p.settle();
+    assert_eq!(node(&p.host_scene, &id), untouched);
+
+    let i = other.clone();
+    p.host_edit(&[&other], |w| {
+        objects::set_name(w, &i, "from the host".into());
+    });
+    p.settle();
+    assert_eq!(
+        node(&p.guest_scene, &other)["name"],
+        json!("from the host"),
+        "what the others do still arrives"
+    );
 }

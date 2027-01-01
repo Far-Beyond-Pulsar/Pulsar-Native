@@ -240,6 +240,15 @@ impl World {
         }
     }
 
+    /// Whether a zone may rest as far as its logs go: the first one has them.
+    fn may_rest(&self, zone: usize) -> bool {
+        let Some(server) = &self.servers[zone] else {
+            return false;
+        };
+        let mut logs = server.copies.iter();
+        logs.all(|(name, copy)| server.rules.is_stored_by(0, name, &copy.heads))
+    }
+
     fn cut(&mut self, server: usize) {
         // A gateway has no store.
         if let Some(server) = self.servers[..ZONES]
@@ -324,6 +333,8 @@ impl World {
         }
         let quiet = self.wires.values().all(VecDeque::is_empty);
         assert!(quiet, "they go on talking when nothing is new");
+        let mut servers = self.servers.iter().flatten();
+        assert!(servers.all(|server| !server.rules.is_behind(self.now)));
     }
 }
 
@@ -335,16 +346,33 @@ fn play(seed: u64, apart: &[(usize, usize)], events: usize) {
     let mut random = Random(seed);
     let mut world = World::new();
     world.apart = apart.to_vec();
+    let mut rests = 0;
     for round in 0..10 {
         for _ in 0..events {
             world.happen(&mut random);
+            for zone in 1..ZONES {
+                if world.may_rest(zone) {
+                    let copies = &world.servers[zone].as_ref().unwrap().copies;
+                    let stored = |(name, copy): (&Name, &Copy)| {
+                        world.disks[0][name].heads.covers(&copy.heads)
+                    };
+                    assert!(copies.iter().all(stored), "zone {zone} may rest");
+                    rests += u32::from(copies.values().any(|copy| !copy.heads.is_empty()));
+                }
+            }
         }
         world.settle();
+        // Once the first one stores them, all may.
+        world.written(0);
+        world.cut(0);
+        world.written(0);
+        world.settle();
+        assert!((1..ZONES).all(|zone| world.may_rest(zone)) || !apart.is_empty());
         let mut servers = world.servers.iter().flatten();
         let complained = servers.any(|server| errors_are_logged(&server.rules));
         assert!(!complained, "round {round}: copies are not the same");
     }
-    assert!(world.written > 1000);
+    assert!(world.written > 1000 && rests > 0);
 }
 
 #[test]
@@ -418,7 +446,7 @@ fn who_does_not_answer_is_not_waited_for() {
     let shelf = Copied(&copies);
     rules.look(&mut Copied(&copies), 0, |_, _| {});
     for (other, count) in [(1, 9), (2, 5)] {
-        rules.met(other, &shelf, |_, _| {});
+        rules.met(other, &shelf, 0, |_, _| {});
         let says = Says::Heads {
             log: name.clone(),
             base: 1,
@@ -443,6 +471,54 @@ fn who_does_not_answer_is_not_waited_for() {
     assert_eq!(asked(2 * PATIENCE_US + 1), [1]);
 }
 
+/// What comes from a server that knows more waits until that is here, but not
+/// for ever.
+#[test]
+fn a_server_is_behind_until_it_has_what_those_it_meets_have() {
+    let name = empty().into_keys().next().unwrap();
+    let mut copies = Copies::from([(name.clone(), Copy::default())]);
+    let mut rules: Rules<usize> = Rules::default();
+    rules.look(&mut Copied(&copies), 0, |_, _| {});
+    let heads = |count, stored| Says::Heads {
+        log: name.clone(),
+        base: 1,
+        heads: Heads::from_iter([(7, count)]),
+        stored: Heads::from_iter([(7, stored)]),
+        digest: 0,
+    };
+    rules.met(1, &Copied(&copies), 10, |_, _| {});
+    assert!(!rules.is_behind(10), "nothing says so");
+    rules.hear(1, heads(2, 0), &Copied(&copies), 10, |_, _| {});
+    assert!(rules.is_behind(10) && rules.is_behind(10 + CATCH_UP_US - 1));
+    assert!(!rules.is_behind(10 + CATCH_UP_US));
+
+    let mut theirs = Copy::default();
+    theirs.put(7, (1, 1));
+    theirs.put(7, (2, 2));
+    theirs.since(&Heads::default(), &mut |entries| {
+        let (log, base) = (name.clone(), 1);
+        let says = Says::Entries { log, base, entries };
+        rules.hear(1, says, &Copied(&copies), 11, |_, _| {});
+    });
+    for (name, came) in rules.came() {
+        copies.get_mut(&name).unwrap().hear(&came);
+        rules.took(&name, Some(&came));
+    }
+    assert!(!rules.is_behind(11));
+
+    // Whether it is stored there is another thing.
+    let here = Arc::clone(&copies[&name].heads);
+    assert!(!rules.is_stored_by(1, &name, &here) && !rules.is_stored_by(2, &name, &here));
+    rules.hear(1, heads(2, 1), &Copied(&copies), 12, |_, _| {});
+    assert!(!rules.is_stored_by(1, &name, &here));
+    rules.hear(1, heads(2, 2), &Copied(&copies), 13, |_, _| {});
+    assert!(rules.is_stored_by(1, &name, &here));
+    // It is another server now, whose store may be another.
+    rules.met(1, &Copied(&copies), 14, |_, _| {});
+    assert!(!rules.is_stored_by(1, &name, &here));
+    assert!(rules.is_stored_by(1, &name, &Heads::default()));
+}
+
 #[test]
 fn logs_that_began_as_others_do_not_mix() {
     let name = empty().into_keys().next().unwrap();
@@ -454,7 +530,7 @@ fn logs_that_began_as_others_do_not_mix() {
     let mut said = Vec::new();
     let mut say = |other, says| said.push((other, says));
     rules.look(&mut Copied(&copies), 0, &mut say);
-    rules.met(1, &shelf, |_, _| {});
+    rules.met(1, &shelf, 0, |_, _| {});
     let (log, base) = (name.clone(), 2);
     let entries = Entries {
         author: 9,

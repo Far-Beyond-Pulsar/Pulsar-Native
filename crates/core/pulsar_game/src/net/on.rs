@@ -17,7 +17,7 @@ use pulsar_scenedb::{Entity, World};
 /// that: what goes along the edge does not change back and forth.
 const LETS_GO: f64 = 1.02;
 /// Objects from one up to the frame it is in, at most.
-const ABOVE: usize = 64;
+pub(super) const ABOVE: usize = 64;
 
 /// What a position is relative to. The number is that of the object, as players
 /// were told it ([`super::frames`]).

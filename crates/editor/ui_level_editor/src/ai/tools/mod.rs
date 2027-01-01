@@ -134,6 +134,14 @@ pub fn edit_scene(ctx: &ToolContext) -> Result<StateArc> {
         );
     }
     if state.read().scene.is_out_of_sync() {
+        let sync = state.read().scene.sync;
+        if sync.is_synced() && sync.is_view_only() {
+            bail!(
+                "The host of this session lets this editor look at the project but not change \
+                 it, so the level can't be edited or saved. Ask the user to have the host allow \
+                 editing."
+            );
+        }
         bail!(
             "This copy of a multi-user project is not synced with its session, so the level \
              can't be edited or saved. Ask the user to connect to the session again."
@@ -577,7 +585,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let level = dir.join("test.level");
         std::fs::write(&level, "{}").unwrap();
-        let _registry = registry_lock();
+        let _registry = sessions::registry_lock();
         let state = open_editor(Some(&level));
         let call = |tool: &str, args: Value| {
             execute_ai_tool(&level, tool, args).unwrap_or_else(|e| panic!("{tool}: {e}"))
@@ -684,12 +692,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Tests that touch the process-wide editor registry run one at a time.
-    fn registry_lock() -> std::sync::MutexGuard<'static, ()> {
-        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        LOCK.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
     /// A registered editor showing `level` (`None`: a never-saved level).
     fn open_editor(level: Option<&Path>) -> StateArc {
         let state: StateArc = Arc::new(parking_lot::RwLock::new(LevelEditorState::new()));
@@ -700,7 +702,7 @@ mod tests {
 
     #[test]
     fn a_level_open_twice_resolves_to_the_editor_on_screen() {
-        let _registry = registry_lock();
+        let _registry = sessions::registry_lock();
         let dir = tempfile::tempdir().unwrap();
         let level = dir.path().join("Hangar.level");
         std::fs::write(&level, "{}").unwrap();
@@ -728,7 +730,7 @@ mod tests {
 
     #[test]
     fn calls_reach_the_live_editor_not_the_file() {
-        let _registry = registry_lock();
+        let _registry = sessions::registry_lock();
         let dir = std::env::temp_dir().join(format!("le_ai_route_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (a, b) = (dir.join("a.level"), dir.join("b.level"));
@@ -787,7 +789,7 @@ mod tests {
 
     #[test]
     fn unopened_level_is_a_clear_error() {
-        let _registry = registry_lock();
+        let _registry = sessions::registry_lock();
         let err = execute_ai_tool(
             Path::new("definitely/not/open.level"),
             "level_editor_query_scene",

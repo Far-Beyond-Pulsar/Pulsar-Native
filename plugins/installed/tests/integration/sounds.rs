@@ -15,8 +15,8 @@ use installed_plugins as _;
 use installed_plugins::audio_plugin::audio_component::engine::{AudioEngine, Listening as Output};
 use installed_plugins::audio_plugin::audio_component::{live, system};
 use installed_plugins::npcs_plugin::npcs_component::senses::{self, Noise};
-use installed_plugins::physics_plugin::assets::Asset;
 use installed_plugins::physics_plugin::assets::material::{PhysicsMaterial, SurfaceType};
+use installed_plugins::physics_plugin::assets::Asset;
 use installed_plugins::voxel_plugin::voxel_component::data::{
     VoxelBrushEdit, VoxelBrushOp, VoxelBrushShape,
 };
@@ -27,15 +27,15 @@ use installed_plugins::voxel_plugin::voxel_component::{
 };
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
-use pulsar_game::standalone::{self, HEADLESS_STEP, HeadlessHooks, HeadlessReport};
+use pulsar_game::standalone::{self, HeadlessHooks, HeadlessReport, HEADLESS_STEP};
 use pulsar_game::tick::TickLoop;
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
 use pulsar_world_registry::{ComponentPayload, ComponentRuntimeState, SessionKind, ViewPose};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use crate::common::blueprint_game::{
-    Graph, component, level, object, package_loose, write, write_class,
+    component, level, object, package_loose, write, write_class, Graph,
 };
 use crate::common::session::session;
 

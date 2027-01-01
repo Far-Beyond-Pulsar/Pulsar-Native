@@ -30,6 +30,7 @@ use super::protocol::{
     Call, ClientMessage, ServerMessage, Steered, MAX_STEERED, MAX_STEERED_BYTES,
 };
 use super::remote::Remote;
+use super::scenery::SCENERY;
 use super::shown::Shown;
 use super::states;
 use super::{lanes_of, transform_of, Lanes};
@@ -709,7 +710,7 @@ impl Client {
             let store = game.scene_store.read_traced();
             let waits = self.expected.keys().filter(|net| {
                 let base = remote.state(**net).map(|(_, on, _)| *on);
-                base.is_some_and(|on| heard.base(&store.world, on, None).is_none())
+                base.is_some_and(|on| heard.base(&store.world, on).is_none())
             });
             let waits: HashSet<u32> = waits.copied().collect();
             move |net: &u32| !waits.contains(net)
@@ -739,7 +740,7 @@ impl Client {
                 continue;
             };
             // It begins where it is in the world.
-            let Some(base) = self.heard.base(&store.world, *on, None) else {
+            let Some(base) = self.heard.base(&store.world, *on) else {
                 continue;
             };
             let lanes = if *on == LEVEL_FRAME {
@@ -823,15 +824,20 @@ impl Client {
         {
             let store = game.scene_store.read_traced();
             let (world, heard) = (&store.world, &self.heard);
+            let on = |entity| {
+                let mut objects = self.objects.values();
+                Some(objects.find(|object| object.entity == entity)?.on)
+            };
             let seen_from = |from, to, at, lanes: &Lanes| {
                 let there = to_matrix(&transform_of(lanes));
-                let there = heard.base(world, from, at)? * there;
-                Some(lanes_of(&seen_from(&heard.base(world, to, at)?, &there)))
+                let there = heard.base_at(world, from, at, on)? * there;
+                let base = heard.base_at(world, to, at, on)?;
+                Some(lanes_of(&seen_from(&base, &there)))
             };
             for net in self.objects.keys() {
                 // Until what it is on is here, it stays where it is.
                 let state = self.remote.state(*net);
-                let state = state.filter(|(_, on, _)| heard.base(world, *on, None).is_some());
+                let state = state.filter(|(_, on, _)| heard.base(world, *on).is_some());
                 if let Some(state) = state {
                     shown.hear(*net, state, &seen_from);
                 }
@@ -929,7 +935,7 @@ impl Client {
             let base = match on {
                 On::Level | On::Under(_) => None,
                 On::Aboard(_) | On::Ground(_) => {
-                    let Some(base) = self.heard.base(world, key, None) else {
+                    let Some(base) = self.heard.base(world, key) else {
                         continue;
                     };
                     Some(base)
@@ -1025,12 +1031,18 @@ impl Client {
                 self.hear_frames(game, now);
                 let mut store = game.scene_store.write_traced();
                 self.logs.take_in(&mut store.world, self.since);
+                let told = self.states.take(SCENERY, self.since);
                 self.states.take_in(&mut store.world, self.since);
                 self.hear_stood(&mut store.world);
                 self.hear_answers(&mut store.world);
                 self.enforce(&mut store.world, now);
                 self.talk(&mut store.world, now);
                 drop(store);
+                for piece in told {
+                    if !game.hear_scenery(&piece) {
+                        self.states.add(self.since, piece);
+                    }
+                }
                 self.ask(game, now);
                 self.steer(game, now);
             }

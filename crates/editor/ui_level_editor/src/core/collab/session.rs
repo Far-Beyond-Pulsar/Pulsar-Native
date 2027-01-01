@@ -155,8 +155,10 @@ pub fn drive(state: &mut LevelEditorState, session: Option<Arc<Session>>) -> Dri
         }
     }
 
-    // Nothing is shared until the copy is synced, or while the game runs.
-    let may_share = session.as_ref().is_some_and(|s| s.may_edit()) && state.scene.is_edit_mode();
+    // Nothing is shared until the copy is synced, or while the game runs. A
+    // view-only participant shares too: they see the level as it changes.
+    let may_share =
+        session.as_ref().is_some_and(|s| s.store().is_synced()) && state.scene.is_edit_mode();
     let role = shared
         .lease
         .as_ref()
@@ -247,6 +249,7 @@ fn start(state: &mut LevelEditorState, level: &str, role: &LevelRole) -> Result<
             Box::new(wire),
         )
     };
+    session.set_edit_gate(state.scene.sync);
     session.set_color(role.color);
     session.set_name(&role.name);
     state.scene.start_collab(session)

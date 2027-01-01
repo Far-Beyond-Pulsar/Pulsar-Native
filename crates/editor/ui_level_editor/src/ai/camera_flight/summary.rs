@@ -75,6 +75,42 @@ fn passes(frames: &[FlightFrame]) -> Vec<Value> {
         .collect()
 }
 
+/// The least and largest render scale of `frames`; null of none.
+fn render_scale(frames: &[FlightFrame]) -> Value {
+    let scales = frames.iter().map(|f| f64::from(f.render_scale));
+    scales
+        .clone()
+        .reduce(f64::min)
+        .zip(scales.reduce(f64::max))
+        .map_or(
+            Value::Null,
+            |(min, max)| json!({ "min": round(min), "max": round(max) }),
+        )
+}
+
+fn compiling_frames(frames: &[FlightFrame]) -> usize {
+    frames.iter().filter(|f| f.compiling).count()
+}
+
+/// Why the flight's times are not a measure of the build alone; empty when
+/// nothing known got in their way.
+fn suspect(report: &FlightReport) -> Vec<String> {
+    let mut reasons = Vec::new();
+    if let Some(limit) = report.fps_limit {
+        reasons.push(format!(
+            "capped: the viewport is limited to {limit} frames a second (viewport.max_fps)"
+        ));
+    }
+    let compiling = compiling_frames(&report.frames);
+    if compiling > 0 {
+        reasons.push(format!(
+            "compiling: shaders or pipelines were compiling in {compiling} of {} frames",
+            report.frames.len()
+        ));
+    }
+    reasons
+}
+
 /// The frames from `from` to `to` seconds as numbers.
 fn leg(frames: &[FlightFrame], from: f64, to: f64) -> Value {
     let total: f64 = frames.iter().map(|f| f64::from(f.interval_ms)).sum();
@@ -87,6 +123,8 @@ fn leg(frames: &[FlightFrame], from: f64, to: f64) -> Value {
         "cpu_ms": spread(frames.iter().map(|f| f.cpu_ms)),
         "gpu_ms": spread(frames.iter().filter_map(|f| f.gpu_ms)),
         "gpu_passes": passes(frames),
+        "render_scale": render_scale(frames),
+        "compiling_frames": compiling_frames(frames),
     })
 }
 
@@ -136,6 +174,9 @@ fn captures(report: &FlightReport) -> Vec<Value> {
 pub(super) fn summary(plan: &FlightPlan, report: &FlightReport) -> Value {
     json!({
         "resolution": resolution(report),
+        "fps_limit": report.fps_limit,
+        "present_mode": report.present_mode,
+        "suspect": suspect(report),
         "start": { "settled": report.start_settled, "ms": round(f64::from(report.start_ms)) },
         "legs": legs(plan, report),
         "captures": captures(report),
@@ -177,6 +218,8 @@ pub(super) fn document(plan: &FlightPlan, report: &FlightReport) -> Value {
                 "gpu_ms": frame.gpu_ms.map(|ms| round(f64::from(ms))),
                 "cpu_phases": row(&frame.phases, &cpu_phases),
                 "gpu_passes": row(&frame.passes, &gpu_passes),
+                "render_scale": round(f64::from(frame.render_scale)),
+                "compiling": frame.compiling,
             })
         })
         .collect();
@@ -198,6 +241,8 @@ mod tests {
             phases: vec![("render", 1.0)],
             gpu_ms: (!passes.is_empty()).then(|| passes.iter().map(|p| p.1).sum()),
             passes: passes.to_vec(),
+            render_scale: 1.0,
+            compiling: false,
         }
     }
 
@@ -245,6 +290,31 @@ mod tests {
         // not counted as a fast one.
         assert_eq!(legs[1]["frames"], 2);
         assert_eq!(legs[1]["gpu_ms"]["mean"], 1.0);
+    }
+
+    #[test]
+    fn a_capped_or_compiling_flight_is_suspect() {
+        let (plan, mut report) = flown();
+        assert_eq!(summary(&plan, &report)["suspect"], json!([]));
+        report.fps_limit = Some(60.0);
+        report.present_mode = Some("fifo".into());
+        report.frames[1].compiling = true;
+        report.frames[1].render_scale = 0.5;
+        let document = document(&plan, &report);
+        assert_eq!(document["fps_limit"], 60.0);
+        assert_eq!(document["present_mode"], "fifo");
+        let suspect = document["suspect"].as_array().unwrap();
+        assert_eq!(suspect.len(), 2, "{suspect:?}");
+        assert!(suspect[0].as_str().unwrap().starts_with("capped:"));
+        assert!(suspect[1].as_str().unwrap().contains("in 1 of 4 frames"));
+        assert_eq!(
+            document["legs"][0]["render_scale"],
+            json!({ "min": 0.5, "max": 1.0 })
+        );
+        assert_eq!(document["legs"][0]["compiling_frames"], 1);
+        assert_eq!(document["legs"][1]["compiling_frames"], 0);
+        assert_eq!(document["frames"][1]["render_scale"], 0.5);
+        assert_eq!(document["frames"][1]["compiling"], true);
     }
 
     #[test]

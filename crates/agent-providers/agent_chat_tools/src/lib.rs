@@ -2,6 +2,10 @@
 
 #![cfg_attr(test, expect(clippy::disallowed_methods))]
 
+/// Listing the registered file types and creating a file of one: what the chat's
+/// tools and the editor's MCP tools of the same names both run.
+pub mod file_types;
+
 /// The workspace file tools (`cd`, `list_files`, `tree`, ...): the chat's view of
 /// the project through `engine_fs::virtual_fs`.
 pub mod fs_tools;

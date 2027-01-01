@@ -50,6 +50,9 @@ pub(crate) struct Report {
     pub unread: u32,
     /// It has nothing that belongs to a zone, neither in the world nor kept.
     pub empty: bool,
+    /// It would be, but the store of the first zone is not known to have all that
+    /// is in its logs.
+    pub logs_wait: bool,
     /// Where it could be split: across x, where, and whether what is above goes.
     pub line: Option<(bool, f64, bool)>,
 }

@@ -1,5 +1,6 @@
 use super::*;
 use crate::scene_edit::classes::{self, HeldClass};
+use crate::ui::viewport::renderer_lock::lock_for_ui;
 use editor_task_queue::{TaskDescription, TaskDuration};
 
 /// How soon a class that could not be read is read again while it is dragged.
@@ -156,11 +157,8 @@ impl HelioViewport {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let position = self
-            .gpu_engine
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .editor_placement_position(norm_x, norm_y, None);
+        let position = lock_for_ui(&self.gpu_engine)
+            .and_then(|engine| engine.editor_placement_position(norm_x, norm_y, None));
         let level = self.shared_state.read().scene.level_epoch;
         let name = payload.name.clone();
         self.placement_class = None;
@@ -216,6 +214,7 @@ impl HelioViewport {
         if state.scene.level_epoch != level
             || state.scene.is_play_mode()
             || state.scene.is_loading()
+            || state.scene.is_out_of_sync()
         {
             return Err("The level it was dropped on is no longer open for editing".to_string());
         }
@@ -292,7 +291,7 @@ impl HelioViewport {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !Self::supports_asset_placement(payload) {
+        if !Self::supports_asset_placement(payload) || self.refuses_drop() {
             return;
         }
         let path = PathBuf::from(&payload.engine_path);
@@ -336,16 +335,11 @@ impl HelioViewport {
             Err(TryLockError::Poisoned(poison)) => poison
                 .into_inner()
                 .editor_placement_position(norm_x, norm_y, ignore_id),
-            Err(TryLockError::WouldBlock) if !cx.has_active_drag() => {
-                // Mouse-up is the commit boundary. Wait for the renderer's
-                // short frame critical section so the final release sample
-                // cannot be lost to lock contention.
-                let engine = self
-                    .gpu_engine
-                    .lock()
-                    .unwrap_or_else(|poison| poison.into_inner());
-                engine.editor_placement_position(norm_x, norm_y, ignore_id)
-            }
+            // Mouse-up is the commit boundary. Wait out the renderer's short
+            // frame critical section so the final release sample is not lost
+            // to lock contention.
+            Err(TryLockError::WouldBlock) if !cx.has_active_drag() => lock_for_ui(&self.gpu_engine)
+                .and_then(|engine| engine.editor_placement_position(norm_x, norm_y, ignore_id)),
             Err(TryLockError::WouldBlock) => None,
         };
         let Some(position) = position else {
@@ -524,13 +518,11 @@ impl HelioViewport {
         self.placement_retry_needed = false;
         self.placement_class = None;
         self.placement_file = None;
+        // Asked before the state is locked, so no reader of it waits for the
+        // renderer. A busy renderer leaves the object where the preview is.
+        let release_position = lock_for_ui(&self.gpu_engine)
+            .and_then(|engine| engine.editor_placement_position(norm_x, norm_y, Some(&id)));
         let mut state = self.shared_state.write();
-        let engine = self
-            .gpu_engine
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        let release_position = engine.editor_placement_position(norm_x, norm_y, Some(&id));
-        drop(engine);
         Self::commit_placement(&mut state, id, before, release_position);
         true
     }
@@ -571,6 +563,16 @@ impl HelioViewport {
         );
     }
 
+    /// Whether nothing may be dropped because this copy may not be edited: a
+    /// drop writes to the world itself. The person is told.
+    fn refuses_drop(&mut self) -> bool {
+        if !self.shared_state.read().scene.is_out_of_sync() {
+            return false;
+        }
+        self.remove_placement_preview();
+        self.shared_state.write().scene.refuses_edits()
+    }
+
     /// Handle an asset being dropped on the viewport
     pub(super) fn handle_asset_drop(
         &mut self,
@@ -578,6 +580,9 @@ impl HelioViewport {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.refuses_drop() {
+            return;
+        }
         // MouseUp can be newer than the final MouseMove. The drop callback
         // still has the precise release position even though GPUI has already
         // cleared its active drag payload.

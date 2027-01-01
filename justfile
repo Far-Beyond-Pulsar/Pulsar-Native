@@ -277,10 +277,10 @@ fmt:
 fmt-check:
     cargo repo-check fmt
 
-# Lint GitHub Actions workflows, actions and Dependabot config with jactionlint.
-# Requires jactionlint and shellcheck on PATH; shellcheck checks `run:` scripts.
-jactionlint:
-    jactionlint
+# Lint GitHub Actions workflows, actions and Dependabot config with arbitre.
+# Requires arbitre and shellcheck on PATH; shellcheck checks `run:` scripts.
+arbitre:
+    arbitre
 
 # ── Codegen drift guard (#652) ────────────────────────────────────────────────
 # Fast always-on probe: generated blueprint actors compiled against the

@@ -221,7 +221,7 @@ pub fn resolve_conflict(
             checkout
                 .force()
                 .disable_pathspec_match(true)
-                .path(file_path);
+                .path(file_path)?;
             repo.checkout_index(Some(&mut index), Some(&mut checkout))?;
         }
         None => {
@@ -292,7 +292,7 @@ pub fn abort_merge(repo_path: &Path) -> Result<(), git2::Error> {
                     flags_extended: 0,
                     path: path.as_bytes().to_vec(),
                 })?;
-                checkout.path(path.as_str());
+                checkout.path(path.as_str())?;
                 restore = true;
             }
             // The merge brought this file in.

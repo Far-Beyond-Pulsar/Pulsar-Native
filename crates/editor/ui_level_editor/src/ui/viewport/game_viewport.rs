@@ -71,9 +71,9 @@ pub struct GameViewport {
     display_refresh_millihertz: Arc<AtomicU32>,
     /// Whether this tab currently owns input (click to capture, Esc to release).
     captured: bool,
-    /// Shift and Ctrl as last forwarded to the game: GPUI reports them only
-    /// as modifier changes, never as keys.
-    modifiers_down: [bool; 3],
+    /// Shift, Ctrl and Alt, left and right, as last forwarded to the game:
+    /// GPUI reports them only as modifier changes, never as keys.
+    modifiers_down: [bool; 6],
     /// The keys and mouse buttons the game was told are down.
     held: Vec<InputEvent>,
     /// Where the panel was last painted, in window coordinates: pointer
@@ -117,6 +117,35 @@ const EVENTS_ROWS: usize = 24;
 /// How often an idle tab checks for a start or stop request.
 const IDLE_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
+/// What the game shows of itself beside its events: its streaming cells, its
+/// coordinate spaces.
+fn debug_table(table: &pulsar_events::DebugTable, cx: &App) -> impl IntoElement {
+    let muted = cx.theme().muted_foreground;
+    let line = |cells: &[String]| {
+        // The first column says which it is, and has the room for it.
+        let cells = cells.iter().cloned().enumerate().map(|(column, text)| {
+            div()
+                .when_else(column == 0, |cell| cell.w_1_4(), |cell| cell.flex_1())
+                .min_w_0()
+                .truncate()
+                .child(text)
+        });
+        div().flex().gap_2().text_xs().children(cells)
+    };
+    div()
+        .flex()
+        .flex_col()
+        .py_1()
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(format!("{}: {}", table.title, table.summary)),
+        )
+        .child(line(&table.columns).text_color(muted))
+        .children(table.rows.iter().map(|row| line(row)))
+}
+
 impl GameViewport {
     pub fn new(
         shared_state: Arc<parking_lot::RwLock<LevelEditorState>>,
@@ -142,7 +171,7 @@ impl GameViewport {
             frames_published: Default::default(),
             display_refresh_millihertz: Default::default(),
             captured: false,
-            modifiers_down: [false; 3],
+            modifiers_down: [false; 6],
             held: Vec::new(),
             bounds: Default::default(),
             was_active: false,
@@ -232,6 +261,7 @@ impl GameViewport {
                     snapshot.queued,
                     snapshot.recent.len()
                 )));
+                list = list.children(snapshot.tables.iter().map(|table| debug_table(table, cx)));
                 for r in snapshot.recent.iter().rev().take(EVENTS_ROWS) {
                     list = list.child(row(format!(
                         "#{} f{} [{}] {} @ {} ({} subs) {}",
@@ -250,12 +280,13 @@ impl GameViewport {
             }
         }
         div()
+            .id("game-events")
             .absolute()
             .top(px(36.0))
             .right(px(8.0))
-            .w(px(520.0))
+            .w(px(640.0))
             .max_h(px(420.0))
-            .overflow_hidden()
+            .overflow_y_scroll()
             .p_2()
             .rounded(px(4.0))
             .bg(gpui::rgba(0x000000c0))
@@ -286,7 +317,7 @@ impl GameViewport {
 
     /// Let go, in the game, of every key and mouse button it was told is down.
     fn let_go(&mut self) {
-        self.modifiers_down = [false; 3];
+        self.modifiers_down = [false; 6];
         for held in std::mem::take(&mut self.held) {
             self.forward(InputEvent { pressed: 0, ..held });
         }
@@ -376,14 +407,23 @@ impl GameViewport {
         }
     }
 
-    /// Shift, Ctrl and Alt reach the game as the keys `ShiftLeft` (60),
-    /// `ControlLeft` (55) and `AltLeft` (50), down and up, while the tab is
-    /// captured. AltGr is Ctrl with Alt, and types.
-    fn forward_modifiers(&mut self, modifiers: Modifiers) {
+    /// Shift, Ctrl and Alt reach the game as the keys of the side they are on
+    /// (`ShiftLeft` 60, `ShiftRight` 61, `ControlLeft` 55, `ControlRight` 56,
+    /// `AltLeft` 50, `AltRight` 51), down and up, while the tab is captured.
+    /// Where the window does not say the side, they are the left keys. AltGr
+    /// is the right Alt, or Ctrl with it, as the system reports it.
+    fn forward_modifiers(&mut self, modifiers: Modifiers, sides: Option<ModifierSides>) {
+        let sides = sides.unwrap_or(ModifierSides {
+            left: modifiers,
+            right: Modifiers::default(),
+        });
         let keys = [
-            (modifiers.shift, 60u32),
-            (modifiers.control, 55u32),
-            (modifiers.alt, 50u32),
+            (sides.left.shift, 60u32),
+            (sides.right.shift, 61u32),
+            (sides.left.control, 55u32),
+            (sides.right.control, 56u32),
+            (sides.left.alt, 50u32),
+            (sides.right.alt, 51u32),
         ];
         for (slot, (down, code)) in keys.into_iter().enumerate() {
             if self.modifiers_down[slot] != down {
@@ -407,7 +447,7 @@ impl GameViewport {
         cx: &mut Context<Self>,
     ) {
         if self.captured {
-            self.forward_modifiers(event.modifiers);
+            self.forward_modifiers(event.modifiers, event.sides);
             cx.stop_propagation();
         }
     }

@@ -7,7 +7,6 @@
 //! session's in the problems drawer, under their own source, next to the
 //! language servers' diagnostics.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use gpui::{Context, Entity};
@@ -19,19 +18,19 @@ const SOURCE: &str = "Scripts (Play)";
 /// Problems the panel shows at most.
 const MAX_SHOWN: usize = 200;
 
-#[derive(Default)]
-struct Shared {
-    problems: Mutex<Vec<ScriptProblem>>,
-    version: AtomicU64,
-}
+/// How long a burst of problems is collected before the drawer is told: a
+/// failing script reports again every frame.
+const BURST: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Follow script problems into `drawer` for the app's lifetime.
 pub(crate) fn watch<T: 'static>(drawer: Entity<ProblemsDrawer>, cx: &mut Context<T>) {
-    let shared = Arc::new(Shared::default());
+    let shared: Arc<Mutex<Vec<ScriptProblem>>> = Arc::default();
     let sink = Arc::clone(&shared);
+    // Holds one wake-up, however many problems arrive before it is taken.
+    let (wake, woken) = smol::channel::bounded::<()>(1);
     // Delivered on the publisher's thread: only record.
     let subscription = pulsar_events::subscribe_script_problems(move |event| {
-        let mut problems = sink.problems.lock().unwrap_or_else(|p| p.into_inner());
+        let mut problems = sink.lock().unwrap_or_else(|p| p.into_inner());
         match event {
             ScriptProblemsEvent::Reported(problem) => {
                 // The same failure repeats every frame: keep one.
@@ -43,23 +42,16 @@ pub(crate) fn watch<T: 'static>(drawer: Entity<ProblemsDrawer>, cx: &mut Context
             }
             ScriptProblemsEvent::Cleared => problems.clear(),
         }
-        sink.version.fetch_add(1, Ordering::Release);
+        let _ = wake.try_send(());
     });
     let drawer = drawer.downgrade();
     cx.spawn(async move |_, cx| {
         let _subscription = subscription;
-        let mut seen = 0;
-        loop {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(250))
-                .await;
-            let version = shared.version.load(Ordering::Acquire);
-            if version == seen {
-                continue;
-            }
-            seen = version;
+        while woken.recv().await.is_ok() {
+            cx.background_executor().timer(BURST).await;
+            // Taken before reading, so what arrives from here on wakes again.
+            let _ = woken.try_recv();
             let diagnostics: Vec<Diagnostic> = shared
-                .problems
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .iter()

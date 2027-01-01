@@ -47,7 +47,6 @@ actions!(
     [
         // App menu
         AboutApp,
-        CheckUpdates,
         Preferences,
         Settings,
         Hide,
@@ -55,12 +54,8 @@ actions!(
         ShowAll,
         QuitApp,
         // File menu
-        NewProject,
         OpenFolder,
         OpenRecent,
-        ClearRecent,
-        SaveAll,
-        CloseFolder,
         // View menu
         ToggleExplorer,
         ToggleProblems,
@@ -86,7 +81,6 @@ actions!(
         ShowTypeDebugger,
         ToggleNetwork,
         // Window menu
-        NewWindow,
         CloseWindow,
         Minimize,
         Zoom,
@@ -126,39 +120,15 @@ fn build_app_menus(
         // Pulsar (logo) menu
         Menu {
             name: title,
-            items: vec![
-                MenuItem::action(t!("Menu.App.AboutApp").to_string(), AboutApp),
-                MenuItem::separator(),
-                MenuItem::action(t!("Menu.App.CheckUpdates").to_string(), CheckUpdates),
-                MenuItem::separator(),
-                MenuItem::action(t!("Menu.App.Preferences").to_string(), Preferences),
-                MenuItem::action(t!("Menu.App.Settings").to_string(), Settings),
-                MenuItem::separator(),
-                MenuItem::action(t!("Menu.App.Hide").to_string(), Hide),
-                MenuItem::action(t!("Menu.App.HideOthers").to_string(), HideOthers),
-                MenuItem::action(t!("Menu.App.ShowAll").to_string(), ShowAll),
-                MenuItem::separator(),
-                MenuItem::action(t!("Menu.App.QuitApp").to_string(), QuitApp),
-            ],
+            items: app_menu(),
         },
-        // File: project-level operations
+        // File: project-level operations. An editor holds one project for its
+        // whole life, so both open the chosen one in an editor of its own.
         Menu {
             name: t!("Menu.File").into(),
             items: vec![
-                MenuItem::action(t!("Menu.File.NewProject").to_string(), NewProject),
                 MenuItem::action(t!("Menu.File.OpenFolder").to_string(), OpenFolder),
-                MenuItem::Submenu(Menu {
-                    name: t!("Menu.File.OpenRecent").into(),
-                    items: vec![
-                        MenuItem::action(t!("Menu.File.RecentProjects").to_string(), OpenRecent),
-                        MenuItem::separator(),
-                        MenuItem::action(t!("Menu.File.ClearRecent").to_string(), ClearRecent),
-                    ],
-                }),
-                MenuItem::separator(),
-                MenuItem::action(t!("Menu.File.SaveAll").to_string(), SaveAll),
-                MenuItem::separator(),
-                MenuItem::action(t!("Menu.File.CloseFolder").to_string(), CloseFolder),
+                MenuItem::action(t!("Menu.File.RecentProjects").to_string(), OpenRecent),
             ],
         },
         // View: panels and window-level display
@@ -243,17 +213,7 @@ fn build_app_menus(
         // Window
         Menu {
             name: t!("Menu.Window").into(),
-            items: vec![
-                MenuItem::action(t!("Menu.Window.NewWindow").to_string(), NewWindow),
-                MenuItem::action(t!("Menu.Window.CloseWindow").to_string(), CloseWindow),
-                MenuItem::separator(),
-                MenuItem::action(t!("Menu.Window.Minimize").to_string(), Minimize),
-                MenuItem::action(t!("Menu.Window.Zoom").to_string(), Zoom),
-                MenuItem::action(
-                    t!("Menu.Window.BringAllToFront").to_string(),
-                    BringAllToFront,
-                ),
-            ],
+            items: window_menu(),
         },
     ];
 
@@ -289,6 +249,66 @@ fn build_app_menus(
         },
     );
     menus
+}
+
+/// The Pulsar menu. Hiding a program is something only macOS does.
+fn app_menu() -> Vec<MenuItem> {
+    let mut items = vec![
+        MenuItem::action(t!("Menu.App.AboutApp").to_string(), AboutApp),
+        MenuItem::separator(),
+        MenuItem::action(t!("Menu.App.Preferences").to_string(), Preferences),
+        MenuItem::action(t!("Menu.App.Settings").to_string(), Settings),
+        MenuItem::separator(),
+    ];
+    if cfg!(target_os = "macos") {
+        items.extend([
+            MenuItem::action(t!("Menu.App.Hide").to_string(), Hide),
+            MenuItem::action(t!("Menu.App.HideOthers").to_string(), HideOthers),
+            MenuItem::action(t!("Menu.App.ShowAll").to_string(), ShowAll),
+            MenuItem::separator(),
+        ]);
+    }
+    items.push(MenuItem::action(
+        t!("Menu.App.QuitApp").to_string(),
+        QuitApp,
+    ));
+    items
+}
+
+fn window_menu() -> Vec<MenuItem> {
+    let mut items = vec![
+        MenuItem::action(t!("Menu.Window.CloseWindow").to_string(), CloseWindow),
+        MenuItem::separator(),
+        MenuItem::action(t!("Menu.Window.Minimize").to_string(), Minimize),
+        MenuItem::action(t!("Menu.Window.Zoom").to_string(), Zoom),
+    ];
+    if cfg!(target_os = "macos") {
+        items.push(MenuItem::action(
+            t!("Menu.Window.BringAllToFront").to_string(),
+            BringAllToFront,
+        ));
+    }
+    items
+}
+
+/// The names of all actions that the main menus offer, such as
+/// `menu::QuitApp`. For the test that each has a handler.
+#[doc(hidden)]
+pub fn offered_actions() -> Vec<&'static str> {
+    fn collect(items: &[MenuItem], names: &mut Vec<&'static str>) {
+        for item in items {
+            match item {
+                MenuItem::Action { action, .. } => names.push(action.name()),
+                MenuItem::Submenu(menu) => collect(&menu.items, names),
+                _ => {}
+            }
+        }
+    }
+    let mut names = Vec::new();
+    for menu in build_app_menus("Pulsar".into(), true, &[]) {
+        collect(&menu.items, &mut names);
+    }
+    names
 }
 
 fn assets_menu(file_types: &[plugin_editor_api::FileTypeDefinition]) -> Menu {
@@ -557,13 +577,6 @@ impl Render for AppTitleBar {
         // Only rebuild menus if locale changed
         let current_locale = locale().to_string();
         if current_locale != self.last_locale {
-            tracing::error!(
-                "DEBUG: Locale changed from {} to {}",
-                self.last_locale,
-                current_locale
-            );
-            tracing::error!("DEBUG: Test translation Menu.File = {}", t!("Menu.File"));
-
             // Rebuild menus and app menu bar
             init_app_menus_with_file_types(self.title.clone(), &self.asset_file_types, cx);
             self.app_menu_bar = new_menu_bar(window, cx);

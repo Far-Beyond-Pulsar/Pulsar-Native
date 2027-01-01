@@ -832,6 +832,50 @@ fn a_game_has_what_its_components_name_and_what_it_always_includes() {
     );
 }
 
+/// A private key or token among what ships refuses a Shipping game and warns
+/// in any other, without the text of it in either.
+#[test]
+fn a_secret_in_the_content_is_reported_and_never_shipped_to_players() {
+    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    engine_fs::virtual_fs::serve_packaged_folders(None);
+    engine_fs::virtual_fs::reset_to_local();
+    let work = tempfile::tempdir().unwrap();
+    let project = work.path().join("project");
+    copy_dir(&fixture(), &project);
+    install_modules(&project);
+    // Put together here, so that no file of the repository looks like a secret.
+    let secret = format!("ghp_{}", "a1".repeat(18));
+    std::fs::create_dir_all(project.join("data")).unwrap();
+    std::fs::write(project.join("data/notes.csv"), format!("token,{secret}")).unwrap();
+    pulsar_content::edit_project_file(&project, |file| {
+        file.insert("always_include".into(), serde_json::json!(["data"]));
+    })
+    .unwrap();
+
+    let mut options = pulsar_package::PackageOptions::new(&project, work.path().join("game"));
+    options.skip_build = true;
+    options.profile = pulsar_content::BuildProfile::Dev;
+    // Twice: the second cook may not read a file that did not change.
+    for _ in 0..2 {
+        let report = pulsar_package::package(&options).expect("a test build is packaged");
+        let warned = report
+            .warnings
+            .iter()
+            .filter(|w| w.contains("data/notes.csv holds an access token"))
+            .count();
+        assert_eq!(warned, 1, "{:#?}", report.warnings);
+        assert!(!report.warnings.iter().any(|w| w.contains(&secret)));
+    }
+
+    options.profile = pulsar_content::BuildProfile::Shipping;
+    options.out = work.path().join("shipping");
+    let error = pulsar_package::package(&options).expect_err("players would get the token");
+    let message = error.to_string();
+    assert!(message.contains("data/notes.csv"), "{message}");
+    assert!(!message.contains(&secret), "{message}");
+    assert!(!options.out.join("Content").exists(), "nothing was written");
+}
+
 /// A dedicated server gets the game's levels, scripts and meshes (physics makes
 /// colliders of them), and nothing that is only seen: no texture, no pipeline.
 #[test]
@@ -890,10 +934,10 @@ fn a_servers_content_leaves_out_what_only_a_client_shows() {
 /// iterate leaves that to the game.
 #[test]
 fn a_packaged_game_has_its_textures_ready_for_the_gpu() {
-    use helio_component::cooked_texture::{CookFormat, TextureUse};
-    use helio_component::shipped_textures::SHIPPED_TEXTURES_DIR;
-    use helio_component::texture_assets::{decode_image_file_for, set_preferred_cook_format};
-    use helio_component::texture_groups::{self, OVERRIDES_FILE};
+    use helio_textures::cooked_texture::{CookFormat, TextureUse};
+    use helio_textures::shipped_textures::SHIPPED_TEXTURES_DIR;
+    use helio_textures::texture_assets::{decode_image_file_for, set_preferred_cook_format};
+    use helio_textures::texture_groups::{self, OVERRIDES_FILE};
     use plugin_editor_api::CookOptimization;
 
     let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();

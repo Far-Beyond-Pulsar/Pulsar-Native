@@ -1,0 +1,849 @@
+{
+  "version": "2.2",
+  "objects": [
+    {
+      "id": "sun",
+      "name": "Sun",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          -48.0,
+          -35.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "sky",
+      "name": "Sky",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "rules",
+      "name": "Rules",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "ground",
+      "name": "Voxel Ground",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "navigation",
+      "name": "Navigation",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "guard",
+      "name": "Guard",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          8,
+          1,
+          -4
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "crate",
+      "name": "Crate",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -6,
+          4,
+          4
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "beacon_1",
+      "name": "Beacon 1",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0,
+          1,
+          4
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          1.0,
+          0.6
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "beacon_2",
+      "name": "Beacon 2",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -7,
+          1,
+          -3
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          1.0,
+          0.6
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "beacon_3",
+      "name": "Beacon 3",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          6,
+          1,
+          -8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.6,
+          1.0,
+          0.6
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    }
+  ],
+  "components": {
+    "sun": [
+      {
+        "class_name": "LightComponent",
+        "enabled": true,
+        "data": {
+          "general": {
+            "enabled": true,
+            "affects_world": true,
+            "light_type": "Directional",
+            "movability": "Static",
+            "light_channels": 255,
+            "lighting_channel_0": true,
+            "lighting_channel_1": false,
+            "lighting_channel_2": false
+          },
+          "intensity": {
+            "intensity": 3.0,
+            "intensity_units": "Lumens",
+            "exposure_compensation": 0.0,
+            "inverse_squared_falloff": true,
+            "indirect_intensity": 1.0,
+            "max_draw_distance": 0.0,
+            "max_distance_fade_range": 0.0
+          },
+          "color": {
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "use_temperature": false,
+            "temperature_kelvin": 6500.0,
+            "temperature_tint": 0.0,
+            "color_saturation": 1.0,
+            "color_contrast": 1.0,
+            "use_physical_light_color": true
+          },
+          "attenuation": {
+            "range": 1000.0,
+            "falloff_start": 0.0,
+            "attenuation_exponent": 2.0,
+            "source_radius": 0.0,
+            "source_length": 0.0,
+            "area_shape": "Sphere",
+            "source_width": 1.0,
+            "source_height": 1.0,
+            "two_sided": false,
+            "inner_cone_angle": 30.0,
+            "outer_cone_angle": 45.0
+          },
+          "shadows": {
+            "cast_shadows": true,
+            "cast_static_shadows": true,
+            "cast_dynamic_shadows": true,
+            "cast_volumetric_shadow": true,
+            "cast_contact_shadows": false,
+            "shadow_bias": 0.5,
+            "shadow_priority": 1.0,
+            "shadow_max_resolution": 2048,
+            "shadow_normal_bias": 0.5,
+            "shadow_slope_bias": 0.5,
+            "shadow_filter_sharpen": 0.0,
+            "shadow_softness": 1.0,
+            "shadow_resolution_scale": 1.0,
+            "contact_shadow_non_shadow_casting_intensity": 0.0
+          },
+          "volumetrics": {
+            "affects_volumetric_fog": true,
+            "volumetric_scattering_intensity": 1.0,
+            "volumetric_shadow_intensity": 1.0,
+            "fog_inscattering_intensity": 1.0,
+            "contact_shadow_length": 0.0
+          },
+          "light_function": {
+            "light_function_material": "",
+            "ies_profile": "",
+            "ies_angle_scale": 1.0,
+            "ies_angle_offset": 0.0,
+            "light_function_scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "light_function_fade_distance": 0.0,
+            "light_function_disabled_brightness": 0.0
+          },
+          "emitter_disk": {
+            "disk_enabled": false,
+            "texture": "None",
+            "angular_radius_degrees": 2.5
+          },
+          "performance": {
+            "mobile_quality_level": "High",
+            "ray_tracing_inclusion": true,
+            "virtual_shadow_map_enabled": true,
+            "shadow_cache_mode": "Auto",
+            "per_view_visibility_mask": 65535
+          },
+          "advanced": {
+            "rotation_offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "affects_translucency": true,
+            "affects_reflections": true,
+            "affects_global_illumination": true,
+            "specular_scale": 1.0,
+            "diffuse_scale": 1.0
+          }
+        }
+      }
+    ],
+    "sky": [
+      {
+        "class_name": "AtmosphereComponent",
+        "enabled": true,
+        "data": {
+          "enabled": true,
+          "placement": "GroundAtOrigin",
+          "planet_radius_km": 6360.0,
+          "thickness_km": 100.0,
+          "ground_albedo": [
+            0.30000001192092896,
+            0.30000001192092896,
+            0.30000001192092896
+          ],
+          "below_horizon": "SunlitGround",
+          "sun_angular_radius_deg": 0.26785776019096375,
+          "aerial_perspective_density": 1.0,
+          "aerial_haze_start_m": 100.0,
+          "rayleigh_scattering": [
+            0.005801999941468239,
+            0.013558000326156616,
+            0.03310000151395798
+          ],
+          "rayleigh_scale_height_km": 8.0,
+          "mie_scattering": [
+            0.003996000159531832,
+            0.003996000159531832,
+            0.003996000159531832
+          ],
+          "mie_absorption": [
+            0.0004039999912492931,
+            0.0004039999912492931,
+            0.0004039999912492931
+          ],
+          "mie_scale_height_km": 1.2000000476837158,
+          "mie_anisotropy": 0.800000011920929,
+          "ozone_absorption": [
+            0.0006500000017695129,
+            0.0018810000037774444,
+            8.499999967170879e-05
+          ],
+          "ozone_center_km": 25.0,
+          "ozone_width_km": 30.0,
+          "clouds_enabled": false,
+          "clouds_shade_the_sun": true,
+          "cloud_bottom_km": 1.5,
+          "cloud_top_km": 4.0,
+          "cloud_coverage": 0.44999998807907104,
+          "cloud_type": 0.8500000238418579,
+          "cloud_extinction_per_km": 40.0,
+          "cloud_weather_km": 24.0,
+          "cloud_shape_km": 6.0,
+          "cloud_detail_km": 0.800000011920929,
+          "cloud_erosion": 0.44999998807907104,
+          "cloud_wind": [
+            8.0,
+            0.0,
+            3.0
+          ],
+          "cloud_albedo": [
+            0.9900000095367432,
+            0.9900000095367432,
+            0.9900000095367432
+          ],
+          "cloud_voxels": false,
+          "cloud_voxel_m": 32.0,
+          "cloud_voxel_fill": 0.5,
+          "cloud_pole": [
+            0.0,
+            0.7071067690849304,
+            0.7071067690849304
+          ],
+          "cloud_circulation": 1.0,
+          "cloud_circulation_cells": 3.0,
+          "cloud_synoptic_km": 1500.0,
+          "cloud_storminess": 0.6000000238418579,
+          "cloud_mesoscale_km": 80.0,
+          "cloud_cirrus": 0.5,
+          "cloud_cirrus_km": 9.0,
+          "cloud_evolution": 0.0,
+          "cloud_seed": 0,
+          "night_sky_enabled": true,
+          "night_cloud_light": 0.019999999552965164,
+          "cloud_moon_boost": 5.0,
+          "star_count": 1800.0,
+          "star_brightness": 2.0,
+          "star_twinkle_fraction": 0.1599999964237213,
+          "star_twinkle_speed": 1.2999999523162842,
+          "star_seed": 47,
+          "constellation_lines": false,
+          "constellation_brightness": 0.05999999865889549,
+          "constellation_reach": 1.0,
+          "constellation_selectivity": 1.5,
+          "sky_yaw_deg": 0.0,
+          "sky_pitch_deg": 0.0,
+          "sky_roll_deg": 0.0,
+          "shooting_stars_enabled": true,
+          "shooting_star_style": "Meteor",
+          "shooting_star_rate": 0.11999999731779099,
+          "shooting_star_speed": 1.0,
+          "shooting_star_length": 0.05999999865889549,
+          "shooting_star_flare": 3.0,
+          "shooting_star_trail": 0.6000000238418579,
+          "shooting_star_afterglow": 0.4000000059604645,
+          "shooting_star_heat": 0.5,
+          "sky_texture_enabled": false,
+          "sky_texture_file": "",
+          "sky_texture_intensity": 10.0,
+          "sky_texture_opacity": 1.0,
+          "sky_texture_yaw_deg": 0.0,
+          "sky_texture_pitch_deg": 0.0,
+          "sky_texture_roll_deg": 0.0,
+          "sun_light": 0
+        }
+      }
+    ],
+    "rules": [
+      {
+        "class_name": "ClassInstance",
+        "enabled": true,
+        "data": {
+          "class": "",
+          "class_name": "Rules"
+        }
+      }
+    ],
+    "ground": [
+      {
+        "class_name": "VoxelTerrainComponent",
+        "enabled": true,
+        "data": {
+          "enabled": true,
+          "shape": "Plane",
+          "planet_radius": 6371000.0,
+          "plane_size": 64.0,
+          "voxel_size": 0.1,
+          "surface": "Blocks",
+          "generator_id": "helio.terrain",
+          "generator_version": 1,
+          "seed": 0,
+          "generator_parameters": "",
+          "edits": {
+            "grid": 0,
+            "edits": {}
+          },
+          "gravity": 0.0,
+          "gravity_reach": 2.0,
+          "air": "Custom",
+          "air_density": 1.0,
+          "air_tint": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "air_haze": 1.0,
+          "materials": [],
+          "block_shapes": [],
+          "patch_contrast": 1.0,
+          "voxel_contrast": 1.0,
+          "edge_darkening": 1.0,
+          "step_softness": 1.0,
+          "dune_speed": 2.0,
+          "dunes_moved": 0.0,
+          "editable": true,
+          "block_events": true,
+          "falling": true,
+          "largest_piece": 262144,
+          "most_pieces": 64,
+          "piece_lifetime": 0.0,
+          "source_revision": 0
+        }
+      },
+      {
+        "class_name": "VoxelTerrainLayersComponent",
+        "enabled": true,
+        "data": {
+          "layers": [
+            {
+              "kind": "Plateau",
+              "enabled": true,
+              "mask": "Everywhere",
+              "height_m": 0.0,
+              "base_m": 0.0,
+              "scale_km": 10.0,
+              "octaves": 4,
+              "persistence": 0.5,
+              "coverage": 0.5,
+              "region_km": 100.0,
+              "ratio": 0.0,
+              "ratio2": 0.0,
+              "ratio3": 0.0
+            }
+          ],
+          "volumes": {
+            "caves": {
+              "enabled": false
+            },
+            "cliffs": {
+              "enabled": false
+            }
+          },
+          "materials": "Layered",
+          "climate": {
+            "maps": false,
+            "latitude_deg": 45.0,
+            "wetness": 1.0
+          },
+          "soil_depth_m": 1.0,
+          "surface": "Grass",
+          "soil": "Dirt",
+          "rock": "Stone",
+          "rules": []
+        }
+      }
+    ],
+    "navigation": [
+      {
+        "class_name": "NavmeshComponent",
+        "enabled": true,
+        "data": {
+          "size": [
+            40.0,
+            10.0,
+            40.0
+          ]
+        }
+      }
+    ],
+    "guard": [
+      {
+        "class_name": "StaticMeshComponent",
+        "enabled": true,
+        "data": {
+          "mesh_asset": "meshes/primitives/SM_Cylinder.fbx",
+          "movability": "Movable",
+          "legacy_material_override": {
+            "base_color": [
+              0.8,
+              0.2,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.8,
+            "emissive_color": [
+              0.8,
+              0.2,
+              0.2
+            ],
+            "emissive_intensity": 0.0,
+            "alpha": 1.0
+          }
+        }
+      },
+      {
+        "class_name": "NavAgentComponent",
+        "enabled": true,
+        "data": {}
+      },
+      {
+        "class_name": "AiControllerComponent",
+        "enabled": true,
+        "data": {
+          "behavior_asset": "plugins/NPCs/behaviors/Wander.behavior"
+        }
+      }
+    ],
+    "crate": [
+      {
+        "class_name": "StaticMeshComponent",
+        "enabled": true,
+        "data": {
+          "mesh_asset": "meshes/primitives/SM_Cube.fbx",
+          "movability": "Movable",
+          "legacy_material_override": {
+            "base_color": [
+              0.6,
+              0.4,
+              0.2,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.8,
+            "emissive_color": [
+              0.6,
+              0.4,
+              0.2
+            ],
+            "emissive_intensity": 0.0,
+            "alpha": 1.0
+          }
+        }
+      },
+      {
+        "class_name": "ColliderComponent",
+        "enabled": true,
+        "data": {
+          "half_extents": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        }
+      },
+      {
+        "class_name": "RigidBodyComponent",
+        "enabled": true,
+        "data": {
+          "body_type": "Dynamic"
+        }
+      }
+    ],
+    "beacon_1": [
+      {
+        "class_name": "StaticMeshComponent",
+        "enabled": true,
+        "data": {
+          "mesh_asset": "meshes/primitives/SM_Cylinder.fbx",
+          "movability": "Movable",
+          "legacy_material_override": {
+            "base_color": [
+              0.2,
+              0.8,
+              1.0,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.8,
+            "emissive_color": [
+              0.2,
+              0.8,
+              1.0
+            ],
+            "emissive_intensity": 1.5,
+            "alpha": 1.0
+          }
+        }
+      },
+      {
+        "class_name": "ColliderComponent",
+        "enabled": true,
+        "data": {
+          "is_trigger": true,
+          "half_extents": [
+            0.6,
+            1.0,
+            0.6
+          ]
+        }
+      },
+      {
+        "class_name": "ClassInstance",
+        "enabled": true,
+        "data": {
+          "class": "",
+          "class_name": "Beacon"
+        }
+      }
+    ],
+    "beacon_2": [
+      {
+        "class_name": "StaticMeshComponent",
+        "enabled": true,
+        "data": {
+          "mesh_asset": "meshes/primitives/SM_Cylinder.fbx",
+          "movability": "Movable",
+          "legacy_material_override": {
+            "base_color": [
+              0.2,
+              0.8,
+              1.0,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.8,
+            "emissive_color": [
+              0.2,
+              0.8,
+              1.0
+            ],
+            "emissive_intensity": 1.5,
+            "alpha": 1.0
+          }
+        }
+      },
+      {
+        "class_name": "ColliderComponent",
+        "enabled": true,
+        "data": {
+          "is_trigger": true,
+          "half_extents": [
+            0.6,
+            1.0,
+            0.6
+          ]
+        }
+      },
+      {
+        "class_name": "ClassInstance",
+        "enabled": true,
+        "data": {
+          "class": "",
+          "class_name": "Beacon"
+        }
+      }
+    ],
+    "beacon_3": [
+      {
+        "class_name": "StaticMeshComponent",
+        "enabled": true,
+        "data": {
+          "mesh_asset": "meshes/primitives/SM_Cylinder.fbx",
+          "movability": "Movable",
+          "legacy_material_override": {
+            "base_color": [
+              0.2,
+              0.8,
+              1.0,
+              1.0
+            ],
+            "metallic": 0.0,
+            "roughness": 0.8,
+            "emissive_color": [
+              0.2,
+              0.8,
+              1.0
+            ],
+            "emissive_intensity": 1.5,
+            "alpha": 1.0
+          }
+        }
+      },
+      {
+        "class_name": "ColliderComponent",
+        "enabled": true,
+        "data": {
+          "is_trigger": true,
+          "half_extents": [
+            0.6,
+            1.0,
+            0.6
+          ]
+        }
+      },
+      {
+        "class_name": "ClassInstance",
+        "enabled": true,
+        "data": {
+          "class": "",
+          "class_name": "Beacon"
+        }
+      }
+    ]
+  },
+  "metadata": {},
+  "world_settings": {
+    "gravity": [
+      0.0,
+      -9.81,
+      0.0
+    ],
+    "physics_enabled": true,
+    "player_start": [
+      0.0,
+      1.5,
+      10.0
+    ],
+    "player_character_blueprint": "classes/Player.class/graph_save.json"
+  }
+}

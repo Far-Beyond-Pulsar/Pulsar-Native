@@ -97,13 +97,20 @@ pub(super) struct News {
     pub answers: Vec<(u32, Answered)>,
     /// Where players are who have a character. The others say themselves
     /// where they look from.
-    pub views: Vec<(u32, [f64; 3])>,
+    pub views: Vec<(u32, Spot)>,
     /// What is new in the logs of components.
     pub logs: Vec<Piece>,
     /// What is new in what plugins simulate.
     pub states: states::News,
     /// Who may hear the players that are named; `None`: nobody.
     pub speaks: Vec<(u32, Option<Speaks>)>,
+}
+
+/// A place on what the key `on` ([`On`](super::on::On)) says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode)]
+pub(super) struct Spot {
+    pub on: u64,
+    pub at: [f64; 3],
 }
 
 /// Who may hear a player: their character's
@@ -149,6 +156,8 @@ pub(super) struct Made {
 #[derive(Clone, Copy, Debug, PartialEq, Encode, Decode)]
 pub(super) struct Placed {
     pub net: u32,
+    /// The key of what that is relative to.
+    pub on: u64,
     pub lanes: Option<Steps>,
 }
 

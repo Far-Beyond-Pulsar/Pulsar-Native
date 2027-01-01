@@ -1,6 +1,7 @@
 //! The session's transports, polled by the net thread: direct connections over
 //! `pulsar_net`'s secure TCP, or frames through a relay session with the same
-//! handshake and records run end to end, so the relay sees neither.
+//! handshake and records run end to end. The relay makes the session's password,
+//! so whoever runs it is trusted with what is sent.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;

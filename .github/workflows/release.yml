@@ -31,7 +31,7 @@ concurrency:
 permissions:
   contents: read
 
-# jactionlint ignore=cache-poisoning,missing-timeout,superfluous-actions
+# arbitre ignore=cache-poisoning,missing-timeout,superfluous-actions
 jobs:
   check-version:
     runs-on: ubuntu-latest

@@ -240,7 +240,7 @@ mod tests {
     use engine_fs::virtual_fs;
 
     use super::*;
-    use crate::{Error, Remotes};
+    use crate::{Context, Error, Remotes};
 
     const TAG: &str = "0123456789012345678901234567890123456789";
     /// `me:right`, as a request says it.
@@ -318,13 +318,30 @@ mod tests {
         assert!(tags(&signed_in).is_ok());
         assert_eq!(asked(temp.path()), ["get", "store"]);
 
+        // A fresh start knows that it is private once it has asked.
+        let cancel = AtomicBool::new(false);
+        let context = |remotes: Remotes| Context {
+            remotes,
+            engine: crate::Version::new(0, 3, 3),
+            limits: crate::Limits::default(),
+            cancel: &cancel,
+            progress: &|_| {},
+        };
+        let again = context(remotes(&helper(temp.path(), "right")));
+        assert!(again.remotes.is_private(&again, &repo).unwrap());
+        // One that opens without a login is not.
+        let local = temp.path().join("github");
+        git2::Repository::init_bare(local.join("acme/pack")).unwrap();
+        let open = context(Remotes::folder(temp.path().join("other"), &local));
+        assert!(!open.remotes.is_private(&open, &repo).unwrap());
+
         // A login that is refused is given back, not tried for ever.
         let why = tags(&remotes(&helper(temp.path(), "wrong"))).unwrap_err();
         assert!(
             matches!(&why, Error::Fetch(why) if why.contains("did not accept")),
             "{why}"
         );
-        assert_eq!(asked(temp.path())[2..], ["get", "erase"]);
+        assert_eq!(asked(temp.path())[4..], ["get", "erase"]);
 
         // No helper has one.
         let why = tags(&remotes("!f() { :; }; f")).unwrap_err();

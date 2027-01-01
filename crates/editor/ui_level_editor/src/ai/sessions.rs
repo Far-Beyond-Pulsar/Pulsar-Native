@@ -189,6 +189,14 @@ pub fn find_editor(requested: Option<&Path>) -> Result<EditorState, String> {
     })
 }
 
+/// The open editors are one list for the process: a test that registers one, or
+/// asks which are open, holds this for its whole duration.
+#[cfg(test)]
+pub(super) fn registry_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,6 +205,7 @@ mod tests {
     #[test]
     fn an_unsaved_level_says_that_it_uses_a_file() {
         use crate::commands::{execute_command, SceneCommand};
+        let _registry = registry_lock();
         let state = Arc::new(parking_lot::RwLock::new(LevelEditorState::new()));
         register_editor(&state);
         let data = serde_json::json!({

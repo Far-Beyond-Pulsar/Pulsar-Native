@@ -9,6 +9,11 @@
 //! changed. A change to a list of children walks the expanded tree again,
 //! which reads no row it already has. Everything is read again only when a
 //! change journal lost entries or the world was replaced.
+//!
+//! A search by name ([`HierarchyRows::search`]) shows the objects that have
+//! the text in their name and what they are under, opened. Every name is read
+//! when the text changes; after that only the names of the objects a change
+//! touched are.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -16,7 +21,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use engine_backend::scene::level_instances::{self, InternalPart};
-use engine_backend::scene::{SceneWorldExt, Selected, SiblingIndex, StableId};
+use engine_backend::scene::{Name, SceneWorldExt, Selected, SiblingIndex, StableId};
 use helio_component::components::ObjectMovability;
 use pulsar_scene_model::holders::holders;
 use pulsar_scenedb::{Entity, World};
@@ -58,6 +63,44 @@ enum Node {
 struct OpenRow {
     row: SharedRow,
     children: Vec<Entity>,
+}
+
+/// What a search by name found.
+#[derive(Default)]
+struct Search {
+    /// In lower case; empty when there is no search.
+    query: String,
+    /// The open objects with it in their name.
+    matches: HashSet<Entity>,
+}
+
+impl Search {
+    fn names(&self, name: &str) -> bool {
+        name.to_lowercase().contains(&self.query)
+    }
+
+    /// Whether `entity` is an object the search finds.
+    fn finds(&self, world: &World, entity: Entity) -> bool {
+        world.get::<StableId>(entity).is_some()
+            && world.get::<InternalPart>(entity).is_none()
+            && world
+                .get::<Name>(entity)
+                .is_some_and(|name| self.names(&name.0))
+    }
+
+    fn read_all(&mut self, world: &World) {
+        let objects = world.descendants_of(None).into_iter();
+        self.matches = objects.filter(|it| self.finds(world, *it)).collect();
+    }
+}
+
+/// The objects a search shows: those it found and what they are under.
+#[derive(Default)]
+struct Found {
+    open: HashSet<Entity>,
+    closed: HashSet<String>,
+    /// The ids of those that have a found one under them.
+    above: HashSet<String>,
 }
 
 /// The objects in closed regions.
@@ -155,6 +198,10 @@ pub(super) struct HierarchyRows {
     closed: Closed,
     selected: HashSet<Entity>,
     remote: RemoteSelection,
+    search: Search,
+    /// While searching, the objects shown open: those with a found one under
+    /// them.
+    pub opened: Rc<HashSet<String>>,
     /// The rows in the order they are shown.
     pub shown: Arc<[SharedRow]>,
     pub roots: Arc<[String]>,
@@ -212,7 +259,8 @@ impl HierarchyRows {
                 self.read(world, entity, &icons);
             }
         }
-        let relisted = changes.all || changes.regions || !changes.lists.is_empty();
+        let found_others = self.search_changes(world, changes);
+        let relisted = changes.all || changes.regions || !changes.lists.is_empty() || found_others;
         if relisted {
             let objects = world.query::<&StableId>().count();
             let parts = world.query::<&InternalPart>().count();
@@ -220,6 +268,87 @@ impl HierarchyRows {
             self.walk(world, expanded);
         }
         relisted
+    }
+
+    pub fn searching(&self) -> bool {
+        !self.search.query.is_empty()
+    }
+
+    /// Show the objects with `text` in their name, whatever their case, or the
+    /// tree again for an empty one. Whether [`shown`](Self::shown) is another
+    /// list than before.
+    pub fn search(&mut self, world: &World, text: &str, expanded: &dyn Fn(&str) -> bool) -> bool {
+        let query = text.trim().to_lowercase();
+        if query == self.search.query {
+            return false;
+        }
+        self.search.query = query;
+        if self.searching() {
+            self.search.read_all(world);
+        } else {
+            self.search.matches.clear();
+        }
+        self.walk(world, expanded);
+        true
+    }
+
+    /// Bring what the search found up to date. Whether it changed.
+    fn search_changes(&mut self, world: &World, changes: &HierarchyChanges) -> bool {
+        if !self.searching() {
+            return false;
+        }
+        if changes.all {
+            self.search.read_all(world);
+            return true;
+        }
+        let mut changed = false;
+        // Renamed, added, removed and moved objects are all in one of these.
+        for &entity in changes.own.iter().chain(&changes.lists) {
+            changed |= if self.search.finds(world, entity) {
+                self.search.matches.insert(entity)
+            } else {
+                self.search.matches.remove(&entity)
+            };
+        }
+        changed
+    }
+
+    /// What the search shows.
+    fn found(&self, world: &World) -> Found {
+        let mut above = HashSet::new();
+        for &entity in &self.search.matches {
+            let mut at = world.parent_of(entity);
+            while let Some(parent) = at.filter(|it| above.insert(*it)) {
+                at = world.parent_of(parent);
+            }
+        }
+        let ids = above
+            .iter()
+            .filter_map(|it| world.stable_id_of(*it).map(str::to_string))
+            .collect();
+        let mut open = above;
+        open.extend(&self.search.matches);
+        let mut found = Found {
+            open,
+            above: ids,
+            closed: HashSet::new(),
+        };
+        let closed = &self.closed.objects;
+        for (id, object) in closed {
+            if !self.search.names(&object.name) {
+                continue;
+            }
+            found.closed.insert(id.clone());
+            let mut at = object.parent.as_ref();
+            while let Some((id, parent)) = at.and_then(|it| closed.get_key_value(it)) {
+                if !found.above.insert(id.clone()) {
+                    break;
+                }
+                found.closed.insert(id.clone());
+                at = parent.parent.as_ref();
+            }
+        }
+        found
     }
 
     /// The rows whose object is in `changes`, or shows something of one that
@@ -313,7 +442,7 @@ impl HierarchyRows {
     }
 
     /// List the rows to show, from the roots down through what `expanded`
-    /// names. Reads the rows it does not have and drops those not shown.
+    /// names, or through what a search found. Reads the rows it does not have and drops those not shown.
     pub fn walk(&mut self, world: &World, expanded: &dyn Fn(&str) -> bool) {
         let _scope = gpui::render_stats::scope("hierarchy: walk");
         let icons = crate::extend::object_icon_registrations();
@@ -321,6 +450,17 @@ impl HierarchyRows {
         // A component's generated parts are their owner, not rows of their own.
         let is_part = |entity| world.get::<InternalPart>(entity).is_some();
         next.retain(|node| !matches!(node, Node::Open(entity) if is_part(*entity)));
+        let found = self.searching().then(|| self.found(world));
+        if let Some(found) = &found {
+            next.retain(|node| match node {
+                Node::Open(entity) => found.open.contains(entity),
+                Node::Closed(id) => found.closed.contains(id),
+            });
+        }
+        let is_open = |id: &str| match &found {
+            Some(found) => found.above.contains(id),
+            None => expanded(id),
+        };
         let roots = next.iter().filter_map(|node| match node {
             Node::Open(entity) => world.stable_id_of(*entity).map(str::to_string),
             Node::Closed(id) => Some(id.clone()),
@@ -342,8 +482,12 @@ impl HierarchyRows {
                     let Some(it) = self.open.get(&entity) else {
                         continue;
                     };
-                    if expanded(&it.row.borrow().object.id) {
-                        next.extend(it.children.iter().rev().copied().map(Node::Open));
+                    if is_open(&it.row.borrow().object.id) {
+                        let children = it.children.iter().rev().copied();
+                        let children = children.filter(|it| {
+                            found.as_ref().is_none_or(|found| found.open.contains(it))
+                        });
+                        next.extend(children.map(Node::Open));
                     }
                     shown.push(it.row.clone());
                 }
@@ -351,8 +495,11 @@ impl HierarchyRows {
                     let Some(row) = self.closed.row(&id, &self.remote) else {
                         continue;
                     };
-                    if expanded(&id) {
-                        let children = row.borrow().object.children.clone();
+                    if is_open(&id) {
+                        let mut children = row.borrow().object.children.clone();
+                        if let Some(found) = &found {
+                            children.retain(|it| found.closed.contains(it));
+                        }
                         next.extend(children.into_iter().rev().map(Node::Closed));
                     }
                     shown.push(row);
@@ -368,6 +515,7 @@ impl HierarchyRows {
             }
         }
         self.shown = shown.into();
+        self.opened = Rc::new(found.map(|found| found.above).unwrap_or_default());
     }
 }
 

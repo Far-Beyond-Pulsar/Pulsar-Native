@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::component::ClassInstance;
-use crate::overrides::{apply, get_path, is_meta_key, leaf_paths, remove_path};
+use crate::overrides::{apply, get_path, is_meta_key, remove_path};
 use crate::plan::is_removed_override;
 use crate::prefab::{BlueprintClassRef, PrefabAsset, PrefabComponent};
 use crate::registry::ClassDefinition;
@@ -292,8 +292,12 @@ pub fn plan(
         let paths: Vec<String> = match only_path {
             Some(path) if get_path(diff, &path).is_some() => vec![path],
             Some(_) => continue,
-            None => leaf_paths(diff).into_iter().map(|(path, _)| path).collect(),
+            // What does not fit the class stays on the instance.
+            None => crate::conflicts::fitting_paths(&template, &slot_id, diff),
         };
+        if paths.is_empty() {
+            continue;
+        }
         let Some(slot) = template.slot(&slot_id) else {
             continue;
         };

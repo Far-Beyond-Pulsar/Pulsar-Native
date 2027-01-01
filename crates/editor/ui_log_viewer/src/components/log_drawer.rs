@@ -705,10 +705,6 @@ impl LogDrawer {
         cx.notify();
     }
 
-    pub fn stop_monitoring(&mut self) {
-        self._background_task = None;
-    }
-
     fn ingest_lines(&mut self, lines: Vec<String>, cx: &mut Context<Self>) {
         if lines.is_empty() {
             return;

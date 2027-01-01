@@ -1,6 +1,7 @@
 //! A server is killed at a random moment, again and again, while its players
 //! trade: no trade is lost once it was called done, and none happened for one
-//! side only.
+//! side only. The bank writes every trade into a log, which is saved apart from
+//! it and is never ahead of the coins nor behind them.
 //!
 //! The server is this test program, started a second time
 //! ([`the_server_that_is_killed`]). It says what it does on its standard
@@ -21,6 +22,7 @@ use super::keep::{come, serve_in};
 use super::left::world_of;
 use super::players::{project, put_under, roles_of, seat, set_coins};
 use super::*;
+use crate::logs::diary::{lines, write};
 
 const PLAYERS: [(i64, &str); 4] = [(1, "ann"), (2, "bob"), (3, "eve"), (4, "joe")];
 /// The one that is no player: the level's own.
@@ -28,6 +30,8 @@ const BANK: usize = PLAYERS.len();
 const WHERE: &str = "PULSAR_KILLED_WORLD";
 const PROJECT: &str = "PULSAR_KILLED_PROJECT";
 const SEED: &str = "PULSAR_KILLED_SEED";
+/// So many lines the bank writes of each trade: some twenty fill a block.
+const LINES: usize = 300;
 /// What the server says begins with this.
 const SAYS: &str = "server: ";
 
@@ -154,6 +158,11 @@ fn the_server_that_is_killed() {
     });
     come(&mut game, &PLAYERS);
     let mut books = count(&game);
+    let logged = lines(&game, "bank");
+    let expected = (1..=books.trades as u32).flat_map(|trade| [trade; LINES]);
+    assert!(logged.iter().copied().eq(expected), "another log");
+    // Every server is another author.
+    let author = 1000 + seed.parse::<u32>().unwrap();
     let Books {
         coins, crate_at, ..
     } = &books;
@@ -170,6 +179,7 @@ fn the_server_that_is_killed() {
             let coins = random.below(20) as i32;
             println!("{SAYS}trade {} {from} {to} {coins}", books.trades + 1);
             trade(&game, &mut books, from, to, coins);
+            write(&game, "bank", author, [books.trades as u32; LINES]);
             game.save_game(books.trades.to_string());
         }
         // Someone leaves with what they just got, or those who left are back.

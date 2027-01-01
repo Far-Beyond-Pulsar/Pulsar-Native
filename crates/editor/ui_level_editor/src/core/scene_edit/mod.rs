@@ -15,6 +15,7 @@
 //! | `outside` | following what another program changed in a level's files |
 //! | [`history`] | undo/redo snapshots (editor-owned; SceneDB has no undo) |
 //! | [`classes`] | placed class instances: placement, rebuild, overrides, revert |
+//! | `framing` | where the camera goes to look at an object |
 //! | [`sky`] | the level's one sky (its `AtmosphereComponent`), for World Settings |
 //!
 //! Every attached component is its own entity holding its typed value.
@@ -34,6 +35,7 @@ pub mod clipboard;
 pub mod collab;
 pub mod components;
 pub mod create;
+pub(crate) mod framing;
 pub mod history;
 mod left_out;
 pub mod level_io;

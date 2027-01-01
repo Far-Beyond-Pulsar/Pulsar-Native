@@ -246,6 +246,7 @@ fn curated_risk(name: &str) -> Option<ToolRisk> {
         "level_editor_get_class_instance",
         "level_editor_set_class_variable",
         "level_editor_revert_class_slot",
+        "level_editor_move_class_override",
         "level_editor_list_splines",
         "level_editor_create_spline",
         "level_editor_edit_spline",

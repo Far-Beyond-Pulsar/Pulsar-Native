@@ -29,13 +29,14 @@ Each option is a flag, an environment variable or a key of the JSON or TOML file
 | `PULSAR_SERVER_ED25519_KEY` | the server's identity, 32 bytes in hex | made at start |
 | `PULSAR_DATABASE_URL` | PostgreSQL, to keep sessions (`schema.sql`) | none: sessions are in memory |
 | `PULSAR_STORAGE_DIR` | folder for snapshots | none |
-| `PULSAR_LOG_LEVEL`, `PULSAR_OTLP_ENDPOINT` | logging, OpenTelemetry | `info`, none |
+| `PULSAR_LOG_LEVEL`, `PULSAR_OTLP_ENDPOINT` | logging; an OpenTelemetry collector (OTLP over gRPC) that gets a span for each connection, with its session id and no tokens or addresses | `info`, none |
 
 ## HTTP
 
 | Route | What |
 |---|---|
-| `GET /health`, `/health/liveness`, `/health/readiness` | health |
+| `GET /health` | health: the database (asked every 30 seconds), the dates of the TLS certificate (degraded in its last 14 days), and the load |
+| `GET /health/liveness`, `/health/readiness` | whether the server runs, and whether it can take more clients (its load only) |
 | `GET /metrics`, `/metrics/json` | metrics (`src/metrics.rs` names them) |
 | `POST /v1/sessions`, `/v1/sessions/{id}/join`, `/v1/sessions/{id}/close`; `GET /v1/sessions/{id}` | sessions |
 | `POST /api/v1/auth/github` | sign in with GitHub, for notifications |

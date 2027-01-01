@@ -319,6 +319,45 @@ fn joined_over_a_bad_pipe(loss: u64, duplicates: u64) {
     assert_eq!(world.state(0, "assets/big.bin"), Some(FileState::Authority));
 }
 
+/// A level edit can name an asset before its file has arrived: the file, once
+/// sync puts it in place, is indexed with its id and published as updated.
+#[test]
+fn a_synced_asset_is_looked_up_again_and_published() {
+    let host = project(&[]);
+    let guest = TempDir::new().unwrap();
+    let mut world = World::new(host.path());
+    let g = world.join(guest.path());
+    world.sync(g);
+    engine_fs::open_project_file_index(guest.path()).unwrap();
+    let file = guest.path().join("meshes/new.mesh");
+    let updates = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let heard = updates.clone();
+    let wanted = file.clone();
+    let _subscription = pulsar_events::subscribe_asset_updates(None, move |event| {
+        if event.path.as_deref() == Some(wanted.as_path()) {
+            heard.lock().unwrap().push(event.kind.clone());
+        }
+    });
+    let lookup = || engine_fs::asset_path_for_id(guest.path(), "test", "id-1");
+    // The miss is remembered until the asset links change.
+    assert_eq!(lookup(), None);
+
+    let manifest = engine_fs::asset_id_manifest([("meshes/new.mesh", "test", "id-1")]);
+    world.nodes[0].save(".pulsar/asset_ids.json", &manifest);
+    world.settle();
+    assert_eq!(lookup(), None);
+    world.nodes[0].save("meshes/new.mesh", b"first");
+    world.settle();
+    assert_eq!(lookup(), Some(file.clone()));
+    let mesh = ui_types_common::AssetKind::Mesh;
+    assert_eq!(*updates.lock().unwrap(), [mesh.clone()]);
+
+    world.nodes[0].save("meshes/new.mesh", b"second");
+    world.settle();
+    assert_eq!(read(guest.path(), "meshes/new.mesh").unwrap(), b"second");
+    assert_eq!(*updates.lock().unwrap(), [mesh.clone(), mesh]);
+}
+
 #[test]
 fn a_join_brings_what_is_missing_and_asks_about_what_differs() {
     joined_over_a_bad_pipe(0, 0);

@@ -1008,6 +1008,8 @@ pub struct HelioRenderer {
     pub cut_next_frame: bool,
     /// The next frame's upscaler starts again; the shot goes on.
     reset_upscaler_next_frame: bool,
+    /// The tile the last frame drew, if it was part of a capture.
+    drawn_crop: Option<FrameCrop>,
 
     // ── Device loss ──
     /// Whether the device the renderer was built on was lost; a lost device
@@ -1252,6 +1254,7 @@ impl HelioRenderer {
             host_part_setups: Vec::new(),
             cut_next_frame: false,
             reset_upscaler_next_frame: false,
+            drawn_crop: None,
             device_loss: None,
             reported_device_loss: false,
             lost_last_device: false,

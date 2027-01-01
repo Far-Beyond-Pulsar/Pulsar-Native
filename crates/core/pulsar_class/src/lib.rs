@@ -38,6 +38,7 @@ pub mod apply;
 pub mod capture;
 pub mod code;
 pub mod component;
+pub mod conflicts;
 pub mod construction;
 pub mod id;
 pub mod language;
@@ -59,6 +60,7 @@ pub mod world;
 pub use apply::{ApplyPlan, ApplySelection, DefaultsChange, VariableChange};
 pub use capture::{capture_prefab, CaptureError, Captured};
 pub use component::ClassInstance;
+pub use conflicts::{conflicts, move_override, Conflict, Misfit, OverridePlace};
 pub use id::{ClassId, ClassMeta, CLASS_META_FILE};
 pub use language::{check_owned, class_problems, is_owned_by, language_of, ClassProblem};
 pub use lifecycle::{ClassEvent, ClassInbox};
@@ -74,8 +76,8 @@ pub use prefab::{
 pub use registry::{
     class_name_of_dir, copy_class_dir, find_class_dirs, note_class_changed,
     project_root_of_class_dir, strip_class_ext, ClassDefinition, ClassEntry, ClassIndex,
-    ClassIndexEntry, ClassRegistry, ClassVariable, VariableKind, CLASS_DIR_EXTENSION,
-    CLASS_INDEX_FILE,
+    ClassIndexEntry, ClassRegistry, ClassVariable, ClassVariables, VariableKind,
+    CLASS_DIR_EXTENSION, CLASS_INDEX_FILE,
 };
 pub use replication::{ReplicationComponent, SeenBy};
 pub use save_rule::SaveGameComponent;

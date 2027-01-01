@@ -8,6 +8,7 @@
 use super::{CommandResult, SceneCommand, TypedComponent};
 use crate::scene_edit::SceneObjectData;
 use crate::state::LevelEditorState;
+use engine_backend::scene::hierarchy_transform::KeptPose;
 use engine_backend::scene::level_rules;
 
 /// Why a command with a non-finite transform did nothing
@@ -216,22 +217,35 @@ fn update_object(state: &mut LevelEditorState, data: SceneObjectData) -> Command
     }
 }
 
+/// An object cannot be sheared.
+const RESHAPED_NOTICE: &str =
+    "The object changed shape: its new or old parent is turned and stretched unevenly. \
+     Undo, or give the parent the same scale on every axis";
+const FLATTENED_NOTICE: &str = "The object cannot be seen now: its new parent has a scale of 0";
+
 fn reparent_object(
     state: &mut LevelEditorState,
     id: &str,
     new_parent_id: Option<String>,
 ) -> CommandResult {
-    let moved = crate::scene_edit::objects::reparent_object(
+    let kept = crate::scene_edit::objects::reparent_object(
         &mut state.scene.world_mut(),
         id,
         new_parent_id,
     );
-    if moved {
-        state.scene.bump_revision(true);
-        CommandResult::ok(vec![id.to_owned()])
-    } else {
-        CommandResult::noop("Object not found or reparent rejected")
+    let Some(kept) = kept else {
+        return CommandResult::noop("Object not found or reparent rejected");
+    };
+    let notice = match kept {
+        KeptPose::Whole => None,
+        KeptPose::Reshaped => Some(RESHAPED_NOTICE),
+        KeptPose::Flattened => Some(FLATTENED_NOTICE),
+    };
+    if let Some(notice) = notice {
+        state.scene.pending_notice = Some(notice.to_owned());
     }
+    state.scene.bump_revision(true);
+    CommandResult::ok(vec![id.to_owned()])
 }
 
 fn duplicate_object(

@@ -57,7 +57,7 @@ env:
   CRATE_DIR: ${{ inputs.crate_dir }}
   MONO_PATH: ${{ inputs.mono_path }}
 
-# jactionlint ignore=missing-timeout,pipeline-without-pipefail,superfluous-actions
+# arbitre ignore=missing-timeout,pipeline-without-pipefail,superfluous-actions
 jobs:
   gate:
     name: version gate

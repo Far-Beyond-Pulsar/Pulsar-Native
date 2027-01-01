@@ -8,6 +8,10 @@ description = "The example plugin (`example.tint`): its root crate, the one plac
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+# The component macros name these; `helio` is for the tests.
+[package.metadata.cargo-shear]
+ignored = ["helio", "pulsar_reflection", "serde", "serde_json", "tracing"]
+
 [features]
 default = ["gpu"]
 # What draws. A dedicated server is built without it.
@@ -53,7 +57,7 @@ default_pipelines_plugin = { workspace = true }
 engine_state = { workspace = true }
 glam = { workspace = true }
 parking_lot = { workspace = true }
-pollster = "=0.4.0"
+pollster = { workspace = true }
 tempfile = { workspace = true }
 tint_example_api = { path = "api" }
 

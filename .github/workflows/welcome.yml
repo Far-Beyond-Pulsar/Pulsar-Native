@@ -1,6 +1,6 @@
 name: Welcome Comments
 
-# jactionlint ignore=concurrency-limits
+# arbitre ignore=concurrency-limits
 on:
   issues:
     types: [opened]
@@ -9,7 +9,7 @@ on:
   pull_request:
     types: [opened]
 
-# jactionlint ignore=deprecated-node-runtime,missing-timeout
+# arbitre ignore=deprecated-node-runtime,missing-timeout
 jobs:
   welcome-comment:
     # A pull request from a fork gets a read-only token whatever `permissions` asks for, so it can't be commented on.

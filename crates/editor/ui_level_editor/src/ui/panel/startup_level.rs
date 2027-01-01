@@ -63,6 +63,33 @@ pub(super) fn choose(
         .unwrap_or_else(|| root.join("scene").join("default.level"))
 }
 
+/// Make `level`, the level about to open, if it does not exist: from the
+/// starter content, the assets it references first so that it loads complete,
+/// or with `save_empty` when there is no starter level. Blocks.
+pub(super) fn seed(
+    level: &Path,
+    starter: &engine_state::NewProjectContent,
+    save_empty: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+    if let Some(folder) = level.parent() {
+        engine_fs::virtual_fs::create_dir_all(folder)
+            .map_err(|e| format!("Could not create default level directory: {e}"))?;
+    }
+    if engine_fs::virtual_fs::exists(level).unwrap_or(false) {
+        return Ok(());
+    }
+    if let Some(root) = level.parent().and_then(|folder| folder.parent()) {
+        starter.install_assets(root);
+    }
+    match starter.level.as_deref() {
+        Some(bytes) => engine_fs::virtual_fs::save_file(level, bytes)
+            .map_err(|e| format!("Failed to write embedded default level: {e}"))?,
+        None => save_empty(level)?,
+    }
+    tracing::info!("Default level seeded at {level:?}");
+    Ok(())
+}
+
 #[cfg(test)]
 // The test makes and reads a throwaway project on disk.
 #[expect(clippy::disallowed_methods)]
@@ -114,5 +141,87 @@ mod tests {
             path.is_file()
         });
         assert_eq!(chosen, root.join("scene/default.other"));
+    }
+
+    /// The starter level of the repository, with the files it names.
+    fn starter_of_the_repository() -> engine_state::NewProjectContent {
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets");
+        let read = |path: &Path| std::fs::read(path).unwrap();
+        let level = read(&assets.join("default.level"));
+        let mut names = Vec::new();
+        named_files(&serde_json::from_slice(&level).unwrap(), &mut names);
+        engine_state::NewProjectContent {
+            level: Some(level.into()),
+            assets: names
+                .iter()
+                .filter_map(|name| name.strip_prefix("assets/"))
+                .map(|name| (name.to_owned(), read(&assets.join(name)).into()))
+                .collect(),
+        }
+    }
+
+    /// Every text in `value` that is the path of a file in a folder.
+    fn named_files(value: &serde_json::Value, into: &mut Vec<String>) {
+        match value {
+            serde_json::Value::String(text) => {
+                let path = Path::new(text);
+                if text.contains('/') && !text.contains(' ') && path.extension().is_some() {
+                    into.push(text.clone());
+                }
+            }
+            serde_json::Value::Object(fields) => {
+                fields.values().for_each(|field| named_files(field, into))
+            }
+            serde_json::Value::Array(items) => {
+                items.iter().for_each(|item| named_files(item, into))
+            }
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn a_new_project_gets_a_level_it_can_load_and_reopening_keeps_it() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let starter = starter_of_the_repository();
+        let open = |saved: Option<PathBuf>| {
+            let level = choose(root, saved, None, None, &[], |path| {
+                engine_fs::virtual_fs::is_file(path)
+            });
+            seed(&level, &starter, |_| Err("there is a starter level".into())).unwrap();
+            level
+        };
+
+        let level = open(None);
+        assert_eq!(level, root.join("scene").join("default.level"));
+        let mut world = pulsar_scenedb::World::new();
+        crate::scene_edit::level_io::load_from_file(&mut world, &level).unwrap();
+        // Everything it names is in the project, not in the editor's checkout.
+        let file = serde_json::from_slice(&std::fs::read(&level).unwrap()).unwrap();
+        let mut names = Vec::new();
+        named_files(&file, &mut names);
+        assert!(!names.is_empty());
+        for name in names {
+            assert!(root.join(&name).is_file(), "{name} is missing");
+        }
+
+        // The user saves their work; a restart opens it as it is.
+        std::fs::write(&level, b"saved work").unwrap();
+        assert_eq!(open(Some(level.clone())), level);
+        assert_eq!(open(None), level);
+        assert_eq!(std::fs::read(&level).unwrap(), b"saved work");
+    }
+
+    #[test]
+    fn without_a_starter_level_the_open_scene_is_saved_once() {
+        let project = tempfile::tempdir().unwrap();
+        let level = project.path().join("scene").join("default.level");
+        let empty = engine_state::NewProjectContent::default();
+        seed(&level, &empty, |path| {
+            std::fs::write(path, b"empty").map_err(|e| e.to_string())
+        })
+        .unwrap();
+        seed(&level, &empty, |_| Err("saved twice".into())).unwrap();
+        assert_eq!(std::fs::read(&level).unwrap(), b"empty");
     }
 }

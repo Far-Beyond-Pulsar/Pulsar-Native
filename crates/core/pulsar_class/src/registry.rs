@@ -86,9 +86,21 @@ pub enum VariableKind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClassVariable {
     pub name: String,
+    /// What the compiled module knows it by when it is renamed. An override
+    /// can name it instead of the name.
+    pub id: Option<String>,
     pub kind: VariableKind,
     /// The class default in its natural JSON form (`5.0`, `true`, `"hi"`).
     pub default: Value,
+}
+
+/// The script variables of a class, and whether they are known for certain.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ClassVariables {
+    pub list: Vec<ClassVariable>,
+    /// The class's compiled module names them. Without it, only those with a
+    /// default are listed, with their kind inferred.
+    pub compiled: bool,
 }
 
 impl VariableKind {
@@ -109,6 +121,26 @@ impl VariableKind {
             Value::Number(n) if n.is_i64() || n.is_u64() => Self::Int,
             Value::Number(_) => Self::Float,
             _ => Self::String,
+        }
+    }
+
+    /// Whether a script variable of this kind takes `value`, by the rules a
+    /// script reads a level's values with. A kind that is
+    /// not edited as a plain value is not judged.
+    pub fn fits(&self, value: &Value) -> bool {
+        match self {
+            Self::Bool => value.is_boolean(),
+            Self::Int => value.as_i64().is_some(),
+            // What has no number in JSON is saved as text (`inf`).
+            Self::Float => {
+                value.is_number()
+                    || value
+                        .as_str()
+                        .and_then(|text| text.trim().parse::<f64>().ok())
+                        .is_some_and(|number| !number.is_finite())
+            }
+            Self::String => value.is_string(),
+            Self::Other(_) => true,
         }
     }
 
@@ -151,12 +183,19 @@ impl ClassDefinition {
     /// component-slot handles) are left out. Without a compiled module, the
     /// prefab's variable defaults are listed with their kind inferred.
     pub fn variables(&self) -> Vec<ClassVariable> {
+        self.class_variables().list
+    }
+
+    /// [`variables`](Self::variables), and whether a compiled module names
+    /// them. Reads the module.
+    pub fn class_variables(&self) -> ClassVariables {
         let defaults = self.prefab.variable_defaults();
         let module = project_root_of_class_dir(&self.dir)
             .map(|root| crate::modules::ModuleStore::of_project(&root).module_path(&self.id))
             .and_then(|path| engine_fs::virtual_fs::read_file(&path).ok())
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
         let mut out: Vec<ClassVariable> = Vec::new();
+        let compiled = module.is_some();
         if let Some(vars) = module
             .as_ref()
             .and_then(|m| m.get("variables"))
@@ -176,6 +215,7 @@ impl ClassDefinition {
                 let default = kind.coerce(defaults.get(name));
                 out.push(ClassVariable {
                     name: name.to_string(),
+                    id: var.get("id").and_then(Value::as_str).map(str::to_string),
                     kind,
                     default,
                 });
@@ -196,11 +236,15 @@ impl ClassDefinition {
             let kind = VariableKind::infer(&parsed);
             out.push(ClassVariable {
                 name: name.clone(),
+                id: None,
                 default: kind.coerce(Some(raw)),
                 kind,
             });
         }
-        out
+        ClassVariables {
+            list: out,
+            compiled,
+        }
     }
 }
 

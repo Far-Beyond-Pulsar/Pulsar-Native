@@ -341,6 +341,8 @@ fn of_plan(
         kept: Vec::new(),
         gone: Default::default(),
         cells,
+        far: None,
+        missing: None,
         units,
         unit_of,
         classes: HashMap::new(),

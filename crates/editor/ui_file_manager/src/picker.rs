@@ -406,7 +406,7 @@ fn apply_listing(
             )
         })
         .collect();
-    let items = entries
+    let items: Vec<FileItem> = entries
         .into_iter()
         .map(|entry| FileItem {
             path: entry.path,
@@ -428,7 +428,7 @@ fn apply_listing(
     drawer.selected_items.clear();
     drawer.selection_anchor = None;
     drawer.file_filter_query.clear();
-    drawer.directory_cache = Some((folder, items));
+    drawer.directory_cache = Some((folder, items.into()));
     drawer.grid_scroll_handle = UniformListScrollHandle::new();
     drawer.list_scroll_handle = UniformListScrollHandle::new();
     let address = picker.address.clone();

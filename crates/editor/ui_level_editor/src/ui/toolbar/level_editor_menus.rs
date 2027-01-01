@@ -11,12 +11,14 @@ use plugin_editor_api::{EditorMenu, EditorMenuStrip};
 use rust_i18n::t;
 
 use crate::ui::actions::{
-    AddObjectOfType, ConvertToOneFile, Copy, Cut, DeleteObject, DropToFloor, DuplicateObject,
-    FocusSelected, NewScene, OpenEnvironmentConfig, OpenHighResScreenshot, OpenScene, Paste,
-    SaveScene, SaveSceneAs, SplitIntoRegions, ToggleBloom, ToggleCameraModeSelector, ToggleGrid,
+    AddObjectOfType, ApplyLevelLayout, ConvertToOneFile, Copy, Cut, DeleteLevelLayout,
+    DeleteObject, DropToFloor, DuplicateObject, FocusSelected, NewScene, OpenEnvironmentConfig,
+    OpenHighResScreenshot, OpenScene, Paste, ResetLevelLayout, SaveLevelLayout, SaveScene,
+    SaveSceneAs, SplitIntoRegions, ToggleBloom, ToggleCameraModeSelector, ToggleGrid,
     ToggleLighting, TogglePerformanceOverlay, ToggleRealtime, ToggleViewportOptions,
     ToggleWireframe,
 };
+use crate::ui::panel::layout_presets::store;
 use crate::LevelEditorState;
 
 pub struct LevelEditorMenus;
@@ -71,7 +73,9 @@ impl LevelEditorMenus {
                     )
                     .separator()
                     .action("Viewport controls", ToggleViewportOptions)
-                    .action("Camera controls", ToggleCameraModeSelector),
+                    .action("Camera controls", ToggleCameraModeSelector)
+                    .separator()
+                    .submenu(Self::layout_menu()),
             )
             .menu(EditorMenu::new(t!("LevelEditor.Menu.Go")).action_if(
                 t!("LevelEditor.Menu.FocusSelected"),
@@ -97,6 +101,28 @@ impl LevelEditorMenus {
                         saved && split,
                     ),
             )
+    }
+
+    /// The panel column's layouts: the default, the saved ones, and saving
+    /// and deleting them.
+    fn layout_menu() -> EditorMenu {
+        let names = store::names();
+        let mut menu = EditorMenu::new(t!("LevelEditor.Layouts.Menu"))
+            .action(t!("LevelEditor.Layouts.Default"), ResetLevelLayout);
+        for name in &names {
+            menu = menu.action(name.clone(), ApplyLevelLayout { name: name.clone() });
+        }
+        menu = menu
+            .separator()
+            .action(t!("LevelEditor.Layouts.SaveCurrent"), SaveLevelLayout);
+        if !names.is_empty() {
+            let mut delete = EditorMenu::new(t!("LevelEditor.Layouts.Delete"));
+            for name in names {
+                delete = delete.action(name.clone(), DeleteLevelLayout { name });
+            }
+            menu = menu.submenu(delete);
+        }
+        menu
     }
 
     /// Create: the registered create entries (the shell's objects, the

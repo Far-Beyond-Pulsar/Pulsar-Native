@@ -28,7 +28,7 @@ rustls-pemfile = { workspace = true }
 # workspace, and plugin libraries then do not link on Windows. The certificate
 # is signed through `pulsar_net`.
 rcgen = { workspace = true }
-pulsar_net = { path = "../pulsar_net" }
+pulsar_net = { workspace = true }
 webpki-roots = { workspace = true }
 
 ed25519-dalek = { workspace = true, features = ["rand_core"] }
@@ -52,6 +52,7 @@ colored = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true, features = ["rt-tokio"] }
 opentelemetry-otlp = { workspace = true, features = ["grpc-tonic"] }
+tracing-opentelemetry = { workspace = true }
 
 # Metrics
 prometheus = { workspace = true }
@@ -81,8 +82,8 @@ parking_lot = { workspace = true }
 dashmap = { workspace = true }
 base64 = { workspace = true }
 
-[target.'cfg(unix)'.dependencies]
-libc = { workspace = true }
+[dev-dependencies]
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
 
 # [[bench]]
 # name = "relay_throughput"

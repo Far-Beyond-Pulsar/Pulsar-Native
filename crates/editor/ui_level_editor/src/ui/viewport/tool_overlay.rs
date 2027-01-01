@@ -24,7 +24,11 @@ impl ViewportPanel {
                 state.editor.view_eye = Some(eye);
             }
         }
-        let overlay = {
+        let shows_spaces = {
+            let view = self.view_state.read();
+            super::spaces_overlay::is_among(&view.overlays.state.debug_overlays)
+        };
+        let mut overlay = {
             let state = shared.read();
             // A playing game has no tool over it.
             if state.play.pie.active || !state.scene.is_edit_mode() {
@@ -33,6 +37,13 @@ impl ViewportPanel {
                 state.editor.tool_mode_registry.selected().overlay(&state)
             }
         };
+        if shows_spaces {
+            let state = shared.read();
+            let selected = state.scene.selected_object();
+            let world = state.scene.world();
+            let eye = glam::DVec3::from_array(eye);
+            super::spaces_overlay::add_to(&mut overlay, &world, selected.as_deref(), eye);
+        }
         let has_labels = !overlay.labels.is_empty();
         mailbox.set_tool_overlay(overlay);
         let labels = mailbox.tool_overlay_labels();

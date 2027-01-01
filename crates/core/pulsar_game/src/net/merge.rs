@@ -18,6 +18,7 @@
 //!
 //! Nothing here knows a network: [`Merge`] says what to tell whom.
 
+mod grounds;
 mod logs;
 mod players;
 
@@ -25,18 +26,20 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use engine_backend::scene::level_streaming::layers::LayerSetting;
-use pulsar_scene_model::frames::LEVEL_FRAME;
+use pulsar_scene_model::frames::{FrameKey, LEVEL_FRAME};
 use pulsar_scenedb::cells::Place;
 use pulsar_state_sync::Schema;
 use pulsar_traits::builtin::GAME_STATE_ROLE;
 
+use grounds::Grounds;
 use logs::Logs;
 
 use super::feed::{GatewaySays, ZoneSays};
-use super::frames::Changed;
+use super::fields::{read_place, write_place, PLACE};
+use super::frames::Moves;
 use super::grid::{widen, Cells, Complaints};
 use super::orders::{
-    Heard, Made, News, Order, Placed, Publication, Speaks, Speech, Steps, To, Unloaded,
+    Heard, Made, News, Order, Placed, Publication, Said, Speaks, Speech, Spot, To, Unloaded,
 };
 use super::protocol::{write_ask_bytes, ServerMessage, Steered};
 use super::{layout, schema, NetSettings};
@@ -64,6 +67,8 @@ struct Object {
     there: u32,
     /// Where it is in the grid, if only players near it have it.
     place: Option<Place>,
+    /// The same for all who have it, as it was last said.
+    spot: Option<Spot>,
     /// It was logged that the grid does not take it where it is.
     complained: bool,
     owner: Option<u32>,
@@ -104,7 +109,7 @@ struct Player {
     turn: u32,
     /// The zone that has it, and which turn it is there.
     at: Option<(Zone, u32)>,
-    view: Option<[f64; 3]>,
+    view: Option<Spot>,
 }
 
 /// See the module doc.
@@ -116,6 +121,8 @@ pub(super) struct Merge {
     zones: BTreeMap<Zone, ZoneState>,
     objects: HashMap<u32, Object>,
     ids: HashMap<String, u32>,
+    /// What objects are relative to.
+    grounds: Grounds,
     last_number: u32,
     players: BTreeMap<u32, Player>,
     destroyed: HashSet<String>,
@@ -151,6 +158,7 @@ impl Merge {
             zones: zones.map(|zone| (zone, ZoneState::default())).collect(),
             objects: HashMap::new(),
             ids: HashMap::new(),
+            grounds: Grounds::default(),
             last_number: 0,
             players: BTreeMap::new(),
             destroyed: HashSet::new(),
@@ -174,11 +182,12 @@ impl Merge {
         for zone in zones {
             self.zones.entry(*zone).or_default();
         }
-        let logs = &mut self.logs;
+        let (logs, grounds) = (&mut self.logs, &mut self.grounds);
         self.zones.retain(|zone, _| {
             let stays = zones.contains(zone);
             if !stays {
                 logs.lost(*zone);
+                grounds.begin(*zone);
             }
             stays
         });
@@ -245,12 +254,12 @@ impl Merge {
                 }
             }
             _ if !self.zones.get(&zone).is_some_and(|zone| zone.speaks) => {}
-            ZoneSays::News { slot, news } => {
+            ZoneSays::News { slot, frames, news } => {
                 self.waits.get_or_insert(now);
                 if let Some(zone) = self.zones.get_mut(&zone) {
                     zone.slot = slot;
                 }
-                self.take(zone, *news, now);
+                self.take(zone, *news, frames, now);
             }
             ZoneSays::Speech(speech) => self.take_speech(speech),
             ZoneSays::Log(says) => self.logs.hear(zone, says, now),
@@ -310,6 +319,7 @@ impl Merge {
         zone.numbers.clear();
         zone.speaks = false;
         self.logs.lost(id);
+        self.grounds.begin(id);
         for object in self.objects.values_mut().filter(|object| object.zone == id) {
             object.lost.get_or_insert(now);
         }
@@ -344,7 +354,13 @@ impl Merge {
         self.say.push((id, GatewaySays::Log(Says::Hello)));
     }
 
-    fn take(&mut self, zone: Zone, news: News, now: u64) {
+    fn take(&mut self, zone: Zone, mut news: News, frames: Moves, now: u64) {
+        // First, what the rest is relative to.
+        let (last, next) = (&mut self.last_number, &mut self.next);
+        let grounds = &mut self.grounds;
+        news.values
+            .retain(|said| !grounds.hear(zone, said, last, next));
+        self.grounds.take(zone, frames);
         // Those that are here already, from another zone or from before.
         let mut known = Vec::new();
         for Made {
@@ -372,8 +388,8 @@ impl Merge {
         for net in known {
             self.check_owner(zone, net, &mail);
         }
-        for Placed { net, lanes } in news.placed {
-            self.put(zone, net, lanes);
+        for placed in news.placed {
+            self.put(zone, placed);
         }
         for mut said in news.values {
             let Some(net) = self.number(zone, said.net) else {
@@ -384,8 +400,13 @@ impl Merge {
                 said.to = To::Player(self.here(player).unwrap_or(0));
             }
             said.net = net;
+            if said.field == PLACE && !self.place(zone, &mut said) {
+                continue;
+            }
             self.next.values.push(said);
         }
+        // The same in every zone: the last one to say it counts.
+        self.next.states.pieces.extend(news.states.pieces);
         for net in news.gone {
             if let Some(net) = self.leaves(zone, net) {
                 self.end(net);
@@ -474,6 +495,7 @@ impl Merge {
             zone,
             there,
             place: None,
+            spot: None,
             complained: false,
             owner: None,
             lost: None,
@@ -504,7 +526,31 @@ impl Merge {
         }
     }
 
-    fn put(&mut self, zone: Zone, there: u32, lanes: Option<Steps>) {
+    /// What `zone` says of a place, as it is said here.
+    fn spot(&self, zone: Zone, there: Spot) -> Option<Spot> {
+        let on = self.grounds.key(zone, there.on)?.0;
+        Some(Spot { on, ..there })
+    }
+
+    /// `said` of `zone` is where an object is that players have wherever it is.
+    /// Have it say so by what things are called here.
+    fn place(&mut self, zone: Zone, said: &mut Said) -> bool {
+        let Some((there, lanes)) = read_place(&said.bytes) else {
+            return false;
+        };
+        let at = [lanes[0], lanes[1], lanes[2]];
+        let Some(spot) = self.spot(zone, Spot { on: there.0, at }) else {
+            return false;
+        };
+        said.bytes = write_place(FrameKey(spot.on), &lanes);
+        if let Some(object) = self.objects.get_mut(&said.net) {
+            object.spot = Some(spot);
+        }
+        true
+    }
+
+    fn put(&mut self, zone: Zone, Placed { net, on, lanes }: Placed) {
+        let (there, key) = (net, self.grounds.key(zone, on));
         let net = self.number(zone, there);
         let Some((net, object)) = net.and_then(|net| Some((net, self.objects.get_mut(&net)?)))
         else {
@@ -512,10 +558,20 @@ impl Merge {
         };
         let Some(lanes) = lanes else {
             // Its zone's server logged why.
+            object.spot = None;
             return self.cells.take_out(&mut object.place);
         };
+        let Some(key) = key else {
+            // It says what that is before it says that something is on it.
+            tracing::debug!(on, "An object is on something that no zone named");
+            return;
+        };
         let lanes = widen(&self.schema, &lanes);
-        if let Err(why) = self.cells.set(net, LEVEL_FRAME, &mut object.place, &lanes) {
+        object.spot = Some(Spot {
+            on: key.0,
+            at: [lanes[0], lanes[1], lanes[2]],
+        });
+        if let Err(why) = self.cells.set(net, key, &mut object.place, &lanes) {
             let said = &mut object.complained;
             self.complaints.hear(why, &object.stable_id, said);
         }
@@ -594,11 +650,18 @@ impl Merge {
         let views = self.players.iter();
         let views = views.filter_map(|(player, known)| Some((*player, known.view?)));
         news.views = views.collect();
+        let has = |id: &str| {
+            let object = self.objects.get(self.ids.get(id)?)?;
+            object.lost.is_none().then_some(object.zone)
+        };
+        let speaks = |zone: Zone| self.zones.get(&zone).is_some_and(|zone| zone.speaks);
+        let last = &mut self.last_number;
+        let frames = self.grounds.publish(now, has, speaks, last, &mut news);
         orders.push(Order::Publish(Box::new(Publication {
             tick,
             slot: newest,
             frame: Some(self.cells.publish()),
-            frames: Changed::default(),
+            frames,
             news,
         })));
         orders

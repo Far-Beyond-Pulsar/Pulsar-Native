@@ -3,15 +3,22 @@ name: Live edit
 # tools/live_edit writes into a running program, which every system does its own
 # way: its tests run on both it knows. They build a small program, not the engine,
 # and take a few minutes.
-# jactionlint ignore=concurrency-limits
+# arbitre ignore=concurrency-limits
 on:
   pull_request:
-    paths:
+    branches:
+      - staging
+    paths: &tool
       - "tools/live_edit/**"
       - "crates/editor/source_changes/**"
       - "crates/core/live_edit_link/**"
       - "rust-toolchain.toml"
       - ".github/workflows/live-edit.yml"
+  # A cut of staging from main is a push.
+  push:
+    branches:
+      - staging
+    paths: *tool
   workflow_dispatch:
 
 permissions:

@@ -655,6 +655,144 @@ fn a_camera_in_a_frame_sees_the_world_and_one_behind_a_portal_only_its_room() {
     );
 }
 
+/// A crate on a ship (a rigid frame) that flies and turns, far out in the level:
+/// what a ray meets is what is drawn of the same tick, pixel by pixel. So the
+/// colliders, the queries and the renderer have the ship in one place.
+#[test]
+fn a_ray_ends_on_what_is_drawn_on_a_ship_that_flies_and_turns() {
+    use engine_backend::scene::frames::{pose_of, set_pose, FramePose};
+    use glam::{DVec3, Vec3};
+    use installed_plugins::physics_plugin::{self, physics};
+    use pulsar_game::tick::TickLoop;
+
+    let _project = one_at_a_time();
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join("meshes")).unwrap();
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/meshes/primitives/SM_Cube.fbx"),
+        project.path().join("meshes/cube.fbx"),
+    )
+    .unwrap();
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(project.path().display().to_string());
+
+    let object = |id: &str, parent: Option<&str>, position: [f64; 3], scale: [f64; 3]| {
+        json!({
+            "id": id, "name": id, "object_type": "Empty",
+            "transform": { "position": position, "rotation": [0.0, 20.0, 10.0], "scale": scale },
+            "parent": parent, "visible": true, "locked": false,
+            "props": { "rigid_frame": parent.is_none() }
+        })
+    };
+    // The cube of the file is 200 m wide.
+    let level = json!({
+        "version": "2.2",
+        "objects": [
+            object("ship", None, [2.0e7, 500.0, 0.0], [1.0; 3]),
+            object("crate", Some("ship"), [1.0, 0.0, 0.5], [0.02, 0.01, 0.01]),
+        ],
+        "components": { "crate": [
+            { "index": 0, "class_name": "StaticMeshComponent", "enabled": true, "data": {
+                "mesh_asset": "meshes/cube.fbx",
+                "legacy_material_override": {
+                    "base_color": [1.0, 0.5, 0.1, 1.0], "metallic": 0.0, "roughness": 0.7,
+                    "emissive_color": [1.0, 0.5, 0.1], "emissive_intensity": 4.0, "alpha": 1.0
+                }
+            } },
+            { "index": 1, "class_name": "ColliderComponent", "enabled": true, "data": {
+                "half_extents": [2.0, 1.0, 1.0]
+            } }
+        ] },
+        "metadata": {}
+    });
+    let path = project.path().join("ship.level");
+    std::fs::write(&path, level.to_string()).unwrap();
+    let step = std::time::Duration::from_secs_f64(1.0 / 60.0);
+    let mut game = TickLoop::new(pulsar_game::TickMode::Fixed { dt: step }, 1);
+    game.scene_store = RuntimeLevel::load(&path).expect("level loads").scene();
+    let scene = game.scene_store.clone();
+    let find = |id: &str| scene.read().world.entity_for(id).expect("it is there");
+    let (ship, crate_) = (find("ship"), find("crate"));
+    {
+        let world = &mut scene.write().world;
+        let flies = FramePose {
+            velocity: DVec3::new(300.0, 20.0, -50.0),
+            spin: DVec3::new(0.1, 0.8, 0.3),
+            ..pose_of(world, ship).expect("a frame")
+        };
+        set_pose(world, ship, flies).expect("a frame");
+    }
+
+    let target = Target::new(device, queue);
+    let mut renderer = game_renderer(&target, &scene, DeviceOwner::Host);
+    let mut last = DVec3::ZERO;
+    for look in 0..2 {
+        for _ in 0..40 {
+            game.tick_once();
+            physics_plugin::wait_idle(game.session());
+        }
+        let at = pose_of(&scene.read().world, ship)
+            .expect("a frame")
+            .position;
+        assert!(at.distance(last) > 100.0, "it flies");
+        last = at;
+        let camera = FrameView {
+            eye: at + DVec3::new(0.0, 3.0, 9.0),
+            ..look_at(Vec3::new(0.0, 3.0, 9.0), Vec3::ZERO, 100.0)
+        };
+        let with = seen_by(&target, &mut renderer, &scene, &camera);
+        show_mesh(&scene, "crate", false);
+        let without = seen_by(&target, &mut renderer, &scene, &camera);
+        show_mesh(&scene, "crate", true);
+        let is_drawn = |x: u32, y: u32| {
+            let pixel = ((y * SIZE + x) * 4) as usize;
+            let of = |picture: &[u8]| i32::from(picture[pixel]);
+            (of(&with) - of(&without)).abs() > 60
+        };
+
+        let FrameProjection::Perspective { fov_y, .. } = camera.projection else {
+            unreachable!("it is one");
+        };
+        let half = (fov_y / 2.0).tan();
+        let right = camera.forward.cross(camera.up).normalize();
+        let up = right.cross(camera.forward);
+        // Physics runs beside the game: what it made of the tick that is drawn is
+        // here in the next one, when the ship is 5 m further.
+        game.tick_once();
+        let store = scene.read();
+        let world = physics::of(&store.world).expect("it plays");
+        let mut counts = [0; 3];
+        for y in (2..SIZE - 2).step_by(3) {
+            for x in (2..SIZE - 2).step_by(3) {
+                let across = |pixel: u32| (pixel as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0;
+                let way = camera.forward + (right * across(x) - up * across(y)) * half;
+                let ray = physics::Ray::new(camera.eye, way.normalize(), 100.0);
+                let hit = world.raycast(&ray, &physics::Filter::default());
+                assert!(hit.as_ref().is_none_or(|hit| hit.object == Some(crate_)));
+                let drawn = is_drawn(x, y);
+                // The edge is between two pixels, and is smoothed.
+                let around = [(x - 2, y), (x + 2, y), (x, y - 2), (x, y + 2)];
+                if around.iter().any(|(x, y)| is_drawn(*x, *y) != drawn) {
+                    counts[2] += 1;
+                    continue;
+                }
+                assert_eq!(
+                    hit.is_some(),
+                    drawn,
+                    "look {look}: the ray through {x}, {y} and the picture differ"
+                );
+                counts[usize::from(drawn)] += 1;
+            }
+        }
+        println!("look {look}: {counts:?} of nothing, the crate and its edge");
+        assert!(counts[0] > 500 && counts[1] > 100, "{counts:?}");
+    }
+}
+
 /// The game clock drives the game's animation: as the
 /// Play-in-Editor game does (`pulsar_game::embed`), every frame ticks the
 /// game loop and hands the renderer the tick's delta. A running game's

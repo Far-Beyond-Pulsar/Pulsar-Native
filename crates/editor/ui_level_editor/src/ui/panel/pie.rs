@@ -52,24 +52,67 @@ pub(crate) fn begin_pie(
         );
         return;
     }
+    let running_here = {
+        let state = shared_state.read();
+        let pie = &state.play.pie;
+        if pie.choosing {
+            return;
+        }
+        pie.active || pie.building
+    };
     if let Some(root) = engine_state::get_project_path().map(std::path::PathBuf::from) {
-        // An editor built on shared libraries cannot load a project's code
-        // (#2663), so such a project runs as a game of its own.
-        let running_here = {
-            let state = shared_state.read();
-            state.play.pie.active || state.play.pie.building
-        };
         // A multiplayer Play is several games, so it runs outside the editor
         // whatever the project is made of.
         let in_session = engine_state::playback::playback().get().multiplayer.mode
             != engine_state::playback::MultiplayerMode::Standalone;
-        if !running_here
-            && (in_session || plays_in_own_window(&root, plugin_editor_api::SHARED_DYLIBS))
-        {
+        if !running_here && in_session {
             play_in_own_window(shared_state, root, view, window, cx);
             return;
         }
+        // An editor built on shared libraries cannot load a project's code
+        // (#2663), so such a project runs as a game of its own. The whole
+        // project is searched for code, which this thread must not wait for.
+        if !running_here && plugin_editor_api::SHARED_DYLIBS {
+            let choice = {
+                let mut state = shared_state.write();
+                if state.scene.refuses_play() {
+                    return;
+                }
+                state.play.pie.choose_window()
+            };
+            let project = root.clone();
+            let has_code = cx
+                .background_executor()
+                .spawn(async move { pulsar_project::has_code(&project) });
+            window
+                .spawn(cx, async move |cx| {
+                    let has_code = has_code.await;
+                    let _ = cx.update(|window, cx| {
+                        // Stopped in between.
+                        if !shared_state.write().play.pie.window_chosen(choice) {
+                            return;
+                        }
+                        if has_code {
+                            play_in_own_window(shared_state, root, view, window, cx);
+                        } else {
+                            play_in_editor(shared_state, view, window, cx);
+                        }
+                    });
+                })
+                .detach();
+            return;
+        }
     }
+    play_in_editor(shared_state, view, window, cx);
+}
+
+/// Play the project inside this editor.
+fn play_in_editor(
+    shared_state: Arc<parking_lot::RwLock<LevelEditorState>>,
+    view: Option<LevelEditorCameraState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     // Hooks lock the scene, so run them outside the state lock.
     let edited = {
         let mut state = shared_state.write();
@@ -263,15 +306,6 @@ pub(crate) fn begin_pie(
     );
 }
 
-/// Whether Play runs the project at `root` as a game in a window of its own
-/// instead of inside the editor: it has Rust code, which an editor that links
-/// its engine as `shared_libraries` cannot load. The names of the symbols in
-/// those libraries depend on the Cargo workspace a crate is built in, and the
-/// project builds in its own.
-fn plays_in_own_window(root: &Path, shared_libraries: bool) -> bool {
-    shared_libraries && pulsar_project::has_code(root)
-}
-
 /// The arguments that start a game on the level written at `level`, known to
 /// the project as `name`.
 fn play_level_args(level: &Path, name: Option<String>) -> Vec<String> {
@@ -461,11 +495,7 @@ pub(crate) fn end_pie(shared_state: Arc<parking_lot::RwLock<LevelEditorState>>) 
     // A Play in a window of its own that is still building.
     ui_build::cancel_play_build();
     let mut st = shared_state.write();
-    st.play.pie.pending_start = None;
-    st.play.pie.building = false;
-    // A build still running belongs to the session being stopped: its
-    // result must not start a game once it finishes.
-    st.play.pie.build_generation = st.play.pie.build_generation.wrapping_add(1);
+    st.play.pie.drop_build();
     st.play.pie.pause_request = None;
     st.play.pie.step_request = 0;
     if st.play.pie.active {
@@ -1080,22 +1110,6 @@ mod tests {
         state.scene.exit_play_mode();
         enter_play(&mut state);
         assert!(!keeps_snapshot(state.play.pie.game_had_world, &path));
-    }
-
-    #[test]
-    fn only_a_project_with_code_in_a_shared_library_editor_plays_in_its_own_window() {
-        let root = tempfile::tempdir().unwrap();
-        assert!(!plays_in_own_window(root.path(), true), "scripts only");
-        // Not a file in `src/`: that counts only with its language's plugin, which
-        // this crate's tests do not always link.
-        let code = root.path().join("scripts/door");
-        std::fs::create_dir_all(&code).unwrap();
-        std::fs::write(code.join("Cargo.toml"), "[package]").unwrap();
-        assert!(plays_in_own_window(root.path(), true));
-        assert!(
-            !plays_in_own_window(root.path(), false),
-            "one static editor"
-        );
     }
 
     #[test]

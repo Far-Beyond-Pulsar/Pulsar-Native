@@ -291,6 +291,8 @@ pub struct SyncStatusStore {
     generation: AtomicU64,
     /// A participant whose copy is not synced.
     locked: AtomicBool,
+    /// The session's host lets this participant look, but not change.
+    view_only: AtomicBool,
     /// Locked because the project is a participant's copy and no session runs.
     offline: AtomicBool,
     inner: RwLock<Inner>,
@@ -346,6 +348,7 @@ impl SyncStatusStore {
             ..Inner::default()
         };
         self.reset();
+        self.view_only.store(false, Ordering::Release);
         self.locked.store(!authority, Ordering::Release);
         self.active.store(true, Ordering::Release);
         drop(inner);
@@ -367,6 +370,7 @@ impl SyncStatusStore {
         *inner = Inner::default();
         self.offline.store(false, Ordering::Release);
         self.reset();
+        self.view_only.store(false, Ordering::Release);
         self.locked.store(false, Ordering::Release);
         self.active.store(false, Ordering::Release);
         drop(inner);
@@ -374,9 +378,33 @@ impl SyncStatusStore {
     }
 
     /// Whether this machine may change the project: always outside a session
-    /// and for the authority; for a participant only once their copy is synced.
+    /// and for the authority; for a participant only once their copy is synced,
+    /// and only while the host lets them.
     pub fn may_edit(&self) -> bool {
+        self.is_synced() && !self.is_view_only()
+    }
+
+    /// Whether this machine's copy follows the session: always outside one and
+    /// for the authority. A participant who may only look is synced too.
+    pub fn is_synced(&self) -> bool {
         !self.locked.load(Ordering::Acquire)
+    }
+
+    /// Whether the host lets this participant only look.
+    pub fn is_view_only(&self) -> bool {
+        self.view_only.load(Ordering::Acquire)
+    }
+
+    /// The host's choice for this participant. The authority is never view only.
+    pub fn set_view_only(&self, view_only: bool) {
+        let inner = self.inner.read();
+        if !self.is_active() || inner.authority {
+            return;
+        }
+        if self.view_only.swap(view_only, Ordering::AcqRel) != view_only {
+            drop(inner);
+            self.bump();
+        }
     }
 
     /// The sync engine's verdict on a participant's copy.
@@ -854,6 +882,29 @@ mod tests {
         store.unsubscribe(id);
         store.set_state(Path::new("b"), FileState::Cached);
         assert_eq!(seen.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn view_only_refuses_edits_of_a_synced_copy_until_it_is_lifted() {
+        let store = session();
+        store.set_ready(true);
+        let before = store.generation();
+        store.set_view_only(true);
+        assert!(!store.may_edit() && store.is_synced());
+        assert!(store.generation() > before, "listeners are told");
+        store.set_view_only(false);
+        assert!(store.may_edit());
+
+        store.set_view_only(true);
+        store.begin(Path::new("/work/game"));
+        assert!(!store.is_view_only(), "another session starts afresh");
+        store.set_view_only(true);
+        store.end();
+        assert!(store.may_edit() && !store.is_view_only());
+
+        store.begin_authority(Path::new("/work/game"));
+        store.set_view_only(true);
+        assert!(store.may_edit(), "the host is never view only");
     }
 
     #[test]

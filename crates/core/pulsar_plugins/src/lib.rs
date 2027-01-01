@@ -838,6 +838,14 @@ fn without_other_projects_plugins(
     }
     project
 }
+
+/// What opening the project at `project_root` with the list `project` would
+/// activate ([`activate_project`]), without activating it.
+pub fn resolve_for_project(project_root: &Path, project: ProjectPlugins) -> Resolution {
+    let project = without_other_projects_plugins(project_root, project);
+    resolve(installed(), &project)
+}
+
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 fn normalized(package: &str) -> String {

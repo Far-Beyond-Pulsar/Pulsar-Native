@@ -75,10 +75,17 @@ impl Shown {
         }
         self.newest.insert(net, *state);
         let key = Some(net);
+        // What rests goes along with what it is on: it is let go from what is
+        // shown now, and not from where that was when it came to rest.
+        let is_at_rest = self.moving.last_shown(&key).is_none();
+        let since = match is_at_rest {
+            true => heard.max(tick.saturating_sub(DELAY_TICKS)),
+            false => heard,
+        };
         let mut old = old;
         if on != frame {
             self.before.remove(&net);
-            let Some(seen) = seen_from(on, frame, self.time_of(heard), &old) else {
+            let Some(seen) = seen_from(on, frame, self.time_of(since), &old) else {
                 self.moving.forget(&key);
                 return;
             };
@@ -102,11 +109,15 @@ impl Shown {
             if on == frame && old == lanes {
                 return;
             }
-            // It was at rest, and is let go from what is shown now.
+            // It was at rest, or nobody knows how it went.
             let since = heard.max(tick.saturating_sub(DELAY_TICKS));
             self.moving.push(&key, since, &old);
         }
         self.moving.push(&key, tick, &lanes);
+        if on != frame {
+            // It came with what it was on. That does not say how it goes on.
+            self.moving.hold(&key);
+        }
     }
 
     /// It was `time` in `tick`.
@@ -302,6 +313,37 @@ mod tests {
         assert_eq!(shown.place(1), Some((LEVEL_FRAME, at(5.0))));
         shown.forget(1);
         assert_eq!(shown.place(1), None);
+    }
+
+    #[test]
+    fn what_is_put_on_something_else_goes_there_and_no_further() {
+        let mut shown = Shown::new(super::super::schema(0.002), 30.0);
+        let (lorry, rock) = (FrameKey(5), FrameKey(9));
+        // The lorry is shown 6 m from the rock, and is 5 m from it on the server.
+        let seen_from = |_: FrameKey, _: FrameKey, _: Option<FrameTime>, lanes: &Lanes| {
+            Some(super::tests::at(lanes[0] - 6.0))
+        };
+        let mut last = -6.0;
+        for frame in 0..200u32 {
+            let tick = frame / 4;
+            match tick {
+                0..10 => shown.hear(1, &(0, lorry, at(0.0)), &seen_from),
+                _ => shown.hear(1, &(10, rock, at(-5.0)), &seen_from),
+            }
+            // Something else goes all the time.
+            shown.hear(2, &(tick, LEVEL_FRAME, at(f64::from(tick))), &nobody);
+            shown.advance(u64::from(frame) * 1_000_000 / 120);
+            let (on, lanes) = shown.place(1).expect("it was heard of");
+            if on == rock {
+                assert!(
+                    lanes[0] >= last && lanes[0] <= -5.0,
+                    "{} in {frame}",
+                    lanes[0]
+                );
+                last = lanes[0];
+            }
+        }
+        assert_eq!(last, -5.0);
     }
 
     #[test]

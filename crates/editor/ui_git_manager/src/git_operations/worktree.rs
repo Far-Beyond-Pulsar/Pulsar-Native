@@ -85,7 +85,7 @@ pub fn discard_file_changes(repo_path: &Path, file_path: &str) -> Result<(), git
 
     // Check status to determine how to discard
     let mut opts = StatusOptions::new();
-    opts.pathspec(&git_path)
+    opts.pathspec(&git_path)?
         .include_untracked(true)
         .include_ignored(false);
     let statuses = repo.statuses(Some(&mut opts))?;
@@ -121,7 +121,7 @@ pub fn discard_file_changes(repo_path: &Path, file_path: &str) -> Result<(), git
 
     let mut checkout = git2::build::CheckoutBuilder::default();
     checkout
-        .path(std::path::Path::new(&git_path))
+        .path(std::path::Path::new(&git_path))?
         .force()
         .update_index(false);
     repo.checkout_tree(head_tree.as_object(), Some(&mut checkout))?;

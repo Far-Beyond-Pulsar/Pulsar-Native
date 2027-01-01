@@ -51,6 +51,8 @@ impl TickLoop {
         let waits_for = zoned.moves.waits_for();
         let backlog = zoned.moves.backlog();
         drop(store);
+        let has_only_logs = self.zone_has_only_logs() == Some(true);
+        let empty = has_only_logs && self.first_has_logs();
         Some(Report {
             zone: zoned.me.0,
             version: zoned.map.version(),
@@ -62,7 +64,8 @@ impl TickLoop {
             parcel_bytes: backlog.bytes as u64,
             full: u32::try_from(zoned.full.len()).unwrap_or(u32::MAX),
             unread: u32::try_from(backlog.unread).unwrap_or(u32::MAX),
-            empty: self.zone_is_empty() == Some(true),
+            empty,
+            logs_wait: has_only_logs && !empty,
             line,
         })
     }

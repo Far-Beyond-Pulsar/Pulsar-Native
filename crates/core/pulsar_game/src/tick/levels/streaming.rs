@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use engine_backend::scene::hierarchy_transform::world_transform_of;
 use engine_backend::scene::level_streaming::{
-    events, layers, sources, AreaState, LevelStreaming, StreamedCells,
+    events, layers, sources, AreaState, LevelStreaming, Shared, StreamedCells, UnitNow,
 };
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{resolve_level_assets, sublevel_display};
@@ -112,8 +112,9 @@ impl TickLoop {
             streaming.follow_frames(&store.world, step);
             streaming.follow_bodies(&store.world);
             let settled = streaming.is_settled(&wanted);
+            let far_settled = streaming.follow_far(&store.world);
             // Or there is nothing to do but wait for the disk.
-            if settled || !self.levels.blocking && streaming.is_reading() {
+            if far_settled && (settled || !self.levels.blocking && streaming.is_reading()) {
                 self.saves.follow(&store.world);
                 streaming.follow(&store.world);
                 streaming.hold_bodies(&store.world);
@@ -169,6 +170,37 @@ impl TickLoop {
             streaming.give_way(world, stable_id);
             streaming.keep(world, stable_id);
         }
+    }
+
+    /// What play changed in the scenery of the level, for the players
+    /// ([`LevelStreaming::share`]).
+    pub(crate) fn share_scenery(
+        &mut self,
+        anew: bool,
+        most: usize,
+        is_told_of: &dyn Fn(&str) -> bool,
+    ) -> Vec<Shared> {
+        let Some(streaming) = &mut self.levels.streaming else {
+            return Vec::new();
+        };
+        let store = self.scene_store.read_traced();
+        self.saves
+            .follow_unloads(&store.world, streaming, &mut self.zoned);
+        streaming.share(&store.world, anew, most, is_told_of)
+    }
+
+    /// The scenery with the object `unit` is as `now` on the server; `None`: as
+    /// the level has it. `false`: not yet ([`LevelStreaming::hear_shared`]).
+    pub(crate) fn mirror_scenery(
+        &mut self,
+        unit: &str,
+        now: Option<&UnitNow>,
+    ) -> Result<bool, String> {
+        let Some(streaming) = &mut self.levels.streaming else {
+            return Err("the level here does not stream".to_owned());
+        };
+        let mut store = self.scene_store.write_in_turn();
+        streaming.hear_shared(&mut store.world, unit, now)
     }
 
     /// The server destroyed the object `stable_id` of the level, which is not

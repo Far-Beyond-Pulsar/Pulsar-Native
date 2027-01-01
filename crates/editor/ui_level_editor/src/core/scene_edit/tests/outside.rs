@@ -353,7 +353,7 @@ fn a_move_that_closes_a_ring_with_an_unsaved_one_waits() {
         new_parent_id: Some(b.clone()),
     });
     elsewhere(&editor.level, |world| {
-        assert!(reparent_object(world, &b, Some(a.clone())));
+        assert!(reparent_object(world, &b, Some(a.clone())).is_some());
     });
     let waits = Report {
         waiting: 1,

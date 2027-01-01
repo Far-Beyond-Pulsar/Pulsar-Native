@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use crate::providers::{
-    FsEntry, FsMetadata, FsProvider, FsWriter, LocalFsProvider, ManifestEntry, ReadSeek,
+    FsAccess, FsEntry, FsMetadata, FsProvider, FsWriter, LocalFsProvider, ManifestEntry, ReadSeek,
 };
 use crate::{events, FsChangeKind};
 
@@ -374,6 +374,13 @@ pub fn exists(path: &Path) -> Result<bool> {
 pub fn metadata(path: &Path) -> Result<FsMetadata> {
     editor_task_queue::blocking_call("virtual_fs::metadata");
     layer().metadata(path)
+}
+
+/// What this program may do with `path`, which is there.
+#[track_caller]
+pub fn access(path: &Path) -> Result<FsAccess> {
+    editor_task_queue::blocking_call("virtual_fs::access");
+    layer().access(path)
 }
 
 /// Return a flat manifest of every entry under `path`.

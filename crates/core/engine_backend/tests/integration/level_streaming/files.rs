@@ -15,6 +15,9 @@ static FILES: Mutex<Files> = Mutex::new(Files {
     read: Vec::new(),
     slow: Vec::new(),
 });
+/// Who asked the disk about which: what `engine_fs::read_ahead` remembers is
+/// not asked again.
+static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// Something in [`FILES`] changed.
 static CHANGED: Condvar = Condvar::new();
 
@@ -28,6 +31,11 @@ fn wait_until(done: impl Fn(&Files) -> bool) {
 
 /// How far the mesh in `asset` goes; its name may begin with another answer.
 pub(super) fn read(asset: &str) -> Option<f32> {
+    let file = std::path::Path::new(asset);
+    engine_fs::read_ahead::remembered("test.asked", file, || {
+        ASKED.lock().unwrap().push(asset.to_owned());
+        Some(())
+    });
     let reader = std::thread::current().id();
     FILES.lock().unwrap().read.push((asset.to_owned(), reader));
     CHANGED.notify_all();
@@ -129,6 +137,19 @@ fn each_way(name: &str, test: impl Fn(Load, &str)) {
     for (way, load) in WAYS.into_iter().enumerate() {
         test(load, &format!("{name} {way}.mesh"));
     }
+}
+
+/// On Windows each question takes tens of microseconds, and a large level shows
+/// the same few meshes on every one of its objects.
+#[test]
+fn a_split_asks_the_disk_once_about_a_file_many_objects_show() {
+    let asset = "shown by many.mesh";
+    let tents = (0..20).map(|n| object(&format!("tent{n}"), f64::from(n), None, mesh(asset)));
+    let (_, cells) = load(tents.collect());
+    assert!(cells.is_some());
+    assert!(reads(asset) >= 20);
+    let asked = ASKED.lock().unwrap();
+    assert_eq!(asked.iter().filter(|it| *it == asset).count(), 1);
 }
 
 /// The level's split has read it already.

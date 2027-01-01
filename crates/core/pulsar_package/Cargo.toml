@@ -10,7 +10,7 @@ path = "src/main.rs"
 
 [package.metadata.cargo-shear]
 # What `#[pulsar_game::class]` expands to in tests/required_component.rs.
-ignored = ["engine_class_derive", "pulsar_reflection", "pulsar_scenedb"]
+ignored = ["engine_class_derive", "pulsar_reflection"]
 
 [features]
 # Compile every class headlessly in `pulsar package` / `pulsar build-scripts`
@@ -73,6 +73,7 @@ plugin_editor_api = { workspace = true }
 # The class name of a level display: the levels it shows ship too. `gpu`: the
 # textures made ready for the GPU (`content::textures`).
 helio_component = { workspace = true, features = ["gpu"] }
+helio_textures = { workspace = true, features = ["gpu"] }
 # Decodes and compresses several textures at once.
 rayon = { workspace = true }
 pulsar_world_registry.workspace = true

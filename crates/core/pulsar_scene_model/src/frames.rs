@@ -44,7 +44,8 @@ pub use keys::{frame_key, frame_key_of, frame_of, FrameKey, FramesRead, LEVEL_FR
 pub use pose::{
     convert, convert_pose, follow, frame_time, pass_time, pass_time_at_rest, pass_time_to,
     pass_time_to_at_rest, place_of, pose_at, pose_in_frame, pose_of, restart_time, set_pose,
-    set_pose_in_frame, set_time, world_pose_of, FramePose, FrameTime, ObjectPose, Place,
+    set_pose_in_frame, set_time, set_time_for, world_pose_of, FramePose, FrameTime, ObjectPose,
+    Place,
 };
 pub use record::{frame_records, keep_frames, FrameRecord, KeptFrames, KeptPose};
 pub use waiting::{
@@ -379,6 +380,68 @@ mod tests {
         let c = at(&mut world, None, [0.0; 3]);
         make_frame(&mut world, c).unwrap();
         assert_eq!(slot(&world, c), 1, "the freed slot is reused");
+    }
+
+    /// Two rooms made from one file, at one place in the world: every number of
+    /// their lamps is the same, and still each question about one is answered for
+    /// that one.
+    #[test]
+    fn the_same_numbers_in_two_spaces_are_two_places() {
+        use super::pose::{convert, place_of, set_pose, FramePose, Place};
+        use crate::partitions;
+
+        let mut world = World::new();
+        let rooms = ["left", "right"].map(|id| {
+            let room = SpawnObject::new("room").with_id(id);
+            let room = world.spawn_object(room).unwrap();
+            make_frame(&mut world, room).unwrap();
+            room
+        });
+        let lamps = rooms.map(|room| at(&mut world, Some(room), [1.0, 2.0, 3.0]));
+        for (number, room) in (1..).zip(rooms) {
+            partitions::assign_space(&mut world, room, number);
+        }
+
+        let places = lamps.map(|lamp| place_of(&world, lamp).unwrap());
+        assert_eq!(places[0].at, places[1].at);
+        assert_ne!(places[0], places[1], "in the frames they are in");
+        assert_ne!(space_of(&world, lamps[0]), space_of(&world, lamps[1]));
+        for (n, number) in (0..2).zip(1..) {
+            assert_eq!(frame_above(&world, lamps[n]), Some(rooms[n]));
+            assert_eq!(frame_of(&world, places[n].frame), Some(rooms[n]));
+            assert_eq!(partitions::space_roots(&world, number), [rooms[n]]);
+            let mut inside = partitions::objects_in_space(&world, number);
+            inside.sort_unstable_by_key(|entity| entity.index());
+            let mut expected = [rooms[n], lamps[n]];
+            expected.sort_unstable_by_key(|entity| entity.index());
+            assert_eq!(inside, expected);
+        }
+
+        // One goes away, and only what is in it goes along.
+        let time = frame_time(&world);
+        let mut there = FramePose::still_at(time);
+        there.position = DVec3::new(100.0, 0.0, 0.0);
+        set_pose(&mut world, rooms[1], there).unwrap();
+        let same = lamps.map(|lamp| place_of(&world, lamp).unwrap());
+        assert_eq!(same, places, "nothing moved in its own room");
+        let seen_from_left = places.map(|place| {
+            let there = convert(&world, place, places[0].frame, time).unwrap();
+            assert_eq!(there.frame, places[0].frame);
+            there.at
+        });
+        assert_eq!(seen_from_left[0], places[0].at);
+        assert_eq!(seen_from_left[1], places[1].at + there.position);
+        let back = Place {
+            at: seen_from_left[1],
+            ..places[0]
+        };
+        assert_eq!(
+            convert(&world, back, places[1].frame, time),
+            Some(places[1])
+        );
+
+        partitions::unload_space(&mut world, 1);
+        assert!(!world.is_alive(lamps[0]) && world.is_alive(lamps[1]));
     }
 
     #[test]

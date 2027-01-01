@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
+use engine_backend::scene::{SceneWorldExt, SharedScene, SpawnObject, Transform};
 use engine_backend::subsystems::render::helio_renderer::pipelines;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
@@ -139,6 +139,52 @@ impl Screen {
                 settled + 1
             };
         }
+        self.read(name)
+    }
+
+    /// The level once the renderer has nothing left to do: what streams is in,
+    /// all the light has settled, and it draws no more frames by itself. For a
+    /// renderer whose viewport is not in real time. `loading` says whether the
+    /// scene still waits for assets.
+    pub fn at_rest(
+        &self,
+        renderer: &mut HelioRenderer,
+        name: &str,
+        loading: impl Fn() -> bool,
+    ) -> image::RgbaImage {
+        let view = self.target.create_view(&Default::default());
+        let started = Instant::now();
+        let mut idle = 0;
+        while idle < 8 {
+            assert!(
+                started.elapsed() < Duration::from_secs(600),
+                "{name}: not at rest after ten minutes: {:?}",
+                renderer.diagnostics()
+            );
+            let waits = loading() || helio_core::compile::in_flight() > 0;
+            if waits {
+                // What was loaded is taken in by a frame.
+                renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
+            }
+            let frame =
+                renderer.render_frame(&self.device, &self.queue, &view, WIDTH, HEIGHT, FORMAT);
+            self.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .unwrap();
+            idle = if waits || frame.is_some() || !renderer.pipeline_settled() {
+                0
+            } else {
+                idle + 1
+            };
+            if frame.is_none() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        self.read(name)
+    }
+
+    /// The picture of the last frame.
+    fn read(&self, name: &str) -> image::RgbaImage {
         let row = (WIDTH * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("screen-readback"),
@@ -192,6 +238,16 @@ impl Screen {
     ) -> BTreeMap<&'static str, f32> {
         // Loads and compiles everything first.
         self.frame(level, renderer, "costs");
+        self.costs_now(renderer, size)
+    }
+
+    /// [`Self::costs`] of a renderer that has everything already and draws every
+    /// frame it is asked for.
+    pub fn costs_now(
+        &self,
+        renderer: &mut HelioRenderer,
+        size: [u32; 2],
+    ) -> BTreeMap<&'static str, f32> {
         let [width, height] = size;
         let target = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("screen-costs"),
@@ -247,7 +303,12 @@ pub fn compared(costs: &BTreeMap<&str, f32>, than: &BTreeMap<&str, f32>) -> Stri
 
 /// The engine as a level needs it, and a renderer that looks at one.
 pub fn stage(level: &LevelEditorState, camera: EditorCameraState) -> HelioRenderer {
-    let mut renderer = HelioRenderer::new(level.scene.shared_scene());
+    stage_scene(level.scene.shared_scene(), camera)
+}
+
+/// [`stage`] of any world: a game's, for one.
+pub fn stage_scene(scene: SharedScene, camera: EditorCameraState) -> HelioRenderer {
+    let mut renderer = HelioRenderer::new(scene);
     renderer.set_editor_camera_state(camera);
     renderer.editor_mailbox().set_viewport_grid(false);
     renderer
