@@ -346,6 +346,7 @@ impl HelioRenderer {
                     None => {
                         active.report.resolution =
                             Some(DrawnResolution::of(&renderer.renderer_config()));
+                        active.report.gpu = engine_fs::crash_reports::gpu();
                         active.report.start_settled = settled;
                         active.report.start_ms = took;
                         let limit = crate::services::render_runtimes::pacing_policy().max_fps;
