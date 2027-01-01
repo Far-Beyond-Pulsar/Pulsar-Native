@@ -31,6 +31,7 @@ use gpui::*;
 use helio_textures::texture_groups::{self, OverrideEntry};
 use helio_textures::texture_report::{self, ReportUse, TextureSnapshot};
 use parking_lot::RwLock;
+use rust_i18n::t;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -587,7 +588,9 @@ impl Panel for MemoryExplorerPanel {
         "memory_explorer"
     }
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "Memory Explorer".into_any_element()
+        t!("MemoryExplorer.TabTitle")
+            .into_owned()
+            .into_any_element()
     }
 }
 
@@ -606,11 +609,13 @@ impl Render for MemoryExplorerPanel {
                 cx,
                 |this, cx| this.set_view(View::Heap, cx),
             ))
-            .child(
-                self.chip("view-gpu", "GPU", self.view == View::Gpu, cx, |this, cx| {
-                    this.set_view(View::Gpu, cx)
-                }),
-            )
+            .child(self.chip(
+                "view-gpu",
+                t!("MissionControl.GPU").to_string(),
+                self.view == View::Gpu,
+                cx,
+                |this, cx| this.set_view(View::Gpu, cx),
+            ))
             .child(self.chip(
                 "view-owners",
                 "Owners",
@@ -627,7 +632,7 @@ impl Render for MemoryExplorerPanel {
             ))
             .child(self.chip(
                 "view-process",
-                "Process",
+                t!("SystemInfo.Process").to_string(),
                 self.view == View::Process,
                 cx,
                 |this, cx| this.set_view(View::Process, cx),
@@ -688,10 +693,16 @@ impl Render for MemoryExplorerPanel {
                     },
                 )
             }))
-            .child(self.chip("clear", "Clear", false, cx, |_, cx| {
-                large_allocs::clear();
-                cx.notify();
-            }))
+            .child(self.chip(
+                "clear",
+                t!("LogDrawer.Clear").to_string(),
+                false,
+                cx,
+                |_, cx| {
+                    large_allocs::clear();
+                    cx.notify();
+                },
+            ))
             .child(self.chip("export", "Export report", false, cx, |this, cx| {
                 this.export(cx)
             }))

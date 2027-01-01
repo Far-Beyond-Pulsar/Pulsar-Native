@@ -227,7 +227,17 @@ fn play_in_editor(
             "Build",
             editor_task_queue::TaskDuration::Long,
         ),
-        move |task| {
+        {
+            // A build that panics or is cancelled is not left as running.
+            let held = shared.clone();
+            let release = editor_task_queue::OnDrop::new(move || {
+                let mut st = held.write();
+                if st.play.pie.build_generation == generation {
+                    st.play.pie.building = false;
+                }
+            });
+        move |task: editor_task_queue::TaskContext| {
+            let _release = release;
             task.report_progress(0.02, "Preparing project build");
             task.set_phase("Writing the scene for Play");
             // Another Play before a Stop keeps the copy of the first.
@@ -302,6 +312,7 @@ fn play_in_editor(
                     Err(error)
                 }
             }
+        }
         },
     );
 }
@@ -497,6 +508,7 @@ pub(crate) fn end_pie(shared_state: Arc<parking_lot::RwLock<LevelEditorState>>) 
     let mut st = shared_state.write();
     st.play.pie.drop_build();
     st.play.pie.pause_request = None;
+    st.play.pie.pending_flight = None;
     st.play.pie.step_request = 0;
     if st.play.pie.active {
         st.play.pie.stop_requested = true;

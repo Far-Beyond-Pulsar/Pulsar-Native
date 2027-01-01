@@ -3,9 +3,10 @@
 //!
 //! Clicking a folder expands it; double-clicking a file opens it. Nothing here
 //! opens the bottom file drawer unless asked to from a row's right-click menu
-//! ("Open in file drawer", "Reveal in file drawer"), which also renames,
+//! (t!("Sidebar.OpenInDrawer"), t!("Sidebar.RevealInDrawer")), which also renames,
 //! deletes, cuts, copies and pastes through the drawer's operations.
 
+use rust_i18n::t;
 use std::path::{Path, PathBuf};
 use ui_common::tokens;
 
@@ -190,7 +191,7 @@ impl NavSidebar {
                 .px_3()
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
-                .child("No files yet")
+                .child(t!("Sidebar.NoFiles").to_string())
                 .into_any_element(),
         }
     }
@@ -213,8 +214,8 @@ impl NavSidebar {
         let path = path.to_path_buf();
         let selector = format!("nav-reveal-{name}");
         let (icon, tooltip) = match entry {
-            Entry::File => (IconName::FolderOpen, "Reveal in file drawer"),
-            Entry::Root | Entry::Folder => (IconName::FolderOpen, "Open in file drawer"),
+            Entry::File => (IconName::FolderOpen, t!("Sidebar.RevealInDrawer")),
+            Entry::Root | Entry::Folder => (IconName::FolderOpen, t!("Sidebar.OpenInDrawer")),
         };
         div()
             .flex_none()
@@ -435,13 +436,13 @@ impl NavSidebar {
             match entry {
                 Entry::File => {
                     menu = menu.menu_handler_with_icon(
-                        "Open",
+                        t!("Sidebar.Open"),
                         Icon::new(IconName::BookOpen),
                         act(|s, p, w, cx| s.open_file(p, w, cx), path.clone()),
                     );
                     if drawer {
                         menu = menu.menu_handler_with_icon(
-                            "Reveal in file drawer",
+                            t!("Sidebar.RevealInDrawer"),
                             Icon::new(IconName::FolderOpen),
                             act(|s, p, _, cx| s.reveal_in_drawer(p, cx), path.clone()),
                         );
@@ -450,14 +451,14 @@ impl NavSidebar {
                 Entry::Root | Entry::Folder => {
                     if asset {
                         menu = menu.menu_handler_with_icon(
-                            "Open",
+                            t!("Sidebar.Open"),
                             Icon::new(IconName::BookOpen),
                             act(|s, p, w, cx| s.open_file(p, w, cx), path.clone()),
                         );
                     }
                     if drawer {
                         menu = menu.menu_handler_with_icon(
-                            "Open in file drawer",
+                            t!("Sidebar.OpenInDrawer"),
                             Icon::new(IconName::FolderOpen),
                             act(|s, p, _, cx| s.open_in_drawer(p, cx), path.clone()),
                         );
@@ -468,19 +469,19 @@ impl NavSidebar {
             if entry != Entry::Root {
                 menu = menu
                     .menu_handler_with_icon(
-                        "Cut",
+                        t!("Sidebar.Cut"),
                         Icon::new(IconName::Scissor),
                         act(|s, p, _, cx| s.put_on_clipboard(p, true, cx), path.clone()),
                     )
                     .menu_handler_with_icon(
-                        "Copy",
+                        t!("Sidebar.Copy"),
                         Icon::new(IconName::Copy),
                         act(|s, p, _, cx| s.put_on_clipboard(p, false, cx), path.clone()),
                     );
             }
             if let Some(target) = paste_target.filter(|_| can_paste) {
                 menu = menu.menu_handler_with_icon(
-                    "Paste",
+                    t!("Sidebar.Paste"),
                     Icon::new(IconName::PasteClipboard),
                     act(|s, p, _, cx| s.paste_into(p, cx), target),
                 );
@@ -489,12 +490,12 @@ impl NavSidebar {
                 menu = menu
                     .separator()
                     .menu_handler_with_icon(
-                        "Rename",
+                        t!("Sidebar.Rename"),
                         Icon::new(IconName::EditPencil),
                         act(|s, p, w, cx| s.start_path_rename(p, w, cx), path.clone()),
                     )
                     .menu_handler_with_icon(
-                        "Delete",
+                        t!("Sidebar.Delete"),
                         Icon::new(IconName::Trash),
                         act(|s, p, w, cx| s.delete_path(p, w, cx), path.clone()),
                     );

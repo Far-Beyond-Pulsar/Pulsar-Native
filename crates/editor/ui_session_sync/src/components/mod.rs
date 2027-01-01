@@ -237,12 +237,12 @@ impl JoinScreen {
         self.notice = None;
         let backend = self.backend.clone();
         let mode = self.picked;
-        self.plan_task = Some(cx.in_task(
+        self.plan_task = Some(cx.try_in_task(
             TaskDescription::new("Set the sync mode", CATEGORY, TaskDuration::Short),
             move |_| backend.set_mode(mode),
             move |this, result, cx| {
                 this.plan_task_running = false;
-                match result {
+                match result.unwrap_or_else(|failed| Err(failed.to_string())) {
                     Ok(()) if mode == SyncMode::AuthorityLaw => {
                         // The plan shown is the one carried out.
                         this.mode = mode;

@@ -530,6 +530,54 @@ mod values {
         run_until(&mut games, "it is back", |g| x(&g[1], "ship") == Some(20.0));
     }
 
+    /// A child's own transform is relative to its parent: what players are near
+    /// is where it is in the world.
+    #[test]
+    fn a_child_is_near_where_it_is_in_the_world() {
+        let project = project();
+        let mut server = start(project.path());
+        let spawn = |game: &mut TickLoop, id: &str, x: f64| {
+            let at = pulsar_scene_model::TransformValue {
+                position: [x, 0.0, 0.0],
+                ..Default::default()
+            };
+            let object = SpawnObject::new(id).with_id(id).with_transform(at);
+            let world = &mut game.scene_store.write_traced().world;
+            world.spawn_object(object).expect("a new id")
+        };
+        let address = server
+            .host(([127, 0, 0, 1], 0).into(), None)
+            .expect("listens")
+            .to_string();
+        let mut client = start(project.path());
+        client.connect(&address, None).expect("connects");
+        let mut games = vec![server, client];
+        // Both made in play: what is there at the first tick counts as the level.
+        games[0].tick_once();
+        // A group the players are not told of, far from them.
+        let group = spawn(&mut games[0], "group", -90_000.0);
+        // Under it, and back beside them.
+        let child = spawn(&mut games[0], "child", 90_000.0);
+        {
+            let world = &mut games[0].scene_store.write_traced().world;
+            world.reparent(child, Some(group)).expect("no cycle");
+        }
+        games[0].replicate(child);
+        run_until(&mut games, "the child is seen", |g| {
+            x(&g[1], "child").is_some()
+        });
+
+        // Its own transform stays, and its group takes it out of reach.
+        {
+            let mut store = games[0].scene_store.write_traced();
+            let mut transform = store.world.get_mut::<Transform>(group).expect("alive");
+            transform.get_mut().position[0] = 0.0;
+        }
+        run_until(&mut games, "the child goes", |g| {
+            x(&g[1], "child").is_none()
+        });
+    }
+
     #[test]
     fn an_object_a_script_makes_arrives_with_its_values() {
         let project = project();

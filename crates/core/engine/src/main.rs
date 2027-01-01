@@ -221,7 +221,7 @@ fn main() {
     // enables/disables profiling itself, scoped to its recording session.
 
     // Parse arguments first (needed for init context)
-    let _ = dotenv::dotenv();
+    let _ = dotenvy::dotenv();
     configure_pipeline_cache_path();
     let parsed = args::parse_args();
     let project_path = parsed.project_path.clone();
@@ -390,6 +390,7 @@ fn install_flamegraph_scope_hook() {
         begin_owned: |name| Box::new(profiling::ProfileScope::new(name)),
         record_elapsed: |name, elapsed| profiling::record_elapsed(name, elapsed),
     });
+    engine_backend::services::task_counters::record_queue_waits();
 }
 
 /// Declare the startup tasks and their dependencies, then run them in order.

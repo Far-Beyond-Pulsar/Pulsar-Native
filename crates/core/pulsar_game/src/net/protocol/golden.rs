@@ -193,6 +193,7 @@ fn loose() -> Vec<(&'static str, Loose)> {
         stance: Some([0.0, 0.0, 0.0, 1.0]),
         velocity: [1.0, -1.0],
         vertical: 2.0,
+        drift: [0.5, -0.5],
         grounded: true,
         height: 1.8,
         sinks: 0.5,

@@ -466,52 +466,62 @@ impl RenderRuntimes {
                 "render",
                 editor_task_queue::TaskDuration::Long,
             ),
-            move |task| {
-                task.set_phase("Creating the scene renderer and render graph");
-                let (device, queue) = (output.device(), output.queue());
-                let (width, height) = output.size();
-                // A panic in a pass constructor is the build's failure, not the
-                // scheduler's: the flags below are released either way.
-                let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let _span = runtime.task.context().span().entered();
-                    runtime
-                        .renderer
-                        .lock()
-                        .map(|mut renderer| {
-                            renderer.prepare_for_render(
-                                &device,
-                                &queue,
-                                width,
-                                height,
-                                output.format(),
-                            )
-                        })
-                        .unwrap_or(false)
-                }));
-                runtime.building.store(false, Ordering::Release);
-                global().building.store(false, Ordering::Release);
-                let result = match built {
-                    Ok(true) => {
-                        runtime.set_state(RuntimeState::Running);
-                        Ok(())
-                    }
-                    // Its output's device was lost meanwhile: the next pass
-                    // says so and a new output builds it again.
-                    Ok(false) if output.is_lost() => Ok(()),
-                    Ok(false) => Err("the renderer could not be built".to_string()),
-                    Err(ref panic) => {
-                        let reason = why_panicked(&**panic, "building the renderer panicked");
-                        after_panic(&runtime, &output, reason);
-                        Err(reason.to_string())
-                    }
+            {
+                // Held by the work, so that a build that is cancelled before it
+                // runs does not keep every later one from starting.
+                let release = {
+                    let runtime = Arc::clone(&runtime);
+                    editor_task_queue::OnDrop::new(move || {
+                        runtime.building.store(false, Ordering::Release);
+                        global().building.store(false, Ordering::Release);
+                    })
                 };
-                if let (Err(reason), Ok(_)) = (&result, &built) {
-                    runtime.task.context().error(reason);
-                    runtime.set_state(RuntimeState::Failed(reason.clone()));
+                move |task: editor_task_queue::TaskContext| {
+                    task.set_phase("Creating the scene renderer and render graph");
+                    let (device, queue) = (output.device(), output.queue());
+                    let (width, height) = output.size();
+                    // A panic in a pass constructor is the build's failure, not the
+                    // scheduler's: the flags below are released either way.
+                    let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let _span = runtime.task.context().span().entered();
+                        runtime
+                            .renderer
+                            .lock()
+                            .map(|mut renderer| {
+                                renderer.prepare_for_render(
+                                    &device,
+                                    &queue,
+                                    width,
+                                    height,
+                                    output.format(),
+                                )
+                            })
+                            .unwrap_or(false)
+                    }));
+                    drop(release);
+                    let result = match built {
+                        Ok(true) => {
+                            runtime.set_state(RuntimeState::Running);
+                            Ok(())
+                        }
+                        // Its output's device was lost meanwhile: the next pass
+                        // says so and a new output builds it again.
+                        Ok(false) if output.is_lost() => Ok(()),
+                        Ok(false) => Err("the renderer could not be built".to_string()),
+                        Err(ref panic) => {
+                            let reason = why_panicked(&**panic, "building the renderer panicked");
+                            after_panic(&runtime, &output, reason);
+                            Err(reason.to_string())
+                        }
+                    };
+                    if let (Err(reason), Ok(_)) = (&result, &built) {
+                        runtime.task.context().error(reason);
+                        runtime.set_state(RuntimeState::Failed(reason.clone()));
+                    }
+                    runtime.publish_details();
+                    global().wake();
+                    result
                 }
-                runtime.publish_details();
-                global().wake();
-                result
             },
         );
     }

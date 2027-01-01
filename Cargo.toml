@@ -416,6 +416,8 @@ exclude = [
     # Graphy is its own Cargo workspace (core + graphy-blueprint, tested there);
     # this workspace consumes its crates as path dependencies.
     "crates/third-party/graphy",
+    # A published crate with one fix of ours: its lints and tests are not ours to run.
+    "crates/third-party/symphonia-codec-vorbis",
     "crates/core/plugin_manager/tests/fixtures/plugin_loader_fixture",
     "crates/core/pulsar_script_vm/tests/fixtures/test_library",
     "crates/core/pulsar_events/tests/fixtures/plugin",
@@ -581,6 +583,7 @@ arc-swap                           = "1.9"
 profiling-v1                       = { package = "profiling", version = "1", default-features = false }
 engine_fs                          = { path = "crates/core/engine_fs", default-features = false }
 level_files                        = { path = "crates/core/level_files" }
+pulsar_fuzz                        = { path = "crates/core/pulsar_fuzz" }
 pulsar_traits                      = { path = "crates/core/pulsar_traits" }
 editor_task_queue                  = { path = "crates/core/editor_task_queue" }
 asset_preparation = { path = "crates/core/asset_preparation" }
@@ -688,6 +691,7 @@ lights_editor                      = { path = "plugins/vendor/lights/editor" }
 pulsar_std                         = { path = "crates/core/pulsar_std" }
 pulsar_plugins                     = { path = "crates/core/pulsar_plugins" }
 pulsar_project                     = { path = "crates/core/pulsar_project" }
+package_interface                  = { path = "crates/core/package_interface" }
 package_manager                    = { path = "crates/core/package_manager" }
 # Plugins whose crate is the plugin (the editor tools and the pre-rewrite
 # plugins), linked by the installed set (plugins/installed). `builtin` drops
@@ -824,6 +828,7 @@ ui_multiplayer        = { path = "crates/editor/ui_multiplayer" }
 ui_session_sync       = { path = "crates/editor/ui_session_sync" }
 project_session       = { path = "crates/editor/project_session" }
 pulsar_install_layout = { path = "crates/core/pulsar_install_layout" }
+disk_locations        = { path = "crates/core/disk_locations" }
 pulsar_project_trust  = { path = "crates/core/pulsar_project_trust" }
 pulsar_library_image  = { path = "crates/core/pulsar_library_image" }
 pulsar_dialog_embed    = { path = "crates/core/pulsar_dialog_embed" }
@@ -1020,27 +1025,20 @@ wgpu = { version = "31", features = ["static-dxc", "counters"] }
 # ---------- crates.io ----------
 aho-corasick = "1.1.3"
 ash = "0.38"
-ashpd = { version = "0.13", default-features = false }
-async-channel = "2.3.1"
 async-task = "4.7"
 async-trait = "0.1.92"
 bytes = "1.7"
 colored = "3.0"
 config = "0.15"
 core-graphics2 = "0.6"
-data-url = "0.3"
 dotenvy = "0.15"
 ed25519-dalek = "3.0"
-html5ever = "0.39"
 indoc = "2.0.7"
-instant = "0.1"
 intel_tex_2 = "0.5"
 js-sys = "0.3"
 jsonwebtoken = { version = "12.0", default-features = false }
 libc = "0.2"
 libm = "0.2.16"
-markdown = "1.0.0"
-markup5ever_rcdom = "0.39"
 ndk-context = "0.1"
 objc2 = "0.6"
 objc2-app-kit = "0.3"
@@ -1054,7 +1052,6 @@ prometheus = "0.14"
 quinn-proto = { version = "0.11", default-features = false }
 rcgen = { version = "0.14", default-features = false }
 rodio = { version = "0.23", default-features = false }
-rustls-pemfile = "2.1"
 signal-hook = { version = "0.3", default-features = false }
 time = { version = "0.3", default-features = false }
 unicode-segmentation = "1.12.0"
@@ -1077,6 +1074,8 @@ serde_repr = "0.1.20"
 serde_json = "1.0.149"
 serde_path_to_error = "0.1"
 socket2 = "0.6"
+# Grows the stack of a walk over a graph or a tree from a project file.
+stacker = "0.1.25"
 schemars = "1.2.0"
 smallvec = "1.15.1"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "tga", "gif", "webp"] }
@@ -1132,13 +1131,15 @@ hashbrown = { version = "0.16.1", default-features = false, features = ["default
 flume = "0.12"
 futures = "0.3"
 axum = { version = "0.8", features = ["ws", "macros"] }
-parking_lot = { version = "0.12", features = ["deadlock_detection"] }
+parking_lot = "0.12"
 syn = { version = "2.0", features = ["full", "extra-traits"] }
 chrono = { version = "0.4", features = ["serde"] }
 tempfile = "3.27.0"
 base64 = "0.23"
 linkme = "0.3"
 tracing-subscriber = "0.3.23"
+# Tests that compare generated text.
+insta = "1"
 rand = "0.10"
 core-foundation-sys = "0.8"
 libloading = "0.9"
@@ -1162,7 +1163,6 @@ pulsar_macros = { path = "crates/core/pulsar_macros" }
 pulsar-multiplayer-core = { path = "crates/core/pulsar-multiplayer-core" }
 once_cell = "1.20"
 tower-http = { version = "0.7", features = ["cors", "trace"] }
-lazy_static = "1.4"
 toml = "1.0"
 # The features `proc-macro-crate` takes it with. Its `default` adds nothing to
 # them but is another set, and a build with it replaces the shared libraries of
@@ -1205,7 +1205,6 @@ chacha20 = { version = "0.10", default-features = false }
 collab = { path = "crates/ui/wgpui-component/crates/collab" }
 device_query = "4.0.1"
 dhat = "0.3"
-dotenv = "0.15"
 env_logger = "0.11.11"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.3"
@@ -1216,9 +1215,9 @@ ignore = "0.4"
 indexmap = "2"
 keyring = "4"
 live_edit_link = { path = "crates/core/live_edit_link" }
-mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "e3ce2803eaaa534a378ea0dcf2fb03617b34e97f" }
-mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "e3ce2803eaaa534a378ea0dcf2fb03617b34e97f" }
-mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "e3ce2803eaaa534a378ea0dcf2fb03617b34e97f" }
+mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
+mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
+mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
 naga = "31"
 object = { version = "0.39", default-features = false }
 openxr = "0.21"
@@ -1285,8 +1284,8 @@ lz4_flex = { version = "0.11", default-features = false }
 meshopt = "=0.7.0"
 microfont = "3.7.8"
 miniz_oxide = "0.8"
-mockaco-diff = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "e3ce2803eaaa534a378ea0dcf2fb03617b34e97f" }
-mockaco-renderer = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "e3ce2803eaaa534a378ea0dcf2fb03617b34e97f" }
+mockaco-diff = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
+mockaco-renderer = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
 nalgebra = { version = "0.35", default-features = false }
 nokhwa = { version = "0.10", default-features = false }
 npcs_api = { path = "plugins/vendor/npcs/api" }
@@ -1309,12 +1308,12 @@ rustc-hash = "2.1"
 rustc_version = "0.4"
 rustix = { version = "0.38", default-features = false }
 salva3d = "0.10"
-solid-fbx = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
-solid-gltf = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
-solid-obj = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
-solid-rs = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
-solid-unreal = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
-solid-usd = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "385e931edb142a522781dddae0713e5c922c3be3" }
+solid-fbx = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c7bd16f81ae96094a591ca66ddea7da2468123a3" }
+solid-gltf = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c7bd16f81ae96094a591ca66ddea7da2468123a3" }
+solid-obj = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c7bd16f81ae96094a591ca66ddea7da2468123a3" }
+solid-rs = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c7bd16f81ae96094a591ca66ddea7da2468123a3" }
+solid-unreal = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c7bd16f81ae96094a591ca66ddea7da2468123a3" }
+solid-usd = { git = "https://github.com/Far-Beyond-Pulsar/Solid3D", rev = "c7bd16f81ae96094a591ca66ddea7da2468123a3" }
 spade = "2.15"
 sum-tree = { version = "0.2.2", package = "gpui_sum_tree" }
 tar = "0.4"
@@ -1386,7 +1385,24 @@ sdk-files = [
 ]
 
 [workspace.metadata.typos]
-files.extend-exclude = ["**/fixtures/*"]
+# Translations, data, vendored code and the submodules (each repository checks its own).
+files.extend-exclude = [
+    "**/fixtures/*",
+    "**/locales/*",
+    "*.svg",
+    "crates/third-party/*",
+    "crates/external/*",
+    "crates/renderer/helio",
+    "crates/ui/wgpui",
+    "crates/ui/wgpui-component",
+    "crates/ui/wgpui-base",
+    "plugins/vendor/*",
+    "docs/*",
+]
+# Level of detail, multiple importance sampling and a material's usual name for how metal it is.
+default.extend-words = { lod = "lod", LOD = "LOD", Lod = "Lod", mis = "mis", MIS = "MIS", metalness = "metalness", Metalness = "Metalness", udid = "udid", nd = "nd", Nd = "Nd", ND = "ND", arbitre = "arbitre", Canva = "Canva", caf = "caf", unparseable = "unparseable", unparented = "unparented", PN = "PN" }
+# Names, licence codes, command flags and input that tests misspell on purpose.
+default.extend-identifiers = { ba = "ba", pn = "pn", abd = "abd", flase = "flase", fasle = "fasle", gam = "gam", FO = "FO", befores = "befores", an_attached_copys_repeat_of_a_registration_is_not_a_second_one = "an_attached_copys_repeat_of_a_registration_is_not_a_second_one", top_speed_is_the_benchs = "top_speed_is_the_benchs" }
 
 ###################################
 # Patch: redirect external git deps
@@ -1413,6 +1429,9 @@ wgpui_dylib = { path = "crates/ui/wgpui/dylib" }
 [patch.crates-io]
 # Pulsar's parking_lot_core: one parked-thread table for the host and every plugin library.
 parking_lot_core = { path = "crates/third-party/parking_lot_core" }
+# Symphonia 0.5.5 undoes Vorbis channel coupling in the wrong order, which mixes up the
+# channels of a surround .ogg (crates/third-party/README.md).
+symphonia-codec-vorbis = { path = "crates/third-party/symphonia-codec-vorbis" }
 naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
 wgpu = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
 wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }

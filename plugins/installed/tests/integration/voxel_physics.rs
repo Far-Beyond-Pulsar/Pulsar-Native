@@ -442,6 +442,115 @@ fn a_character_walks_from_a_mesh_floor_through_a_voxel_tunnel_up_stairs_and_back
     }
 }
 
+/// A walker of `height` from x 0 towards `end` along the x axis, over ground at
+/// 2 m, and where its feet were on the way. It stops when it is there, or
+/// after 10 s.
+fn walk_along(level: &mut Level, height: f32, end: f64) -> (DVec3, f64, f64) {
+    let walker = level.object(DVec3::new(0.0, 2.1 + f64::from(height) * 0.5, 0.0));
+    let mut controller = CharacterControllerComponent::default();
+    controller.height = height;
+    let half_height = f64::from(height) * 0.5;
+    let controller = attach_value(&mut level.world, walker, controller).unwrap();
+    level.play(1.0);
+    level
+        .world
+        .get_mut::<CharacterControllerComponent>(controller)
+        .unwrap()
+        .desired_velocity = [3.0, 0.0, 0.0];
+    let (mut lowest, mut highest) = (f64::INFINITY, f64::NEG_INFINITY);
+    for _ in 0..100 {
+        level.play(0.1);
+        let feet = level.at(walker).y - half_height;
+        lowest = lowest.min(feet);
+        highest = highest.max(feet);
+        if level.at(walker).x >= end {
+            break;
+        }
+    }
+    let at = level.at(walker);
+    level.world.despawn_tree(walker);
+    level.play(0.1);
+    (at, lowest, highest)
+}
+
+/// A tunnel 1.4 m high lets a walker of 1.2 m through, and stops one who
+/// stands 1.8 m tall at its mouth.
+#[test]
+fn a_low_voxel_tunnel_lets_only_the_short_through() {
+    let _session = session();
+    let block = |center: [f64; 3], radius: f64| VoxelBrushEdit {
+        center,
+        radius,
+        shape: VoxelBrushShape::Cube,
+        op: VoxelBrushOp::Add,
+        material: 4,
+        height: 0.0,
+    };
+    for surface in [VoxelSurface::Blocks, VoxelSurface::Smooth] {
+        // From x 3 to 7, under a roof at 3.4 m, between walls 1.2 m apart.
+        let mut edits = vec![block([5.0, 5.4, 0.0], 2.0)];
+        for x in [4.0, 6.0] {
+            for z in [-1.6, 1.6] {
+                edits.push(block([x, 2.5, z], 1.0));
+            }
+        }
+        let mut level = Level::new(surface, edits.into_iter());
+        let (short, lowest, highest) = walk_along(&mut level, 1.2, 9.0);
+        assert!(short.x >= 9.0, "{surface:?}: it snags at {short}");
+        assert!(
+            lowest > 1.85 && highest < 2.15,
+            "{surface:?}: off the floor, {lowest} to {highest}"
+        );
+        let (tall, ..) = walk_along(&mut level, 1.8, 9.0);
+        assert!(
+            tall.x < 3.1,
+            "{surface:?}: it went in under the roof: {tall}"
+        );
+    }
+}
+
+/// A cave dug through a hill, its floor and roof made of overlapping hollows,
+/// is walked from one end to the other.
+#[test]
+fn a_character_walks_through_a_dug_cave() {
+    let _session = session();
+    let edit = |center: [f64; 3], radius: f64, shape, op| VoxelBrushEdit {
+        center,
+        radius,
+        shape,
+        op,
+        material: if op == VoxelBrushOp::Add { 4 } else { 0 },
+        height: 0.0,
+    };
+    for surface in [VoxelSurface::Blocks, VoxelSurface::Smooth] {
+        // A hill from x 2 to 10 and up to 7 m.
+        let mut edits = vec![edit(
+            [6.0, 4.0, 0.0],
+            4.0,
+            VoxelBrushShape::Cube,
+            VoxelBrushOp::Add,
+        )];
+        // Hollows 1.5 m around, a metre apart, winding a little: their floors
+        // dip below the ground between them.
+        for n in 0..11 {
+            let (x, z) = (1.0 + f64::from(n), if n % 2 == 0 { 0.2 } else { -0.2 });
+            edits.push(edit(
+                [x, 3.4, z],
+                1.5,
+                VoxelBrushShape::Sphere,
+                VoxelBrushOp::Remove,
+            ));
+        }
+        let mut level = Level::new(surface, edits.into_iter());
+        let (at, lowest, highest) = walk_along(&mut level, 1.8, 12.0);
+        assert!(at.x >= 12.0, "{surface:?}: it snags at {at}");
+        assert!(
+            lowest > 1.7 && highest < 2.5,
+            "{surface:?}: off the cave floor, {lowest} to {highest}"
+        );
+    }
+}
+
 /// A terrain that gives its pieces a lifetime takes them away when it is over.
 #[test]
 fn a_fallen_piece_is_gone_after_its_lifetime() {
@@ -483,4 +592,85 @@ fn a_fallen_piece_is_gone_after_its_lifetime() {
     );
     level.play(6.0);
     assert_eq!(pieces(&level), (0, 0), "its lifetime is over");
+}
+
+/// Thirty blocks are cut off their stems one after another. No more pieces
+/// than the terrain allows are there at any time, and what is left comes to
+/// rest. It prints what a frame of it costs the game.
+#[test]
+fn pieces_of_sustained_digging_stay_few_and_come_to_rest() {
+    let _session = session();
+    let block = |center: [f64; 3], radius: f64| VoxelBrushEdit {
+        center,
+        radius,
+        shape: VoxelBrushShape::Cube,
+        op: VoxelBrushOp::Add,
+        material: 4,
+        height: 0.0,
+    };
+    const BLOCKS: usize = 30;
+    const MOST: usize = 8;
+    // Blocks 2 m wide on stems of 1 m, 4 m apart, ten to a row.
+    let at = |n: usize| [(n % 10) as f64 * 4.0, 0.0, (n / 10) as f64 * 4.0];
+    let edits = (0..BLOCKS).flat_map(|n| {
+        let [x, _, z] = at(n);
+        [block([x, 2.5, z], 0.5), block([x, 4.0, z], 1.0)]
+    });
+    let mut level = Level::new(VoxelSurface::Blocks, edits);
+    level
+        .world
+        .get_mut::<VoxelTerrainComponent>(level.terrain)
+        .unwrap()
+        .most_pieces = MOST as u32;
+    level.play(0.5);
+    let pieces = |level: &Level| {
+        let runtime = VoxelTerrainRuntime::of(&level.world, level.terrain).unwrap();
+        runtime.fallen().len()
+    };
+    let (mut most, mut frames) = (0, Vec::new());
+    let frame = |level: &mut Level, frames: &mut Vec<Duration>| {
+        let start = std::time::Instant::now();
+        tick_live_components(
+            &mut level.world,
+            &level.hub,
+            1.0 / 60.0,
+            1,
+            &mut level.state,
+        );
+        level.hub.flush(FlushPoint::AfterSystems);
+        physics_plugin::wait_idle(&level.state);
+        frames.push(start.elapsed());
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    for n in 0..BLOCKS {
+        let [x, _, z] = at(n);
+        level.dig(DVec3::new(x, 2.5, z), 0.5);
+        for _ in 0..30 {
+            frame(&mut level, &mut frames);
+            level.settle();
+            most = most.max(pieces(&level));
+        }
+    }
+    for _ in 0..600 {
+        frame(&mut level, &mut frames);
+        level.settle();
+        most = most.max(pieces(&level));
+    }
+    assert_eq!(most, MOST, "pieces there at once");
+    let kept = level
+        .world
+        .get::<VoxelTerrainComponent>(level.terrain)
+        .unwrap();
+    assert_eq!(kept.fallen.len(), MOST);
+    let falling = kept.fallen.iter().filter(|piece| !piece.rests).count();
+    assert_eq!(falling, 0, "still falling after 10 s");
+    frames.sort();
+    let at = |part: usize| frames[(frames.len() - 1) * part / 100];
+    println!(
+        "{} frames: median {:?}, 99th {:?}, worst {:?}",
+        frames.len(),
+        at(50),
+        at(99),
+        at(100)
+    );
 }

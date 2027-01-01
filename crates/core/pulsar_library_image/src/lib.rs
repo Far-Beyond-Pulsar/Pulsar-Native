@@ -190,7 +190,7 @@ pub fn exported_names(pe: &[u8]) -> Option<std::collections::HashSet<String>> {
     let directory = image.offset(rva)?;
     let count = image.u32_at(directory + 24)?;
     let names = image.offset(image.u32_at(directory + 32)?)?;
-    let mut out = std::collections::HashSet::with_capacity(count);
+    let mut out = std::collections::HashSet::with_capacity(count.min(pe.len() / 4));
     for index in 0..count {
         let name_rva = image.u32_at(names + index * 4)?;
         out.insert(image.string(image.offset(name_rva)?)?);

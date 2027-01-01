@@ -28,6 +28,7 @@ rayon = { workspace = true }
 getrandom = { workspace = true, features = ["wasm_js"] }
 
 [dev-dependencies]
+pulsar_fuzz = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]
