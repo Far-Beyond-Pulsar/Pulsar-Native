@@ -1,0 +1,96 @@
+name: Nightly
+
+# Packages the newest commit on main and publishes it as the pre-release `nightly-<commit>`. Nothing happens
+# when that commit has one already. A platform whose package fails is left out.
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# With pipefail.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Is there a new commit?
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="nightly-${GITHUB_SHA::9}"
+          published=$(gh release list --limit 100 --json tagName --jq '.[].tagName')
+          if grep -qxF "$tag" <<< "$published"; then
+            echo "$tag is published already."
+          else
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+
+  package:
+    needs: check
+    if: needs.check.outputs.tag != ''
+    uses: ./.github/workflows/package-engine.yml
+    with:
+      build_relay: false
+
+  publish:
+    name: Publish
+    needs: [check, package]
+    if: ${{ !cancelled() && needs.check.outputs.tag != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read # download the packages
+      contents: write # create the release and delete old nightlies
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+
+      - name: Create the release
+        run: |
+          gh run download "$GITHUB_RUN_ID" --dir artifacts
+          mkdir packages
+          cp artifacts/release-engine-*/* packages/
+          scripts/pack-symbols.sh artifacts packages
+          cd packages
+          cat ./*.sha256 | LC_ALL=C sort -k2 > SHA256SUMS
+          rm -- ./*.sha256
+          sha256sum --check --strict SHA256SUMS
+          cat > ../notes.md <<NOTES
+          > [!CAUTION]
+          > Built automatically from \`main\` and hardly tested. It can crash or damage a project, so keep a backup.
+          > For normal use, take the [latest release](https://github.com/$GH_REPO/releases/latest).
+
+          Built from $GITHUB_SHA.
+          NOTES
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "Nightly ${TAG#nightly-}" \
+            --notes-file ../notes.md --prerelease --latest=false -- *
+
+      # The Hub reads 30 releases at a time, and nightlies must not push the real ones out.
+      - name: Keep the newest 14 nightlies
+        run: |
+          gh release list --limit 100 --json tagName,publishedAt \
+            --jq '[.[] | select(.tagName | startswith("nightly-"))] | sort_by(.publishedAt) | reverse | .[14:][].tagName' |
+            while read -r old; do gh release delete "$old" --cleanup-tag --yes; done
