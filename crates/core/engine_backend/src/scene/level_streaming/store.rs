@@ -296,7 +296,11 @@ fn read_assets_of(cell: &SceneFile) {
     let records = records
         .iter()
         .map(|record| (record.class_name.as_str(), &record.data));
-    game_hooks::read_assets_ahead(&Default::default(), records);
+    // Off the global pool: the game plays on while cells are read, and its
+    // tick would wait behind these file reads.
+    editor_task_queue::pools::in_background(|| {
+        game_hooks::read_assets_ahead(&Default::default(), records)
+    });
 }
 
 pub(super) fn serve(mut source: Source, level: SceneFile) -> std::io::Result<CellStore> {

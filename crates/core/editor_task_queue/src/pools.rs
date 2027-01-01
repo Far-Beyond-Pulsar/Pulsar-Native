@@ -95,8 +95,24 @@ pub fn spawn_compute(work: impl FnOnce() + Send + 'static) {
 /// a channel that closed for a job that failed.
 #[track_caller]
 pub fn spawn_background(work: impl FnOnce() + Send + 'static) {
-    static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
     let from = started_from();
+    background_pool().spawn(move || {
+        if let Err(payload) = catch_unwind(AssertUnwindSafe(work)) {
+            job_panicked(&format!("The background job of {from}"), &*payload);
+        }
+    });
+}
+
+/// Run `work` on the pool of [`spawn_background`] and wait for it: for a
+/// thread of its own that loads something while the game plays. The
+/// `par_iter`s inside stay off the global pool, which the game's tick waits
+/// on. A panic in `work` goes on in the caller.
+pub fn in_background<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    background_pool().install(work)
+}
+
+fn background_pool() -> &'static rayon::ThreadPool {
+    static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
     POOL.get_or_init(|| {
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
         rayon::ThreadPoolBuilder::new()
@@ -108,11 +124,6 @@ pub fn spawn_background(work: impl FnOnce() + Send + 'static) {
             .build()
             .expect("the machine starts threads")
     })
-    .spawn(move || {
-        if let Err(payload) = catch_unwind(AssertUnwindSafe(work)) {
-            job_panicked(&format!("The background job of {from}"), &*payload);
-        }
-    });
 }
 
 fn job_panicked(job: &str, payload: &(dyn Any + Send)) {
@@ -239,4 +250,24 @@ pub fn tokio_metrics() -> Option<TokioMetrics> {
         alive_tasks: metrics.num_alive_tasks(),
         queue_depth: metrics.global_queue_depth(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rayon::prelude::*;
+
+    #[test]
+    fn parallel_work_in_background_stays_on_the_background_pool() {
+        let threads: Vec<String> = in_background(|| {
+            (0..64)
+                .into_par_iter()
+                .map(|_| std::thread::current().name().unwrap_or("").to_owned())
+                .collect()
+        });
+        assert!(
+            threads.iter().all(|name| name.starts_with(BACKGROUND_POOL)),
+            "{threads:?}"
+        );
+    }
 }
