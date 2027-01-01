@@ -767,9 +767,14 @@ mod tests {
             )
         };
 
-        // A never-saved level is reachable: no file needed.
+        // A never-saved level is reachable by naming no file.
         let unsaved = open_editor(None);
-        spawn(Path::new("untitled.level")).unwrap();
+        spawn(Path::new("")).unwrap();
+        // A name no editor shows is not it.
+        assert!(spawn(Path::new("untitled.level"))
+            .unwrap_err()
+            .to_string()
+            .contains("not open"));
         assert_eq!(
             scene_edit::objects::get_all_objects(&unsaved.read().scene.world()).len(),
             1
@@ -784,7 +789,7 @@ mod tests {
             scene_edit::objects::get_all_objects(&editor_a.read().scene.world()).len(),
             1
         );
-        assert!(spawn(Path::new("untitled.level"))
+        assert!(spawn(Path::new(""))
             .unwrap_err()
             .to_string()
             .contains("Several levels"));

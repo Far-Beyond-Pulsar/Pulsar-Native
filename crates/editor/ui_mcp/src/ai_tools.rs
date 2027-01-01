@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use plugin_editor_api::{AiToolDefinition, ToolEffect};
+use plugin_manager::tool_bridge::no_file_named;
 use pulsar_mcp::{Annotations, ToolInfo, ToolProvider, ToolResult};
 use serde_json::{Value, json};
 
@@ -55,17 +56,15 @@ fn annotations_for(name: &str) -> Annotations {
 }
 
 fn file_context() -> PathBuf {
-    // A path inside the project that names no existing file: the tool picks the open
-    // editor, and the bridge's file-system check (which wants the path inside the
-    // project) allows it.
+    // The caller named no file: the tool picks the open editor.
     engine_state::get_project_path()
-        .map(|root| PathBuf::from(root).join(".pulsar").join("mcp-call"))
+        .map(|root| no_file_named(Path::new(&root)))
         .unwrap_or_default()
 }
 
 /// The file a call's `file_path` names: a relative path is one in the open
 /// project, as the chat panel reads it, and it must exist there. A mistyped one
-/// would otherwise name no level, and the tool would act on the only open one.
+/// is refused here, before a tool that falls back to what is open can take it.
 /// The bridge's file-system check still refuses a path that leaves the project.
 fn named_file(path: &str, project: Option<&Path>) -> Result<PathBuf, String> {
     match project {

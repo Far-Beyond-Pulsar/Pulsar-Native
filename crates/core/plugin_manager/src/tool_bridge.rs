@@ -9,7 +9,7 @@ use crate::builtin::BuiltinEditorProvider;
 use plugin_editor_api::*;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 use tracing::debug;
@@ -48,6 +48,13 @@ fn warn_taken(name: &str, kept: &PluginId, left_out: &PluginId) {
              {left_out} is left out. Give one of them another name."
         );
     }
+}
+
+/// The path a host passes to a tool when its caller named no file. It is inside
+/// `project`, so that the bridge's file system check allows it, and no file is
+/// made there: a tool that takes a path can tell it from a file that was named.
+pub fn no_file_named(project: &Path) -> PathBuf {
+    project.join(".pulsar").join("mcp-call")
 }
 
 /// Bridges between plugin system and AI tool system
