@@ -1,50 +1,10 @@
 # UI Translations - lol (LOLCAT)
 
-Calendar.week.0: Caturday Jr
-Calendar.week.1: Meowday
-Calendar.week.2: Chewsday
-Calendar.week.3: Wensday
-Calendar.week.4: Furzday
-Calendar.week.5: Fryday
-Calendar.week.6: Caturday
-Calendar.month.January: Janyoowary
-Calendar.month.February: Febyoowary
-Calendar.month.March: Marz
-Calendar.month.April: Aprilz
-Calendar.month.May: Mai
-Calendar.month.June: Joon
-Calendar.month.July: Joolai
-Calendar.month.August: Awgust
-Calendar.month.September: Septembr
-Calendar.month.October: Octobr
-Calendar.month.November: Novembr
-Calendar.month.December: Decembr
-DatePicker.placeholder: "Pick da date plz"
-Dropdown.placeholder: "U can pick 1 nao"
-Dock.Unnamed: Namles Kitteh
-Dock.Close: Cloz It
-Dock.Zoom In: MOAR BIGR
-Dock.Zoom Out: MOAR SMALLR
-Dock.Collapse: Colaps
-Dock.Expand: EXPANDZ
-Modal.ok: OKAI
-Modal.cancel: Nevrmind
-List.search_placeholder: Serch fur...
-Input.Replace: Replase
-Input.Replace All: Replase All Teh Thingz
-Input.Cut: Cutted
-Input.Copy: Copypasta
-Input.Paste: Paest
-Input.Select All: Pick All Teh Thingz
-Input.Go to Definition: Go 2 Definishun
-Input.Show Code Actions: Show Codez Acshuns
-
 # Window Titles
 Window.Title.AboutPulsar: "Bout Pulsarcat Engin"
 Window.Title.FileManager: "File Organizr Kitteh"
 Window.Title.Problems: "Problemz (Oopsies)"
 Window.Title.TypeDebugger: "Type Bug Findr"
-Window.Title.Settings: "Settingz"
 Window.Title.Documentation: "Instrukshuns Manual"
 
 # Menus

@@ -3,11 +3,7 @@
 # Build button
 Build.Button.Cancel: "ビルドをキャンセル"
 Build.Button.CancelTooltip: "ビルドを停止"
-Build.Button.NoConfiguration: "構成なし"
-Build.Button.NoConfigurationTooltip: "ビルド構成を選択してください"
 Build.Button.ChooseTooltip: "ビルド構成を選択"
-Build.Button.StopGame: "停止"
-Build.Button.StopGameTooltip: "実行中のゲームを停止"
 
 # Picker
 Build.Picker.Empty: "ビルド構成はまだありません。"
@@ -108,7 +104,6 @@ Build.Steps.Summary.None: "ステップなし"
 
 # Pipeline preview
 Build.Preview.Title: "パイプラインのプレビュー"
-Build.Preview.Bootstrap: "プロジェクトファイルを生成または更新"
 Build.Preview.Environment: "環境: %{env}"
 
 # Advanced section
@@ -119,7 +114,6 @@ Build.Advanced.ExtraArgs: "追加の cargo 引数"
 Build.Advanced.QuoteHint: "スペースを含む引数は引用符で囲んでください: --config \"build.jobs=4\""
 
 # Steps as they run
-Build.Step.Bootstrap: "プロジェクトを準備中"
 Build.Step.Update: "依存関係を更新中"
 Build.Step.Clean: "ビルド成果物を削除中"
 Build.Step.Check: "チェック中"
@@ -166,7 +160,6 @@ Build.Failure.Close: "閉じる"
 
 # Running the game
 Build.Game.Title: "実行"
-Build.Game.LaunchFailed: "ゲームを起動できませんでした: %{error}"
 Build.Game.NonZeroExit: "ゲームが 0 以外の終了コードで終了しました。"
 Build.Game.Crashed: "ゲームがクラッシュしました:\n%{output}"
 Build.Game.CrashedWithReport: "ゲームがクラッシュしました。\nレポートの保存先: %{path}\n\n%{output}"

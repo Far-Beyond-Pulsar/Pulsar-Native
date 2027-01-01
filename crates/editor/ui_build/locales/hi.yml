@@ -3,11 +3,7 @@
 # Build button
 Build.Button.Cancel: "बिल्ड रद्द करें"
 Build.Button.CancelTooltip: "बिल्ड रोकें"
-Build.Button.NoConfiguration: "कोई कॉन्फ़िगरेशन नहीं"
-Build.Button.NoConfigurationTooltip: "कोई बिल्ड कॉन्फ़िगरेशन चुनें"
 Build.Button.ChooseTooltip: "बिल्ड कॉन्फ़िगरेशन चुनें"
-Build.Button.StopGame: "रोकें"
-Build.Button.StopGameTooltip: "चल रहा गेम रोकें"
 
 # Picker
 Build.Picker.Empty: "अभी तक कोई बिल्ड कॉन्फ़िगरेशन नहीं है।"
@@ -105,7 +101,6 @@ Build.Steps.Summary.None: "कोई चरण नहीं"
 
 # Pipeline preview
 Build.Preview.Title: "पाइपलाइन पूर्वावलोकन"
-Build.Preview.Bootstrap: "प्रोजेक्ट फ़ाइलें बनाएँ या रीफ़्रेश करें"
 Build.Preview.Environment: "एनवायरनमेंट: %{env}"
 
 # Advanced section
@@ -116,7 +111,6 @@ Build.Advanced.ExtraArgs: "अतिरिक्त cargo आर्ग्यु�
 Build.Advanced.QuoteHint: "स्पेस वाले आर्ग्युमेंट को उद्धरण चिह्नों में रखें: --config \"build.jobs=4\""
 
 # Steps as they run
-Build.Step.Bootstrap: "प्रोजेक्ट तैयार हो रहा है"
 Build.Step.Update: "डिपेंडेंसी अपडेट हो रही हैं"
 Build.Step.Clean: "बिल्ड आर्टिफ़ैक्ट साफ़ हो रहे हैं"
 Build.Step.Check: "जाँच हो रही है"
@@ -163,7 +157,6 @@ Build.Failure.Close: "बंद करें"
 
 # Running the game
 Build.Game.Title: "चलाएँ"
-Build.Game.LaunchFailed: "गेम शुरू नहीं हो सका: %{error}"
 Build.Game.NonZeroExit: "गेम शून्य से भिन्न स्टेटस कोड के साथ बंद हुआ।"
 Build.Game.Crashed: "गेम क्रैश हो गया:\n%{output}"
 Build.Game.CrashedWithReport: "गेम क्रैश हो गया।\nरिपोर्ट यहाँ सहेजी गई: %{path}\n\n%{output}"

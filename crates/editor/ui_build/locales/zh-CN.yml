@@ -3,11 +3,7 @@
 # Build button
 Build.Button.Cancel: "取消构建"
 Build.Button.CancelTooltip: "停止构建"
-Build.Button.NoConfiguration: "无配置"
-Build.Button.NoConfigurationTooltip: "选择一个构建配置"
 Build.Button.ChooseTooltip: "选择构建配置"
-Build.Button.StopGame: "停止"
-Build.Button.StopGameTooltip: "停止正在运行的游戏"
 
 # Picker
 Build.Picker.Empty: "还没有构建配置。"
@@ -108,7 +104,6 @@ Build.Steps.Summary.None: "无步骤"
 
 # Pipeline preview
 Build.Preview.Title: "流水线预览"
-Build.Preview.Bootstrap: "生成或刷新项目文件"
 Build.Preview.Environment: "环境：%{env}"
 
 # Advanced section
@@ -119,7 +114,6 @@ Build.Advanced.ExtraArgs: "额外的 cargo 参数"
 Build.Advanced.QuoteHint: "包含空格的参数请用引号括起：--config \"build.jobs=4\""
 
 # Steps as they run
-Build.Step.Bootstrap: "正在准备项目"
 Build.Step.Update: "正在更新依赖"
 Build.Step.Clean: "正在清理构建产物"
 Build.Step.Check: "正在检查"
@@ -166,7 +160,6 @@ Build.Failure.Close: "关闭"
 
 # Running the game
 Build.Game.Title: "运行"
-Build.Game.LaunchFailed: "无法启动游戏：%{error}"
 Build.Game.NonZeroExit: "游戏以非零状态码退出。"
 Build.Game.Crashed: "游戏崩溃：\n%{output}"
 Build.Game.CrashedWithReport: "游戏崩溃。\n报告已保存到 %{path}\n\n%{output}"

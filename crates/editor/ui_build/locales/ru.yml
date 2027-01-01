@@ -3,11 +3,7 @@
 # Build button
 Build.Button.Cancel: "Отменить сборку"
 Build.Button.CancelTooltip: "Остановить сборку"
-Build.Button.NoConfiguration: "Нет конфигурации"
-Build.Button.NoConfigurationTooltip: "Выберите конфигурацию сборки"
 Build.Button.ChooseTooltip: "Выбрать конфигурацию сборки"
-Build.Button.StopGame: "Остановить"
-Build.Button.StopGameTooltip: "Остановить запущенную игру"
 
 # Picker
 Build.Picker.Empty: "Конфигураций сборки пока нет."
@@ -105,7 +101,6 @@ Build.Steps.Summary.None: "Нет шагов"
 
 # Pipeline preview
 Build.Preview.Title: "ПРЕДПРОСМОТР КОНВЕЙЕРА"
-Build.Preview.Bootstrap: "создать или обновить файлы проекта"
 Build.Preview.Environment: "окружение: %{env}"
 
 # Advanced section
@@ -116,7 +111,6 @@ Build.Advanced.ExtraArgs: "Дополнительные аргументы cargo
 Build.Advanced.QuoteHint: "Заключите в кавычки аргумент с пробелами: --config \"build.jobs=4\""
 
 # Steps as they run
-Build.Step.Bootstrap: "Подготовка проекта"
 Build.Step.Update: "Обновление зависимостей"
 Build.Step.Clean: "Очистка артефактов сборки"
 Build.Step.Check: "Проверка"
@@ -163,7 +157,6 @@ Build.Failure.Close: "Закрыть"
 
 # Running the game
 Build.Game.Title: "Запуск"
-Build.Game.LaunchFailed: "Не удалось запустить игру: %{error}"
 Build.Game.NonZeroExit: "Игра завершилась с кодом ошибки."
 Build.Game.Crashed: "Игра аварийно завершилась:\n%{output}"
 Build.Game.CrashedWithReport: "Игра аварийно завершилась.\nОтчёт сохранён в %{path}\n\n%{output}"
