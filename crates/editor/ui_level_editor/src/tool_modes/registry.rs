@@ -192,10 +192,7 @@ impl ToolModeRegistry {
     }
 
     /// [`Self::swap_out`] the selected mode.
-    pub fn swap_selected(
-        &mut self,
-        placeholder: Box<dyn ToolMode>,
-    ) -> (Box<dyn ToolMode>, usize) {
+    pub fn swap_selected(&mut self, placeholder: Box<dyn ToolMode>) -> (Box<dyn ToolMode>, usize) {
         self.swap_out(self.selected, placeholder)
     }
 
