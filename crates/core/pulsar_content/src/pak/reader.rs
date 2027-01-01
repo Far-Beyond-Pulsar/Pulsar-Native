@@ -173,7 +173,10 @@ impl PakSet {
             .entries
             .get(&rel)
             .ok_or_else(|| PakError::Missing(path.to_owned()))?;
-        let mut out = Vec::with_capacity(entry.len as usize);
+        // The length comes from the file: one too large to hold is a damaged set, not an abort.
+        let mut out = Vec::new();
+        out.try_reserve_exact(usize::try_from(entry.len).unwrap_or(usize::MAX))
+            .map_err(|_| PakError::Corrupt(format!("{rel} is too large to read")))?;
         for block in &entry.blocks {
             out.extend_from_slice(&self.block(&rel, entry.container, block)?);
         }
