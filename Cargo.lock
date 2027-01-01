@@ -4974,6 +4974,7 @@ dependencies = [
  "helio-presets",
  "helio-scene-join",
  "helio_component",
+ "lights_plugin",
  "plugin_editor_api",
  "pollster 1.0.3",
  "pulsar_air",
@@ -7016,6 +7017,7 @@ dependencies = [
  "log",
  "naga",
  "pollster 1.0.3",
+ "scenedb_api",
  "wgpu",
 ]
 
