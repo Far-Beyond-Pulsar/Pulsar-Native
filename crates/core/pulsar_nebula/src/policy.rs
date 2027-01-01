@@ -131,6 +131,7 @@ impl BuildPolicy {
     }
 
     /// What the cluster is told of a build that is submitted to it.
+    #[cfg(any(feature = "cluster", test))]
     pub(crate) fn submission(&self) -> nebula_proto::wire::Policy {
         nebula_proto::wire::Policy {
             only: self.machines.clone(),
