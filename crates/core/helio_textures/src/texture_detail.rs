@@ -56,7 +56,18 @@ pub fn set_detail_bias(bias: u32) {
     let previous = BIAS.swap(bias, Ordering::Relaxed);
     if previous != bias {
         GENERATION.fetch_add(1, Ordering::Release);
+        CHANGED.announce();
     }
+}
+
+static CHANGED: pulsar_plugins::Listeners = pulsar_plugins::Listeners::new();
+
+/// Call `listener` after every change of [`detail_bias`] or
+/// [`balanced_native_bytes`], until the returned subscription drops. It runs
+/// with this module's locks held: send into a channel and return.
+#[must_use = "the listener is removed when the subscription drops"]
+pub fn subscribe_changes(listener: impl Fn() + Send + 'static) -> pulsar_plugins::Subscription {
+    CHANGED.subscribe(listener)
 }
 
 /// Make every holder of textures look at what it holds again, as if the bias
@@ -166,7 +177,13 @@ fn rebalance_with(policy: &StreamingPolicy, native_bytes: u64) -> u32 {
         BudgetRule::of(policy),
     );
     set_detail_bias(bias);
+    let moved = *balanced_for != native_bytes;
     *balanced_for = native_bytes;
+    drop(balanced_for);
+    // The totals are shown only while levels are dropped.
+    if moved && bias > 0 {
+        CHANGED.announce();
+    }
     bias
 }
 

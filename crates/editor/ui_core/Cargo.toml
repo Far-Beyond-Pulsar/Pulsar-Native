@@ -42,6 +42,8 @@ ui_session_sync.workspace = true
 ui_plugin_manager.workspace = true
 # The open project's own plugins, for the Problems panel.
 pulsar_project = { workspace = true }
+# What the user allows, announced for the findings collectors.
+pulsar_project_trust = { workspace = true }
 ui_settings.workspace = true
 ui_about.workspace = true
 ui_documentation.workspace = true

@@ -535,6 +535,42 @@ fn a_blocked_poll_is_reported_as_a_stall_and_logged() {
 }
 
 #[test]
+fn queueing_finishing_and_a_stall_are_announced() {
+    let queue = TaskQueue::new();
+    queue.set_stall_thresholds(quick_thresholds());
+    let (told, hears) = mpsc::channel();
+    // Every queue announces here, so other tests are heard too.
+    let _subscription = crate::subscribe_status_changes(move || {
+        let _ = told.send(std::thread::current().id());
+    });
+    let heard_here = || {
+        let here = std::thread::current().id();
+        hears.try_iter().filter(|thread| *thread == here).count()
+    };
+    let (release, gate) = mpsc::channel::<()>();
+    let id = queue.submit_async(desc(TaskDuration::Short), move |_| async move {
+        let _ = gate.recv();
+        Ok(())
+    });
+    assert!(heard_here() > 0, "queued");
+    wait_for(&queue, id, TaskStatus::Running);
+    let start = Instant::now();
+    while snapshot(&queue, id).stall.is_none() {
+        assert!(start.elapsed() < TIMEOUT, "no stall reported");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    heard_here();
+    queue.inner.watchdog_pass();
+    assert!(heard_here() > 0, "a stall");
+    queue.inner.watchdog_pass();
+    assert!(heard_here() > 0, "its idle time moved on");
+    release.send(()).unwrap();
+    wait_for(&queue, id, TaskStatus::Succeeded);
+    queue.clear_history();
+    assert!(heard_here() > 0, "forgotten");
+}
+
+#[test]
 fn a_task_waiting_with_no_activity_is_reported_pending() {
     let queue = TaskQueue::new();
     queue.set_stall_thresholds(quick_thresholds());
