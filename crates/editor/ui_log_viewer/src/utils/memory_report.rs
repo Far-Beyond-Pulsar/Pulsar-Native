@@ -7,7 +7,6 @@
 //! compared with another, or quoted. Plain Markdown on purpose: it diffs, and
 //! reads in any editor.
 
-use ui_common::format::bytes;
 use crate::utils::gpu_alloc_report::GpuReport;
 use crate::utils::large_allocs::LargeSnapshot;
 use crate::utils::process_memory::{describe_protection, ProcessMemory};
@@ -15,6 +14,7 @@ use engine_backend::services::memory_owners::MemoryTable;
 use helio_textures::texture_report::TextureSnapshot;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use ui_common::format::bytes;
 
 pub struct ReportInput<'a> {
     pub heap: &'a LargeSnapshot,

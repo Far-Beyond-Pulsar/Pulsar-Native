@@ -361,7 +361,12 @@ impl WorldSettingsPanelImpl {
                 let auto_simulation = self.state.read().scene.world_settings.auto_simulation;
                 v_flex()
                     .gap_3()
-                    .child(self.render_numeric_row(t!("LevelEditor.WorldSettings.TimeScale").to_string(), &self.time_scale_input, "x", cx))
+                    .child(self.render_numeric_row(
+                        t!("LevelEditor.WorldSettings.TimeScale").to_string(),
+                        &self.time_scale_input,
+                        "x",
+                        cx,
+                    ))
                     .child(self.render_numeric_row(
                         t!("LevelEditor.WorldSettings.FixedTimestep").to_string(),
                         &self.fixed_timestep_input,

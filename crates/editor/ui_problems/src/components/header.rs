@@ -2,9 +2,9 @@
 //! the severity filter, an active source filter, the search and the
 //! dismissed-findings toggle.
 
-use rust_i18n::t;
 use gpui::{prelude::*, *};
 use pulsar_findings::{Category, Severity};
+use rust_i18n::t;
 use ui::{
     button::{Button, ButtonVariants as _},
     h_flex,
@@ -155,9 +155,18 @@ fn render_severity_filter(
         .dropdown_menu_with_anchor(Corner::TopRight, move |menu, _, _| {
             [
                 (t!("Problems.Filter.All"), None),
-                (t!("Problems.Filter.Errors"), Some(DiagnosticSeverity::Error)),
-                (t!("Problems.Filter.Warnings"), Some(DiagnosticSeverity::Warning)),
-                (t!("Problems.Filter.Information"), Some(DiagnosticSeverity::Information)),
+                (
+                    t!("Problems.Filter.Errors"),
+                    Some(DiagnosticSeverity::Error),
+                ),
+                (
+                    t!("Problems.Filter.Warnings"),
+                    Some(DiagnosticSeverity::Warning),
+                ),
+                (
+                    t!("Problems.Filter.Information"),
+                    Some(DiagnosticSeverity::Information),
+                ),
             ]
             .into_iter()
             .fold(menu, |menu, (label, severity)| {

@@ -43,7 +43,6 @@ impl AdvancedMetricsPanel {
             t.info
         }
     }
-
 }
 
 impl EventEmitter<PanelEvent> for AdvancedMetricsPanel {}
@@ -117,13 +116,7 @@ impl Render for AdvancedMetricsPanel {
                             temp_histories.into_iter().map(|(label, hist)| {
                                 let current = hist.last().copied().unwrap_or(0.0);
                                 let color = Self::temp_color(current, cx);
-                                mini_chart_card(
-                                    label,
-                                    format!("{:.0}°C", current),
-                                    hist,
-                                    color,
-                                    cx,
-                                )
+                                mini_chart_card(label, format!("{:.0}°C", current), hist, color, cx)
                             }),
                         ))
                     }),
