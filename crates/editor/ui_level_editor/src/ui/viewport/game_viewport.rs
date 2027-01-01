@@ -32,6 +32,7 @@ mod frame_times;
 mod game_thread;
 #[cfg(test)]
 mod input_tests;
+mod playback;
 mod pump;
 mod running;
 mod screenshot;
@@ -76,6 +77,8 @@ pub struct GameViewport {
     modifiers_down: [bool; 6],
     /// The keys and mouse buttons the game was told are down.
     held: Vec<InputEvent>,
+    /// A tool's timed input on its way into the game (`playback`).
+    playback: Option<playback::Playback>,
     /// Where the panel was last painted, in window coordinates: pointer
     /// positions are fractions of it.
     bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
@@ -173,6 +176,7 @@ impl GameViewport {
             captured: false,
             modifiers_down: [false; 6],
             held: Vec::new(),
+            playback: None,
             bounds: Default::default(),
             was_active: false,
             events_open: false,
@@ -315,10 +319,20 @@ impl GameViewport {
         self.let_go();
     }
 
-    /// Let go, in the game, of every key and mouse button it was told is down.
+    /// Let go, in the game, of every key and mouse button a person told it is
+    /// down. What a tool's playback holds is let go by its end (`playback`),
+    /// not by what the person does: an AI client works from another window.
     fn let_go(&mut self) {
         self.modifiers_down = [false; 6];
-        for held in std::mem::take(&mut self.held) {
+        let playback = self.playback.take();
+        self.let_go_of(|held| !playback.as_ref().is_some_and(|p| p.holds(held)));
+        self.playback = playback;
+    }
+
+    /// Let go, in the game, of the held keys and buttons `which` names.
+    fn let_go_of(&mut self, which: impl Fn(&InputEvent) -> bool) {
+        let released: Vec<InputEvent> = self.held.iter().filter(|h| which(h)).copied().collect();
+        for held in released {
             self.forward(InputEvent { pressed: 0, ..held });
         }
     }
@@ -573,6 +587,7 @@ impl GameViewport {
     fn restart_after_device_loss(&mut self) {
         tracing::warn!("PiE: GPU device lost; the game restarts on the new device");
         self.surface = None;
+        self.end_playback("the GPU device was lost and the game restarts");
         let Some(mut game) = self.game.take() else {
             return;
         };

@@ -69,6 +69,8 @@ pub(super) enum Stage {
 pub(super) struct Status {
     pub stage: Stage,
     pub paused: bool,
+    /// The frames the game has been through since it started.
+    pub frames: u64,
     /// Pause and resume commands not yet applied: until then `paused` is what
     /// the tab last asked for.
     pending_pauses: u32,
@@ -450,6 +452,7 @@ impl Running {
         let quit_requested = self.game.quit_requested();
         let draw_failure = self.game.draw_failure();
         let mut status = self.status.lock();
+        status.frames += 1;
         // A command sent since `paused` was read has the say.
         if status.pending_pauses == 0 {
             status.paused = paused;

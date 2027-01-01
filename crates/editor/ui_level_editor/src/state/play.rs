@@ -8,7 +8,12 @@
 //! the game loop timing when the scene is played.
 
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+
+use pulsar_pie_abi::InputEvent;
 
 use super::build::{McpScreenshotOutcome, ScreenshotFormat};
 
@@ -90,6 +95,44 @@ pub struct PieControl {
     /// A screenshot of the running game a tool waits for, taken by the Game
     /// tab on the game's next tick, painted or not.
     pub pending_screenshot: Option<GameScreenshotRequest>,
+    /// Timed input a tool waits to have played into the running game, taken by
+    /// the Game tab on its next frame.
+    pub pending_input: Option<PlayInput>,
+    /// Alive while a call's input waits, plays or is still held down: a second
+    /// call is refused until then.
+    pub input_call: Weak<AtomicBool>,
+}
+
+/// One step of a [`PlayInput`]: what reaches the game, and when.
+#[derive(Clone, Debug)]
+pub struct PlayStep {
+    /// From the start of the playback.
+    pub at: Duration,
+    pub events: Vec<InputEvent>,
+}
+
+/// Input for the running game (`level_editor_play_input`), its steps in the
+/// order of their times.
+#[derive(Clone, Debug)]
+pub struct PlayInput {
+    pub steps: Arc<Vec<PlayStep>>,
+    /// Set by the caller when it stops waiting.
+    pub cancel: Arc<AtomicBool>,
+    pub reply: Sender<Result<PlayInputOutcome, String>>,
+}
+
+/// What a finished [`PlayInput`] did.
+#[derive(Clone, Copy, Debug)]
+pub struct PlayInputOutcome {
+    pub played: usize,
+    pub total: usize,
+    /// The game's frames and the time from the first step's clock to the end.
+    pub frames: u64,
+    pub seconds: f64,
+    /// Whether the game's simulation was paused at any time during it.
+    pub paused: bool,
+    /// The game ended after the last step had reached it.
+    pub game_stopped: bool,
 }
 
 /// A screenshot of the running game (`viewport_screenshot` with `camera`
