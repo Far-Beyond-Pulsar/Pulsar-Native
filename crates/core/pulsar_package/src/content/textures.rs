@@ -7,7 +7,7 @@ use std::path::Path;
 
 use helio_textures::cooked_texture::TextureUse;
 use helio_textures::shipped_textures::{
-    Prepared, SHIPPED_TEXTURES_DIR, ShippedImage, TextureUseReader, plan,
+    plan, Prepared, ShippedImage, TextureUseReader, SHIPPED_TEXTURES_DIR,
 };
 use helio_textures::texture_groups::{self, Overrides};
 use plugin_editor_api::CookOptimization;
@@ -17,7 +17,7 @@ use rayon::prelude::*;
 use super::Cook;
 use crate::cook;
 use crate::shipped::{Content, ShippedFile};
-use crate::{PackageError, platform_of};
+use crate::{platform_of, PackageError};
 
 /// How many textures are made at once: each holds its decoded image, 85 MiB
 /// for one of 4096 x 4096 with its mips.

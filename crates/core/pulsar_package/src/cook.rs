@@ -106,9 +106,12 @@ enum Naming {
     IfFound,
 }
 
-/// `path` canonicalized, or as given when it cannot be.
+/// `path` canonicalized, or as given when it cannot be, without the verbatim
+/// prefix Windows puts on a disk path: a path in a plugin folder is its own
+/// canonical form and has none, and the two must compare.
 pub(crate) fn canonical(path: &Path) -> PathBuf {
-    virtual_fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    let path = virtual_fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    crate::without_verbatim_prefix(&path)
 }
 
 /// Resolves asset references against the project and the engine's
@@ -346,11 +349,8 @@ impl AssetResolver {
     /// flattened) or the engine's assets; `assets/external/<hash>/<name>`
     /// for anything else.
     fn content_id(&self, file: &Path) -> String {
-        let rel = |base: &Path| {
-            file.strip_prefix(base)
-                .ok()
-                .map(|r| r.to_string_lossy().replace('\\', "/"))
-        };
+        let rel =
+            |base: &Path| crate::inside(file, base).map(|r| r.to_string_lossy().replace('\\', "/"));
         if let Some(rel) = rel(&self.project) {
             let rel = rel.strip_prefix("assets/").unwrap_or(&rel).to_owned();
             return format!("assets/{rel}");
@@ -617,7 +617,7 @@ pub fn relativize_project_paths(value: &mut Value, project: &Path) {
             Value::String(text) if is_absolute_path(text) => {
                 let path = Path::new(text.as_str());
                 let path = canonical(path);
-                if let Ok(rel) = path.strip_prefix(project) {
+                if let Some(rel) = crate::inside(&path, project) {
                     *text = rel.to_string_lossy().replace('\\', "/");
                 }
             }
@@ -956,7 +956,7 @@ pub fn input_dependencies(
 
 /// `path` as a project-relative content id, when it is inside `project`.
 fn project_relative(project: &Path, path: &Path) -> Option<String> {
-    let rel = path.strip_prefix(project).ok()?;
+    let rel = crate::inside(path, project)?;
     pulsar_content::normalize_rel(&rel.to_string_lossy())
 }
 
@@ -1088,10 +1088,9 @@ fn to_identifier(text: &str) -> String {
 /// The asset registry record of a collected asset, `len` bytes long, whose
 /// `pulsar_content::pak::content_hash` is `hash`.
 pub fn asset_record(id: &str, source: &Path, project: &Path, len: u64, hash: u128) -> AssetRecord {
-    let source = source
-        .strip_prefix(canonical(project))
+    let source = crate::inside(source, &canonical(project))
         .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_else(|_| {
+        .unwrap_or_else(|| {
             format!(
                 "<engine or external>/{}",
                 source

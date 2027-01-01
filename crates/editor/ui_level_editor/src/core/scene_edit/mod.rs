@@ -45,6 +45,7 @@ pub(crate) mod one_file;
 pub mod origin;
 pub(crate) mod outside;
 pub mod split_files;
+pub(crate) mod view_aids;
 
 #[cfg(test)]
 mod default_level;

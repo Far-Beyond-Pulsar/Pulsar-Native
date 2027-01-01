@@ -11,6 +11,7 @@
 //! connections, because that waits.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,7 +28,7 @@ use crate::clock::Instant;
 
 /// Changed whenever servers say something else to each other: those of one
 /// world are of one version of the game.
-const PROTOCOL: u32 = 16;
+const PROTOCOL: u32 = 17;
 
 /// Each side says at least this often that it is there.
 const BEAT: Duration = Duration::from_secs(1);
@@ -281,7 +282,7 @@ pub(crate) struct Links {
     trouble: String,
     /// How many were cut off before they were known: they run another version, or
     /// are no servers of this world.
-    pub refused: u64,
+    pub refused: Arc<AtomicU64>,
     called: Vec<Called>,
     /// Those that are not called any more and were there.
     left: Vec<End>,
@@ -331,7 +332,7 @@ impl Links {
             host,
             guests: BTreeMap::new(),
             trouble: String::new(),
-            refused: 0,
+            refused: Arc::default(),
             called: Vec::new(),
             left: Vec::new(),
             calls,
@@ -453,7 +454,8 @@ impl Links {
                     .filter_map(|bytes| Some(Event::Said(who?, bytes))),
             );
             if let Err(why) = pumped {
-                self.refused += u64::from(line.who.is_none());
+                let unknown = u64::from(line.who.is_none());
+                self.refused.fetch_add(unknown, Ordering::Relaxed);
                 // One that is refused calls again and again.
                 if self.trouble != why {
                     tracing::warn!(who = ?line.who, "A server is cut off: {why}");
@@ -620,7 +622,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         assert!(events.is_empty(), "neither met the other");
-        assert!(host.refused > 0);
+        assert!(host.refused.load(Ordering::Relaxed) > 0);
         assert!(host
             .trouble
             .contains("Zone(1) is refused: it has other content"));

@@ -42,6 +42,7 @@ fn breakpoint(node: &str, object: Option<&str>) -> Vec<ClassBreakpoints> {
         class: "Door.class".into(),
         nodes: vec![node.into()],
         object: object.map(str::to_owned),
+        watch: false,
     }]
 }
 
@@ -93,4 +94,40 @@ fn detaching_drops_the_breakpoints_and_names_the_stopped_calls() {
         .send_event("a", "run", &[], &mut world)
         .expect("runs");
     assert_eq!(stopped_at(&runtime, "a"), None);
+}
+
+#[test]
+fn a_watched_class_tells_which_nodes_ran_without_stopping() {
+    let mut runtime = runtime();
+    let mut world = World::new();
+    runtime.spawn("a", "Door", None, &[]).expect("spawns");
+    let watch = |on| {
+        vec![ClassBreakpoints {
+            class: "Door".into(),
+            watch: on,
+            ..Default::default()
+        }]
+    };
+    let mut run = |runtime: &mut ScriptRuntime| {
+        runtime
+            .send_event("a", "run", &[], &mut world)
+            .expect("runs");
+    };
+    run(&mut runtime);
+    assert!(runtime.take_ran_nodes().is_empty(), "not watched");
+
+    runtime.set_class_breakpoints(watch(true));
+    run(&mut runtime);
+    let ran = runtime.take_ran_nodes();
+    assert_eq!(
+        ran.get("Door")
+            .map(|nodes| nodes.iter().collect::<Vec<_>>()),
+        Some(vec![&"first".to_owned(), &"second".to_owned()])
+    );
+    assert_eq!(stopped_at(&runtime, "a"), None);
+    assert!(runtime.take_ran_nodes().is_empty(), "taken once");
+
+    runtime.set_class_breakpoints(watch(false));
+    run(&mut runtime);
+    assert!(runtime.take_ran_nodes().is_empty(), "watched no more");
 }

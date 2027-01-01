@@ -4,7 +4,7 @@
 use engine_backend::scene::content::{is_arriving, Content, ContentRegistration};
 use engine_backend::scene::level_streaming::{
     cook, cooked_path, heads, layers, layers::LayerState, missed, open_cooked, placeless, sources,
-    AreaState, HowFar, KeptGroup, KeptReason, LevelStreaming, SolidClassRegistration,
+    AreaState, HowFar, KeptGroup, KeptReason, LevelStreaming, PlannedCell, SolidClassRegistration,
     StreamedCells, StreamingBodiesRegistration, StreamingBody, StreamingClassRegistration,
     StreamingRole, StreamingRoleRegistration, StreamingSource,
 };
@@ -371,6 +371,21 @@ fn load_on_disk(objects: Vec<Value>) -> (World, Option<StreamedCells>) {
     let mut cells = cells.unwrap();
     assert!(cells.keep_on_disk(&folder.path().join("cells")).unwrap() > 0);
     (world, Some(cells))
+}
+
+#[test]
+fn cells_of_a_level_that_changed_and_kept_its_size_are_not_used() {
+    let classes = pulsar_class::ClassRegistry::default();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.level");
+    let level = level_of(100.0, vec![object("alone", 0.0, None, block(1.0))]);
+    let cooked = cook(level.as_bytes(), &classes).unwrap().unwrap();
+    std::fs::write(cooked_path(&path), cooked).unwrap();
+    std::fs::write(&path, &level).unwrap();
+    assert!(open_cooked(&path, &classes).unwrap().is_some());
+
+    std::fs::write(&path, level.replace("alone", "other")).unwrap();
+    assert!(open_cooked(&path, &classes).unwrap().is_none());
 }
 
 type Load = fn(Vec<Value>) -> (World, Option<StreamedCells>);
@@ -2603,4 +2618,24 @@ fn a_head_names_every_asset_of_a_reach() {
     assert_eq!(more(0)["assets"], both(b));
     assert_eq!(more(1)["assets"], both(b));
     assert_eq!(more(2), json!({"reach": {"StreamingBlock": 2.0}}));
+}
+
+#[test]
+fn the_planned_cells_are_where_the_objects_are() {
+    let mut prepared = prepare(vec![
+        object("near", 0.0, None, block(1.0)),
+        object("far", 4096.0, None, block(1.0)),
+    ]);
+    prepared.validate().unwrap();
+    let cells = prepared
+        .split_for_streaming(&Default::default())
+        .expect("the level streams")
+        .planned_cells();
+    assert_eq!(cells.iter().map(|cell| cell.objects).sum::<usize>(), 2);
+    for x in [0.0, 4096.0] {
+        let holds = |cell: &&PlannedCell| cell.min[0] <= x && x <= cell.max[0];
+        let cell = cells.iter().find(holds).expect("a cell around each");
+        assert_eq!((cell.frame.as_deref(), cell.layer.as_deref()), (None, None));
+        assert!(!cell.scenery);
+    }
 }

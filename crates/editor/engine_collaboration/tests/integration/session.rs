@@ -659,3 +659,51 @@ fn a_move_after_a_sibling_that_just_left_is_rolled_back_everywhere() {
     assert_converged(&sim);
     assert_eq!(order_under(&sim, Some(1), &p), order_under(&sim, None, &p));
 }
+
+/// The scene holds an asset's id, not the asset, so an edit can outrun the
+/// file it names (files travel on another channel). It is kept as it came.
+#[test]
+fn a_reference_to_an_asset_that_has_not_arrived_is_kept_as_it_came() {
+    let mut sim = session(2, 4, rough());
+    let id = mint_id(pid(&sim, 0), 1);
+    let mesh = "7b0e2a52-52a1-4d0d-9d0e-3f4f7a1c9b11";
+    let other = "c1d4e1f0-0a57-4a7e-8f43-2f2b5f0f6a22";
+    edit(
+        &mut sim,
+        0,
+        vec![create(
+            &id,
+            None,
+            vec![comp("c0", "Mesh", json!({"mesh": mesh}))],
+        )],
+    )
+    .unwrap();
+    settle(&mut sim);
+    // Edits elsewhere on the object do not rewrite the reference.
+    edit(&mut sim, 1, vec![set(&id, "name", json!("renamed"))]).unwrap();
+    settle(&mut sim);
+    let assert_holds = |n: Value, mesh: &str| {
+        assert_eq!(n["components"][0]["data"]["mesh"], json!(mesh));
+    };
+    assert_holds(host_read(&sim, &id).unwrap(), mesh);
+    for i in 0..2 {
+        assert_holds(read(&sim, i, &id).unwrap(), mesh);
+    }
+    edit(
+        &mut sim,
+        1,
+        vec![set(&id, "components/c0/data/mesh", json!(other))],
+    )
+    .unwrap();
+    settle(&mut sim);
+    // One who joins now has none of the files either.
+    let mut late = Client::new("late".to_string(), vec![], Limits::default());
+    late.add_doc(doc_id(), new_doc());
+    let late = sim.add_client(late);
+    sim.connect(late);
+    settle(&mut sim);
+    for i in 0..3 {
+        assert_holds(read(&sim, i, &id).unwrap(), other);
+    }
+    assert_converged(&sim);
+}

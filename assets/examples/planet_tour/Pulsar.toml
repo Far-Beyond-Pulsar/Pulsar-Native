@@ -1,0 +1,2 @@
+# Pulsar project: Planet Tour, a walk over the voxel planet past saved edits.
+# Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/planet_tour

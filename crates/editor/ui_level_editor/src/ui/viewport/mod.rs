@@ -15,6 +15,7 @@ pub mod components;
 mod controller;
 // The pointer capture moved to `ui_helio_viewport` (the Clade editor's preview uses it too); same code.
 pub use ui_helio_viewport::cursor;
+mod cells_overlay;
 pub mod game_viewport;
 pub mod helio_viewport;
 pub(crate) mod input_latch;
@@ -26,6 +27,7 @@ pub(crate) mod remote_selection;
 pub(crate) mod renderer_lock;
 mod spaces_overlay;
 mod tool_overlay;
+mod zones_overlay;
 pub(crate) mod view_settings;
 
 use std::cell::RefCell;
@@ -125,8 +127,8 @@ impl ViewportCursorCapture {
 /// All three pointer handlers below funnel through here so the dispatch
 /// contract stays in one place: `Consumed` means the mode fully handled the
 /// event and the default pick/gizmo mailbox path must be skipped;
-/// `PassThrough` means carry on exactly as before. `LevelEditMode` always
-/// returns `PassThrough`, so the default mode's behavior is unchanged.
+/// `PassThrough` means carry on exactly as before. Level Edit passes through
+/// too, unless a tool that works on the selection takes the event.
 #[expect(clippy::too_many_arguments)]
 fn dispatch_tool_pointer(
     state_arc: &Arc<parking_lot::RwLock<LevelEditorState>>,

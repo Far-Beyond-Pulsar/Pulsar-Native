@@ -611,6 +611,19 @@ impl GpuRenderer {
             .and_then(|renderer| renderer.editor_placement_position(norm_x, norm_y, ignore_id))
     }
 
+    /// The side of the surface under a viewport pixel
+    /// (`HelioRenderer::editor_placement_normal`).
+    pub fn editor_placement_normal(
+        &self,
+        norm_x: f32,
+        norm_y: f32,
+        ignore_id: Option<&str>,
+    ) -> Option<[f64; 3]> {
+        self.helio_renderer
+            .as_ref()
+            .and_then(|renderer| renderer.editor_placement_normal(norm_x, norm_y, ignore_id))
+    }
+
     /// Where to put something new that nobody gave a place
     /// (`HelioRenderer::editor_view_point`).
     pub fn editor_view_point(&self) -> Option<[f64; 3]> {
