@@ -1,5 +1,5 @@
-//! The final pack, one Nebula job: here, written into the `Content/` folder and
-//! keeping what the set there holds, or on a cluster, which writes the whole set
+//! The final pack, one Nebula job: here, a job of the package build, written
+//! into the `Content/` folder and keeping what the set there holds, or on a cluster, which writes the whole set
 //! from the content it is sent.
 
 use std::path::Path;
@@ -9,11 +9,11 @@ use pulsar_content::{
 };
 use pulsar_cook_builders::{PackInput, PackOutput};
 use pulsar_nebula::proto::{BuildId, JobSpec, LaneKind, Outcome};
-use pulsar_nebula::{Build, BuilderJob, Input, Resources, Status};
+use pulsar_nebula::{Build, BuilderJob, Input, Live, Resources, Status};
 
 use crate::shipped::Content;
 
-const TITLE: &str = "Pack content";
+const TITLE: &str = "Pack: content";
 
 /// Why the pak set was not written.
 pub(crate) enum Failed {
@@ -25,6 +25,7 @@ pub(crate) enum Failed {
 
 /// Pack on this machine, on the calling thread.
 pub(crate) fn here(
+    units: &Live<'_>,
     content_dir: &Path,
     content: &Content,
     key: ContentKey,
@@ -37,23 +38,18 @@ pub(crate) fn here(
         .map(|(rel, file)| (rel.as_str(), file.pak_input()))
         .collect();
     let mut written = None;
-    pulsar_nebula::local().run_here(
-        BuildId::new(),
-        JobSpec::new(TITLE, "pack.content", LaneKind::Cpu),
-        |job| {
-            let result =
-                write_pak_set_from(content_dir, &inputs, key, settings, on_event, cancelled);
-            let outcome = result
-                .as_ref()
-                .map(|_| Status::Done)
-                .map_err(ToString::to_string);
-            if let Ok(report) = &result {
-                job.log(format!("{} entries", report.entries));
-            }
-            written = Some(result);
-            outcome
-        },
-    );
+    units.run(JobSpec::new(TITLE, "pack.content", LaneKind::Cpu), |job| {
+        let result = write_pak_set_from(content_dir, &inputs, key, settings, on_event, cancelled);
+        let outcome = result
+            .as_ref()
+            .map(|_| Status::Done)
+            .map_err(ToString::to_string);
+        if let Ok(report) = &result {
+            job.log(format!("{} entries", report.entries));
+        }
+        written = Some(result);
+        outcome
+    });
     match written {
         Some(Ok(report)) => Ok(report),
         Some(Err(PakError::Changed(rel))) => Err(Failed::Changed(rel)),

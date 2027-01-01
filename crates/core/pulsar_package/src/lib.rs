@@ -48,6 +48,7 @@ mod saved_settings;
 mod secrets;
 mod shipped;
 mod translations;
+mod units;
 
 // Links every installed plugin's registrations (record migrations among them) into the
 // `pulsar` CLI, which loads no plugin libraries. The editor loads them instead.
@@ -303,7 +304,8 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
     }
     // `build_game` below builds in release, so a build made to list the
     // project's natives is reused.
-    let content = cook_content(&project, options, &mut report, true, &|| false)?;
+    let units = units::open();
+    let content = cook_content(&project, options, &mut report, true, &units, &|| false)?;
 
     // 3. Write.
     let content_dir = options.out.join(CONTENT_DIR_NAME);
@@ -326,6 +328,7 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
             &content_dir,
             &content,
             options.profile,
+            &units,
             &mut |_| {},
             &|| false,
         )?;
@@ -383,6 +386,7 @@ fn write_pack(
     content_dir: &Path,
     content: &Content,
     profile: BuildProfile,
+    units: &pulsar_nebula::Live<'_>,
     on_event: &mut dyn FnMut(&PackEvent),
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<PackReport, PackageError> {
@@ -403,6 +407,7 @@ fn write_pack(
         )
     } else {
         pack_job::here(
+            units,
             content_dir,
             content,
             key,
@@ -458,7 +463,8 @@ pub fn pack_content(
     let mut report = PackageReport::default();
     tracing::info!(target: "pack", "Cooking {}", project.display());
     let release = profile == BuildProfile::Shipping;
-    let content = cook_content(&project, &options, &mut report, release, cancelled)?;
+    let units = units::open();
+    let content = cook_content(&project, &options, &mut report, release, &units, cancelled)?;
     for warning in &report.warnings {
         tracing::warn!(target: "pack", "{warning}");
     }
@@ -475,6 +481,7 @@ pub fn pack_content(
         content_dir,
         &content,
         profile,
+        &units,
         on_event,
         cancelled,
     )?;

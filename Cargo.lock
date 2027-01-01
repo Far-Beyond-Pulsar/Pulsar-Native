@@ -9164,6 +9164,7 @@ dependencies = [
  "input_plugin",
  "inventory",
  "join_codes_plugin",
+ "json_plugin",
  "lens_plugin",
  "level_files",
  "lifecycle_fixture_plugin",
@@ -9566,6 +9567,15 @@ checksum = "0348cde6df2b507ba3c3753beba226baba8567af588d6568cdb9877f02c75b60"
 dependencies = [
  "serde",
  "ucd-trie",
+]
+
+[[package]]
+name = "json_plugin"
+version = "0.1.0"
+dependencies = [
+ "plugin_editor_api",
+ "pulsar_language",
+ "pulsar_plugins",
 ]
 
 [[package]]
