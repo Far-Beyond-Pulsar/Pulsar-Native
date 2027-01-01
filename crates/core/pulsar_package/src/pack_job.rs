@@ -1,15 +1,16 @@
-//! The final pack, one Nebula job: here, a job of the package build, written
-//! into the `Content/` folder and keeping what the set there holds, or on a cluster, which writes the whole set
-//! from the content it is sent.
+//! The final pack as Nebula jobs. Here, it is one job of the package build,
+//! written into the `Content/` folder and keeping what the set there holds.
+//! With a cluster, the whole set is written: jobs there compress the content in
+//! shards, and one job here assembles them ([`pulsar_cook_builders::pack`]).
 
 use std::path::Path;
 
 use pulsar_content::{
-    write_pak_set_from, ContentKey, PackEvent, PackReport, PackSettings, PakError, TOC_FILE_NAME,
+    write_pak_set_from, ContentKey, PackEvent, PackReport, PackSettings, PakError,
 };
-use pulsar_cook_builders::{PackInput, PackOutput};
-use pulsar_nebula::proto::{BuildId, JobSpec, LaneKind, Outcome};
-use pulsar_nebula::{Build, BuilderJob, Input, Live, Resources, Status};
+use pulsar_cook_builders::pack::Pack;
+use pulsar_nebula::proto::{JobSpec, LaneKind};
+use pulsar_nebula::{Live, Status};
 
 use crate::shipped::Content;
 
@@ -58,16 +59,18 @@ pub(crate) fn here(
     }
 }
 
-/// Pack as a [`pulsar_cook_builders::PACK`] job, then write the set it made in
-/// place of the one in `content_dir`.
+/// Pack with the compression cut into [`pulsar_cook_builders::COMPRESS`] jobs,
+/// which a cluster runs side by side, and write the set in place of the one in
+/// `content_dir`.
 pub(crate) fn on_cluster(
     content_dir: &Path,
     content: &Content,
     key: ContentKey,
-    shipping: bool,
+    settings: PackSettings,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<PackReport, Failed> {
-    let mut files = Vec::with_capacity(content.len());
+    let total = content.values().map(|file| file.len).sum();
+    let mut pack = Pack::new(settings, total);
     for (rel, file) in content {
         if cancelled() {
             return Err(Failed::Cancelled);
@@ -76,65 +79,19 @@ pub(crate) fn on_cluster(
         if !file.is(&bytes) {
             return Err(Failed::Changed(rel.clone()));
         }
-        files.push((rel.clone(), bytes.into_owned()));
+        pack.add(rel.clone(), &bytes).map_err(Failed::Write)?;
     }
-    let raw: u64 = files.iter().map(|(_, bytes)| bytes.len() as u64).sum();
-    let entries = files.len();
-    let input = pulsar_cook_builders::encode(&PackInput {
-        key: key.0,
-        shipping,
-        files,
-        needed: Vec::new(),
-    })
-    .map_err(Failed::Write)?;
-    let mut output = None;
-    let report = {
-        let mut build = Build::new(BuildId::new()).label(TITLE);
-        build.cancel_when(cancelled);
-        let job = BuilderJob {
-            title: TITLE.to_owned(),
-            builder: &pulsar_cook_builders::PACK,
-            input: Input::from(input),
-            store: None,
-            resources: Resources::default(),
-            output: &mut output,
-        };
-        build
-            .builder_job(job, &[])
-            .map_err(|e| Failed::Write(e.to_string()))?;
-        pulsar_nebula::run(build)
-    };
-    if cancelled() {
-        return Err(Failed::Cancelled);
-    }
-    let Some(output) = output else {
-        let why = report
-            .outcomes
-            .into_iter()
-            .find_map(|outcome| match outcome {
-                Outcome::Failed(why) => Some(why),
-                _ => None,
-            });
-        return Err(Failed::Write(
-            why.unwrap_or_else(|| "the pack job did not run".to_owned()),
-        ));
-    };
-    let set: PackOutput = pulsar_cook_builders::decode(&output).map_err(Failed::Write)?;
-    crate::write_pak_files(content_dir, &set.files).map_err(|e| Failed::Write(e.to_string()))?;
-    let containers: Vec<_> = set
-        .files
-        .iter()
-        .filter(|(name, _)| name != TOC_FILE_NAME)
-        .collect();
-    let total_stored = containers.iter().map(|(_, bytes)| bytes.len() as u64).sum();
-    Ok(PackReport {
-        entries,
-        written: entries,
-        rewritten: true,
-        written_raw: raw,
-        written_stored: total_stored,
-        total_stored,
-        containers: containers.iter().map(|(name, _)| name.clone()).collect(),
-        ..Default::default()
+    pack.write(
+        content_dir,
+        key,
+        || crate::reset_output_dir(content_dir),
+        cancelled,
+    )
+    .map_err(|why| {
+        if cancelled() {
+            Failed::Cancelled
+        } else {
+            Failed::Write(why)
+        }
     })
 }

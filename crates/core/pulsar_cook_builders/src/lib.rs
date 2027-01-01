@@ -4,9 +4,11 @@
 //! | Builder | Input | Output |
 //! |---|---|---|
 //! | [`TEXTURE`] | [`TextureInput`] | the prepared texture's file |
-//! | [`PACK`] | [`PackInput`], and the outputs of the jobs it needs | [`PackOutput`] |
+//! | [`COMPRESS`] | [`pack::CompressInput`], a shard of a game's content | [`pack::CompressOutput`] |
+//!
+//! [`pack`] writes a game's pak set with [`COMPRESS`] jobs.
 
-use std::collections::BTreeMap;
+pub mod pack;
 
 // The builders work in temporary folders of the machine they run on, which are
 // no project's: the local disk itself, whatever provider a project has.
@@ -14,7 +16,6 @@ use engine_fs::{FsProvider as _, LocalFsProvider};
 use helio_textures::cooked_texture::COOK_VERSION;
 use helio_textures::shipped_textures::Recipe;
 use nebula_proto::LaneKind;
-use pulsar_content::{write_pak_set_from, ContentKey, PackSettings, PakInput};
 use pulsar_nebula::{Builder, JobContext, Resources};
 use serde::{Deserialize, Serialize};
 
@@ -30,32 +31,12 @@ pub struct TextureInput {
     pub image: Vec<u8>,
 }
 
-/// A game's content, to be written as its pak set.
-#[derive(Serialize, Deserialize)]
-pub struct PackInput {
-    /// The project's content key, which the game holds too.
-    pub key: [u8; 32],
-    /// A shipping build's settings, else a development build's.
-    pub shipping: bool,
-    /// Content-relative paths and their bytes.
-    pub files: Vec<(String, Vec<u8>)>,
-    /// The paths of the files that the jobs this one needs make, in the order
-    /// of the needs.
-    pub needed: Vec<String>,
-}
-
-/// The files of a pak set, by name in the `Content/` folder.
-#[derive(Serialize, Deserialize)]
-pub struct PackOutput {
-    pub files: Vec<(String, Vec<u8>)>,
-}
-
 pub use pulsar_nebula::{decode, encode};
 
 /// Makes a texture ready for the GPU.
 pub static TEXTURE: Builder = texture_builder();
-/// Writes a game's content as its pak set.
-pub static PACK: Builder = pack_builder();
+/// Compresses a shard of a game's content into pak blocks.
+pub static COMPRESS: Builder = compress_builder();
 
 const fn texture_builder() -> Builder {
     Builder {
@@ -67,23 +48,23 @@ const fn texture_builder() -> Builder {
     }
 }
 
-const fn pack_builder() -> Builder {
+const fn compress_builder() -> Builder {
     Builder {
         origin: "engine:pulsar_cook_builders",
-        id: "pack.content",
+        id: "pack.compress",
         version: 1,
         lane: LaneKind::Cpu,
-        build: pack_content,
+        build: pack::compress,
     }
 }
 
 pulsar_nebula::inventory::submit! { texture_builder() }
-pulsar_nebula::inventory::submit! { pack_builder() }
+pulsar_nebula::inventory::submit! { compress_builder() }
 
 /// The engine's builders. A program that only looks builders up by id calls
 /// this, so that the linker keeps their registrations.
 pub fn builders() -> [&'static Builder; 2] {
-    [&TEXTURE, &PACK]
+    [&TEXTURE, &COMPRESS]
 }
 
 fn cook_texture(_: &JobContext<'_>, _: &Resources, input: &[u8]) -> Result<Vec<u8>, String> {
@@ -100,53 +81,4 @@ fn cook_texture(_: &JobContext<'_>, _: &Resources, input: &[u8]) -> Result<Vec<u
         .write_file(&image, &input.image)
         .map_err(|e| e.to_string())?;
     input.recipe.make(&image)
-}
-
-fn pack_content(job: &JobContext<'_>, _: &Resources, input: &[u8]) -> Result<Vec<u8>, String> {
-    let input: PackInput = decode(input)?;
-    if input.needed.len() != job.needed().len() {
-        return Err(format!(
-            "the pack names {} needed file(s) and was given {}",
-            input.needed.len(),
-            job.needed().len()
-        ));
-    }
-    let mut files: BTreeMap<&str, PakInput<'_>> = input
-        .files
-        .iter()
-        .map(|(rel, bytes)| (rel.as_str(), PakInput::bytes(bytes)))
-        .collect();
-    for (rel, bytes) in input.needed.iter().zip(job.needed()) {
-        files.insert(rel, PakInput::bytes(bytes));
-    }
-    let settings = if input.shipping {
-        PackSettings::SHIPPING
-    } else {
-        PackSettings::DEV
-    };
-    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let report = write_pak_set_from(
-        dir.path(),
-        &files,
-        ContentKey(input.key),
-        settings,
-        &mut |_| {},
-        &|| false,
-    )
-    .map_err(|e| e.to_string())?;
-    job.log(format!(
-        "{} entries in {} containers",
-        report.entries,
-        report.containers.len()
-    ));
-    let disk = LocalFsProvider::new();
-    let mut made = Vec::new();
-    for entry in disk.list_dir(dir.path()).map_err(|e| e.to_string())? {
-        let bytes = disk
-            .read_file(&dir.path().join(&entry.name))
-            .map_err(|e| e.to_string())?;
-        made.push((entry.name, bytes));
-    }
-    made.sort();
-    encode(&PackOutput { files: made })
 }
