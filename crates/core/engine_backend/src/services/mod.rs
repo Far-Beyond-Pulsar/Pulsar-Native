@@ -18,6 +18,8 @@ pub mod gpu_clock;
 #[cfg(feature = "render")]
 pub mod gpu_renderer;
 pub mod memory_owners;
+#[cfg(feature = "render")]
+pub mod memory_peaks;
 #[cfg(any(feature = "render", feature = "pie"))]
 pub mod pie_blit;
 #[cfg(feature = "pie")]
