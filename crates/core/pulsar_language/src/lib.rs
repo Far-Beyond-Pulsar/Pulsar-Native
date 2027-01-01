@@ -206,8 +206,8 @@ fn server_settings_groups() -> Vec<pulsar_settings::plugin::SettingsGroup> {
                         ),
                         &alternatives,
                     );
-                    if let Some(registration) =
-                        config_schema::ServerConfigSchema::of(language.origin, spec.id)
+                    for registration in
+                        config_schema::ServerConfigSchema::for_server(language.origin, spec.id)
                     {
                         for (key, entry) in registration.settings() {
                             schema = schema.setting(key, entry);

@@ -147,14 +147,13 @@ impl ServerSettings {
         let value = |key: &str| handle.value(key);
         let mut settings = Self::from_values(value);
         settings.choose_alternative(alternatives_of(origin, id), value);
-        if settings.alternative.is_none() {
-            settings.initialization_options = config_schema::initialization_options(
-                origin,
-                id,
-                value,
-                settings.initialization_options.take(),
-            );
-        }
+        settings.initialization_options = config_schema::initialization_options(
+            origin,
+            id,
+            settings.alternative,
+            value,
+            settings.initialization_options.take(),
+        );
         settings
     }
 
