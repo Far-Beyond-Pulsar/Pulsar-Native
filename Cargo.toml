@@ -14,6 +14,19 @@ members = [
     "crates/external/pulsar-profiling/crates/profiling_impl",
     # The profiler's recording format: written while recording, read a range at a time.
     "crates/external/pulsar-profiling/crates/profiling_store",
+    # Nebula, the build system and its bakers (its repository: Nebula). Members, so the bakers build with
+    # the engine's wgpu.
+    "crates/external/nebula/crates/nebula",
+    "crates/external/nebula/crates/nebula-proto",
+    "crates/external/nebula/crates/nebula-core",
+    "crates/external/nebula/crates/nebula-gpu",
+    "crates/external/nebula/crates/nebula-serialize",
+    "crates/external/nebula/crates/nebula-light",
+    "crates/external/nebula/crates/nebula-ao",
+    "crates/external/nebula/crates/nebula-probe",
+    "crates/external/nebula/crates/nebula-audio",
+    "crates/external/nebula/crates/nebula-visibility",
+    "crates/external/nebula/crates/nebula-nav",
     # Loads every plugin library of an install (`just load-test`).
     "tools/load_tester",
     # Build & Run with hot reload, without the editor.
@@ -270,25 +283,12 @@ members = [
     # probes' contract the voxel terrain traces; no SceneDB component, its
     # component crate holds its registrations) and the sky (atmosphere and
     # clouds; what others read of it is the frame's).
-    # Baked lighting (p24): Nebula bakes and the feature that renders them
-    # through the frame's contracts. Nebula is a Cargo workspace of its own,
-    # but its crates sit under the bake plugin's member path, so Cargo makes
-    # them members here (an `exclude` cannot override a member path); they
-    # are named like every other crate inside a plugin repository.
+    # Baked lighting (p24): the bake and the feature that renders it through
+    # the frame's contracts.
     "plugins/vendor/bake",
     "plugins/vendor/bake/api",
     "plugins/vendor/bake/feature",
     "plugins/vendor/bake/host",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-core",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-gpu",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-serialize",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-light",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-ao",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-probe",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-audio",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-visibility",
-    "plugins/vendor/bake/vendor/nebula/crates/nebula-nav",
     "plugins/vendor/gi",
     "plugins/vendor/gi/api",
     "plugins/vendor/gi/feature",
@@ -1228,6 +1228,9 @@ plugin_loader_fixture = { path = "crates/core/plugin_manager/tests/fixtures/plug
 prettyplease = "0.2"
 pulsar_docs = { path = "crates/core/pulsar_docs" }
 pulsar_net = { path = "crates/core/pulsar_net" }
+pulsar_nebula = { path = "crates/core/pulsar_nebula" }
+nebula = { path = "crates/external/nebula/crates/nebula", default-features = false }
+nebula-proto = { path = "crates/external/nebula/crates/nebula-proto" }
 pulsar_script_vm_test_library = { path = "crates/core/pulsar_script_vm/tests/fixtures/test_library" }
 pulsar_secrets = { path = "crates/core/pulsar_secrets" }
 pulsar_state_sync = { path = "crates/core/pulsar_state_sync" }

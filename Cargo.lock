@@ -6372,8 +6372,8 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "log",
- "nebula",
  "pollster 1.0.3",
+ "pulsar_nebula",
  "serde",
  "thiserror 2.0.27",
  "twox-hash",
@@ -11399,6 +11399,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nebula-proto"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.27",
+ "uuid",
+]
+
+[[package]]
 name = "nebula-serialize"
 version = "0.1.0"
 dependencies = [
@@ -15235,6 +15244,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulsar_nebula"
+version = "0.1.0"
+dependencies = [
+ "nebula",
+ "nebula-proto",
+ "parking_lot",
+ "profiling_api",
+ "profiling_store",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "pulsar_net"
 version = "0.1.0"
 dependencies = [
@@ -16234,6 +16257,7 @@ dependencies = [
  "profiling",
  "profiling-procmacros",
  "psm",
+ "pulldown-cmark",
  "pulsar_boundary",
  "pulsar_reflection",
  "pulsar_reflection_codegen",
