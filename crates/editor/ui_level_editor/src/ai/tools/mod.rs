@@ -36,6 +36,7 @@ use pulsar_scenedb::World;
 mod classes;
 mod collab;
 mod components;
+mod create;
 mod inspect;
 pub(crate) use inspect::camera_of;
 pub(super) use inspect::query_camera;

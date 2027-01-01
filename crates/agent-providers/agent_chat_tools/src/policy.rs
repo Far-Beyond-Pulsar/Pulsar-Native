@@ -108,6 +108,7 @@ const CHANGES_NOTHING: &[&str] = &[
     "level_editor_list_classes",
     "level_editor_get_class_instance",
     "level_editor_list_splines",
+    "level_editor_list_create_entries",
     // Graph queries.
     "blueprint_query_graph",
     "blueprint_search_node_definitions",
@@ -248,6 +249,7 @@ fn curated_risk(name: &str) -> Option<ToolRisk> {
         "level_editor_revert_class_slot",
         "level_editor_move_class_override",
         "level_editor_list_splines",
+        "level_editor_list_create_entries",
         "level_editor_create_spline",
         "level_editor_edit_spline",
     ])
