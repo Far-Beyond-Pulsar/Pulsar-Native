@@ -70,7 +70,8 @@ impl EngineSdk {
         }
         Err(SdkError::Message(format!(
             "no engine SDK: the engine is neither an install with an sdk/ directory nor \
-             running from its source checkout (set {SDK_ENV} to an SDK)"
+             running from its source checkout. If you built it into a target folder outside \
+             the checkout, set {SDK_ENV} to the checkout's folder"
         )))
     }
 

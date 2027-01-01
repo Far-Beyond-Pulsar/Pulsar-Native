@@ -193,8 +193,33 @@ pub fn alerts(snapshot: Option<&Snapshot>, lost: Option<&str>) -> Vec<(Severity,
             ));
         }
     }
+    alerts.extend(no_agent_for(
+        snapshot,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    ));
     alerts.sort_by_key(|(severity, _)| !matches!(severity, Severity::Error));
     alerts
+}
+
+/// Rust code compiles only on an agent with the platform of the machine that
+/// asks, so say when no live agent has it. A cluster of cells lists its agents
+/// one cell at a time, so nothing is known of it.
+fn no_agent_for(snapshot: &Snapshot, os: &str, arch: &str) -> Option<(Severity, String)> {
+    let agents = &snapshot.status.agents;
+    let any = agents.iter().any(|a| a.alive);
+    let same = agents
+        .iter()
+        .any(|a| a.alive && a.os == os && a.arch == arch);
+    (snapshot.status.cells.is_empty() && any && !same).then(|| {
+        (
+            Severity::Info,
+            format!(
+                "No agent runs {os} on {arch}, the platform of this machine, so its Rust code \
+                 compiles here."
+            ),
+        )
+    })
 }
 
 /// What to say of a plugin `agent` runs without: one it could not fetch is
@@ -298,6 +323,17 @@ mod tests {
         assert!(one.contains("Agent b is lost"), "{one}");
         assert!(said(&[true, false, false]).contains("Quorum is lost"));
         assert!(!said(&[true, true, true]).contains("Coordinator"));
+    }
+
+    #[test]
+    fn a_cluster_with_no_agent_of_this_platform_says_rust_compiles_here() {
+        let snapshot = snapshot(&[true]);
+        assert!(no_agent_for(&snapshot, "linux", "x86_64").is_none());
+        let (_, said) = no_agent_for(&snapshot, "windows", "x86_64").unwrap();
+        assert!(
+            said.contains("windows") && said.contains("compiles here"),
+            "{said}"
+        );
     }
 
     #[test]
