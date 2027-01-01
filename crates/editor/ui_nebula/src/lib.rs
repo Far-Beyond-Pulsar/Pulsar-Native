@@ -2,13 +2,16 @@
 //!
 //! - [`live`] records the builds of this editor while it runs;
 //! - `library` is where recordings are kept and how they are opened;
-//! - [`view`] shows one recording, however long, and what is running now.
+//! - [`view`] shows one recording, however long, and what is running now;
+//! - with the feature `cluster`, `cluster` shows the configured cluster.
 //!
 //! See `docs/public/docs/engine-dev/foundations/nebula.md`.
 
 // Initialize translations
 rust_i18n::i18n!("locales", fallback = "en");
 
+#[cfg(feature = "cluster")]
+mod cluster;
 mod library;
 pub mod live;
 pub mod view;

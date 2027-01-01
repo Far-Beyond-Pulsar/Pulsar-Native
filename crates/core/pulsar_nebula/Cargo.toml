@@ -20,17 +20,18 @@ bake = [
 ]
 # Run builder jobs on a Nebula cluster (`cluster`). The only feature that links
 # networking code.
-cluster = ["dep:nebula-client"]
+cluster = ["dep:nebula-client", "dep:tokio"]
 # `DirStore`: keep outputs in a directory, through the engine's file system.
-disk = ["dep:engine_fs"]
+disk = []
 # `record::Recorder`: write what builds do to a `.pprec` recording.
 record = ["dep:profiling", "dep:profiling_store", "dep:serde", "dep:serde_json"]
 
 [dependencies]
 bincode = { workspace = true, features = ["std", "serde"], optional = true }
-engine_fs = { workspace = true, optional = true }
+engine_fs = { workspace = true }
 nebula = { workspace = true, optional = true }
 nebula-client = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["rt", "time"], optional = true }
 inventory = { workspace = true }
 nebula-proto = { workspace = true }
 parking_lot = { workspace = true }

@@ -11467,6 +11467,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]
@@ -14998,6 +14999,7 @@ name = "pulsar_builder_host"
 version = "0.1.0"
 dependencies = [
  "bincode",
+ "engine_fs",
  "engine_state",
  "helio-core",
  "helio_dylib",
@@ -15083,6 +15085,7 @@ name = "pulsar_cook_builders"
 version = "0.1.0"
 dependencies = [
  "bincode",
+ "engine_fs",
  "helio_textures",
  "image",
  "nebula-proto",

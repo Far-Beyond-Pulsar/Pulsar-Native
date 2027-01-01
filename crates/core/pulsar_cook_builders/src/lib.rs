@@ -6,12 +6,11 @@
 //! | [`TEXTURE`] | [`TextureInput`] | the prepared texture's file |
 //! | [`PACK`] | [`PackInput`], and the outputs of the jobs it needs | [`PackOutput`] |
 
-// The builders work in temporary folders of the machine they run on, which is
-// no project's.
-#![expect(clippy::disallowed_methods)]
-
 use std::collections::BTreeMap;
 
+// The builders work in temporary folders of the machine they run on, which are
+// no project's: the local disk itself, whatever provider a project has.
+use engine_fs::{FsProvider as _, LocalFsProvider};
 use helio_textures::cooked_texture::COOK_VERSION;
 use helio_textures::shipped_textures::Recipe;
 use nebula_proto::LaneKind;
@@ -107,7 +106,9 @@ fn cook_texture(_: &JobContext<'_>, _: &Resources, input: &[u8]) -> Result<Vec<u
         .filter(char::is_ascii_alphanumeric)
         .collect();
     let image = dir.path().join(format!("image.{extension}"));
-    std::fs::write(&image, &input.image).map_err(|e| e.to_string())?;
+    LocalFsProvider::new()
+        .write_file(&image, &input.image)
+        .map_err(|e| e.to_string())?;
     input.recipe.make(&image)
 }
 
@@ -148,17 +149,13 @@ fn pack_content(job: &JobContext<'_>, _: &Resources, input: &[u8]) -> Result<Vec
         report.entries,
         report.containers.len()
     ));
+    let disk = LocalFsProvider::new();
     let mut made = Vec::new();
-    for entry in std::fs::read_dir(dir.path()).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let name = entry
-            .file_name()
-            .into_string()
-            .map_err(|_| "the pak set has a file whose name is not text")?;
-        made.push((
-            name,
-            std::fs::read(entry.path()).map_err(|e| e.to_string())?,
-        ));
+    for entry in disk.list_dir(dir.path()).map_err(|e| e.to_string())? {
+        let bytes = disk
+            .read_file(&dir.path().join(&entry.name))
+            .map_err(|e| e.to_string())?;
+        made.push((entry.name, bytes));
     }
     made.sort();
     encode(&PackOutput { files: made })

@@ -94,7 +94,3 @@ plugins/vendor/neural_fluids/sim/nf_neural/src/bin/train/main.rs | the standalon
 plugins/vendor/neural_fluids/sim/nf_solver/src/casedump.rs | the standalone solver's headless tools (feature `standalone`, off in the engine): recorded cases
 plugins/vendor/neural_fluids/sim/nf_solver/src/imgdump.rs | the standalone solver's headless tools (feature `standalone`, off in the engine): slice pictures
 plugins/vendor/neural_fluids/sim/nf_solver/src/projection.rs | the standalone solver's headless tools (feature `standalone`, off in the engine): one projection case (1 fn)
-crates/core/pulsar_cook_builders/src/lib.rs | builders work in temporary folders of the machine that runs them, which is no project's
-crates/core/pulsar_nebula/src/config.rs | looks for nebula-rustc beside the program and on this machine's PATH, outside any project
-crates/core/pulsar_package/src/cluster_tests.rs | a test that writes its images and reads an agent's job files in temporary folders
-tools/pulsar_builder_host/src/main.rs | a builder host reads the plugin libraries of its own folder and the job files its agent names (the whole crate)

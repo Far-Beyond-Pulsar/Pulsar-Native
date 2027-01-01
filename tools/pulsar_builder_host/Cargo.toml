@@ -17,6 +17,7 @@ plugin_editor_api = { workspace = true, features = ["editor", "shared-dylibs"] }
 pulsar_cook_builders = { workspace = true }
 pulsar_nebula = { workspace = true }
 nebula-proto = { workspace = true }
+engine_fs = { workspace = true }
 pulsar_plugins = { workspace = true }
 engine_state = { workspace = true }
 pulsar_settings = { workspace = true }

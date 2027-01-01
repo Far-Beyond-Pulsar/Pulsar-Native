@@ -2,6 +2,8 @@
 //! agent, in this process. The agent runs the test's builders as built-ins, in
 //! place of a builder host.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};

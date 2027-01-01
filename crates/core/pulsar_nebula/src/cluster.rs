@@ -12,18 +12,22 @@ use std::time::Duration;
 
 use nebula_client::Keys;
 use nebula_client::blocking::Client;
-use nebula_proto::wire::{CheckAnswer, JobState, Requirements, Submission, Verdict};
-use nebula_proto::{BuilderRef, EventKind, Graph, JobId, JobSpec, Outcome, SetInfo};
+use nebula_proto::wire::{JobState, Requirements, Submission, Verdict};
+use nebula_proto::{BuilderRef, EventKind, Graph, JobId, JobSpec, Outcome};
 
 use crate::build::{Build, BuilderTask};
 use crate::local::{Local, Remote, Report};
 
+mod monitor;
+
+pub use monitor::Monitor;
+
 /// How often a cancellation is looked for.
 const CANCEL_POLL: Duration = Duration::from_millis(100);
 
-/// A client of `config`'s cluster. Fails when no coordinator leads in time.
-pub fn connect(config: &crate::ClusterConfig) -> Result<Client, String> {
-    let keys = Keys {
+/// The keys a client of `config`'s cluster has.
+fn keys(config: &crate::ClusterConfig) -> Result<Keys, String> {
+    Ok(Keys {
         submit: Some(
             config
                 .submit_key
@@ -31,26 +35,13 @@ pub fn connect(config: &crate::ClusterConfig) -> Result<Client, String> {
                 .map_err(|why| format!("the submit key: {why}"))?,
         ),
         ..Keys::default()
-    };
-    Client::connect_with(config.coordinators.clone(), &keys, config.patience)
-        .map_err(|e| e.to_string())
+    })
 }
 
-/// Whether the cluster would run a build that needs these builders. Blocks, and
-/// must not be called from inside an asynchronous runtime.
-pub fn check_build(
-    config: &crate::ClusterConfig,
-    builders: Vec<BuilderRef>,
-    requirements: Vec<Requirements>,
-) -> Result<CheckAnswer, String> {
-    connect(config)?
-        .check_build(builders, requirements)
+/// A client of `config`'s cluster. Fails when no coordinator leads in time.
+pub fn connect(config: &crate::ClusterConfig) -> Result<Client, String> {
+    Client::connect_with(config.coordinators.clone(), &keys(config)?, config.patience)
         .map_err(|e| e.to_string())
-}
-
-/// The cluster's current plugin set. Blocks, as [`check_build`] does.
-pub fn list_plugins(config: &crate::ClusterConfig) -> Result<SetInfo, String> {
-    connect(config)?.plugins().map_err(|e| e.to_string())
 }
 
 /// Run `build`, its builder jobs on the cluster where it can.

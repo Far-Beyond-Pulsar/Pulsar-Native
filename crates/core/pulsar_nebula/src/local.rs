@@ -136,7 +136,7 @@ pub(crate) struct Remote<'e, 'a> {
     shared: &'e Shared<'a>,
 }
 
-#[cfg_attr(not(feature = "cluster"), allow(dead_code))]
+#[cfg_attr(not(feature = "cluster"), expect(dead_code))]
 impl<'a> Remote<'_, 'a> {
     /// Something happened to a job, when the other side said it did.
     pub(crate) fn event(&self, job: JobId, kind: EventKind, at_ns: u64) {

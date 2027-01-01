@@ -3,6 +3,7 @@
 use std::io;
 use std::path::Path;
 
+use engine_fs::{FsProvider as _, LocalFsProvider};
 use nebula_proto::{BuilderInfo, LaneKind};
 use sha2::{Digest, Sha256};
 
@@ -21,7 +22,8 @@ fn builder_json(info: &BuilderInfo) -> serde_json::Value {
 }
 
 pub fn write(out: &Path, loaded: &[Loaded]) -> io::Result<()> {
-    std::fs::create_dir_all(out)?;
+    let disk = LocalFsProvider::new();
+    disk.create_dir_all(out).map_err(io::Error::other)?;
     let all = pulsar_nebula::describe(builders()).builders;
     let host_version = crate::host_version();
     let platform = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
@@ -38,7 +40,8 @@ pub fn write(out: &Path, loaded: &[Loaded]) -> io::Result<()> {
             "files": files,
         });
         let path = out.join(format!("{id}.json"));
-        std::fs::write(&path, format!("{manifest:#}\n"))?;
+        disk.write_file(&path, format!("{manifest:#}\n").as_bytes())
+            .map_err(io::Error::other)?;
         eprintln!("wrote {}", path.display());
         io::Result::Ok(())
     };
@@ -46,7 +49,7 @@ pub fn write(out: &Path, loaded: &[Loaded]) -> io::Result<()> {
     for library in loaded {
         let file = std::path::absolute(&library.file)?;
         // What the file holds names it: a rebuilt plugin is a new version.
-        let version: String = Sha256::digest(std::fs::read(&file)?)[..6]
+        let version: String = Sha256::digest(disk.read_file(&file).map_err(io::Error::other)?)[..6]
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();

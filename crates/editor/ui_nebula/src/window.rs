@@ -15,6 +15,8 @@ use ui::{h_flex, v_flex, ActiveTheme as _, TitleBar};
 use ui_common::chrome::{self, Severity};
 use ui_common::in_task::InTask as _;
 
+#[cfg(feature = "cluster")]
+use crate::cluster::ClusterView;
 use crate::library::{self, Saved};
 use crate::live;
 use crate::view::{SessionEvent, SessionView};
@@ -27,6 +29,9 @@ const LIST_REFRESH: Duration = Duration::from_secs(1);
 pub struct NebulaWindow {
     /// The shown session, when there is one.
     session: Option<(Entity<SessionView>, Subscription)>,
+    /// The cluster, while it is shown instead of a session.
+    #[cfg(feature = "cluster")]
+    cluster: Option<(Entity<ClusterView>, Subscription)>,
     /// A session to give the keyboard to at the next render.
     focus_session: bool,
     opening: Option<(PathBuf, Task<()>)>,
@@ -56,6 +61,8 @@ impl NebulaWindow {
             });
             Self {
                 session: None,
+                #[cfg(feature = "cluster")]
+                cluster: None,
                 focus_session: false,
                 opening: None,
                 saved: Vec::new(),
@@ -98,6 +105,22 @@ impl NebulaWindow {
         .detach();
     }
 
+    #[cfg(feature = "cluster")]
+    /// Show the cluster that the settings or the environment name.
+    pub fn show_cluster(&mut self, cx: &mut Context<Self>) {
+        self.offered_live = true;
+        let view = cx.new(ClusterView::new);
+        let events = cx.subscribe(&view, |this: &mut Self, _, event: &SessionEvent, cx| {
+            if *event == SessionEvent::Start {
+                this.cluster = None;
+                this.session = None;
+                cx.notify();
+            }
+        });
+        self.cluster = Some((view, events));
+        cx.notify();
+    }
+
     /// Open a session in the background.
     pub fn open_recording(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.offered_live = true;
@@ -126,12 +149,18 @@ impl NebulaWindow {
 
     fn show(&mut self, recording: Arc<Recording>, cx: &mut Context<Self>) {
         self.error = None;
+        #[cfg(feature = "cluster")]
+        {
+            self.cluster = None;
+        }
         let recorder = live::recorder().cloned();
         let view = cx.new(|cx| SessionView::new(recording, recorder, cx));
         let events = cx.subscribe(&view, |this: &mut Self, _, event: &SessionEvent, cx| {
             match event {
                 SessionEvent::Start => this.session = None,
                 SessionEvent::Open => this.open_picker(cx),
+                #[cfg(feature = "cluster")]
+                SessionEvent::Cluster => this.show_cluster(cx),
             }
             cx.notify();
         });
@@ -157,11 +186,22 @@ impl Render for NebulaWindow {
             Some((view, _)) => view.clone().into_any_element(),
             None => self.start_screen(cx),
         };
+        #[cfg(feature = "cluster")]
+        let body = match &self.cluster {
+            Some((view, _)) => view.clone().into_any_element(),
+            None => body,
+        };
         let theme = cx.theme();
+        #[cfg(feature = "cluster")]
+        let of_cluster = self.cluster.is_some();
+        #[cfg(not(feature = "cluster"))]
+        let of_cluster = false;
         let subtitle = self
             .session
             .as_ref()
+            .filter(|_| !of_cluster)
             .map(|(v, _)| Self::file_name(v.read(cx).recording().path()))
+            .or_else(|| of_cluster.then(|| "Cluster".to_owned()))
             .or_else(|| {
                 let (path, _) = self.opening.as_ref()?;
                 Some(format!("Opening {}…", Self::file_name(path)))

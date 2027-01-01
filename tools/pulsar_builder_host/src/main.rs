@@ -8,10 +8,6 @@
 //! into `<out>`, one manifest for `nebula plugins add` for each plugin that has
 //! builders and one for the engine's builders.
 
-// A tool over plugin libraries and job files on the real disk
-// (architecture/std-fs-allowed.txt): there is no project here.
-#![allow(clippy::disallowed_methods)]
-
 mod manifest;
 mod serve;
 
@@ -26,6 +22,7 @@ use wgpui_dylib as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use engine_fs::{FsProvider as _, LocalFsProvider};
 use plugin_manager::PluginManager;
 use sha2::{Digest, Sha256};
 
@@ -69,9 +66,13 @@ fn load(dir: &Path) -> std::io::Result<Vec<Loaded>> {
     engine_state::context::EngineContext::new().set_global();
     pulsar_settings::register_all_settings(engine_state::settings::global_config());
     pulsar_cook_builders::builders();
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)?
-        .map(|entry| entry.map(|e| e.path()))
-        .collect::<std::io::Result<_>>()?;
+    // Libraries and job files on this machine: there is no project here.
+    let mut files: Vec<PathBuf> = LocalFsProvider::new()
+        .list_dir(dir)
+        .map_err(std::io::Error::other)?
+        .into_iter()
+        .map(|entry| dir.join(entry.name))
+        .collect();
     files.retain(|file| {
         file.extension()
             .is_some_and(|e| e == std::env::consts::DLL_EXTENSION)

@@ -15,14 +15,13 @@
 //! --no-default-features --features pulsar_package/cluster,scenedb_impl/gpu
 //! --lib`
 
-#![expect(clippy::disallowed_methods)]
-
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use engine_fs::virtual_fs;
 use helio_textures::cooked_texture::TextureUse;
 use helio_textures::shipped_textures::{plan, Prepared, ShippedImage};
 use nebula_agent::{Builtin, BuiltinJob};
@@ -52,11 +51,11 @@ impl Builtin for Engine {
     }
 
     fn run(&self, job: BuiltinJob<'_>) -> Result<(), String> {
-        let input = std::fs::read(job.input).map_err(|e| e.to_string())?;
+        let input = virtual_fs::read_file(job.input).map_err(|e| e.to_string())?;
         (job.log)(self.0.id);
         let context = JobContext::new(&|_| {}, &|_| {}, &[]);
         let made = (self.0.build)(&context, &Resources::default(), &input)?;
-        std::fs::write(job.output, made).map_err(|e| e.to_string())
+        virtual_fs::write_file(job.output, &made).map_err(|e| e.to_string())
     }
 }
 
@@ -168,7 +167,7 @@ fn textures(dir: &Path, count: u32, side: u32, salt: u32) -> Vec<(String, Prepar
         .unwrap();
         let image = ShippedImage {
             id: format!("assets/image{at}.png"),
-            len: std::fs::metadata(&path).unwrap().len(),
+            len: virtual_fs::metadata(&path).unwrap().size,
         };
         let files = plan(&path, &image, &[TextureUse::Color], &Default::default()).unwrap();
         let first = files.into_iter().next().expect("a file to make");

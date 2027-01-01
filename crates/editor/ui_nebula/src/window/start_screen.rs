@@ -30,6 +30,22 @@ fn ago(seconds: Option<u64>) -> String {
 }
 
 impl NebulaWindow {
+    /// The way to the cluster, when one is configured.
+    fn cluster_button(&self, _cx: &mut Context<Self>) -> Option<Button> {
+        #[cfg(feature = "cluster")]
+        if pulsar_nebula::cluster_available() {
+            return Some(
+                Button::new("nebula-connect")
+                    .icon(IconName::Server)
+                    .label("Connect to Cluster")
+                    .small()
+                    .outline()
+                    .on_click(_cx.listener(|this, _, _, cx| this.show_cluster(cx))),
+            );
+        }
+        None
+    }
+
     pub(super) fn start_screen(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let (muted, border, hover) = (theme.muted_foreground, theme.border, theme.list_hover);
@@ -40,6 +56,7 @@ impl NebulaWindow {
                     .text_sm()
                     .child(t!("Nebula.SectionRecent").to_string()),
             )
+            .children(self.cluster_button(cx))
             .child(
                 Button::new("nebula-open-session")
                     .icon(IconName::FolderOpen)

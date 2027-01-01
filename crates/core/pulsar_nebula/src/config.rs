@@ -10,6 +10,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use engine_fs::{FsProvider as _, LocalFsProvider};
 use parking_lot::RwLock;
 
 /// How long a request waits for a coordinator to answer before the build runs
@@ -87,8 +88,6 @@ pub fn cluster_available() -> bool {
 
 /// `nebula-rustc`: the file `NEBULA_RUSTC` names, else the one beside this
 /// program, else the one on `PATH`.
-// std::fs allowed: a program installed on this machine, not a project file
-#[expect(clippy::disallowed_methods)]
 fn rustc_wrapper() -> Option<PathBuf> {
     let name = format!("nebula-rustc{}", std::env::consts::EXE_SUFFIX);
     if let Some(path) = std::env::var_os("NEBULA_RUSTC") {
@@ -98,10 +97,12 @@ fn rustc_wrapper() -> Option<PathBuf> {
         .ok()
         .and_then(|exe| Some(exe.parent()?.join(&name)));
     let on_path = std::env::var_os("PATH").unwrap_or_default();
+    // A program installed on this machine, not a file of a project's provider.
+    let disk = LocalFsProvider::new();
     beside
         .into_iter()
         .chain(std::env::split_paths(&on_path).map(|dir| dir.join(&name)))
-        .find(|path| path.is_file())
+        .find(|path| disk.metadata(path).is_ok_and(|found| !found.is_dir))
 }
 
 /// What a `cargo` command is given so that it compiles on the cluster: nothing

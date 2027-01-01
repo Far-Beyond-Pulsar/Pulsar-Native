@@ -6,6 +6,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use engine_fs::{FsProvider as _, LocalFsProvider};
 use nebula_proto::host::{read_frame, write_frame, HostReply, HostRequest};
 use nebula_proto::{BuilderRef, LaneKind};
 use pulsar_nebula::{Builder, JobContext, Resources};
@@ -94,7 +95,9 @@ fn run(
         .find(|b| b.id == wanted.id && b.version == wanted.version)
         .ok_or_else(|| format!("no plugin offers {}@{}", wanted.id, wanted.version))?;
     let read = |path: &Path| {
-        std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))
+        LocalFsProvider::new()
+            .read_file(path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))
     };
     let input = read(input)?;
     let needed = needed
@@ -140,7 +143,9 @@ pub fn serve(replies: Box<dyn Write + Send>) -> io::Result<()> {
                 gpu,
             } => match run(&replies, &mut devices, &builder, &input, &needed, gpu) {
                 Ok(made) => {
-                    std::fs::write(output, made)?;
+                    LocalFsProvider::new()
+                        .write_file(&output, &made)
+                        .map_err(io::Error::other)?;
                     HostReply::Done
                 }
                 Err(why) => HostReply::Failed(why),

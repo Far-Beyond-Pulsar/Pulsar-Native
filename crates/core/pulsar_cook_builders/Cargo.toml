@@ -9,6 +9,7 @@ description = "The engine's own Nebula builders: a texture made ready for the GP
 pulsar_nebula = { workspace = true }
 nebula-proto = { workspace = true }
 pulsar_content = { workspace = true }
+engine_fs = { workspace = true }
 helio_textures = { workspace = true, features = ["gpu"] }
 bincode = { workspace = true, features = ["std", "serde"] }
 serde = { workspace = true, features = ["derive"] }
