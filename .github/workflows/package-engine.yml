@@ -167,10 +167,22 @@ jobs:
         env:
           # Where a failed check leaves the editor's log and its crash reports.
           PULSAR_FAILURE_DIR: ${{ github.workspace }}/smoke-failure
+          # Where it writes the package's size and how long the editor took to open a project.
+          PULSAR_MEASURE_DIR: ${{ github.workspace }}/measurements
         run: |
           for archive in release-artifacts/*.zip release-artifacts/*.tar.gz; do
             if [ -f "$archive" ]; then scripts/smoke-release.sh "$archive"; fi
           done
+
+      # Kept as long as GitHub keeps artifacts, to compare one build with another.
+      - name: Keep the measurements
+        if: matrix.smoke
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: measure-engine-${{ matrix.platform }}
+          path: measurements/
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Keep what the failed editor wrote
         if: ${{ failure() && matrix.smoke }}

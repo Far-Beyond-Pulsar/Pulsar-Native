@@ -13,12 +13,15 @@ record = ["dep:profiling", "dep:profiling_store", "dep:serde", "dep:serde_json"]
 
 [dependencies]
 nebula = { workspace = true, optional = true }
+inventory = { workspace = true }
 nebula-proto = { workspace = true }
 parking_lot = { workspace = true }
 profiling = { workspace = true, optional = true }
 profiling_store = { workspace = true, optional = true }
+pulsar_plugins = { workspace = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
+sha2 = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

@@ -7896,7 +7896,6 @@ dependencies = [
  "helio-settings",
  "helio-tasks",
  "helio-voxel-world",
- "helio-water-api",
  "image",
  "log",
  "naga",
@@ -11057,7 +11056,7 @@ dependencies = [
 [[package]]
 name = "mockaco-core"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=ebc27db6e9e47745a988bb21129e391bcb26d9c1#ebc27db6e9e47745a988bb21129e391bcb26d9c1"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=4680fba511f509548ee4d7f236e1ef2457b8585e#4680fba511f509548ee4d7f236e1ef2457b8585e"
 dependencies = [
  "regex",
  "ropey 1.6.1",
@@ -11066,7 +11065,7 @@ dependencies = [
 [[package]]
 name = "mockaco-diff"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=ebc27db6e9e47745a988bb21129e391bcb26d9c1#ebc27db6e9e47745a988bb21129e391bcb26d9c1"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=4680fba511f509548ee4d7f236e1ef2457b8585e#4680fba511f509548ee4d7f236e1ef2457b8585e"
 dependencies = [
  "mockaco-core",
  "similar",
@@ -11075,7 +11074,7 @@ dependencies = [
 [[package]]
 name = "mockaco-gpui"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=ebc27db6e9e47745a988bb21129e391bcb26d9c1#ebc27db6e9e47745a988bb21129e391bcb26d9c1"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=4680fba511f509548ee4d7f236e1ef2457b8585e#4680fba511f509548ee4d7f236e1ef2457b8585e"
 dependencies = [
  "gpui-ce",
  "mockaco-core",
@@ -11087,7 +11086,7 @@ dependencies = [
 [[package]]
 name = "mockaco-language"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=ebc27db6e9e47745a988bb21129e391bcb26d9c1#ebc27db6e9e47745a988bb21129e391bcb26d9c1"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=4680fba511f509548ee4d7f236e1ef2457b8585e#4680fba511f509548ee4d7f236e1ef2457b8585e"
 dependencies = [
  "mockaco-core",
  "streaming-iterator",
@@ -11098,7 +11097,7 @@ dependencies = [
 [[package]]
 name = "mockaco-renderer"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=ebc27db6e9e47745a988bb21129e391bcb26d9c1#ebc27db6e9e47745a988bb21129e391bcb26d9c1"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=4680fba511f509548ee4d7f236e1ef2457b8585e#4680fba511f509548ee4d7f236e1ef2457b8585e"
 dependencies = [
  "mockaco-core",
 ]
@@ -15250,13 +15249,16 @@ dependencies = [
 name = "pulsar_nebula"
 version = "0.1.0"
 dependencies = [
+ "inventory",
  "nebula",
  "nebula-proto",
  "parking_lot",
  "profiling_api",
  "profiling_store",
+ "pulsar_plugins",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
 ]
 
@@ -15339,6 +15341,7 @@ version = "0.1.0"
 dependencies = [
  "engine_fs",
  "engine_state",
+ "flate2",
  "pulsar_content",
  "pulsar_download",
  "pulsar_plugins",
@@ -15346,6 +15349,7 @@ dependencies = [
  "serde_json",
  "smol",
  "sysinfo",
+ "tar",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
@@ -22127,6 +22131,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_findings",
  "pulsar_game",
+ "pulsar_gravity",
  "pulsar_install_layout",
  "pulsar_language",
  "pulsar_mcp",

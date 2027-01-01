@@ -7,18 +7,24 @@
 //! [`Event`]s, which [`Local::events`] reads from any point and an
 //! [`Observer`] is told as it happens.
 //!
-//! The crate knows no object kind: whoever owns a kind of work names it in
-//! [`JobSpec::kind`] and gives the job its closure.
+//! The crate knows no object kind. A plugin that owns a kind of work
+//! registers a [`Builder`] for it, and [`Build::builder_job`] runs one on
+//! input bytes. Work that cannot leave the process is a closure
+//! ([`Build::job`]).
 //!
 //! [`Event`]: nebula_proto::Event
 //! [`JobSpec::kind`]: nebula_proto::JobSpec
 
 mod build;
+mod builder;
 mod local;
 #[cfg(feature = "record")]
 pub mod record;
 
-pub use build::{Build, JobContext, Status};
+pub use build::{Build, BuilderJob, JobContext, Status};
+pub use builder::{BuildFn, Builder, Resources, ResultStore, installed};
+/// For [`Builder`] registrations.
+pub use inventory;
 pub use local::{Lanes, Local, Observer, Report, local};
 
 /// The bakers.

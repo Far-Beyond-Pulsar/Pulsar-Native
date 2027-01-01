@@ -138,6 +138,7 @@ wayland-protocols = { workspace = true, features = ["client", "unstable"] }
 winapi = { workspace = true, features = ["winuser", "shellapi"] }
 
 [dev-dependencies]
+pulsar_gravity = { workspace = true }
 # The relay smoke test (`PULSAR_RELAY_URL`): real WebSocket clients.
 pulsar_studio_client = { workspace = true }
 base64 = { workspace = true }
