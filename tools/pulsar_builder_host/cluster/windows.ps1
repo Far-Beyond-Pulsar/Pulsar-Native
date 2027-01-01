@@ -3,13 +3,14 @@
 # machine's Rust and processors, so the build is not faster than without them.
 # Run `up.ps1` once first.
 #
-#   windows.ps1 start    build the agents, start the cluster and four of them
+#   windows.ps1 start    build the agents, start the cluster and one of them
 #   windows.ps1 check    build a few small libraries on the agents, in a minute or two
 #   windows.ps1 build    build the editor from nothing on the agents
 #   windows.ps1 stop     stop the agents (the containers keep running)
 param(
     [ValidateSet("start", "check", "build", "stop")] [string] $Action = "start",
-    [int] $Agents = 4,
+    # One: agents on one machine would each keep their own copy of every file.
+    [int] $Agents = 1,
     # Short, because a compile keeps whole source paths below it.
     [string] $Work = (Join-Path (Split-Path -Qualifier $PSScriptRoot) "\nw")
 )
@@ -72,9 +73,6 @@ if ($Action -eq "start") {
                 "--coordinator", $coordinators, "--name", "windows-$i",
                 "--data-dir", (Join-Path $Work "a$i"), "--cpu-lanes", $lanes,
                 "--blob-listen", "127.0.0.1:$port", "--advertise", "127.0.0.1:$port")
-        # The compiles inherit this, so that a full load leaves the cluster's
-        # own programs and the desktop their turn.
-        $agent.PriorityClass = "BelowNormal"
         $agent.Id
     }
     $started | Set-Content $pids
