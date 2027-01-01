@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
-use pulsar_nebula::proto::{BuildId, Event, EventKind, Graph, JobId, LaneKind, MachineId, Outcome};
+use pulsar_nebula::proto::{BuildId, Event, EventKind, Graph, JobId, MachineId, Outcome};
 use pulsar_nebula::Observer;
 
 use super::watch::{LaneJob, HISTORY_NS};
@@ -270,7 +270,7 @@ pub fn merge(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pulsar_nebula::proto::JobSpec;
+    use pulsar_nebula::proto::{JobSpec, LaneKind};
 
     const THIS: MachineId = MachineId(0);
 

@@ -34,6 +34,9 @@ pub enum Row {
         place: String,
         /// The number on its square, or "GPU".
         tag: String,
+        /// How busy what its number names is now: a core of the machine, or
+        /// the graphics card. `None` when that is not told.
+        load: Option<u8>,
         /// Every other lane of a machine is tinted.
         stripe: bool,
         job: Option<LaneJob>,
@@ -157,7 +160,9 @@ pub fn together(agents: &[AgentStatus]) -> Vec<Vec<&AgentStatus>> {
     let mut groups: Vec<Vec<&AgentStatus>> = Vec::new();
     for agent in agents {
         let of = |a: &AgentStatus| {
-            stem(&a.name).map(|s| (s.to_owned(), a.os.clone(), a.arch.clone(), a.memory_bytes))
+            let cores = a.load.core_percent.len();
+            let size = (a.memory_bytes, a.load.disk_total_bytes, cores);
+            stem(&a.name).map(|s| (s.to_owned(), a.os.clone(), a.arch.clone(), size))
         };
         let group = of(agent).and_then(|key| {
             groups
@@ -290,6 +295,10 @@ pub fn here_rows(snapshot: &Snapshot, lanes: Lanes, open: bool, rows: &mut Vec<R
                     .partition(|j| j.end_ns.is_some());
                 rows.push(Row::Lane {
                     place: format!("This machine · {} lane {}", kind.label(), index + 1),
+                    load: match kind {
+                        LaneKind::Cpu => snapshot.here_cores.get(index as usize).copied(),
+                        LaneKind::Gpu => None,
+                    },
                     tag: match kind {
                         LaneKind::Cpu => format!("{index:02}"),
                         LaneKind::Gpu if count == 1 => "GPU".to_owned(),
@@ -306,10 +315,22 @@ pub fn here_rows(snapshot: &Snapshot, lanes: Lanes, open: bool, rows: &mut Vec<R
     rows.push(Row::Gap);
 }
 
+/// How busy the card of a GPU lane is. An agent tells of every card that the
+/// machine has, also of those it gives no lane.
+fn gpu_load(agent: &AgentStatus, index: u32) -> Option<u8> {
+    let name = &agent.gpus.get(index as usize)?.name;
+    let alike = agent.gpus.iter().take(index as usize);
+    let nth = alike.filter(|gpu| gpu.name == *name).count();
+    let mut told = agent.load.gpus.iter().filter(|gpu| gpu.name == *name);
+    told.nth(nth)?.busy_percent
+}
+
 /// The lanes of `agents`, numbered straight through, GPU lanes last.
 fn machine_lanes(snapshot: &Snapshot, cell: &str, agents: &[&AgentStatus], rows: &mut Vec<Row>) {
     let first = rows.len();
     let gpus: usize = agents.iter().map(|a| a.gpus.len()).sum();
+    // Each agent says the load of the whole machine.
+    let cores = agents.first().map_or(&[][..], |a| &a.load.core_percent);
     for kind in [LaneKind::Cpu, LaneKind::Gpu] {
         let mut number = 0;
         for agent in agents {
@@ -322,6 +343,10 @@ fn machine_lanes(snapshot: &Snapshot, cell: &str, agents: &[&AgentStatus], rows:
             for index in 0..count {
                 rows.push(Row::Lane {
                     place: format!("{} · {} lane {}", agent.name, kind.label(), index + 1),
+                    load: match kind {
+                        LaneKind::Cpu => cores.get(number).copied(),
+                        LaneKind::Gpu => gpu_load(agent, index),
+                    },
                     tag: match kind {
                         LaneKind::Cpu => format!("{number:02}"),
                         LaneKind::Gpu if gpus == 1 => "GPU".to_owned(),
@@ -538,13 +563,17 @@ pub fn synced(snapshot: &Snapshot, id: &str) -> (usize, usize) {
 
 #[cfg(test)]
 mod tests {
-    use pulsar_nebula::proto::wire::{ClusterStatus, CoordinatorStatus};
+    use pulsar_nebula::proto::wire::{ClusterStatus, CoordinatorStatus, MachineLoad};
 
     use super::super::watch::Seen;
     use super::*;
 
     fn agent(name: &str, alive: bool) -> AgentStatus {
         AgentStatus {
+            load: MachineLoad {
+                core_percent: vec![80, 5, 30],
+                ..Default::default()
+            },
             name: name.into(),
             os: "linux".into(),
             arch: "x86_64".into(),
@@ -669,6 +698,13 @@ mod tests {
             _ => None,
         };
         let lanes: Vec<_> = rows.iter().filter_map(cpu).collect();
+        // The number of a lane has the load of that core, where there is one.
+        let loads = rows.iter().filter_map(|row| match row {
+            Row::Lane { tag, load, .. } if !tag.starts_with("GPU") => Some(*load),
+            _ => None,
+        });
+        let told = [Some(80), Some(5), Some(30), None];
+        assert!(loads.zip(told).all(|(load, told)| load == told));
         let each = snapshot.status.agents[0].cpu_lanes as usize;
         assert_eq!(lanes.len(), 2 * each);
         assert_eq!(lanes[each].0, format!("{each:02}"));

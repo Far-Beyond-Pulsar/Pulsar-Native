@@ -16,7 +16,7 @@ use ui_gpu_canvas::DrawList;
 
 use super::layout::{LaneRow, Layout, Row, RowKind, LANE};
 use super::queries::{Load, Model};
-use super::style::{ink_on, mix, rect, series_of, unit_of, Palette};
+use super::style::{heat, ink_on, mix, rect, series_of, unit_of, Palette};
 use super::time::{duration, percent, Window as TimeWindow};
 
 /// The width of the lane-label column.
@@ -296,7 +296,7 @@ fn machine_row(scene: &Scene, g: &mut DrawList, row: &Row, left: f32, y: f32, wi
 /// The lane's name, in a box coloured by how busy it is in the window.
 fn label(g: &mut DrawList, scene: &Scene, lane: &LaneRow, busy: f32, left: f32, y: f32) {
     let p = scene.palette;
-    let fill = p.usage(busy);
+    let fill = heat(busy);
     g.fill_rect(left, y, GUTTER, LANE, p.background);
     if lane.tinted {
         g.fill_rect(left, y, GUTTER, LANE, p.foreground.opacity(0.045));

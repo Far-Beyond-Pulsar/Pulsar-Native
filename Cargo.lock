@@ -11618,6 +11618,7 @@ dependencies = [
  "nebula-net",
  "nebula-proto",
  "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -22811,6 +22812,7 @@ dependencies = [
  "pulsar_settings",
  "rust-i18n",
  "serde_json",
+ "sysinfo 0.39.6",
  "tempfile",
  "tracing",
  "ui",

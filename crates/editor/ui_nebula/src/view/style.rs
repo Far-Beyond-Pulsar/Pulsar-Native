@@ -31,6 +31,26 @@ pub fn series_of(title: &str) -> Hsla {
     rgb(SERIES[hash as usize % SERIES.len()]).into()
 }
 
+/// The colours of a load, from idle to full, and the share each stands for.
+const HEAT: [(f32, u32); 5] = [
+    (0.0, 0x1f28de),
+    (0.25, 0x67e8f0),
+    (0.5, 0x70e650),
+    (0.75, 0xf0e45a),
+    (1.0, 0xe0392b),
+];
+
+/// The colour of a load between 0 (idle) and 1 (full). Numbers on it are drawn
+/// with [`ink_on`], which reads on all of them.
+pub fn heat(load: f32) -> Hsla {
+    let load = load.clamp(0.0, 1.0);
+    let at = HEAT.iter().position(|stop| load <= stop.0).unwrap_or(4);
+    let (to, above) = HEAT[at.max(1)];
+    let (from, below) = HEAT[at.max(1) - 1];
+    let share = (load - from) / (to - from);
+    mix(rgb(below).into(), rgb(above).into(), share)
+}
+
 /// The name of the unit a job builds, as its bar says it: the title without
 /// the kind before it, which the colour says.
 pub fn unit_of(title: &str) -> &str {

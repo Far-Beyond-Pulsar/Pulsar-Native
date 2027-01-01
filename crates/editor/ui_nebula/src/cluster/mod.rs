@@ -98,27 +98,31 @@ impl ClusterView {
     pub(crate) fn new(cx: &mut Context<Self>) -> Self {
         let refresh = cx.spawn(async move |this, cx| {
             let mut watch: Option<Watch> = None;
+            let mut system = sysinfo::System::new();
             loop {
                 let Ok(wants) = this.update(cx, |this: &mut Self, _| this.wants.clone()) else {
                     return;
                 };
-                let (kept, said) = cx
+                let (kept, kept_system, said) = cx
                     .background_executor()
                     .spawn(async move {
+                        system.refresh_cpu_usage();
                         // The settings may have changed since the last asking.
                         let Some(config) = pulsar_nebula::cluster_config() else {
-                            return (None, Err("no cluster is configured".to_owned()));
+                            return (None, system, Err("no cluster is configured".to_owned()));
                         };
                         let mut watch = watch
                             .filter(|w| w.asks(&config))
                             .unwrap_or_else(|| Watch::new(config));
                         let said = watch.poll(&wants);
-                        (Some(watch), said)
+                        (Some(watch), system, said)
                     })
                     .await;
-                watch = kept;
+                (watch, system) = (kept, kept_system);
+                let cores = system.cpus().iter();
+                let cores = cores.map(|c| c.cpu_usage().round() as u8).collect();
                 if this
-                    .update(cx, |this: &mut Self, cx| this.heard(said, cx))
+                    .update(cx, |this: &mut Self, cx| this.heard(said, cores, cx))
                     .is_err()
                 {
                     return;
@@ -164,7 +168,7 @@ impl ClusterView {
         cx.notify();
     }
 
-    fn heard(&mut self, said: Result<Snapshot, String>, cx: &mut Context<Self>) {
+    fn heard(&mut self, said: Result<Snapshot, String>, cores: Vec<u8>, cx: &mut Context<Self>) {
         let mut snapshot = match said {
             Ok(snapshot) => {
                 self.lost = None;
@@ -181,6 +185,7 @@ impl ClusterView {
         let now = now_ns();
         let units = here::here().units(now.saturating_sub(watch::HISTORY_NS));
         snapshot.here = here::merge(units, &mut snapshot.jobs, &mut snapshot.past, now);
+        snapshot.here_cores = cores;
         self.color_builds(&snapshot);
         self.snapshot = Some(Rc::new(snapshot));
         cx.notify();

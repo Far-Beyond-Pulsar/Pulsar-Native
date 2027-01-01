@@ -21,7 +21,7 @@ use super::model::{
 use super::watch::{LaneJob, Snapshot, HISTORY_NS};
 use super::{here, ClusterView, Tab, TABS};
 use crate::view::panels::{fact, figure, heading, meter, SIDE};
-use crate::view::style::{ink_on, mix, unit_of, Palette, SERIES};
+use crate::view::style::{heat, ink_on, mix, unit_of, Palette, SERIES};
 use crate::view::tables::{list, row};
 use crate::view::time::{bytes, count, duration};
 use crate::view::{now_ns, tab_button, SessionEvent};
@@ -77,11 +77,23 @@ fn gpu_lanes(count: usize) -> String {
 /// The width before a lane's line of time.
 const GUTTER: Pixels = px(72.0);
 
-/// The number of a lane, on a square. The cluster does not yet say how busy a
-/// core is, so the square has no load colour.
-fn lane_number(at: usize, label: &str, tag: &str, cx: &App) -> Stateful<Div> {
+/// The number of a lane, on a square coloured by how busy the core of that
+/// number is, or the graphics card.
+fn lane_number(at: usize, place: &str, tag: &str, load: Option<u8>, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
-    let said = SharedString::from(label.to_owned());
+    let gpu = tag.starts_with("GPU");
+    let mut said = vec![place.to_owned()];
+    said.push(match (load, gpu) {
+        (Some(load), true) => format!("The graphics card is {load}% busy."),
+        (Some(load), false) => {
+            format!("Core {tag} of the machine is {load}% busy. Jobs are not tied to a core.")
+        }
+        (None, true) => "How busy the card is, is not known.".to_owned(),
+        (None, false) => "The machine has no core of this number.".to_owned(),
+    });
+    let said = said.join("\n");
+    let color = load.map_or(theme.secondary, |load| heat(f32::from(load) / 100.0));
+    let ink = load.map_or(theme.foreground, |_| ink_on(color));
     div()
         .id(("nebula-lane-number", at))
         .w(GUTTER)
@@ -96,12 +108,26 @@ fn lane_number(at: usize, label: &str, tag: &str, cx: &App) -> Stateful<Div> {
                 .rounded_sm()
                 .border_1()
                 .border_color(theme.border)
-                .bg(theme.secondary)
+                .bg(color)
+                .text_color(ink)
                 .text_xs()
+                .font_medium()
                 .font_family(tokens::MONO)
                 .child(tag.to_owned()),
         )
         .tooltip(move |window, cx| Tooltip::new(said.clone()).build(window, cx))
+}
+
+/// What the colours of the lanes' numbers say.
+fn heat_key() -> Div {
+    let steps = [0.0, 0.25, 0.5, 0.75, 1.0];
+    h_flex()
+        .flex_none()
+        .gap_1()
+        .text_xs()
+        .child("Core idle")
+        .children(steps.map(|load| div().size_2().rounded_sm().bg(heat(load))))
+        .child("full")
 }
 
 /// A time before now, in the largest units that say it shortly.
@@ -380,6 +406,7 @@ impl ClusterView {
             Row::Lane {
                 place,
                 tag,
+                load,
                 stripe,
                 job,
                 past,
@@ -389,7 +416,7 @@ impl ClusterView {
                     .border_x_1()
                     .pl_0()
                     .when_some(stripe, |r, tint| r.bg(tint))
-                    .child(lane_number(at, place, tag, cx))
+                    .child(lane_number(at, place, tag, *load, cx))
                     .child(self.track(at, place, past.iter().chain(job.as_ref()), cx))
                     .into_any_element()
             }
@@ -659,6 +686,8 @@ impl ClusterView {
         let header = chrome::header(cx)
             .child(div().text_sm().child("Window"))
             .children(spans)
+            .child(chrome::divider(cx))
+            .child(heat_key().text_color(muted))
             .child(div().flex_1())
             .child(div().text_xs().text_color(muted).truncate().child(said));
         // A session has no other place to say it.
