@@ -2,72 +2,67 @@
 
 # Mission Control Panel
 MissionControl.Title: "مركز التحكم"
-MissionControl.System: "النظام"
 MissionControl.GPU: "GPU"
 MissionControl.Memory: "الذاكرة"
 MissionControl.Resources: "الموارد"
-MissionControl.Advanced: "متقدم"
+MissionControl.Loading: "جارٍ تحميل مركز التحكم..."
 
 # Log Drawer
-LogDrawer.Filter: "تصفية"
-LogDrawer.Search: "بحث..."
 LogDrawer.All: "الكل"
 LogDrawer.Info: "معلومات"
-LogDrawer.Warning: "تحذير"
 LogDrawer.Error: "خطأ"
 LogDrawer.Debug: "تصحيح"
 LogDrawer.Trace: "تتبع"
 LogDrawer.Clear: "مسح"
-LogDrawer.Timestamp: "الطابع الزمني"
 LogDrawer.Level: "المستوى"
 LogDrawer.Message: "الرسالة"
-LogDrawer.Source: "المصدر"
+LogDrawer.Errors: "الأخطاء"
+LogDrawer.Warnings: "التحذيرات"
+LogDrawer.Line: "السطر"
+LogDrawer.LineNumber: "السطر %{number}"
+LogDrawer.SearchLogs: "ابحث في السجلات..."
+LogDrawer.ClearSearch: "مسح البحث"
+LogDrawer.JumpToLatest: "الانتقال إلى الأحدث"
+LogDrawer.Counts: "المعروض: %{shown} | المخزَّن: %{buffered} | المستلَم: %{seen} | المحذوف: %{dropped}"
+LogDrawer.LoadingTable: "جارٍ تحميل الجدول..."
+LogDrawer.EntryDetails: "تفاصيل إدخال السجل"
+LogDrawer.Characters: "الأحرف"
+LogDrawer.Utf8Bytes: "بايتات UTF-8"
+LogDrawer.BufferedRows: "الصفوف المخزَّنة"
+LogDrawer.FilterActive: "التصفية مفعّلة"
+LogDrawer.Yes: "نعم"
+LogDrawer.No: "لا"
+LogDrawer.FullMessage: "رسالة السجل الكاملة"
 
 # Logs Panel
 LogsPanel.Title: "السجلات"
-LogsPanel.NoEntries: "لا توجد إدخالات في السجل"
 
 # System Info Panel
 SystemInfo.Title: "معلومات النظام"
 SystemInfo.OS: "OS"
 SystemInfo.CPU: "CPU"
-SystemInfo.RAM: "RAM"
 SystemInfo.Process: "العملية"
+SystemInfo.TabTitle: "معلومات النظام"
 
 # GPU Metrics Panel
-GpuMetrics.Title: "مقاييس GPU"
-GpuMetrics.Adapter: "المهايئ"
 GpuMetrics.Driver: "برنامج التشغيل"
 GpuMetrics.VRAM: "VRAM"
-GpuMetrics.Temperature: "درجة الحرارة"
-GpuMetrics.Utilization: "الاستخدام"
 
 # Resource Monitor
-ResourceMonitor.Title: "مراقب الموارد"
 ResourceMonitor.CPUUsage: "استخدام CPU"
 ResourceMonitor.MemoryUsage: "استخدام الذاكرة"
-ResourceMonitor.DiskIO: "إدخال/إخراج القرص"
-ResourceMonitor.Network: "الشبكة"
-
-# Memory Breakdown
-MemoryBreakdown.Title: "تفصيل الذاكرة"
-MemoryBreakdown.Allocations: "العمليات المخصصة"
-MemoryBreakdown.Fragmentation: "التجزئة"
+ResourceMonitor.Heading: "موارد النظام"
+ResourceMonitor.GpuVramUsed: "ذاكرة VRAM المستخدمة لـ GPU"
+ResourceMonitor.NetworkIn: "وارد الشبكة"
+ResourceMonitor.NetworkOut: "صادر الشبكة"
+ResourceMonitor.DiskRead: "قراءة القرص"
+ResourceMonitor.DiskWrite: "كتابة القرص"
 
 # Advanced Metrics
 AdvancedMetrics.Title: "مقاييس متقدمة"
-AdvancedMetrics.FrameTime: "زمن الإطار"
-AdvancedMetrics.DrawCalls: "استدعاءات الرسم"
-AdvancedMetrics.TriangleCount: "عدد المثلثات"
 
 # Caller Sites
-CallerSites.Title: "مواقع الاستدعاء"
-CallerSites.Function: "الدالة"
-CallerSites.Allocations: "العمليات المخصصة"
-CallerSites.Bytes: "البايتات"
+CallerSites.TabTitle: "المستدعون"
 
-# Performance Metrics
-Performance.FPS: "FPS"
-Performance.MinFPS: "أدنى FPS"
-Performance.MaxFPS: "أقصى FPS"
-Performance.AvgFPS: "متوسط FPS"
+# مستكشف الذاكرة
+MemoryExplorer.TabTitle: "مستكشف الذاكرة"

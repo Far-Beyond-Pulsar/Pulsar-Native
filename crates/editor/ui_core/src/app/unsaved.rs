@@ -8,24 +8,24 @@
 //! keeps everything open.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use gpui::{div, AnyWindowHandle, App, Context, ParentElement as _, SharedString, Window};
 use rust_i18n::t;
 use ui::button::{Button, ButtonVariants as _};
 use ui::confirm::Confirmation;
-use ui::dock::{live_popouts, unsaved_panels, DockArea, PanelView};
+use ui::dock::{live_popouts, unsaved_panels, DockArea};
 use ui::modal::ModalButtonProps;
 use ui::notification::Notification;
 use ui::ContextModal as _;
+use ui_common::close_hooks::SaveWindow;
 
 use super::PulsarApp;
 
 /// One thing that closing would lose.
 struct Unsaved {
     name: SharedString,
-    /// The tab and its window, when the tab can save itself.
-    save: Option<(AnyWindowHandle, Arc<dyn PanelView>)>,
+    /// Its window and how to save it, when it can save itself.
+    save: Option<(AnyWindowHandle, SaveWindow)>,
 }
 
 impl Unsaved {
@@ -34,7 +34,10 @@ impl Unsaved {
             .into_iter()
             .map(|(name, panel)| Self {
                 name,
-                save: panel.can_save_tab(cx).then_some((window, panel)),
+                save: panel.can_save_tab(cx).then(|| {
+                    let save: SaveWindow = Rc::new(move |window, cx| panel.save_tab(window, cx));
+                    (window, save)
+                }),
             })
             .collect()
     }
@@ -53,7 +56,7 @@ fn ask(
     let names: Vec<SharedString> = unsaved.iter().map(|item| item.name.clone()).collect();
     let savable: Vec<_> = unsaved
         .into_iter()
-        .filter_map(|item| item.save.map(|(window, panel)| (item.name, window, panel)))
+        .filter_map(|item| item.save.map(|(window, save)| (item.name, window, save)))
         .collect();
     if savable.is_empty() {
         Confirmation::discard_unsaved(&names).ask_window(window, cx, discard);
@@ -105,7 +108,7 @@ fn ask(
 /// Save the tabs one after another, then run `saved`, or say which could not be
 /// written and leave everything as it is.
 fn save_all(
-    tabs: Rc<Vec<(SharedString, AnyWindowHandle, Arc<dyn PanelView>)>>,
+    tabs: Rc<Vec<(SharedString, AnyWindowHandle, SaveWindow)>>,
     saved: Rc<dyn Fn(&mut Window, &mut App)>,
     window: &mut Window,
     cx: &mut App,
@@ -113,8 +116,8 @@ fn save_all(
     let asking = window.window_handle();
     cx.spawn(async move |cx| {
         let mut failed = Vec::new();
-        for (name, window, panel) in tabs.iter() {
-            let save = window.update(cx, |_, window, cx| panel.save_tab(window, cx));
+        for (name, window, write) in tabs.iter() {
+            let save = window.update(cx, |_, window, cx| write(window, cx));
             let written = match save {
                 Ok(save) => save.await,
                 // Its window closed since, and asked for itself.
@@ -195,9 +198,9 @@ impl PulsarApp {
         }
         // Tool windows, such as the settings, that hold edits of their own.
         unsaved.extend(
-            ui_common::close_hooks::unsaved_windows(cx)
+            ui_common::close_hooks::unsaved_windows_to_save(cx)
                 .into_iter()
-                .map(|name| Unsaved { name, save: None }),
+                .map(|(name, save)| Unsaved { name, save }),
         );
         if unsaved.is_empty() {
             quit(window, cx);

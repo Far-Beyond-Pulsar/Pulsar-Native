@@ -53,12 +53,20 @@ fn guard_close(
     cx: &mut App,
 ) {
     let reported = screen.downgrade();
-    ui_common::close_hooks::report_unsaved(
+    let saving = screen.downgrade();
+    ui_common::close_hooks::report_savable(
         window,
         move |cx| {
             let screen = reported.upgrade()?;
             let screen = screen.read(cx);
             (screen.has_pending_changes || screen.is_typing()).then(|| SharedString::from(name))
+        },
+        move |window, cx| {
+            saving
+                .update(cx, |screen, cx| {
+                    crate::handlers::save_then(screen, window, cx)
+                })
+                .unwrap_or_else(|_| gpui::Task::ready(Err("the window is gone".to_owned())))
         },
         cx,
     );

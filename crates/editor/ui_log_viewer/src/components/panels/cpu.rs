@@ -4,6 +4,7 @@ use super::chart_card::mini_chart_card;
 use crate::utils::performance_metrics::SharedPerformanceMetrics;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use rust_i18n::t;
 use ui::{
     dock::{Panel, PanelEvent},
     v_flex, ActiveTheme, StyledExt,
@@ -83,7 +84,7 @@ impl Render for AdvancedMetricsPanel {
                         .text_base()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.foreground)
-                        .child("Advanced Metrics"),
+                        .child(t!("AdvancedMetrics.Title").to_string()),
                 ),
             )
             // Temperatures
@@ -153,6 +154,6 @@ impl Panel for AdvancedMetricsPanel {
         "advanced_metrics"
     }
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "CPU".into_any_element()
+        t!("SystemInfo.CPU").into_owned().into_any_element()
     }
 }
