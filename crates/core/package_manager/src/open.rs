@@ -8,6 +8,8 @@ use std::sync::{Mutex, PoisonError};
 
 use engine_fs::virtual_fs::{self, PackageMount};
 
+use package_interface::CodePackage;
+
 use crate::code;
 use crate::id::GitHubRepo;
 use crate::local;
@@ -127,36 +129,6 @@ pub fn installed(cache: &Path, project: &Path) -> Result<Vec<Installed>> {
             })
         })
         .collect())
-}
-
-/// A downloaded package with plugins, whose files are here and were verified
-/// on this machine. It says nothing about whether they are allowed to be built.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CodePackage {
-    pub id: String,
-    pub version: String,
-    /// `owner/repository` on GitHub.
-    pub github: String,
-    /// The commit `Pulsar.lock` names, whole.
-    pub commit: String,
-    /// Of all its files, as in `Pulsar.lock`: what a permission is for.
-    pub sha256: String,
-    /// Its folder in the store.
-    pub folder: PathBuf,
-    /// The same, relative to the project, `/` separated.
-    pub relative: String,
-    /// The folders, in the package, that each hold a `pulsar-plugin.toml`.
-    pub plugins: Vec<String>,
-    /// The folders of every crate of those plugins, their own included.
-    pub crates: Vec<String>,
-    /// The crates from outside the engine that `Pulsar.lock` records for these
-    /// files ([`crate::LockedPackage::crates`]).
-    pub locked_crates: BTreeSet<String>,
-    /// The oldest engine the package says it works with.
-    pub engine: Option<semver::Version>,
-    /// The folders, in the package, that are content or samples: no crate is
-    /// in them.
-    pub data: Vec<String>,
 }
 
 /// The installed packages that have plugins. Nothing of them is run.

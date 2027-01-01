@@ -284,10 +284,13 @@ fn round_up_4(value: u32) -> u32 {
 /// Bytes of one level of `format` at `(width, height)` texels.
 fn level_bytes(format: CookFormat, width: u32, height: u32) -> usize {
     match format {
-        CookFormat::Rgba8 => width as usize * height as usize * 4,
-        CookFormat::Bc7 | CookFormat::Bc5 => {
-            (round_up_4(width) / 4) as usize * (round_up_4(height) / 4) as usize * 16
-        }
+        // A header can claim any size: what does not fit never matches a level's length.
+        CookFormat::Rgba8 => (width as usize)
+            .saturating_mul(height as usize)
+            .saturating_mul(4),
+        CookFormat::Bc7 | CookFormat::Bc5 => (width.div_ceil(4) as usize)
+            .saturating_mul(height.div_ceil(4) as usize)
+            .saturating_mul(16),
     }
 }
 
@@ -778,8 +781,36 @@ impl pulsar_scenedb::gpu::MipSource for CookedTexture {
 mod tests {
     use super::*;
 
+    #[test]
+    fn damaged_copies_of_a_cooked_texture_are_refused_not_crashed_on() {
+        for format in [CookFormat::Rgba8, CookFormat::Bc7, CookFormat::Bc5] {
+            let usage = match format {
+                CookFormat::Bc5 => TextureUse::Normal,
+                _ => TextureUse::Color,
+            };
+            let valid = cook_as(&solid(16, 8, [9, 8, 7, 255]), 16, 8, format, usage)
+                .unwrap()
+                .to_bytes();
+            assert!(CookedTexture::from_bytes(valid.clone()).is_ok());
+            pulsar_fuzz::survives(&pulsar_fuzz::bytes(&valid, 300), |file| {
+                let _ = CookedLayout::parse(file);
+                if let Ok(texture) = CookedTexture::from_bytes(file.to_vec()) {
+                    // What was accepted can be written again.
+                    let _ = texture.to_bytes();
+                }
+            });
+        }
+    }
+
     fn solid(width: u32, height: u32, texel: [u8; 4]) -> Vec<u8> {
         (0..width * height).flat_map(|_| texel).collect()
+    }
+
+    #[test]
+    fn the_largest_claimed_sizes_do_not_overflow() {
+        for format in [CookFormat::Rgba8, CookFormat::Bc7, CookFormat::Bc5] {
+            assert!(level_bytes(format, u32::MAX, u32::MAX) > u32::MAX as usize);
+        }
     }
 
     #[test]

@@ -5,6 +5,7 @@ pub(crate) mod places;
 use editor_task_queue::{TaskDescription, TaskDuration};
 use engine_fs::picker::{Browser, Entry, Options, Scope, Selection};
 use gpui::{prelude::*, *};
+use rust_i18n::t;
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -361,7 +362,7 @@ impl FileManagerDrawer {
                     .gap_2()
                     .child(
                         Button::new("cancel")
-                            .label("Cancel")
+                            .label(t!("FileManager.Import.Cancel").to_string())
                             .on_click(|_, window, _| window.remove_window()),
                     )
                     .child(

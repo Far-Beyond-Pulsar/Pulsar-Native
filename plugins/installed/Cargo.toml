@@ -161,6 +161,8 @@ toml = { workspace = true }
 quasar-voice = { workspace = true }
 # What a sound is played with (tests/import_to_render.rs).
 quasar-audio = { workspace = true }
+# The decoder under it, for each channel of a file (tests/integration/sounds.rs).
+symphonia = { version = "0.5.5", default-features = false, features = ["ogg", "vorbis"] }
 # A project's dedicated server, built and run (tests/integration/server_build.rs).
 pulsar_project = { workspace = true }
 pulsar_platforms = { workspace = true }
@@ -182,6 +184,8 @@ pulsar_treads = { workspace = true }
 helio = { workspace = true }
 helio-core = { workspace = true }
 helio-presets = { workspace = true }
+# The pipelines Helio says it compiles (tests/steady_pipelines.rs).
+log = { workspace = true }
 # The UI plugin presence test (tests/projects/ui_widgets.rs).
 helio-feature-api = { workspace = true }
 helio-ui-api = { workspace = true }
@@ -298,7 +302,7 @@ helio-vg-format = { workspace = true }
 helio-pass-buffer-view = { workspace = true }
 # The editor markers pass: its shader and row layout (tests/editor_markers.rs) and its render (tests/render_acceptance.rs).
 helio-pass-editor-markers = { workspace = true }
-naga = { workspace = true, features = ["wgsl-in"] }
+naga = { workspace = true, features = ["wgsl-in", "hlsl-out", "msl-out"] }
 helio-pass-water-sim = { workspace = true }
 helio-water-api = { workspace = true }
 # The simulated gas test (tests/render_acceptance.rs) reads the simulation's

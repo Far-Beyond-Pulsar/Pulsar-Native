@@ -53,6 +53,7 @@ mod integration {
     mod sample_zones;
     mod save_game;
     mod scripting_plugins;
+    mod seams_zones;
     mod server_build;
     mod ships_zones;
     mod sounds;

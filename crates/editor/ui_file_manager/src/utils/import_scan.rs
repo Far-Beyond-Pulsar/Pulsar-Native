@@ -225,7 +225,7 @@ impl FileManagerDrawer {
                         .action(move |_window, _cx| {
                             let (root, sources) = (root.clone(), sources.clone());
                             Button::new("reimport-changed")
-                                .label("Reimport")
+                                .label(t!("FileManager.Reimport").to_string())
                                 .primary()
                                 .on_click(move |_, _, _| {
                                     for source in &sources {

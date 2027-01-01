@@ -2,6 +2,7 @@
 
 use crate::components::log_drawer::LogDrawer;
 use gpui::*;
+use rust_i18n::t;
 use ui::{
     dock::{Panel, PanelEvent},
     v_flex, ActiveTheme,
@@ -39,6 +40,6 @@ impl Panel for LogsPanel {
         "logs"
     }
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "Logs".into_any_element()
+        t!("LogsPanel.Title").into_owned().into_any_element()
     }
 }

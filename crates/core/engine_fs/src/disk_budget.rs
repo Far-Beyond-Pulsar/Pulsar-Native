@@ -2,7 +2,7 @@
 //!
 //! **The rule:** everything the engine generates has a declared limit. Each
 //! folder it writes under a project's `.pulsar/` or its per-user app data is
-//! listed with one in [`locations`], and `tests/disk_budget_gate.rs` fails on a
+//! listed with one in the `disk_locations` crate, and its gate fails on a
 //! folder that is not. A [`Policy::Capped`] folder is trimmed to its [`Budget`]
 //! by [`sweep_project`] and [`sweep_user`]; a log that grows while it is
 //! written is a [`CappedLog`]. See `docs/public/docs/engine-dev/foundations/disk-usage.md`.
@@ -20,9 +20,7 @@ mod usage;
 
 pub use capped_log::CappedLog;
 pub use limits::{budget, load_limits, set_limit, MAX_LIMIT, MIN_LIMIT};
-pub use locations::{
-    Location, Policy, PROJECT_LOCATIONS, PROJECT_REBUILDABLE, USER_LOCATIONS, USER_REBUILDABLE,
-};
+pub use locations::{register, Location, Policy, Table};
 pub use usage::{clear, total_bytes, usage, Cleared, Limit, Usage};
 
 use std::fs;
@@ -176,17 +174,18 @@ pub enum Root {
 
 impl Root {
     pub fn locations(self) -> &'static [Location] {
-        match self {
-            Self::Project => PROJECT_LOCATIONS,
-            Self::User => USER_LOCATIONS,
-        }
+        self.table().map_or(&[], |table| table.locations)
     }
 
     /// The locations the engine can make again, with what each holds.
     pub fn rebuildable(self) -> &'static [(&'static str, &'static str)] {
+        self.table().map_or(&[], |table| table.rebuildable)
+    }
+
+    fn table(self) -> Option<&'static Table> {
         match self {
-            Self::Project => PROJECT_REBUILDABLE,
-            Self::User => USER_REBUILDABLE,
+            Self::Project => locations::PROJECT.get(),
+            Self::User => locations::USER.get(),
         }
     }
 }

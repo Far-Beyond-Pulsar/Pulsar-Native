@@ -467,10 +467,11 @@
     ]
   },
   "CharacterControllerComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "radius: f32",
       "height: f32",
+      "feet_at_origin: bool",
       "skin_width: f32",
       "step_height: f32",
       "slope_limit_degrees: f32",

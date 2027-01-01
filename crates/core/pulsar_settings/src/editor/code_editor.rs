@@ -84,6 +84,23 @@ pub fn register(cfg: &'static ConfigManager) {
             .validator(Validator::string_one_of(["spaces", "tabs"])),
         )
         .setting(
+            "word_wrap",
+            SchemaEntry::new("Wrap long lines at the width of the editor", false)
+                .label("Word Wrap")
+                .page("Display")
+                .field_type(FieldType::Checkbox),
+        )
+        .setting(
+            "auto_close_brackets",
+            SchemaEntry::new(
+                "Insert the closing bracket or quote as the opening one is typed",
+                true,
+            )
+            .label("Close Brackets and Quotes")
+            .page("Display")
+            .field_type(FieldType::Checkbox),
+        )
+        .setting(
             "minimap",
             SchemaEntry::new("Show the source minimap beside the code", true)
                 .label("Minimap")

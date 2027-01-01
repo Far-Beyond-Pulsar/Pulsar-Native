@@ -1,0 +1,8 @@
+{
+  "relative": true,
+  "keys": [
+    { "seconds": 0, "x": 0, "y": 0, "z": 0, "yaw": 0, "pitch": 0 },
+    { "seconds": 3, "x": 0, "y": 0, "z": 300, "yaw": 0, "pitch": 0 },
+    { "seconds": 6, "x": 0, "y": 0, "z": 0, "yaw": 0, "pitch": 0 }
+  ]
+}

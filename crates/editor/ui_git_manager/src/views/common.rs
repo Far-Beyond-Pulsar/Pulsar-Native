@@ -6,6 +6,7 @@ use crate::{
 };
 use chrono::{DateTime, Utc};
 use gpui::*;
+use rust_i18n::t;
 use std::sync::Arc;
 use ui::{ActiveTheme as _, IconName, h_flex, menu::popup_menu::PopupMenu, scroll::Scrollbar};
 use ui_common::chrome;
@@ -102,13 +103,13 @@ pub(crate) fn relative_time(time: DateTime<Utc>) -> String {
     let now = Utc::now();
     let seconds = (now - time).num_seconds();
     if seconds < 0 {
-        return "just now".to_string();
+        return t!("Time.JustNow").to_string();
     }
     let minutes = seconds / 60;
     let hours = minutes / 60;
     let days = hours / 24;
     match () {
-        _ if seconds < 45 => "just now".to_string(),
+        _ if seconds < 45 => t!("Time.JustNow").to_string(),
         _ if minutes < 60 => format!("{}m ago", minutes.max(1)),
         _ if hours < 24 => format!("{}h ago", hours),
         _ if days < 7 => format!("{}d ago", days),
@@ -169,25 +170,33 @@ pub(crate) fn file_menu(
 
         let menu = menu
             .menu(
-                "Discard File Changes",
+                t!("Menu.DiscardChanges"),
                 Box::new(DiscardFileChanges { path: fp.clone() }),
             )
             .separator()
-            .menu("Ignore File", Box::new(IgnoreFile { path: fp.clone() }));
+            .menu(
+                t!("Menu.IgnoreFile"),
+                Box::new(IgnoreFile { path: fp.clone() }),
+            );
         let menu = if folders.is_empty() {
             menu
         } else {
-            menu.submenu("Ignore Folder", window, cx, move |mut sub, _w, _c| {
-                for folder in &folders {
-                    sub = sub.menu(
-                        SharedString::from(folder.clone()),
-                        Box::new(IgnoreFolder {
-                            folder: folder.clone(),
-                        }),
-                    );
-                }
-                sub
-            })
+            menu.submenu(
+                t!("Menu.IgnoreFolder"),
+                window,
+                cx,
+                move |mut sub, _w, _c| {
+                    for folder in &folders {
+                        sub = sub.menu(
+                            SharedString::from(folder.clone()),
+                            Box::new(IgnoreFolder {
+                                folder: folder.clone(),
+                            }),
+                        );
+                    }
+                    sub
+                },
+            )
         };
         let menu = if ext.is_empty() {
             menu
@@ -199,15 +208,18 @@ pub(crate) fn file_menu(
         };
         menu.separator()
             .menu(
-                "Copy Relative Path",
+                t!("Menu.CopyRelativePath"),
                 Box::new(CopyRelativePath { path: fp.clone() }),
             )
             .menu(
-                "Copy Full Path",
+                t!("Menu.CopyFullPath"),
                 Box::new(CopyFullPath { path: fp.clone() }),
             )
             .separator()
-            .menu("Show in Explorer", Box::new(OpenInExplorer { path: fp }))
+            .menu(
+                t!("Menu.ShowInExplorer"),
+                Box::new(OpenInExplorer { path: fp }),
+            )
     }
 }
 
@@ -217,11 +229,11 @@ pub(crate) fn commit_file_menu(
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |menu, _window, _cx| {
         menu.menu(
-            "Copy Relative Path",
+            t!("Menu.CopyRelativePath"),
             Box::new(CopyRelativePath { path: path.clone() }),
         )
         .menu(
-            "Copy Full Path",
+            t!("Menu.CopyFullPath"),
             Box::new(CopyFullPath { path: path.clone() }),
         )
     }

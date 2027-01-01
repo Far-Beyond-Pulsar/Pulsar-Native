@@ -12,8 +12,6 @@ p2p = ["dep:futures", "dep:pulsar-multiplayer-core"]
 editor_task_queue = { workspace = true }
 # Mounted content and the index's registrations are origin-gated contributions.
 pulsar_plugins = { workspace = true }
-# The watcher publishes asset updates (`AssetChangeKind`).
-pulsar_events = { workspace = true }
 ui_types_common = { workspace = true }
 uuid = { workspace = true }
 anyhow = { workspace = true }
@@ -52,6 +50,8 @@ wasm-bindgen-futures = { workspace = true }
 web-sys = { workspace = true, features = ["Response", "Window"] }
 
 [dev-dependencies]
+# The sync tests listen for the asset updates the watcher publishes.
+pulsar_events = { workspace = true }
 tempfile = { workspace = true }
 async-trait = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros"] }

@@ -243,7 +243,10 @@ impl WorldSettingsPanelImpl {
     ) -> impl IntoElement {
         let settings_snapshot = self.state.read().scene.world_settings.clone();
         self.sync_fields(&settings_snapshot, window, cx);
-        let mut cards = vec![world_settings_card("pipeline", "Render Pipeline")];
+        let mut cards = vec![world_settings_card(
+            "pipeline",
+            &t!("LevelEditor.WorldSettings.RenderPipeline"),
+        )];
         cards.extend(
             crate::extend::level_component_sections_for(
                 self.state.read().scene.current_scene.as_deref(),
@@ -256,7 +259,10 @@ impl WorldSettingsPanelImpl {
                 )
             }),
         );
-        cards.extend([world_settings_card("environment", "Environment Mixer")]);
+        cards.extend([world_settings_card(
+            "environment",
+            &t!("LevelEditor.WorldSettings.EnvironmentMixer"),
+        )]);
         cards.extend(
             fields_section::sections(&self.fields)
                 .into_iter()
@@ -265,7 +271,10 @@ impl WorldSettingsPanelImpl {
                     world_settings_card(&fields_section::section_key(section), &title)
                 }),
         );
-        cards.push(world_settings_card("gameplay", "Gameplay Roles"));
+        cards.push(world_settings_card(
+            "gameplay",
+            &t!("LevelEditor.WorldSettings.GameplayRoles"),
+        ));
         self.inspector.set_cards(cards);
         if !self.inspector_initialized {
             self.inspector.collapse_all();

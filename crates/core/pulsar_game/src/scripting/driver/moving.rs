@@ -83,6 +83,9 @@ pub(crate) struct Stood {
     stance: Option<[f32; 4]>,
     velocity: [f32; 2],
     vertical: f32,
+    /// A server of before says none.
+    #[serde(default)]
+    drift: [f32; 2],
     grounded: bool,
     height: f32,
     #[serde(default)]
@@ -168,6 +171,7 @@ impl Stood {
             stance,
             velocity,
             vertical,
+            drift,
             grounded,
             height,
             sinks,
@@ -179,6 +183,7 @@ impl Stood {
             stance,
             velocity,
             vertical,
+            drift,
             grounded,
             height,
             sinks,
@@ -218,6 +223,7 @@ impl Stood {
             stance: self.stance,
             velocity: self.velocity,
             vertical: self.vertical,
+            drift: self.drift,
             grounded: self.grounded,
             height: self.height,
             sinks: self.sinks,

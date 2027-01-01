@@ -30,6 +30,11 @@ jobs:
       - name: Lint workflows
         uses: jdx/arbitre@e96132ce6c8d7f0053b56b652f86d8b5ae3e8ef5 # v3.1.0
 
+      # Spelling in code, comments and docs. Exceptions: `[workspace.metadata.typos]` in Cargo.toml.
+      - name: Check spelling
+        if: ${{ !cancelled() }}
+        run: pipx run typos==1.53.0
+
       # Rejects dependencies with a known vulnerability of high severity or worse. It does not check licences.
       - name: Review dependencies
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
