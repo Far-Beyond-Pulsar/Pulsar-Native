@@ -593,3 +593,84 @@ fn a_fallen_piece_is_gone_after_its_lifetime() {
     level.play(6.0);
     assert_eq!(pieces(&level), (0, 0), "its lifetime is over");
 }
+
+/// Thirty blocks are cut off their stems one after another. No more pieces
+/// than the terrain allows are there at any time, and what is left comes to
+/// rest. It prints what a frame of it costs the game.
+#[test]
+fn pieces_of_sustained_digging_stay_few_and_come_to_rest() {
+    let _session = session();
+    let block = |center: [f64; 3], radius: f64| VoxelBrushEdit {
+        center,
+        radius,
+        shape: VoxelBrushShape::Cube,
+        op: VoxelBrushOp::Add,
+        material: 4,
+        height: 0.0,
+    };
+    const BLOCKS: usize = 30;
+    const MOST: usize = 8;
+    // Blocks 2 m wide on stems of 1 m, 4 m apart, ten to a row.
+    let at = |n: usize| [(n % 10) as f64 * 4.0, 0.0, (n / 10) as f64 * 4.0];
+    let edits = (0..BLOCKS).flat_map(|n| {
+        let [x, _, z] = at(n);
+        [block([x, 2.5, z], 0.5), block([x, 4.0, z], 1.0)]
+    });
+    let mut level = Level::new(VoxelSurface::Blocks, edits);
+    level
+        .world
+        .get_mut::<VoxelTerrainComponent>(level.terrain)
+        .unwrap()
+        .most_pieces = MOST as u32;
+    level.play(0.5);
+    let pieces = |level: &Level| {
+        let runtime = VoxelTerrainRuntime::of(&level.world, level.terrain).unwrap();
+        runtime.fallen().len()
+    };
+    let (mut most, mut frames) = (0, Vec::new());
+    let frame = |level: &mut Level, frames: &mut Vec<Duration>| {
+        let start = std::time::Instant::now();
+        tick_live_components(
+            &mut level.world,
+            &level.hub,
+            1.0 / 60.0,
+            1,
+            &mut level.state,
+        );
+        level.hub.flush(FlushPoint::AfterSystems);
+        physics_plugin::wait_idle(&level.state);
+        frames.push(start.elapsed());
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    for n in 0..BLOCKS {
+        let [x, _, z] = at(n);
+        level.dig(DVec3::new(x, 2.5, z), 0.5);
+        for _ in 0..30 {
+            frame(&mut level, &mut frames);
+            level.settle();
+            most = most.max(pieces(&level));
+        }
+    }
+    for _ in 0..600 {
+        frame(&mut level, &mut frames);
+        level.settle();
+        most = most.max(pieces(&level));
+    }
+    assert_eq!(most, MOST, "pieces there at once");
+    let kept = level
+        .world
+        .get::<VoxelTerrainComponent>(level.terrain)
+        .unwrap();
+    assert_eq!(kept.fallen.len(), MOST);
+    let falling = kept.fallen.iter().filter(|piece| !piece.rests).count();
+    assert_eq!(falling, 0, "still falling after 10 s");
+    frames.sort();
+    let at = |part: usize| frames[(frames.len() - 1) * part / 100];
+    println!(
+        "{} frames: median {:?}, 99th {:?}, worst {:?}",
+        frames.len(),
+        at(50),
+        at(99),
+        at(100)
+    );
+}
