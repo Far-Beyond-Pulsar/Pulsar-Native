@@ -12,12 +12,31 @@ use ui::{h_flex, popover::Popover, ActiveTheme as _, Icon, IconName, Sizable as 
 #[derive(Debug, Clone, Copy)]
 pub struct AssetPickedEvent;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct AssetItem {
     /// Filename component shown as the primary title (e.g. "SM_Cube.fbx").
     display_name: String,
     /// Full relative asset path, or no path for the Create command.
     path: Option<String>,
+}
+
+impl AssetItem {
+    fn create() -> Self {
+        Self {
+            display_name: "Create".into(),
+            path: None,
+        }
+    }
+
+    fn of(path: String) -> Self {
+        Self {
+            display_name: Path::new(&path)
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.clone()),
+            path: Some(path),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -68,8 +87,16 @@ pub struct AssetPicker {
     /// Loaded thumbnails by path. Shared with the list, which reads it per visible row.
     thumbnails:
         std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Arc<gpui::RenderImage>>>>,
-    /// Source-of-truth item list — thumbnails are written here as they load.
+    /// What the list offers.
     items: Vec<AssetItem>,
+    /// The engine's own assets, offered beside the project's.
+    builtins: BTreeSet<String>,
+    /// Which of the project's files are offered.
+    queries: Vec<AssetQuery>,
+    /// [`engine_fs::events::generation`] when the project's files were last
+    /// listed, and whether a listing is under way.
+    listed: u64,
+    listing: bool,
     /// The file each thumbnail request resolved to; `None` while it is looked
     /// for, and for a path that names no file.
     thumbnail_requested: std::collections::HashMap<String, Option<PathBuf>>,
@@ -224,32 +251,44 @@ impl RenderOnce for AssetPickerControl {
 }
 
 impl AssetPicker {
-    /// Add the project's assets to what is offered, after Create and in path
-    /// order, and request the selected one's thumbnail again if it was not
-    /// among the items yet.
-    fn add_assets(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
-        let mut by_path: std::collections::BTreeMap<String, AssetItem> = Default::default();
-        let mut create = Vec::new();
-        for item in self.items.drain(..) {
-            match item.path.clone() {
-                Some(path) => {
-                    by_path.insert(path, item);
-                }
-                None => create.push(item),
-            }
+    /// List the project's files in a task. They come from the file index,
+    /// which may have to be opened (and filled) first. Asked again when the
+    /// list is drawn and files changed since, so it offers a file made after
+    /// the picker was.
+    fn list_assets(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.project_root.clone().filter(|_| !self.listing) else {
+            return;
+        };
+        self.listing = true;
+        // Read before the files are: a change during the listing moves it on.
+        self.listed = engine_fs::events::generation();
+        let queries = self.queries.clone();
+        cx.in_task(
+            TaskDescription::new("List assets for a picker", "assets", TaskDuration::Short),
+            move |_| query_assets(&root, &queries),
+            |picker: &mut Self, paths, cx| {
+                picker.listing = false;
+                picker.set_assets(paths, cx);
+            },
+        )
+        .detach();
+    }
+
+    /// Offer the built-ins and `paths`, after Create and in path order.
+    fn set_assets(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
+        let offered: BTreeSet<String> = self.builtins.iter().cloned().chain(paths).collect();
+        let items: Vec<AssetItem> = self
+            .create_action
+            .is_some()
+            .then(AssetItem::create)
+            .into_iter()
+            .chain(offered.into_iter().map(AssetItem::of))
+            .collect();
+        if items != self.items {
+            self.items = items;
+            self.searchable_list
+                .update(cx, |list, cx| list.set_items(self.items.clone(), cx));
         }
-        for path in paths {
-            by_path.entry(path.clone()).or_insert_with(|| AssetItem {
-                display_name: Path::new(&path)
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| path.clone()),
-                path: Some(path),
-            });
-        }
-        self.items = create.into_iter().chain(by_path.into_values()).collect();
-        self.searchable_list
-            .update(cx, |list, cx| list.set_items(self.items.clone(), cx));
         cx.notify();
     }
 
@@ -260,13 +299,7 @@ impl AssetPicker {
         cx: &mut Context<Self>,
     ) -> Self {
         self.create_action = Some(std::rc::Rc::new(action));
-        self.items.insert(
-            0,
-            AssetItem {
-                display_name: "Create".into(),
-                path: None,
-            },
-        );
+        self.items.insert(0, AssetItem::create());
         self.searchable_list
             .update(cx, |list, cx| list.set_items(self.items.clone(), cx));
         self
@@ -298,36 +331,8 @@ impl AssetPicker {
         cx: &mut Context<Self>,
     ) -> Self {
         let selected_path = selected_path.into();
-        let mut assets = BTreeSet::new();
-
-        for builtin in builtins {
-            assets.insert(normalize_asset_path(&builtin));
-        }
-
-        // The project's own assets come from the file index, which may have to
-        // be opened (and filled) first: asked for in a task, added when in.
-        if let Some(root) = project_root.clone() {
-            cx.in_task(
-                TaskDescription::new("List assets for a picker", "assets", TaskDuration::Short),
-                move |_| query_assets(&root, &queries),
-                |picker: &mut Self, paths, cx| picker.add_assets(paths, cx),
-            )
-            .detach();
-        }
-
-        let items: Vec<AssetItem> = assets
-            .into_iter()
-            .map(|path| {
-                let display_name = Path::new(&path)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| path.clone());
-                AssetItem {
-                    display_name,
-                    path: Some(path),
-                }
-            })
-            .collect();
+        let builtins: BTreeSet<String> = builtins.iter().map(normalize_asset_path).collect();
+        let items: Vec<AssetItem> = builtins.iter().cloned().map(AssetItem::of).collect();
 
         // Engine assets root: current working directory + "assets" (where builtins live).
         let engine_assets_root = std::env::current_dir()
@@ -407,6 +412,10 @@ impl AssetPicker {
             create_action: None,
             thumbnails,
             items,
+            builtins,
+            queries,
+            listed: 0,
+            listing: false,
             thumbnail_requested: Default::default(),
             project_root,
             engine_assets_root,
@@ -414,6 +423,8 @@ impl AssetPicker {
             selected_path,
             _subscriptions: subscriptions,
         };
+
+        picker.list_assets(cx);
 
         // Pre-warm the thumbnail for the currently selected asset so the
         // trigger field shows the image without needing to open the dropdown.
@@ -649,7 +660,10 @@ fn resolve_link(project_root: &Path, kind: &'static str, id: &str) -> Option<Pat
 }
 
 impl Render for AssetPicker {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.listed != engine_fs::events::generation() {
+            self.list_assets(cx);
+        }
         self.searchable_list.clone()
     }
 }
@@ -811,6 +825,61 @@ mod tests {
         let asked = blocked();
         assert!(resolve().is_some());
         assert_eq!(blocked(), asked, "answered from what was resolved");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn the_list_follows_files_made_and_deleted_after_the_picker(cx: &mut TestAppContext) {
+        let _ui = register_current_thread(ThreadSpec::new("test-ui", ThreadRole::Main));
+        cx.executor().allow_parking();
+        cx.update(ui::init);
+
+        let dir = std::env::temp_dir().join(format!("picker_new_files_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("old.tileset"), "{}").unwrap();
+
+        let root = dir.clone();
+        let mut picker = None;
+        let (_, window) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| {
+                let queries = vec![super::AssetQuery::extension("tileset")];
+                AssetPicker::new("", Vec::new(), Some(root), queries, window, cx)
+            });
+            picker = Some(view.clone());
+            ui::Root::new(view.into(), window, cx)
+        });
+        let picker = picker.unwrap();
+        let mut offers = |expected: &[&str]| {
+            let start = std::time::Instant::now();
+            loop {
+                // Drawing the list is what asks for the files again.
+                window.update(|window, _| window.refresh());
+                window.run_until_parked();
+                let offered: Vec<String> = picker.read_with(window, |picker, _| {
+                    picker
+                        .items
+                        .iter()
+                        .filter_map(|item| item.path.clone())
+                        .collect()
+                });
+                if offered == expected {
+                    return;
+                }
+                assert!(
+                    start.elapsed() < std::time::Duration::from_secs(30),
+                    "offered {offered:?}, expected {expected:?}"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        };
+        offers(&["old.tileset"]);
+
+        engine_fs::virtual_fs::write_file(&dir.join("new.tileset"), b"{}").unwrap();
+        offers(&["new.tileset", "old.tileset"]);
+
+        engine_fs::virtual_fs::delete_path(&dir.join("old.tileset")).unwrap();
+        offers(&["new.tileset"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
