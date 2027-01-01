@@ -859,7 +859,7 @@ mod tests {
     #[test]
     fn nothing_is_edited_while_a_gizmo_is_dragged_in_any_viewport() {
         let _registry = sessions::registry_lock();
-        let level = Path::new("untitled.level");
+        let level = Path::new(""); // the only open level
         let state = open_editor(None);
         let (_first, first_move) = viewport(&state);
         let (second, second_move) = viewport(&state);
@@ -921,7 +921,7 @@ mod tests {
     #[test]
     fn nothing_is_edited_while_a_tool_holds_the_press() {
         let _registry = sessions::registry_lock();
-        let level = Path::new("untitled.level");
+        let level = Path::new(""); // the only open level
         let state = open_editor(None);
         let (viewport, _) = viewport(&state);
 
@@ -946,7 +946,7 @@ mod tests {
     #[test]
     fn nothing_is_edited_during_a_brush_stroke() {
         let _registry = sessions::registry_lock();
-        let level = Path::new("untitled.level");
+        let level = Path::new(""); // the only open level
         let state = open_editor(None);
         let (viewport, _) = viewport(&state);
 
