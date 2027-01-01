@@ -28,7 +28,7 @@ crc32fast      = { workspace = true }
 serde_json     = { workspace = true }
 # XXH3-64, for the hash nodes.
 twox-hash      = { workspace = true, features = ["xxhash3_64"] }
-url            = "2.5"
+url            = { workspace = true }
 uuid           = { workspace = true }
 
 # The thread that writes what a game prints (`src/console.rs`).

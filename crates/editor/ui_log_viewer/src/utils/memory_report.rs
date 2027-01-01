@@ -10,7 +10,7 @@
 use ui_common::format::bytes;
 use crate::utils::gpu_alloc_report::GpuReport;
 use crate::utils::large_allocs::LargeSnapshot;
-use crate::utils::process_memory::{ProcessMemory, describe_protection};
+use crate::utils::process_memory::{describe_protection, ProcessMemory};
 use engine_backend::services::memory_owners::MemoryTable;
 use helio_textures::texture_report::TextureSnapshot;
 use std::fmt::Write as _;

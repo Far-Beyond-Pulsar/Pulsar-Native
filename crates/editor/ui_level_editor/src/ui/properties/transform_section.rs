@@ -12,15 +12,112 @@ use ui::{h_flex, v_flex, ActiveTheme, IconName, Sizable};
 use ui_common::tokens;
 
 use super::bindings::bound_field::NumberBoundField;
-use crate::core::commands::{execute_command, SceneCommand};
+use crate::core::commands::{execute_command, SceneCommand, TransformField, TransformOnMany};
 use crate::state::LevelEditorState;
+use crate::ui::selection::{mass_edit, MassEdit};
 use engine_backend::scene::SharedScene;
 
-#[derive(Clone, Copy)]
-enum Axis {
-    Position,
-    Rotation,
-    Scale,
+type SharedState = Arc<parking_lot::RwLock<LevelEditorState>>;
+
+/// The value held for one number of the transform of `id`, when a batch
+/// preview holds one. `None` inside `None` is "nothing is held"; the outer
+/// `None` means the state is busy.
+fn held_value(
+    state: &SharedState,
+    id: &str,
+    field: TransformField,
+    axis: usize,
+) -> Option<Option<f64>> {
+    let state = state.try_read()?;
+    let selection = state.scene.selected_objects();
+    Some(
+        state
+            .batch_preview
+            .held_moves(&selection)
+            .iter()
+            .find(|held| {
+                held.field == field && held.axis == axis && held.ids.iter().any(|held| held == id)
+            })
+            .map(|held| held.value),
+    )
+}
+
+/// Write a typed or stepped number: on every selected object when they share
+/// one archetype (held while a batch preview is on), else on `id` alone.
+fn write_axis(
+    state: &mut LevelEditorState,
+    id: &str,
+    field: TransformField,
+    axis: usize,
+    value: f64,
+) -> bool {
+    let MassEdit::All(peers) = mass_edit(state, id) else {
+        let found = {
+            let world = state.scene.world();
+            crate::scene_edit::objects::get_object_transform(&world, id)
+        };
+        let Some(t) = found else {
+            return false;
+        };
+        let (mut position, mut rotation, mut scale) = (None, None, None);
+        match field {
+            TransformField::Position => {
+                let mut v = t.position;
+                v[axis] = value;
+                position = Some(v);
+            }
+            TransformField::Rotation => {
+                let mut v = t.rotation;
+                v[axis] = value as f32;
+                rotation = Some(v);
+            }
+            TransformField::Scale => {
+                let mut v = t.scale;
+                v[axis] = value as f32;
+                scale = Some(v);
+            }
+        }
+        let command = SceneCommand::SetTransform {
+            id: id.to_string(),
+            position,
+            rotation,
+            scale,
+        };
+        return execute_command(state, command).changed;
+    };
+    let edit = TransformOnMany {
+        ids: std::iter::once(id.to_string()).chain(peers).collect(),
+        field,
+        axis,
+        value,
+    };
+    if !state.batch_preview.on {
+        let command = SceneCommand::ApplyToMany {
+            transforms: vec![edit],
+            properties: Vec::new(),
+        };
+        return execute_command(state, command).changed;
+    }
+    // A value every object already has is nothing to hold.
+    let unchanged = {
+        let world = state.scene.world();
+        edit.ids.iter().all(|id| {
+            crate::scene_edit::objects::get_object_transform(&world, id).is_some_and(|now| {
+                let now = super::batch_preview::number(&now, &edit);
+                match field {
+                    TransformField::Position => now == value,
+                    _ => now as f32 == value as f32,
+                }
+            })
+        })
+    };
+    if unchanged {
+        state.batch_preview.forget_move(field, axis);
+    } else {
+        let selection = state.scene.selected_objects();
+        state.batch_preview.hold_move(selection, edit);
+    }
+    false
 }
 
 /// Builds an `NumberFieldBinding` for one axis (x/y/z) of one transform
@@ -40,15 +137,19 @@ enum Axis {
 /// which is both cheaper (`scene_edit::objects::set_transform` touches only the
 /// transform, not any component) and correctly undo-tracked.
 fn axis_binding(
-    state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
-    axis: Axis,
+    state_arc: SharedState,
+    field: TransformField,
     index: usize,
 ) -> super::bindings::field_bindings::NumberFieldBinding {
     use super::bindings::field_bindings::NumberFieldBinding;
 
     let snap_state = state_arc.clone();
+    let read_state = state_arc.clone();
     let binding = NumberFieldBinding::new_with_db(
         move |id, db| {
+            if let Some(Some(held)) = held_value(&read_state, id, field, index) {
+                return Some(held);
+            }
             // Targeted component read, not `get_object`: this getter runs on
             // every scene revision bump under the current selection (gizmo
             // drags, AI edits, typing) for each of the 9 fields. The old
@@ -57,52 +158,15 @@ fn axis_binding(
             // how complex the inspected object was.
             let world = db.read_traced();
             let transform = crate::scene_edit::objects::get_object_transform(&world.world, id);
-            transform.map(|t| match axis {
-                Axis::Position => t.position[index],
-                Axis::Rotation => f64::from(t.rotation[index]),
-                Axis::Scale => f64::from(t.scale[index]),
+            transform.map(|t| match field {
+                TransformField::Position => t.position[index],
+                TransformField::Rotation => f64::from(t.rotation[index]),
+                TransformField::Scale => f64::from(t.scale[index]),
             })
         },
-        move |id, val, db| {
-            let Some(t) = ({
-                let world = db.read_traced();
-                crate::scene_edit::objects::get_object_transform(&world.world, id)
-            }) else {
-                return false;
-            };
-            let mut position = None;
-            let mut rotation = None;
-            let mut scale = None;
-            match axis {
-                Axis::Position => {
-                    let mut v = t.position;
-                    v[index] = val;
-                    position = Some(v);
-                }
-                Axis::Rotation => {
-                    let mut v = t.rotation;
-                    v[index] = val as f32;
-                    rotation = Some(v);
-                }
-                Axis::Scale => {
-                    let mut v = t.scale;
-                    v[index] = val as f32;
-                    scale = Some(v);
-                }
-            }
-            execute_command(
-                &mut state_arc.write(),
-                SceneCommand::SetTransform {
-                    id: id.clone(),
-                    position,
-                    rotation,
-                    scale,
-                },
-            )
-            .changed
-        },
+        move |id, val, _db| write_axis(&mut state_arc.write(), id, field, index, val),
     );
-    if !matches!(axis, Axis::Position) {
+    if field != TransformField::Position {
         return binding;
     }
     binding.snapped_to(move || {
@@ -136,6 +200,12 @@ pub struct TransformSection {
     scale_z: Entity<NumberBoundField>,
 
     collapsed: bool,
+
+    object_id: String,
+    scene_db: SharedScene,
+    state_arc: SharedState,
+    /// The held values the fields show, X, Y, Z of position, rotation, scale.
+    shown_held: [Option<f64>; 9],
 }
 
 impl TransformSection {
@@ -149,7 +219,7 @@ impl TransformSection {
         // Position fields
         let position_x = cx.new(|cx| {
             NumberBoundField::new(
-                axis_binding(state_arc.clone(), Axis::Position, 0),
+                axis_binding(state_arc.clone(), TransformField::Position, 0),
                 "X",
                 object_id.clone(),
                 scene_db.clone(),
@@ -160,7 +230,7 @@ impl TransformSection {
 
         let position_y = cx.new(|cx| {
             NumberBoundField::new(
-                axis_binding(state_arc.clone(), Axis::Position, 1),
+                axis_binding(state_arc.clone(), TransformField::Position, 1),
                 "Y",
                 object_id.clone(),
                 scene_db.clone(),
@@ -171,7 +241,7 @@ impl TransformSection {
 
         let position_z = cx.new(|cx| {
             NumberBoundField::new(
-                axis_binding(state_arc.clone(), Axis::Position, 2),
+                axis_binding(state_arc.clone(), TransformField::Position, 2),
                 "Z",
                 object_id.clone(),
                 scene_db.clone(),
@@ -183,7 +253,7 @@ impl TransformSection {
         // Rotation fields
         let rotation_x = cx.new(|cx| {
             NumberBoundField::new(
-                axis_binding(state_arc.clone(), Axis::Rotation, 0),
+                axis_binding(state_arc.clone(), TransformField::Rotation, 0),
                 "X",
                 object_id.clone(),
                 scene_db.clone(),
@@ -194,7 +264,7 @@ impl TransformSection {
 
         let rotation_y = cx.new(|cx| {
             NumberBoundField::new(
-                axis_binding(state_arc.clone(), Axis::Rotation, 1),
+                axis_binding(state_arc.clone(), TransformField::Rotation, 1),
                 "Y",
                 object_id.clone(),
                 scene_db.clone(),
@@ -205,7 +275,7 @@ impl TransformSection {
 
         let rotation_z = cx.new(|cx| {
             NumberBoundField::new(
-                axis_binding(state_arc.clone(), Axis::Rotation, 2),
+                axis_binding(state_arc.clone(), TransformField::Rotation, 2),
                 "Z",
                 object_id.clone(),
                 scene_db.clone(),
@@ -217,7 +287,7 @@ impl TransformSection {
         // Scale fields
         let scale_x = cx.new(|cx| {
             NumberBoundField::new(
-                axis_binding(state_arc.clone(), Axis::Scale, 0),
+                axis_binding(state_arc.clone(), TransformField::Scale, 0),
                 "X",
                 object_id.clone(),
                 scene_db.clone(),
@@ -228,7 +298,7 @@ impl TransformSection {
 
         let scale_y = cx.new(|cx| {
             NumberBoundField::new(
-                axis_binding(state_arc.clone(), Axis::Scale, 1),
+                axis_binding(state_arc.clone(), TransformField::Scale, 1),
                 "Y",
                 object_id.clone(),
                 scene_db.clone(),
@@ -239,10 +309,10 @@ impl TransformSection {
 
         let scale_z = cx.new(|cx| {
             NumberBoundField::new(
-                axis_binding(state_arc.clone(), Axis::Scale, 2),
+                axis_binding(state_arc.clone(), TransformField::Scale, 2),
                 "Z",
                 object_id.clone(),
-                scene_db,
+                scene_db.clone(),
                 window,
                 cx,
             )
@@ -277,6 +347,10 @@ impl TransformSection {
             scale_y,
             scale_z,
             collapsed: false,
+            object_id,
+            scene_db,
+            state_arc,
+            shown_held: [None; 9],
         }
     }
 
@@ -296,20 +370,90 @@ impl TransformSection {
         cx: &mut App,
     ) {
         let transform = transform.load();
-        let fields = [
-            (&self.position_x, transform.position[0]),
-            (&self.position_y, transform.position[1]),
-            (&self.position_z, transform.position[2]),
-            (&self.rotation_x, f64::from(transform.rotation[0])),
-            (&self.rotation_y, f64::from(transform.rotation[1])),
-            (&self.rotation_z, f64::from(transform.rotation[2])),
-            (&self.scale_x, f64::from(transform.scale[0])),
-            (&self.scale_y, f64::from(transform.scale[1])),
-            (&self.scale_z, f64::from(transform.scale[2])),
+        let values = [
+            transform.position[0],
+            transform.position[1],
+            transform.position[2],
+            f64::from(transform.rotation[0]),
+            f64::from(transform.rotation[1]),
+            f64::from(transform.rotation[2]),
+            f64::from(transform.scale[0]),
+            f64::from(transform.scale[1]),
+            f64::from(transform.scale[2]),
         ];
-        for (field, value) in fields {
+        for (at, (field, value)) in self.fields().into_iter().zip(values).enumerate() {
+            let value = self.held(at).flatten().unwrap_or(value);
             field.update(cx, |field, cx| field.show(value, window, cx));
         }
+    }
+
+    fn fields(&self) -> [&Entity<NumberBoundField>; 9] {
+        [
+            &self.position_x,
+            &self.position_y,
+            &self.position_z,
+            &self.rotation_x,
+            &self.rotation_y,
+            &self.rotation_z,
+            &self.scale_x,
+            &self.scale_y,
+            &self.scale_z,
+        ]
+    }
+
+    fn held(&self, at: usize) -> Option<Option<f64>> {
+        const FIELDS: [TransformField; 3] = [
+            TransformField::Position,
+            TransformField::Rotation,
+            TransformField::Scale,
+        ];
+        held_value(&self.state_arc, &self.object_id, FIELDS[at / 3], at % 3)
+    }
+
+    /// Show a value that became held, and put back the object's own where a
+    /// hold ended (applied, discarded, or the preview switched off).
+    fn follow_held(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut now = self.shown_held;
+        for (at, held) in now.iter_mut().enumerate() {
+            if let Some(value) = self.held(at) {
+                *held = value;
+            }
+        }
+        if now == self.shown_held {
+            return;
+        }
+        let was = std::mem::replace(&mut self.shown_held, now);
+        let transform = {
+            let world = self.scene_db.read_traced();
+            crate::scene_edit::objects::get_object_transform(&world.world, &self.object_id)
+        };
+        let Some(t) = transform else {
+            return;
+        };
+        let own = [
+            t.position[0],
+            t.position[1],
+            t.position[2],
+            f64::from(t.rotation[0]),
+            f64::from(t.rotation[1]),
+            f64::from(t.rotation[2]),
+            f64::from(t.scale[0]),
+            f64::from(t.scale[1]),
+            f64::from(t.scale[2]),
+        ];
+        let fields = self.fields().map(Clone::clone);
+        let changes: Vec<_> = (0..9)
+            .filter(|at| was[*at] != now[*at])
+            .map(|at| (fields[at].clone(), now[at], own[at]))
+            .collect();
+        window.defer(cx, move |window, cx| {
+            for (field, held, own) in changes {
+                field.update(cx, |field, cx| match held {
+                    Some(value) => field.show(value, window, cx),
+                    None => field.reset(own, window, cx),
+                });
+            }
+        });
     }
 
     fn toggle_collapsed(&mut self, cx: &mut Context<Self>) {
@@ -321,6 +465,7 @@ impl TransformSection {
     fn render_vector3_field(
         &self,
         label: &str,
+        held: bool,
         x_field: &Entity<NumberBoundField>,
         y_field: &Entity<NumberBoundField>,
         z_field: &Entity<NumberBoundField>,
@@ -332,10 +477,18 @@ impl TransformSection {
         v_flex()
             .gap_1()
             .child(
-                div()
+                h_flex()
+                    .gap_2()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(label.to_string()),
+                    .child(label.to_string())
+                    .when(held, |row| {
+                        row.child(
+                            div()
+                                .text_color(theme.warning)
+                                .child(t!("LevelEditor.Properties.Held").to_string()),
+                        )
+                    }),
             )
             .child(
                 h_flex()
@@ -382,7 +535,8 @@ impl TransformSection {
 }
 
 impl Render for TransformSection {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.follow_held(window, cx);
         v_flex()
             .w_full()
             .rounded(px(4.0))
@@ -432,6 +586,7 @@ impl Render for TransformSection {
                             .gap_1p5()
                             .child(self.render_vector3_field(
                                 &t!("LevelEditor.Properties.Position"),
+                                self.shown_held[0..3].iter().any(Option::is_some),
                                 &self.position_x,
                                 &self.position_y,
                                 &self.position_z,
@@ -439,6 +594,7 @@ impl Render for TransformSection {
                             ))
                             .child(self.render_vector3_field(
                                 &t!("LevelEditor.Properties.Rotation"),
+                                self.shown_held[3..6].iter().any(Option::is_some),
                                 &self.rotation_x,
                                 &self.rotation_y,
                                 &self.rotation_z,
@@ -446,6 +602,7 @@ impl Render for TransformSection {
                             ))
                             .child(self.render_vector3_field(
                                 &t!("LevelEditor.Properties.Scale"),
+                                self.shown_held[6..9].iter().any(Option::is_some),
                                 &self.scale_x,
                                 &self.scale_y,
                                 &self.scale_z,

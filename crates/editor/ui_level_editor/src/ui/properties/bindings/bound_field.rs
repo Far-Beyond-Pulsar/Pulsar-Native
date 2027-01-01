@@ -180,6 +180,19 @@ impl NumberBoundField {
         });
     }
 
+    /// Show `value` even in a focused field, and drop what was typed: the
+    /// hold the text stood for has ended.
+    pub fn reset(&mut self, value: f64, window: &mut Window, cx: &mut App) {
+        self.user_edited = false;
+        if self.input.read(cx).focus_handle(cx).is_focused(window) {
+            window.blur();
+        }
+        let text = self.binding.to_string(&value);
+        self.input.update(cx, |state, cx| {
+            state.set_value(&text, window, cx);
+        });
+    }
+
     /// Show `value`, delivered by the object's subscription, without
     /// reading the scene. A field being typed into keeps the user's text:
     /// the delivered value is the echo of their own edit.
