@@ -623,6 +623,15 @@ fn platform_of(target: Option<&str>) -> Option<TargetPlatform> {
     }
 }
 
+/// What makes a release build of the game a Shipping one: the same as the
+/// editor's Build & Run gives it.
+fn shipping_env(target: Option<&str>) -> impl Iterator<Item = (String, String)> {
+    let symbols_beside = target.map_or(cfg!(target_env = "msvc"), |t| t.ends_with("-msvc"));
+    engine_state::build_config::BuildProfile::Shipping
+        .cargo_env_for(symbols_beside)
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+}
+
 /// `cargo build` of the project's game binary.
 fn build_program(
     project: &Path,
@@ -667,13 +676,7 @@ fn build_program(
     let mut paths_args = Vec::new();
     if shipping {
         paths_args = pulsar_platforms::keep_paths_out(platform, project, &mut settings.env);
-        // Elsewhere the symbols are in the program and name its object files;
-        // with MSVC they are in a `.pdb` file beside it, which crash reports need.
-        if !target.map_or(cfg!(target_env = "msvc"), |t| t.ends_with("-msvc")) {
-            settings
-                .env
-                .push(("CARGO_PROFILE_RELEASE_STRIP".into(), "symbols".into()));
-        }
+        settings.env.extend(shipping_env(target));
     }
     let manifest = virtual_fs::read_to_string(&preparation.manifest)
         .map_err(|e| PackageError::Build(format!("{}: {e}", preparation.manifest.display())))?;
@@ -848,5 +851,23 @@ mod inside_tests {
             Some("a".into())
         );
         assert_eq!(super::inside(Path::new("/q/a"), Path::new("/p")), None);
+    }
+}
+
+#[cfg(test)]
+mod shipping_tests {
+    use super::shipping_env;
+
+    #[test]
+    fn a_shipping_build_is_optimized_as_the_editors_is() {
+        let env = |target| shipping_env(Some(target)).collect::<std::collections::BTreeMap<_, _>>();
+        let linux = env("x86_64-unknown-linux-gnu");
+        assert_eq!(linux["CARGO_PROFILE_RELEASE_LTO"], "fat");
+        assert_eq!(linux["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"], "1");
+        assert_eq!(linux["CARGO_PROFILE_RELEASE_STRIP"], "symbols");
+        // With MSVC the symbols are a file of their own, and crash reports need it.
+        let windows = env("x86_64-pc-windows-msvc");
+        assert_eq!(windows["CARGO_PROFILE_RELEASE_LTO"], "fat");
+        assert!(!windows.contains_key("CARGO_PROFILE_RELEASE_STRIP"));
     }
 }
