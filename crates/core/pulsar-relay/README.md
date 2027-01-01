@@ -57,8 +57,11 @@ server that vouches for the sender, and the editor compares it with the home ser
 relay needs a public `https://` address for this. Relays from before this change do not exchange notifications with
 newer ones.
 
-The editors encrypt a session from one person to the other with a key made from its password (`crates/editor/project_session/src/link.rs`),
-so the relay carries what it can't read. It does see who is in which session, when, and how much they send.
+The editors encrypt a session from one person to the other with keys made with the help of its join token
+(`crates/editor/project_session/src/link.rs`). The relay creates that token, so **the relay must be trusted**: a
+dishonest or broken-into relay could put itself between the two and read and change everything they send. The
+encryption does protect a session from others who only see the traffic. The relay also sees who is in which session,
+when, and how much they send.
 
 ## Deploy
 

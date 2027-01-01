@@ -97,6 +97,8 @@ pub(crate) struct ZoneStatus {
     pub parcel_bytes: u64,
     pub full: u32,
     pub unread: u32,
+    pub lost: u64,
+    pub refused: u64,
 }
 
 /// See the module doc.
@@ -185,6 +187,8 @@ impl Director {
                     server.leaves.get_or_insert(now);
                 }
             }
+            // Gateways have no zone; the office keeps what they say.
+            ServerSays::Gateway(_) => {}
         }
     }
 
@@ -567,6 +571,8 @@ impl Director {
                 parcel_bytes: report.map_or(0, |report| report.parcel_bytes),
                 full: report.map_or(0, |report| report.full),
                 unread: report.map_or(0, |report| report.unread),
+                lost: report.map_or(0, |report| report.lost),
+                refused: report.map_or(0, |report| report.refused),
             }
         });
         (self.waiting().count(), zones.collect())
