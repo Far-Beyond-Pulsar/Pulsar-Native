@@ -273,7 +273,10 @@ pub fn sync_spaces(world: &mut World) -> bool {
     if waiting.len() > free.len() && !free.is_empty() {
         let mut sizes = members::Sizes::of(world);
         waiting.sort_by_cached_key(|entity| {
-            (!pose::is_moving(world, *entity), Reverse(sizes.get(*entity)))
+            (
+                !pose::is_moving(world, *entity),
+                Reverse(sizes.get(*entity)),
+            )
         });
     } else {
         waiting.sort_by_key(|entity| !pose::is_moving(world, *entity));
