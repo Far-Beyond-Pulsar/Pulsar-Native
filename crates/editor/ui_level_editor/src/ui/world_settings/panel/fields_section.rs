@@ -23,7 +23,7 @@ use ui::{
 
 use super::names_field::names_row;
 use super::number_field::{automatic, number_input, shown};
-use super::{mark_world_settings_dirty, BlueprintCatalogState, WorldSettingsPanelImpl};
+use super::{BlueprintCatalogState, TypingRun, WorldSettingsPanelImpl};
 use crate::extend::{SettingPreset, SettingValue, WorldSettingField, WorldSettingKind};
 use crate::state::LevelEditorState;
 use crate::world_settings_data::WorldSettingsData;
@@ -201,24 +201,33 @@ impl WorldSettingsPanelImpl {
                             input
                         });
                         let level = state.clone();
+                        let mut run = TypingRun::default();
                         let changed = move |_: &mut WorldSettingsPanel,
-                                            input: Entity<InputState>,
+                                            input: &Entity<InputState>,
                                             event: &InputEvent,
+                                            window: &mut Window,
                                             cx: &mut Context<WorldSettingsPanel>| {
+                            let run = run.of(input, event, window, cx);
+                            // It only shows what is stored, which an undo may
+                            // have changed while it had the focus.
+                            if matches!(event, InputEvent::Blur) {
+                                let stored =
+                                    text(&level.read().scene.world_settings, field).to_owned();
+                                input.update(cx, |input, cx| input.set_value(stored, window, cx));
+                            }
                             if !matches!(event, InputEvent::Change) {
                                 return;
                             }
                             let typed = input.read(cx).text().to_string();
-                            let mut state = level.write();
-                            let settings = &mut state.scene.world_settings;
-                            // Showing the stored text is a change too.
-                            if text(settings, field) != typed {
-                                let typed = (!typed.is_empty()).then(|| json!(typed));
-                                settings.set_value(field.key, typed);
-                                mark_world_settings_dirty(&mut state);
-                            }
+                            level.write().scene.edit_world_settings(run, |settings| {
+                                // Showing the stored text is a change too.
+                                if text(settings, field) != typed {
+                                    let typed = (!typed.is_empty()).then(|| json!(typed));
+                                    settings.set_value(field.key, typed);
+                                }
+                            });
                         };
-                        subscriptions.push(cx.subscribe(&input, changed));
+                        subscriptions.push(cx.subscribe_in(&input, window, changed));
                         FieldWidget::Text(input)
                     }
                     WorldSettingKind::Number { .. } | WorldSettingKind::NumberOrAuto { .. } => {
@@ -252,12 +261,11 @@ impl WorldSettingsPanelImpl {
                             &picker,
                             move |_panel, _picker, event: &SearchableListEvent<String>, cx| {
                                 if let SearchableListEvent::Select(path) = event {
-                                    let mut state = state.write();
-                                    state.scene.world_settings.set_value(
-                                        field.key,
-                                        (path != "None").then(|| Value::String(path.clone())),
-                                    );
-                                    mark_world_settings_dirty(&mut state);
+                                    let stored =
+                                        (path != "None").then(|| Value::String(path.clone()));
+                                    state.write().scene.edit_world_settings(None, |settings| {
+                                        settings.set_value(field.key, stored)
+                                    });
                                     cx.notify();
                                 }
                             },
@@ -483,12 +491,9 @@ impl WorldSettingsPanelImpl {
                             .small()
                             .when(value, |button| button.primary())
                             .on_click(cx.listener(move |_panel, _event, _window, cx| {
-                                let mut state = level.write();
-                                state
-                                    .scene
-                                    .world_settings
-                                    .set_value(field.key, Some(Value::Bool(!value)));
-                                mark_world_settings_dirty(&mut state);
+                                level.write().scene.edit_world_settings(None, |settings| {
+                                    settings.set_value(field.key, Some(Value::Bool(!value)))
+                                });
                                 cx.notify();
                             })),
                     )
@@ -629,11 +634,11 @@ impl WorldSettingsPanelImpl {
                     .small()
                     .when(is_lit, |button| button.primary())
                     .on_click(cx.listener(move |_panel, _event, _window, cx| {
-                        let mut state = level.write();
-                        for (field, value) in &sets {
-                            store(&mut state.scene.world_settings, field, *value);
-                        }
-                        mark_world_settings_dirty(&mut state);
+                        level.write().scene.edit_world_settings(None, |settings| {
+                            for (field, value) in &sets {
+                                store(settings, field, *value);
+                            }
+                        });
                         cx.notify();
                     }))
             });

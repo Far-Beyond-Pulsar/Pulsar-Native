@@ -15,7 +15,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     dropdown::{SearchableList, SearchableListEvent},
     h_flex,
-    input::InputState,
+    input::{InputEvent, InputState},
     popover::Popover,
     v_flex, ActiveTheme, Sizable,
 };
@@ -26,6 +26,7 @@ use ui_common::inspector_model::CardDesc;
 use pulsar_traits::roles::RoleRegistration;
 
 use crate::state::LevelEditorState;
+use crate::ui::properties::bindings::bound_field::next_run;
 use crate::WorldSettingsPanel;
 
 mod environment_section;
@@ -34,6 +35,34 @@ mod level_component_section;
 mod names_field;
 mod number_field;
 mod pipeline_section;
+
+/// The typing under way in one input. Its changes until Enter or leaving the
+/// input are one undo step.
+#[derive(Default)]
+struct TypingRun(Option<u64>);
+
+impl TypingRun {
+    /// The run that `event` of `input` belongs to: `None` for a change nobody
+    /// typed, which is a step of its own.
+    fn of(
+        &mut self,
+        input: &Entity<InputState>,
+        event: &InputEvent,
+        window: &Window,
+        cx: &App,
+    ) -> Option<u64> {
+        match event {
+            InputEvent::Change if input.read(cx).focus_handle(cx).is_focused(window) => {
+                Some(*self.0.get_or_insert_with(next_run))
+            }
+            InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                self.0 = None;
+                None
+            }
+            _ => None,
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 enum BlueprintCatalogState {
@@ -103,12 +132,13 @@ impl WorldSettingsPanelImpl {
                 &role_picker.picker,
                 move |_panel, _picker, event: &SearchableListEvent<String>, cx| {
                     if let SearchableListEvent::Select(path) = event {
-                        let mut state = state_for_selection.write();
-                        state
+                        let asset = (path != "None").then(|| path.clone());
+                        state_for_selection
+                            .write()
                             .scene
-                            .world_settings
-                            .set_role_asset(key, (path != "None").then(|| path.clone()));
-                        mark_world_settings_dirty(&mut state);
+                            .edit_world_settings(None, |settings| {
+                                settings.set_role_asset(key, asset)
+                            });
                         cx.notify();
                     }
                 },
@@ -473,11 +503,6 @@ fn render_world_settings_row(
         }
         _ => div().into_any_element(),
     }
-}
-
-fn mark_world_settings_dirty(state: &mut LevelEditorState) {
-    state.scene.has_unsaved_changes = true;
-    state.scene.revision = state.scene.revision.wrapping_add(1);
 }
 
 /// Adapter boundary between the panel and the project's trait index: the

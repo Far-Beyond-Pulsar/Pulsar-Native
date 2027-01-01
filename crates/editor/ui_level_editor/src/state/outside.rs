@@ -28,11 +28,11 @@ pub(crate) enum Ask {
     OpenAgain,
 }
 
-/// The step, unless it is a plugin's own.
+/// The step, if it holds states of objects.
 fn steps(edit: &SceneEdit) -> Option<&SceneHistoryDelta> {
     match edit {
         SceneEdit::Scene(step) => Some(step),
-        SceneEdit::Extension(_) => None,
+        SceneEdit::Extension(_) | SceneEdit::Settings(_) => None,
     }
 }
 
@@ -74,8 +74,8 @@ impl SceneDomain {
         }
         let dropped = lock(&self.history).retain_mut(|edit| match edit {
             SceneEdit::Scene(step) => outside.put_into(step),
-            // It holds no state, only what the plugin does to the level.
-            SceneEdit::Extension(_) => true,
+            // They hold no state of an object.
+            SceneEdit::Extension(_) | SceneEdit::Settings(_) => true,
         });
         if dropped > 0 && self.pending_notice.is_none() {
             self.pending_notice = Some(DROPPED_NOTICE.to_owned());

@@ -119,6 +119,7 @@ LevelEditor.Undo.Visibility: "Visibility"
 LevelEditor.Undo.AddComponent: "Add Component"
 LevelEditor.Undo.RemoveComponent: "Remove Component"
 LevelEditor.Undo.Edit: "Edit"
+LevelEditor.Undo.WorldSettings: "World Settings"
 LevelEditor.Menu.Duplicate: "Duplicate"
 LevelEditor.Menu.Delete: "Delete"
 # The viewport's right-click menu while objects are selected.
