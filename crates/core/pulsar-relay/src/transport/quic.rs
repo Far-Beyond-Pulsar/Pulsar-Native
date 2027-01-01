@@ -382,7 +382,8 @@ impl QuicServer {
         let certs = read_certificates(cert_path)?;
         let key_data = std::fs::read(key_path).context("Failed to read key file")?;
 
-        let key = PrivateKeyDer::from_pem_slice(&key_data).context("Failed to read a private key")?;
+        let key =
+            PrivateKeyDer::from_pem_slice(&key_data).context("Failed to read a private key")?;
 
         Ok((certs, key))
     }

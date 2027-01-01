@@ -13,12 +13,12 @@ pub mod validation;
 pub mod window_types;
 
 pub use asset_kind::*;
-pub use inventory;
 pub use asset_payload::*;
 pub use codegen::*;
 pub use drag_events::*;
 pub use errors::*;
 pub use index::*;
+pub use inventory;
 pub use text_edited::{text_edited, TextEditedType};
 pub use types::*;
 pub use validation::*;
