@@ -13,10 +13,11 @@ use serde_json::{json, Value};
 use crate::path_utils::{path_to_uri, uri_to_path};
 use crate::protocol::Connection;
 
-const CREATE: u8 = 1;
-const CHANGE: u8 = 2;
-const DELETE: u8 = 4;
-const ALL: u8 = CREATE | CHANGE | DELETE;
+const CREATE: u64 = 1;
+const CHANGE: u64 = 2;
+const DELETE: u64 = 4; // WatchKind bit; FileChangeType Deleted is 3.
+const ALL_KINDS: u64 = CREATE | CHANGE | DELETE;
+const DELETED: u64 = 3;
 const METHOD: &str = "workspace/didChangeWatchedFiles";
 type Stamp = (Option<u128>, u64);
 type Registrations = BTreeMap<String, Vec<Watcher>>;
@@ -24,7 +25,7 @@ type Registrations = BTreeMap<String, Vec<Watcher>>;
 struct Watcher {
     base: PathBuf,
     glob: GlobMatcher,
-    kind: u8,
+    kind: u64,
 }
 
 impl Watcher {
@@ -39,9 +40,9 @@ struct State {
     label: String,
     project_root: PathBuf,
     workspace_root: PathBuf,
-    watch: WatchFolder,
-    outside_logged: bool,
-    regs: Registrations,
+    watch_folder: WatchFolder,
+    logged_outside: bool,
+    registrations: Registrations,
     watches: BTreeMap<PathBuf, FileWatch>,
     snapshot: BTreeMap<PathBuf, Stamp>,
 }
@@ -52,7 +53,7 @@ impl WatchedFiles {
     pub(super) fn new(
         connection: Arc<Connection>,
         context: &ServerContext,
-        watch: WatchFolder,
+        watch_folder: WatchFolder,
         label: &str,
     ) -> Self {
         let state = State {
@@ -60,9 +61,9 @@ impl WatchedFiles {
             label: label.to_owned(),
             project_root: canonical_or(&context.project_root),
             workspace_root: canonical_or(&context.root),
-            watch,
-            outside_logged: false,
-            regs: BTreeMap::new(),
+            watch_folder,
+            logged_outside: false,
+            registrations: BTreeMap::new(),
             watches: BTreeMap::new(),
             snapshot: BTreeMap::new(),
         };
@@ -70,25 +71,20 @@ impl WatchedFiles {
     }
 
     pub(super) fn register(&mut self, params: &Value) {
-        let Some(registrations) = params.get("registrations").and_then(Value::as_array) else {
+        let Some(entries) = params.get("registrations").and_then(Value::as_array) else {
             return;
         };
-        let mut state = self.lock();
+        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let mut changed = false;
-        for registration in registrations {
-            let (Some(id), Some("workspace/didChangeWatchedFiles")) = (
-                registration.get("id").and_then(Value::as_str),
-                registration.get("method").and_then(Value::as_str),
+        for entry in entries {
+            let (Some(id), Some(METHOD)) = (
+                entry.get("id").and_then(Value::as_str),
+                entry.get("method").and_then(Value::as_str),
             ) else {
                 continue;
             };
-            let entries = registration["registerOptions"]["watchers"].as_array();
-            let watchers = entries.map(|list| {
-                list.iter()
-                    .filter_map(|item| parse_watcher(item, &mut state))
-                    .collect()
-            });
-            state.regs.insert(id.into(), watchers.unwrap_or_default());
+            let watchers = parse_watchers(entry, &mut state);
+            state.registrations.insert(id.to_owned(), watchers);
             changed = true;
         }
         if changed {
@@ -101,30 +97,27 @@ impl WatchedFiles {
             .as_array()
             .or_else(|| params["unregistrations"].as_array());
         let Some(list) = list else { return };
-        let mut state = self.lock();
-        let before = state.regs.len();
-        for registration in list {
-            if let Some(id) = registration.get("id").and_then(Value::as_str) {
-                state.regs.remove(id);
+        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = state.registrations.len();
+        for entry in list {
+            if let Some(id) = entry.get("id").and_then(Value::as_str) {
+                state.registrations.remove(id);
             }
         }
-        if state.regs.len() != before {
+        if state.registrations.len() != before {
             self.rebuild(&mut state);
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     fn rebuild(&self, state: &mut State) {
-        let roots: BTreeSet<PathBuf> = watchers(&state.regs).map(|w| w.base.clone()).collect();
+        let registrations = &state.registrations;
+        let roots: BTreeSet<_> = watchers(registrations).map(|w| w.base.clone()).collect();
         let files = roots.iter().flat_map(|root| files_under(root));
-        let snapshot = files.filter(|path| watchers(&state.regs).any(|w| w.matches(path)));
+        let snapshot = files.filter(|path| watchers(registrations).any(|w| w.matches(path)));
         let snapshot = snapshot.filter_map(|path| stamp(&path).map(|stamp| (path, stamp)));
         state.snapshot = snapshot.collect();
         let weak = Arc::downgrade(&self.0);
-        let watch = state.watch;
+        let watch = state.watch_folder;
         state.watches = roots
             .into_iter()
             .map(|root| {
@@ -136,12 +129,22 @@ impl WatchedFiles {
     }
 }
 
-fn watchers(regs: &Registrations) -> impl Iterator<Item = &Watcher> {
-    regs.values().flatten()
+fn watchers(registrations: &Registrations) -> impl Iterator<Item = &Watcher> {
+    registrations.values().flatten()
+}
+
+fn parse_watchers(entry: &Value, state: &mut State) -> Vec<Watcher> {
+    let Some(items) = entry["registerOptions"]["watchers"].as_array() else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| parse_watcher(item, state))
+        .collect()
 }
 
 fn parse_watcher(item: &Value, state: &mut State) -> Option<Watcher> {
-    let kind = item["kind"].as_u64().unwrap_or(ALL.into()) as u8;
+    let kind = item["kind"].as_u64().unwrap_or(ALL_KINDS);
     let (base, pattern) = match item.get("globPattern")? {
         Value::String(pattern) => (state.workspace_root.clone(), pattern.to_owned()),
         Value::Object(relative) => (
@@ -151,10 +154,13 @@ fn parse_watcher(item: &Value, state: &mut State) -> Option<Watcher> {
         _ => return None,
     };
     if !base.starts_with(&state.project_root) {
-        if !state.outside_logged {
-            state.outside_logged = true;
-            tracing::debug!(server = %state.label, path = %base.display(),
-                "file watcher outside the project is not watched");
+        if !state.logged_outside {
+            state.logged_outside = true;
+            tracing::debug!(
+                server = %state.label,
+                path = %base.display(),
+                "file watcher outside the project is not watched"
+            );
         }
         return None;
     }
@@ -204,7 +210,7 @@ fn changed(weak: &Weak<Mutex<State>>, touched: &Touched) {
 }
 
 impl State {
-    fn changes(&mut self, touched: &Touched) -> Vec<(PathBuf, u8)> {
+    fn changes(&mut self, touched: &Touched) -> Vec<(PathBuf, u64)> {
         let mut paths: BTreeSet<PathBuf> = self.snapshot.keys().cloned().collect();
         match touched {
             Touched::All => {
@@ -224,8 +230,9 @@ impl State {
         }
         let mut changes = Vec::new();
         for path in paths {
-            let matching: Vec<&Watcher> =
-                watchers(&self.regs).filter(|w| w.matches(&path)).collect();
+            let matching: Vec<&Watcher> = watchers(&self.registrations)
+                .filter(|watcher| watcher.matches(&path))
+                .collect();
             if matching.is_empty() {
                 continue;
             }
@@ -235,9 +242,9 @@ impl State {
                 continue;
             }
             let (kind_bit, change_type) = match (before, after) {
-                (None, Some(_)) => (CREATE, 1),
-                (Some(_), Some(_)) => (CHANGE, 2),
-                _ => (DELETE, 3),
+                (None, Some(_)) => (CREATE, CREATE),
+                (Some(_), Some(_)) => (CHANGE, CHANGE),
+                _ => (DELETE, DELETED),
             };
             if matching.iter().any(|watcher| watcher.kind & kind_bit != 0) {
                 changes.push((path.clone(), change_type));

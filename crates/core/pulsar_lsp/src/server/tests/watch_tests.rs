@@ -13,6 +13,11 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 const WAIT: Duration = Duration::from_secs(20);
+const CREATED: u64 = 1;
+const CHANGED: u64 = 2;
+const DELETED: u64 = 3;
+const KIND_CREATE: u64 = 1;
+const KIND_CHANGE: u64 = 2;
 
 fn project(label: &str) -> PathBuf {
     let root =
@@ -219,9 +224,9 @@ fn created_changed_and_deleted_files_arrive_together() {
     let notification = running.notification();
     let changes = changes_of(&notification);
     assert_eq!(changes.len(), 3, "{changes:?}");
-    assert_eq!(change_type(changes, "/created.rs"), 1);
-    assert_eq!(change_type(changes, "/changed.rs"), 2);
-    assert_eq!(change_type(changes, "/deleted.rs"), 3);
+    assert_eq!(change_type(changes, "/created.rs"), CREATED);
+    assert_eq!(change_type(changes, "/changed.rs"), CHANGED);
+    assert_eq!(change_type(changes, "/deleted.rs"), DELETED);
     running.assert_no_notification_sent();
 }
 
@@ -239,7 +244,7 @@ fn more_than_thirty_two_changed_files_all_arrive() {
     let notification = running.notification();
     let changes = changes_of(&notification);
     assert_eq!(changes.len(), 40, "{changes:?}");
-    assert!(changes.iter().all(|change| change["type"] == 2));
+    assert!(changes.iter().all(|change| change["type"] == CHANGED));
     running.assert_no_notification_sent();
 }
 
@@ -248,7 +253,10 @@ fn unmatched_files_and_disallowed_kinds_send_nothing() {
     let root = project("filtered");
     std::fs::write(root.join("keep.rs"), "old").unwrap();
     std::fs::write(root.join("other.txt"), "old").unwrap();
-    let running = start(&root, json!([{ "globPattern": "**/*.rs", "kind": 3 }]));
+    let running = start(
+        &root,
+        json!([{ "globPattern": "**/*.rs", "kind": KIND_CREATE | KIND_CHANGE }]),
+    );
 
     std::fs::write(root.join("other.txt"), "changed body").unwrap();
     std::fs::remove_file(root.join("keep.rs")).unwrap();
@@ -260,7 +268,7 @@ fn unmatched_files_and_disallowed_kinds_send_nothing() {
     let notification = running.notification();
     let changes = changes_of(&notification);
     assert_eq!(changes.len(), 1, "{changes:?}");
-    assert_eq!(change_type(changes, "/fresh.rs"), 1);
+    assert_eq!(change_type(changes, "/fresh.rs"), CREATED);
 }
 
 #[test]
@@ -334,7 +342,7 @@ fn malformed_registration_does_not_stop_the_server() {
     let notification = running.notification();
     let changes = changes_of(&notification);
     assert_eq!(changes.len(), 1, "{changes:?}");
-    assert_eq!(change_type(changes, "/ok.rs"), 1);
+    assert_eq!(change_type(changes, "/ok.rs"), CREATED);
 }
 
 #[test]
@@ -365,7 +373,7 @@ fn patterns_honor_relative_bases_braces_and_single_star() {
     let changes = changes_of(&notification);
     assert_eq!(changes.len(), 3, "{changes:?}");
     for name in ["/top.rs", "/src/a.ts", "/src/b.tsx"] {
-        assert_eq!(change_type(changes, name), 1, "{name}");
+        assert_eq!(change_type(changes, name), CREATED, "{name}");
     }
 }
 
