@@ -7027,6 +7027,7 @@ dependencies = [
  "log",
  "naga",
  "pollster 1.0.3",
+ "scenedb_api",
  "wgpu",
 ]
 
