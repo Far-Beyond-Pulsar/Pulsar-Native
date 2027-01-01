@@ -19,6 +19,18 @@ fn drawer<'a>(
     picking: bool,
     cx: &'a mut TestAppContext,
 ) -> (Entity<FileManagerDrawer>, &'a mut VisualTestContext) {
+    drawer_in(root, picking, cx, |drawer, _| drawer.into())
+}
+
+/// A [`drawer`] whose window shows what `content` makes of it. It is drawn in
+/// that one window only: two windows of different sizes would write their sizes
+/// into the drawer's one resizable state in turn, and never stop redrawing.
+fn drawer_in<'a>(
+    root: &Path,
+    picking: bool,
+    cx: &'a mut TestAppContext,
+    content: impl FnOnce(Entity<FileManagerDrawer>, &mut gpui::App) -> gpui::AnyView,
+) -> (Entity<FileManagerDrawer>, &'a mut VisualTestContext) {
     cx.update(|cx| {
         cx.set_global(window_manager::WindowManager::new());
         cx.set_global(window_manager::WindowRegistry::new());
@@ -36,7 +48,7 @@ fn drawer<'a>(
             FileManagerDrawer::new_in_mode(Some(root.to_path_buf()), picker, window, cx)
         });
         built = Some(view.clone());
-        ui::Root::new(view.into(), window, cx)
+        ui::Root::new(content(view, cx), window, cx)
     });
     let drawer = built.expect("the drawer");
     drawer.update(cx, |drawer, _| {
@@ -399,12 +411,8 @@ impl gpui::Render for BesideAPanel {
 #[gpui::test]
 fn a_drag_outside_the_drawer_changes_nothing_in_it(cx: &mut TestAppContext) {
     let dir = project();
-    let (drawer, cx) = drawer(dir.path(), false, cx);
-    let (_, cx) = cx.add_window_view(|window, cx| {
-        let view = cx.new(|_| BesideAPanel {
-            drawer: drawer.clone(),
-        });
-        ui::Root::new(view.into(), window, cx)
+    let (drawer, cx) = drawer_in(dir.path(), false, cx, |drawer, cx| {
+        cx.new(|_| BesideAPanel { drawer }).into()
     });
     let folder = dir.path().join("z folder");
     drawer.update(cx, |drawer, cx| {
