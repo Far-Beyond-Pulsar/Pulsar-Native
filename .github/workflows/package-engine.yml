@@ -13,6 +13,14 @@ on:
         description: The Pulsar-Native commit to build (default, the one that started the run)
         type: string
         default: ""
+      build_linux: &build_linux
+        description: Build the Linux packages
+        type: boolean
+        default: true
+      build_windows: &build_windows
+        description: Build the Windows packages
+        type: boolean
+        default: true
       build_macos: &build_macos
         description: Build the macOS package too. Nightly builds it in a run of its own, because GitHub often has no free Mac
         type: boolean
@@ -57,6 +65,8 @@ on:
         required: false
   workflow_dispatch:
     inputs:
+      build_linux: *build_linux
+      build_windows: *build_windows
       build_macos: *build_macos
       build_relay: *build_relay
       sccache: *sccache
@@ -64,9 +74,9 @@ on:
 permissions:
   contents: read
 
-# A newer manual run replaces the older one on its branch. Calls from the release and Nightly never do.
+# A newer manual run replaces the older one for the same platforms on its branch. Calls from the release and Nightly never do.
 concurrency:
-  group: package-engine-${{ github.workflow == 'Package engine' && github.ref || github.run_id }}
+  group: package-engine-${{ github.workflow == 'Package engine' && format('{0}-{1}-{2}-{3}', github.ref, inputs.build_linux, inputs.build_windows, inputs.build_macos) || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -76,16 +86,16 @@ env:
   RUSTUP_MAX_RETRIES: "10"
 
 jobs:
-  package:
+  # A job for each system, so that a caller can leave it out.
+  package-linux:
     name: ${{ matrix.platform }}
+    if: inputs.build_linux
     runs-on: ${{ matrix.os }}
     timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { platform: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, smoke: true }
-          - { platform: windows-arm64, os: windows-latest, target: aarch64-pc-windows-msvc }
           - { platform: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, smoke: true, container: scripts/in-linux-container }
           - { platform: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, smoke: true, container: scripts/in-linux-container }
     steps: &package_steps
@@ -183,7 +193,19 @@ jobs:
           # A nightly and a release keep them themselves. Staging's are for the crashes found while trying it.
           retention-days: ${{ github.ref_name == 'staging' && 30 || 7 }}
 
-  # A job of its own, so that a caller can leave it out.
+  package-windows:
+    name: ${{ matrix.platform }}
+    if: inputs.build_windows
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, smoke: true, container: "" }
+          - { platform: windows-arm64, os: windows-latest, target: aarch64-pc-windows-msvc, smoke: false, container: "" }
+    steps: *package_steps
+
   package-macos:
     name: macos-arm64
     if: inputs.build_macos
