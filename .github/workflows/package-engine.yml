@@ -84,6 +84,10 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_NET_RETRY: "10"
   RUSTUP_MAX_RETRIES: "10"
+  # Clone the submodules in parallel.
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: submodule.fetchJobs
+  GIT_CONFIG_VALUE_0: "8"
 
 jobs:
   # A job for each system, so that a caller can leave it out.
