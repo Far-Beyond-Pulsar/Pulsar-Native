@@ -13,3 +13,9 @@ Notification.Title.ProjectOpenElsewhere: "此專案已在另一個編輯器中�
 Notification.Message.ProjectOpenElsewhere: "其中一個編輯器的儲存內容可能會取代另一個編輯器儲存的內容。請關閉其中一個。"
 Notification.Message.SecondEditorFailed: "無法啟動另一個編輯器：%{error}"
 Notification.Message.NotAProject: "此資料夾中沒有 Pulsar 專案：缺少 Pulsar.toml。"
+
+Unsaved.Title: "儲存變更？"
+Unsaved.Message: "%{names} 有尚未儲存的變更。"
+Unsaved.Save: "儲存"
+Unsaved.Discard: "捨棄變更"
+Unsaved.NotSaved: "未儲存"

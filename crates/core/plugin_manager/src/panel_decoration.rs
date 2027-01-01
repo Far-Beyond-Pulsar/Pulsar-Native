@@ -83,6 +83,23 @@ impl PanelView for FileTypeDecoratedPanelView {
         self.inner.on_removed(window, cx)
     }
 
+    fn confirm_close(
+        &self,
+        close: ui::dock::CloseTab,
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) -> bool {
+        self.inner.confirm_close(close, window, cx)
+    }
+
+    fn can_save_tab(&self, cx: &gpui::App) -> bool {
+        self.inner.can_save_tab(cx)
+    }
+
+    fn save_tab(&self, window: &mut gpui::Window, cx: &mut gpui::App) -> ui::dock::SaveTab {
+        self.inner.save_tab(window, cx)
+    }
+
     fn set_zoomed(&self, zoomed: bool, window: &mut gpui::Window, cx: &mut gpui::App) {
         self.inner.set_zoomed(zoomed, window, cx)
     }
