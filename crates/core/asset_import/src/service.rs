@@ -318,7 +318,13 @@ fn convert(
                     task.report_progress(0.95, "Converted; source left in place");
                 }
             }
-            with_db(project_root, |db| db.remove_source(&key))?
+            with_db(project_root, |db| db.remove_source(&key)).map_err(|problem| {
+                failed(
+                    problem,
+                    "The asset is written, but the link to the source is not removed: check \
+                     that .pulsar/ can be written",
+                )
+            })?
         }
     }
     say_missing(source, &missing, task);
@@ -701,6 +707,26 @@ mod tests {
         };
         assert!(error.starts_with("notes.xyz: "), "{error}");
         assert!(error.contains("enable the plugin"), "{error}");
+    }
+
+    #[test]
+    fn a_conversion_that_cannot_be_recorded_says_which_file_and_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("a.fbx"), b"a").unwrap();
+        // A file where the database's folder goes.
+        std::fs::write(root.join(".pulsar"), b"").unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut request = request(root, &["a.fbx"]);
+        request.mode = ImportMode::ConvertInPlace;
+        submit(request, Arc::new(move |outcome| tx.send(outcome).unwrap()));
+        let outcome: ImportOutcome = rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        let Err(ImportError::Failed(error)) = outcome.result else {
+            panic!("{:?}", outcome.result);
+        };
+        assert!(error.starts_with("a.fbx: "), "{error}");
+        assert!(error.contains(".pulsar"), "{error}");
+        assert!(error.contains("os error"), "{error}");
     }
 
     #[test]
