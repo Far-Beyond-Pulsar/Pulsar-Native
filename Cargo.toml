@@ -412,6 +412,8 @@ exclude = [
     # Graphy is its own Cargo workspace (core + graphy-blueprint, tested there);
     # this workspace consumes its crates as path dependencies.
     "crates/third-party/graphy",
+    # A published crate with one fix of ours: its lints and tests are not ours to run.
+    "crates/third-party/symphonia-codec-vorbis",
     "crates/core/plugin_manager/tests/fixtures/plugin_loader_fixture",
     "crates/core/pulsar_script_vm/tests/fixtures/test_library",
     "crates/core/pulsar_events/tests/fixtures/plugin",
@@ -1404,6 +1406,9 @@ wgpui_dylib = { path = "crates/ui/wgpui/dylib" }
 [patch.crates-io]
 # Pulsar's parking_lot_core: one parked-thread table for the host and every plugin library.
 parking_lot_core = { path = "crates/third-party/parking_lot_core" }
+# Symphonia 0.5.5 undoes Vorbis channel coupling in the wrong order, which mixes up the
+# channels of a surround .ogg (crates/third-party/README.md).
+symphonia-codec-vorbis = { path = "crates/third-party/symphonia-codec-vorbis" }
 naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
 wgpu = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
 wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
