@@ -13,8 +13,6 @@ bake = [
     "nebula/light",
     "nebula/probe",
     "nebula/visibility",
-    "dep:bincode",
-    "dep:serde",
     "dep:thiserror",
     "dep:wgpu",
 ]
@@ -24,10 +22,10 @@ cluster = ["dep:nebula-client", "dep:tokio"]
 # `DirStore`: keep outputs in a directory, through the engine's file system.
 disk = []
 # `record::Recorder`: write what builds do to a `.pprec` recording.
-record = ["dep:profiling", "dep:profiling_store", "dep:serde", "dep:serde_json"]
+record = ["dep:profiling", "dep:profiling_store", "dep:serde_json"]
 
 [dependencies]
-bincode = { workspace = true, features = ["std", "serde"], optional = true }
+bincode = { workspace = true, features = ["std", "serde"] }
 engine_fs = { workspace = true }
 nebula = { workspace = true, optional = true }
 nebula-client = { workspace = true, optional = true }
@@ -38,7 +36,7 @@ parking_lot = { workspace = true }
 profiling = { workspace = true, optional = true }
 profiling_store = { workspace = true, optional = true }
 pulsar_plugins = { workspace = true }
-serde = { workspace = true, optional = true }
+serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, optional = true }
 sha2 = { workspace = true }
 thiserror = { workspace = true, optional = true }

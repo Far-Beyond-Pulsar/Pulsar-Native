@@ -63,15 +63,17 @@ impl Devices {
             .into_iter()
             .nth(gpu as usize % count)
             .ok_or("no graphics adapter")?;
-        let wanted = wgpu::Features::TEXTURE_BINDING_ARRAY
-            | wgpu::Features::STORAGE_RESOURCE_BINDING_ARRAY
-            | wgpu::Features::BUFFER_BINDING_ARRAY;
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("pulsar_builder_host"),
-            required_features: wanted & adapter.features(),
-            required_limits: adapter.limits(),
-            ..Default::default()
-        }))
+        // The device the engine makes: Helio's features and limits, which the
+        // bakes' material texture table needs (without partly bound binding
+        // arrays it fills every one of the adapter's slots).
+        let (device, queue) = engine_backend::services::render_runtimes::request_engine_device(
+            &adapter,
+            &wgpu::DeviceDescriptor {
+                label: Some("pulsar_builder_host"),
+                ..Default::default()
+            },
+            &engine_state::settings::DevicePolicy::project(),
+        )
         .map_err(|e| format!("no graphics device: {e}"))?;
         // What the bake builders ask for (`pulsar_nebula::baking::resources`).
         let resources = Resources::default()

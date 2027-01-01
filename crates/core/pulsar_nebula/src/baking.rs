@@ -4,9 +4,6 @@
 
 use std::sync::Arc;
 
-use serde::Serialize;
-use serde::de::DeserializeOwned;
-
 use crate::bakers::core::BakeContext;
 use crate::proto::wire::Requirements;
 use crate::proto::{BuildId, Outcome};
@@ -17,18 +14,7 @@ use crate::{Build, Builder, BuilderJob, Input, Resources, ResultStore};
 #[error("bake failed: {0}")]
 pub struct BakeError(pub String);
 
-/// The builder inputs and outputs of bakes, as bytes.
-const FORMAT: bincode::config::Configuration = bincode::config::standard();
-
-pub fn encode(value: &impl Serialize) -> Result<Vec<u8>, String> {
-    bincode::serde::encode_to_vec(value, FORMAT).map_err(|e| e.to_string())
-}
-
-pub fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
-    bincode::serde::decode_from_slice(bytes, FORMAT)
-        .map(|(value, _)| value)
-        .map_err(|e| e.to_string())
-}
+pub use crate::job::{decode, encode};
 
 /// What a host that bakes on `device` lends the bake builders.
 pub fn resources(device: &Arc<wgpu::Device>, queue: &Arc<wgpu::Queue>) -> Resources {

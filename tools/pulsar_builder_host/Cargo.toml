@@ -15,6 +15,8 @@ ignored = ["plugin_editor_api", "pulsar_workspace_hack"]
 plugin_manager = { workspace = true }
 plugin_editor_api = { workspace = true, features = ["editor", "shared-dylibs"] }
 pulsar_cook_builders = { workspace = true }
+# The engine's graphics device, for GPU builders.
+engine_backend = { workspace = true, features = ["render"] }
 pulsar_nebula = { workspace = true }
 nebula-proto = { workspace = true }
 engine_fs = { workspace = true }

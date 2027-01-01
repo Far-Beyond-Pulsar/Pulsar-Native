@@ -14,9 +14,9 @@ use engine_fs::{FsProvider as _, LocalFsProvider};
 use helio_textures::cooked_texture::COOK_VERSION;
 use helio_textures::shipped_textures::Recipe;
 use nebula_proto::LaneKind;
-use pulsar_content::{ContentKey, PackSettings, PakInput, write_pak_set_from};
+use pulsar_content::{write_pak_set_from, ContentKey, PackSettings, PakInput};
 use pulsar_nebula::{Builder, JobContext, Resources};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize};
 
 /// The plugin a cluster's manifest lists these builders under.
 pub const PLUGIN_ID: &str = "pulsar.engine";
@@ -50,17 +50,7 @@ pub struct PackOutput {
     pub files: Vec<(String, Vec<u8>)>,
 }
 
-const FORMAT: bincode::config::Configuration = bincode::config::standard();
-
-pub fn encode(value: &impl Serialize) -> Result<Vec<u8>, String> {
-    bincode::serde::encode_to_vec(value, FORMAT).map_err(|e| e.to_string())
-}
-
-pub fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
-    bincode::serde::decode_from_slice(bytes, FORMAT)
-        .map(|(value, _)| value)
-        .map_err(|e| e.to_string())
-}
+pub use pulsar_nebula::{decode, encode};
 
 /// Makes a texture ready for the GPU.
 pub static TEXTURE: Builder = texture_builder();

@@ -25,6 +25,7 @@ mod builder;
 #[cfg(feature = "cluster")]
 pub mod cluster;
 mod config;
+mod job;
 mod local;
 mod machines;
 #[cfg(feature = "record")]
@@ -37,6 +38,7 @@ pub use builder::{BUILDER_ABI, BuildFn, Builder, Resources, ResultStore, describ
 pub use config::{ClusterConfig, cargo_env, cluster_available, cluster_config, set_cluster_source};
 /// For [`Builder`] registrations.
 pub use inventory;
+pub use job::{call, decode, encode, run_job};
 pub use local::{Lanes, Local, Observer, Report, local};
 pub use machines::machine_name;
 #[cfg(feature = "disk")]
