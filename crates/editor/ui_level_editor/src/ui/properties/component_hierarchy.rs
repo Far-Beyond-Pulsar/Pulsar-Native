@@ -9,11 +9,11 @@
 //! - **Shift+Drag** - Remove parent (un-nest to root level)
 //! - **Click chevron** - Expand/collapse components with children
 
-use rust_i18n::t;
 use crate::commands::{execute_command, SceneCommand};
 use crate::state::LevelEditorState;
 use engine_backend::ComponentInstance;
 use gpui::{prelude::*, *};
+use rust_i18n::t;
 use std::sync::Arc;
 use ui::{
     button::{Button, ButtonVariants as _},

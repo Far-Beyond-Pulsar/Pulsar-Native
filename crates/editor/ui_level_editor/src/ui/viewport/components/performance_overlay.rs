@@ -83,7 +83,12 @@ fn stat_line(
     h_flex()
         .gap_2()
         .items_center()
-        .child(div().text_xs().text_color(theme.foreground).child(label.into()))
+        .child(
+            div()
+                .text_xs()
+                .text_color(theme.foreground)
+                .child(label.into()),
+        )
         .child(
             div()
                 .text_xs()
@@ -289,7 +294,10 @@ impl Render for RenderingStats {
                 h_flex()
                     .w_full()
                     .justify_between()
-                    .child(card_title(t!("LevelEditor.Performance.Rendering").to_string(), theme))
+                    .child(card_title(
+                        t!("LevelEditor.Performance.Rendering").to_string(),
+                        theme,
+                    ))
                     // Every pass waits for the GPU (Project Settings >
                     // Rendering): the times below measure that, not the scene.
                     .when(self.pass_stepping, |row| {
@@ -400,7 +408,10 @@ impl Render for InputStats {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         card(theme)
-            .child(card_title(t!("LevelEditor.Performance.Input").to_string(), theme))
+            .child(card_title(
+                t!("LevelEditor.Performance.Input").to_string(),
+                theme,
+            ))
             .child(stat_line(
                 "Latency",
                 self.shown.clone(),
@@ -477,7 +488,13 @@ impl Render for ChartSections {
         v_flex()
             .w_full()
             .gap_2()
-            .child(self.chart(t!("LevelEditor.Performance.FPSHistory").to_string(), &self.fps, None, fps_color, theme))
+            .child(self.chart(
+                t!("LevelEditor.Performance.FPSHistory").to_string(),
+                &self.fps,
+                None,
+                fps_color,
+                theme,
+            ))
             // Spikes are capped so one hitch does not flatten the rest.
             .child(self.chart(
                 t!("LevelEditor.Performance.FrameTime").to_string(),

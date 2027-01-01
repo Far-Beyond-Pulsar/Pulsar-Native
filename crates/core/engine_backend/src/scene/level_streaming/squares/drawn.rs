@@ -15,7 +15,8 @@
 //! shown yet waits for it.
 //!
 //! In the project, stand-ins that are missing are made while the level plays, and
-//! shown once all of them are done.
+//! shown once all of them are done. Until then no cell is held for one that is
+//! missing: making them may take minutes, and the level streams meanwhile.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -715,9 +716,14 @@ impl LevelStreaming {
     }
 
     /// `cell` is to leave the world. `true`: it stays until its square is there.
+    /// It does not for one that is still to be made.
     pub(in super::super) fn hold(&mut self, cell: usize) -> bool {
         let is_on = self.is_on(cell);
-        let shown = self.far.as_mut().filter(|far| is_on && far.shows(cell));
+        let shown = self.far.as_mut().filter(|far| {
+            let square = far.square_of.get(&cell);
+            let is_missing = square.is_some_and(|it| far.missing.contains(it));
+            is_on && !is_missing && far.shows(cell)
+        });
         shown.is_some_and(|far| far.held.insert(cell))
     }
 
