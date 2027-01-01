@@ -30,7 +30,7 @@ pub fn open_file_in_default_editor(file_path: String) -> anyhow::Result<Value> {
     }))
 }
 
-/// List already-open editors and indicate which is active. Returns file_path for each - use those exact paths with query_plugin_tools and execute_plugin_tool.
+/// List already-open editors and indicate which is active. Returns file_path for each - use those exact paths with query_plugin_tools and call_plugin_tool.
 #[tool(category = "pulsar")]
 pub fn query_open_editors() -> anyhow::Result<Value> {
     let callback = runtime_extras()?
@@ -245,7 +245,7 @@ pub fn query_tools_for_plugin(
     }))
 }
 
-fn execute_plugin_tool_inner(
+fn call_plugin_tool_inner(
     tool_name: String,
     args: Value,
     plugin_id: Option<String>,
@@ -341,26 +341,5 @@ pub fn call_plugin_tool(
     let root = runtime_workspace_root()?;
     let full_file_path = resolve_workspace_path_soft(&root, &file_path)?;
     debug!(tool = tool_name.as_str(), file = %full_file_path.display(), plugin_id = ?plugin_id, "call_plugin_tool resolved file path");
-    execute_plugin_tool_inner(tool_name, args, plugin_id, full_file_path)
-}
-
-/// Execute an AI tool provided by a plugin. Back-compat wrapper around call_plugin_tool.
-#[tool(category = "pulsar")]
-pub fn execute_plugin_tool(
-    tool_name: String,
-    args: Value,
-    plugin_id: Option<String>,
-    file_path: Option<String>,
-) -> anyhow::Result<Value> {
-    let file_path = if let Some(path) = file_path {
-        path
-    } else {
-        runtime_current_file()?
-            .map(|p| p.display().to_string())
-            .ok_or_else(|| anyhow!(
-                "No file path provided. Prefer call_plugin_tool(file_path, tool_name, args, plugin_id)."
-            ))?
-    };
-
-    call_plugin_tool(file_path, tool_name, args, plugin_id)
+    call_plugin_tool_inner(tool_name, args, plugin_id, full_file_path)
 }

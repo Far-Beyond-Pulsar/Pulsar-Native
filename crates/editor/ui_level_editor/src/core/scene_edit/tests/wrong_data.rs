@@ -196,7 +196,7 @@ fn wrong_data_neither_half_happens_nor_stays() {
     check(
         &mut adapter,
         Edit::AddComponent {
-            id: child.clone(),
+            id: child,
             after: None,
             component: root_component.to_string(),
         },

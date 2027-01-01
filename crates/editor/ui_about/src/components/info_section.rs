@@ -1,8 +1,8 @@
 use chrono::Datelike;
 
+use crate::credits::Credits;
 use gpui::*;
 use ui::v_flex;
-use ui_common::credits::Credits;
 
 pub fn render_title_version(theme: &ui::Theme) -> impl IntoElement {
     v_flex()

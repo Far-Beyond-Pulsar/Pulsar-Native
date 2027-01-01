@@ -339,7 +339,7 @@ fn a_zone_that_begins_anew_takes_what_comes_and_drops_nothing() {
 fn a_store_is_one_zones() {
     let map = map();
     let begin = |me: u16, kept| Moves::new(&map, Zone(me), kept, 1);
-    let own = begin(1, None).unwrap().own.clone();
+    let own = begin(1, None).unwrap().own;
     let kept = Kept {
         own,
         ..Kept::default()
