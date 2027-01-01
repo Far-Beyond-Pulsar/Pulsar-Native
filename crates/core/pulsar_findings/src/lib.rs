@@ -7,9 +7,9 @@
 //! Sources publish their **complete** set under their own name
 //! ([`publish`]); publishing an empty set removes the source. The panel
 //! reads [`snapshot`] when [`generation`] moves. Anything can publish: the
-//! editor's collectors (which poll the engine's existing signals) and
-//! plugins, through a [`FindingSource`] registration the collector polls
-//! while the plugin is enabled. The store names no plugin and no kind.
+//! editor's collectors (which wait for the engine's change announcements) and
+//! plugins, through a [`FindingSource`] registration the collector runs,
+//! while the plugin is enabled, when the source announces a change. The store names no plugin and no kind.
 //!
 //! A finding's texts are English. One that carries a [`Message`] for them is
 //! shown in the editor's language where its publisher registered a
@@ -24,5 +24,7 @@ pub use message::{Message, Value};
 pub use model::{
     Action, Callback, Category, Finding, FindingAction, Location, SettingsWindow, Severity,
 };
-pub use source::{FindingSource, FindingTranslator, collect_registered};
+pub use source::{
+    FindingSource, FindingTranslator, collect_registered, registered_recheck, subscribe_registered,
+};
 pub use store::{Published, generation, publish, snapshot};

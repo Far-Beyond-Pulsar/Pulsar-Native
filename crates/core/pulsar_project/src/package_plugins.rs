@@ -479,7 +479,9 @@ impl TrustStore {
         let bytes = serde_json::to_vec_pretty(list).map_err(|error| error.to_string())?;
         LocalFsProvider::new()
             .write_file_atomically(&file, &bytes)
-            .map_err(|error| format!("{}: {error:#}", file.display()))
+            .map_err(|error| format!("{}: {error:#}", file.display()))?;
+        pulsar_project_trust::announce_changes();
+        Ok(())
     }
 }
 
