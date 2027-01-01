@@ -340,20 +340,22 @@ fn committed_meshes_match_generator() {
     for batch in build_batches() {
         let bytes = std::fs::read(root.join(&batch.file))
             .unwrap_or_else(|e| panic!("{} missing: {e}", batch.file));
-        let (decoded, _) =
-            installed_plugins::meshes_plugin::meshes_component::mesh_cache::decode(&bytes)
-                .expect("valid PMSH");
-        assert_eq!(decoded.indices, batch.mesh.indices, "{}", batch.file);
+        use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{decode, encode};
+        let (decoded, _) = decode(&bytes).expect("valid PMSH");
+        // As a reader sees it: reading gives a mesh what is derived from its
+        // geometry (its facets), which the generator does not make.
+        let (generated, _) = decode(&encode(&batch.mesh, 0)).expect("valid PMSH");
+        assert_eq!(decoded.indices, generated.indices, "{}", batch.file);
         assert_eq!(
             decoded.vertices.len(),
-            batch.mesh.vertices.len(),
+            generated.vertices.len(),
             "{}",
             batch.file
         );
         if let Some((index, (committed, generated))) = decoded
             .vertices
             .iter()
-            .zip(&batch.mesh.vertices)
+            .zip(&generated.vertices)
             .enumerate()
             .find(|(_, (committed, generated))| !vertex_matches(committed, generated))
         {
