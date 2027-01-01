@@ -3,8 +3,11 @@
 A walk over the voxel planet of `voxel_planet`, past changes that are saved in the level. The seed, the camera and the edits are fixed, so every run shows the same ground.
 
 ```sh
-cargo run --release -p pulsar_engine -- --project-path assets/examples/planet_tour
+just run-linked --project-path assets/examples/planet_tour
 ```
+
+`just run-linked` builds the editor with every plugin linked into it, so it needs
+[`just`](https://github.com/casey/just). A plain `cargo run` does not build the plugins.
 
 The level holds 39 brush edits: a crater, a trench, a stone tower with a sandstone cap and a sandstone gate over the path.
 

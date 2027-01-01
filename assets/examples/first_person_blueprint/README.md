@@ -5,8 +5,11 @@ The same game as the [First Person sample](../first_person/README.md), with its 
 From the Pulsar-Native repository root:
 
 ```bash
-cargo run --release -p pulsar_engine -- --project-path assets/examples/first_person_blueprint
+just run-linked --project-path assets/examples/first_person_blueprint
 ```
+
+`just run-linked` builds the editor with every plugin linked into it, so it needs
+[`just`](https://github.com/casey/just). A plain `cargo run` does not build the plugins.
 
 Open a class in the `classes` folder to see its graph.
 
