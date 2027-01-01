@@ -21,6 +21,7 @@
 #![cfg_attr(test, expect(clippy::disallowed_methods))]
 
 pub mod alternative;
+pub mod config_schema;
 pub mod describe;
 pub mod lsp_edits;
 pub mod native;
