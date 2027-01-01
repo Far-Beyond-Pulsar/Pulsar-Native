@@ -611,9 +611,9 @@ impl NotificationStore {
                 }
                 Ok(Message::Text(t)) => {
                     tracing::info!(
-                        "[NotificationWS] {}: received unexpected text: {}",
+                        "[NotificationWS] {}: received unexpected text ({} bytes)",
                         username,
-                        t
+                        t.len()
                     );
                 }
                 Ok(Message::Binary(d)) => {

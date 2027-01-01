@@ -369,7 +369,11 @@ impl Congestion {
             // What came back was sent before the cut.
             return Mood::Cut(cut);
         }
-        if !cut.less && (seen.losing || seen.queue > seen.much / 4.0) {
+        // Still above what arrives, so nothing is less yet: cut again while what
+        // the cut was for is there. A cut for loss alone is not for the few
+        // milliseconds that a round trip varies by.
+        let waits = cut.queue.is_some() && seen.queue > seen.much / 4.0;
+        if !cut.less && (seen.losing || waits) {
             return self.cut(cut.before, seen);
         }
         cut.known += seen.known;
