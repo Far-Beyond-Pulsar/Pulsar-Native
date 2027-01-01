@@ -35,6 +35,8 @@ pulsar_plugins = { workspace = true }
 pulsar_findings = { workspace = true }
 helio-scene-join = { workspace = true, optional = true }
 inventory = { workspace = true }
+# What other programs take of the processor during a camera flight.
+sysinfo = { workspace = true, features = ["system"] }
 helio-core = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 # What a session says of the level's layers (`scene::level_streaming::layers`).

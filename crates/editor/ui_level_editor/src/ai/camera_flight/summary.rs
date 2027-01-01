@@ -98,6 +98,10 @@ fn compiling_frames(frames: &[FlightFrame]) -> usize {
 
 /// Why the flight's times are not a measure of the build alone; empty when
 /// nothing known got in their way.
+/// The share of the processor other programs may use before a flight's times
+/// are not to be trusted: more than one of eight processors kept busy.
+const OTHER_CPU_LIMIT: f32 = 0.15;
+
 fn suspect(report: &FlightReport) -> Vec<String> {
     let mut reasons = Vec::new();
     if let Some(limit) = report.fps_limit {
@@ -109,6 +113,12 @@ fn suspect(report: &FlightReport) -> Vec<String> {
         reasons.push(format!(
             "paced: a game in Play draws one frame a tick, at most {hz:.0} a second (the \
              display's refresh), so no interval is shorter than that"
+        ));
+    }
+    if let Some(share) = report.other_cpu.filter(|share| *share > OTHER_CPU_LIMIT) {
+        reasons.push(format!(
+            "contended: other programs used {:.0}% of the processor while the path was flown",
+            share * 100.0
         ));
     }
     let compiling = compiling_frames(&report.frames);
@@ -274,6 +284,7 @@ pub(super) fn summary(plan: &FlightPlan, report: &FlightReport) -> Value {
         "resolution": resolution(report),
         "fps_limit": report.fps_limit,
         "paced_hz": report.paced_hz,
+        "other_cpu": report.other_cpu.map(|share| round(f64::from(share))),
         "present_mode": report.present_mode,
         "suspect": suspect(report),
         "start": { "settled": report.start_settled, "ms": round(f64::from(report.start_ms)) },
@@ -406,6 +417,16 @@ mod tests {
         assert_eq!(environment["gpu"], "a card");
         assert_eq!(environment["backend"], "Vulkan");
         assert_eq!(environment["os"], std::env::consts::OS);
+    }
+
+    #[test]
+    fn a_flight_beside_a_busy_program_is_suspect() {
+        let (plan, mut report) = flown();
+        report.other_cpu = Some(0.1);
+        assert_eq!(summary(&plan, &report)["suspect"], json!([]));
+        report.other_cpu = Some(0.4);
+        let said = summary(&plan, &report)["suspect"][0].to_string();
+        assert!(said.contains("contended") && said.contains("40%"), "{said}");
     }
 
     #[test]
