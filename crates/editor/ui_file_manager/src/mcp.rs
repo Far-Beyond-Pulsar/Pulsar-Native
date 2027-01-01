@@ -5,10 +5,11 @@
 //! offer (`asset_import::offers_for`) and the import service, which runs the
 //! conversion as an editor task. Neither needs the UI thread.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use asset_import::{FieldKind, ImportField, ImportMode, ImportRequest, Importer};
+use engine_fs::project_path::{in_project, Access};
 use pulsar_mcp::{Annotations, McpToolRegistration, ToolResult};
 use serde_json::{json, Value};
 
@@ -20,7 +21,7 @@ struct Source {
     importer: &'static dyn Importer,
 }
 
-fn source_of(arguments: &Value) -> Result<Source, String> {
+fn source_of(arguments: &Value, access: Access) -> Result<Source, String> {
     let given = arguments
         .get("path")
         .and_then(Value::as_str)
@@ -28,15 +29,14 @@ fn source_of(arguments: &Value) -> Result<Source, String> {
     let project = engine_state::get_project_path()
         .map(PathBuf::from)
         .ok_or("no project is open")?;
-    // `join` keeps an absolute path as it is.
-    let path = project.join(given);
-    if !path.starts_with(&project) {
-        return Err(format!(
-            "{} is outside the project; copy it into {} first",
-            path.display(),
-            project.display()
-        ));
-    }
+    let found =
+        in_project(&project, Path::new(given), access).map_err(|refused| refused.to_string())?;
+    // The import works out names from the project's own spelling.
+    let path = if found.path.starts_with(&project) {
+        found.path
+    } else {
+        project.join(found.relative)
+    };
     if !engine_fs::virtual_fs::exists(&path).unwrap_or(false) {
         return Err(format!("{} does not exist", path.display()));
     }
@@ -130,7 +130,7 @@ fn parse(arguments: &str) -> Value {
 }
 
 fn import_options(arguments: &str) -> ToolResult {
-    let source = match source_of(&parse(arguments)) {
+    let source = match source_of(&parse(arguments), Access::Read) {
         Ok(source) => source,
         Err(message) => return ToolResult::error(message),
     };
@@ -155,7 +155,7 @@ fn import_options(arguments: &str) -> ToolResult {
 
 fn import_source(arguments: &str) -> ToolResult {
     let arguments = parse(arguments);
-    let source = match source_of(&arguments) {
+    let source = match source_of(&arguments, Access::Write) {
         Ok(source) => source,
         Err(message) => return ToolResult::error(message),
     };

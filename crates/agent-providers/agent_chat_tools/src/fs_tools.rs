@@ -1,12 +1,15 @@
 use anyhow::{anyhow, Context, Result};
 use parking_lot::RwLock;
 use serde_json::{json, Value};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use tool_registry::{PluginToolRegistry, ToolContext, ToolRegistry};
 use tool_registry_macros::tool;
 
+use engine_fs::project_path::{in_project, Access};
 use engine_fs::virtual_fs;
+
+use crate::workspace_paths::full_root;
 
 const TOOLING_STATE_KEY: &str = "engine_fs_tooling_state";
 const DEFAULT_MAX_ENTRIES: usize = 200;
@@ -58,6 +61,7 @@ pub fn new_tooling_state(workspace_root: PathBuf) -> ToolingState {
 }
 
 pub fn insert_tooling_state(ctx: &mut ToolContext, workspace_root: PathBuf) {
+    let workspace_root = full_root(&workspace_root);
     let state = GLOBAL_STATE
         .get_or_init(|| Arc::new(RwLock::new(ToolingState::new(workspace_root.clone()))));
     {
@@ -99,47 +103,6 @@ fn set_current_dir(path: PathBuf) -> Result<()> {
     Ok(())
 }
 
-fn normalize_local_path(path: &Path) -> PathBuf {
-    let mut parts = Vec::new();
-    let mut prefix = None;
-    let mut has_root = false;
-
-    for component in path.components() {
-        match component {
-            Component::Prefix(value) => prefix = Some(value.as_os_str().to_owned()),
-            Component::RootDir => has_root = true,
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if let Some(last) = parts.last() {
-                    if last != ".." {
-                        parts.pop();
-                        continue;
-                    }
-                }
-                if !has_root {
-                    parts.push("..".into());
-                }
-            }
-            Component::Normal(value) => parts.push(value.to_owned()),
-        }
-    }
-
-    let mut normalized = if let Some(prefix) = prefix {
-        PathBuf::from(prefix)
-    } else {
-        PathBuf::new()
-    };
-
-    if has_root {
-        normalized.push(Path::new(std::path::MAIN_SEPARATOR_STR));
-    }
-
-    for part in parts {
-        normalized.push(part);
-    }
-    normalized
-}
-
 fn normalize_cloud_path(raw: &str) -> String {
     let raw = raw.replace('\\', "/");
     let (scheme, rest) = raw
@@ -165,25 +128,6 @@ fn normalize_cloud_path(raw: &str) -> String {
     }
 }
 
-fn ensure_within_root(path: &Path, root: &Path) -> Result<()> {
-    if virtual_fs::is_cloud_path(root) || virtual_fs::is_cloud_path(path) {
-        let path = normalize_cloud_path(&virtual_fs::normalize_path(path));
-        let root = normalize_cloud_path(&virtual_fs::normalize_path(root));
-        if path == root || path.starts_with(&(root.clone() + "/")) {
-            return Ok(());
-        }
-        return Err(anyhow!("Path escapes workspace root"));
-    }
-
-    let normalized_path = normalize_local_path(path);
-    let normalized_root = normalize_local_path(root);
-    if normalized_path.starts_with(&normalized_root) {
-        Ok(())
-    } else {
-        Err(anyhow!("Path escapes workspace root"))
-    }
-}
-
 fn resolve_path(path: Option<&str>) -> Result<PathBuf> {
     let root = workspace_root()?;
     let cwd = current_dir()?;
@@ -204,8 +148,7 @@ fn resolve_path(path: Option<&str>) -> Result<PathBuf> {
         }
     };
 
-    ensure_within_root(&candidate, &root)?;
-    Ok(candidate)
+    Ok(in_project(&root, &candidate, Access::Read)?.path)
 }
 
 fn rel_display(base: &Path, path: &Path) -> String {
@@ -479,11 +422,5 @@ mod tests {
             normalize_cloud_path("cloud+pulsar://host/project/dir/../file.txt"),
             "cloud+pulsar://host/project/file.txt"
         );
-    }
-
-    #[test]
-    fn local_normalization_removes_dot_segments() {
-        let normalized = normalize_local_path(Path::new("/tmp/project/a/../b/./file.txt"));
-        assert!(normalized.ends_with("tmp/project/b/file.txt"));
     }
 }

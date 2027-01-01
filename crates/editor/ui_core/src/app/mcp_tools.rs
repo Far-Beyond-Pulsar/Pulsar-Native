@@ -18,6 +18,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use engine_fs::project_path::{in_project, Access};
 use gpui::{AnyWindowHandle, App, AppContext as _, Entity, Global, Window};
 use pulsar_mcp::{Annotations, McpToolRegistration, ToolResult};
 use serde_json::{json, Value};
@@ -92,6 +93,29 @@ pub(super) fn show_file_in(
     Ok(false)
 }
 
+/// The file `editor_open_file`'s `path` names: one in the open project. With no
+/// project open, only a full path names a file.
+fn file_to_open(path: &str, project: Option<&Path>) -> Result<PathBuf, String> {
+    match project {
+        Some(root) => {
+            let found = in_project(root, Path::new(path), Access::Read)
+                .map_err(|refused| refused.to_string())?
+                .path;
+            // Spelled under the project as the editor spells it, so that an open
+            // tab is found again.
+            let full = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
+            Ok(match found.strip_prefix(&full) {
+                Ok(below) => root.join(below),
+                Err(_) => found,
+            })
+        }
+        None if Path::new(path).is_relative() => {
+            Err("no project is open to resolve a relative path against".to_owned())
+        }
+        None => Ok(PathBuf::from(path)),
+    }
+}
+
 fn open_file(arguments: &str) -> ToolResult {
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
     let Some(path) = arguments.get("path").and_then(Value::as_str) else {
@@ -99,22 +123,17 @@ fn open_file(arguments: &str) -> ToolResult {
             "`path` is required: a file path, absolute or relative to the project",
         );
     };
-    let mut path = PathBuf::from(path);
-    if path.is_relative() {
-        match engine_state::get_project_path() {
-            Some(root) => path = PathBuf::from(root).join(path),
-            None => {
-                return ToolResult::error("no project is open to resolve a relative path against")
-            }
-        }
-    }
+    let project = engine_state::get_project_path().map(PathBuf::from);
+    let path = match file_to_open(path, project.as_deref()) {
+        Ok(path) => path,
+        Err(message) => return ToolResult::error(message),
+    };
     // A plugin's mounted class (`plugins/Gameplay/...`) is virtual: it exists to the
     // editor's file system, not necessarily to the disk.
     if !engine_fs::virtual_fs::exists(&path).unwrap_or(false) {
         return ToolResult::error(format!("{} does not exist", path.display()));
     }
     let shown = path.display().to_string();
-    let project = engine_state::get_project_path().map(PathBuf::from);
     let opened = ui_common::ui_call::call(Duration::from_secs(60), move |cx| {
         let window = cx
             .try_global::<OpenTarget>()
@@ -243,7 +262,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "editor_open_file",
         title: "Open a file in its editor",
-        description: "Open a file in the editor that handles its type, in a tab of the main window, as double-clicking it in the Content browser does: a .class folder opens in the Blueprint editor, a .level in the level editor, a material in the shader editor. The path is absolute or relative to the project; a plugin's mounted files (plugins/Gameplay/classes/PlayerCharacter.class) are valid. Shows the file to the person; a file that already has a tab gets that tab activated, not a second editor.",
+        description: "Open a file in the editor that handles its type, in a tab of the main window, as double-clicking it in the Content browser does: a .class folder opens in the Blueprint editor, a .level in the level editor, a material in the shader editor. The path names a file in the open project, absolute or relative to it; a plugin's mounted files (plugins/Gameplay/classes/PlayerCharacter.class) are valid. Shows the file to the person; a file that already has a tab gets that tab activated, not a second editor.",
         input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"The file or class folder to open, absolute or project-relative (e.g. classes/Hero.class or plugins/Gameplay/classes/PlayerCharacter.class)."}},"required":["path"]}"#,
         annotations: Annotations::WRITES_IDEMPOTENT,
         call: open_file,
@@ -317,8 +336,27 @@ mod tests {
     };
     use ui::Placement;
 
-    use super::{show_file, OpenTarget};
+    use super::{file_to_open, show_file, OpenTarget};
     use crate::app::{open_editors, PulsarApp};
+
+    #[test]
+    fn only_a_file_in_the_open_project_is_named() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let inside = root.join("maps").join("Arena.level");
+        assert_eq!(
+            file_to_open("maps/Arena.level", Some(root)).unwrap(),
+            inside
+        );
+        assert_eq!(
+            file_to_open(&inside.display().to_string(), Some(root)).unwrap(),
+            inside
+        );
+        assert!(file_to_open("../Other.level", Some(root)).is_err());
+        // With no project open, only a full path names a file.
+        assert!(file_to_open("maps/Arena.level", None).is_err());
+        assert!(file_to_open(&inside.display().to_string(), None).is_ok());
+    }
 
     /// A stand-in editor tab for one file.
     struct Page {

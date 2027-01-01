@@ -292,7 +292,8 @@ impl PluginToolBridge {
     }
 
     /// Execute using the closure captured during discovery, if available.
-    /// If an FsContext is set, the file path is checked for access permissions first.
+    /// If an FsContext is set, the file path is checked for access permissions first,
+    /// and the tool gets the path that was checked.
     pub fn execute_tool_direct(
         &self,
         tool_name: &str,
@@ -303,14 +304,14 @@ impl PluginToolBridge {
         let exec = tool.execute.as_ref()?;
 
         // Check filesystem access permissions if FsContext is set.
-        if let Some(ctx) = &self.fs_context {
-            if !ctx.is_allowed(file_path) {
-                return Some(Err(PluginError::AccessDenied(format!(
-                    "Filesystem access denied for '{}': not within allowed root or extension not permitted",
-                    file_path.display()
-                ))));
-            }
-        }
+        let checked = match &self.fs_context {
+            Some(ctx) => match ctx.checked(file_path) {
+                Ok(checked) => checked,
+                Err(why) => return Some(Err(PluginError::AccessDenied(why))),
+            },
+            None => file_path.to_path_buf(),
+        };
+        let file_path = checked.as_path();
 
         let started_at = Instant::now();
         debug!(tool = tool_name, plugin_id = %tool.plugin_id, file = %file_path.display(), "bridge direct execute start");

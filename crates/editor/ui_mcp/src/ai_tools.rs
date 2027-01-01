@@ -71,6 +71,8 @@ fn named_file(path: &str, project: Option<&Path>) -> Result<PathBuf, String> {
         // An empty path names no file.
         Some(root) if !path.is_empty() && Path::new(path).is_relative() => {
             let file = root.join(path);
+            // A full path: the bridge would join a relative one to the project again.
+            let file = std::path::absolute(&file).unwrap_or(file);
             if engine_fs::virtual_fs::exists(&file).unwrap_or(false) {
                 Ok(file)
             } else {

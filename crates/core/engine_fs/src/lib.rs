@@ -9,6 +9,7 @@
 //!   plugin that provides files, and the engine's `plugins/pulsar/`; only
 //!   their owner changes them).
 //! - [`providers`]: the provider trait and its implementations.
+//! - [`project_path`]: whether a path that a caller names is in the project.
 //! - [`events`]: change notifications for what the editor wrote.
 //! - [`format_version`]: refusing files a newer engine wrote.
 //! - [`file_index`]: the persistent, disposable SQLite index of a local
@@ -43,6 +44,7 @@ pub mod format_version;
 pub mod import_options;
 pub mod picker;
 pub mod private_paths;
+pub mod project_path;
 pub mod project_temp;
 pub mod providers;
 pub mod read_ahead;

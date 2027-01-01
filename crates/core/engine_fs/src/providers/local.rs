@@ -82,6 +82,16 @@ impl LocalFsProvider {
         Ok(())
     }
 
+    /// Where the link or junction at `path` on this machine leads, as it is
+    /// written in it; `None` for anything else that is there. Does not follow
+    /// it.
+    pub(crate) fn link_target(path: &Path) -> std::io::Result<Option<PathBuf>> {
+        if std::fs::symlink_metadata(path)?.file_type().is_symlink() {
+            return std::fs::read_link(path).map(Some);
+        }
+        Ok(None)
+    }
+
     // ── helpers ───────────────────────────────────────────────────────────
 
     /// Validate that `path` sits inside the optional root.
