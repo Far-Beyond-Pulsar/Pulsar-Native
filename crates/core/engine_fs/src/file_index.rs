@@ -420,7 +420,8 @@ fn normalize_relative_path(path: &str) -> String {
     path.replace('\\', "/").trim_start_matches("./").to_owned()
 }
 
-pub(crate) fn normalize_absolute_path(path: PathBuf) -> PathBuf {
+/// The absolute path in the form the index uses: without the Windows verbatim prefix.
+pub fn normalize_absolute_path(path: PathBuf) -> PathBuf {
     #[cfg(windows)]
     {
         let path = path.to_string_lossy();
