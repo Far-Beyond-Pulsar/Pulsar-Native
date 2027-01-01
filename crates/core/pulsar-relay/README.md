@@ -27,15 +27,15 @@ Each option is a flag, an environment variable or a key of the JSON or TOML file
 | `PULSAR_JWT_SECRET` | signs the sign-in for notifications, for an hour. Set your own (`openssl rand -base64 32`) so that people stay signed in when the relay restarts; several relays behind one address need the same | made at start |
 | `PULSAR_TLS_CERT`, `PULSAR_TLS_KEY` | certificate for QUIC, both or neither; without one it makes its own, for development only | none |
 | `PULSAR_SERVER_ED25519_KEY` | the server's identity, 32 bytes in hex | made at start |
-| `PULSAR_DATABASE_URL` | PostgreSQL, to keep sessions (`schema.sql`) | none: sessions are in memory |
-| `PULSAR_STORAGE_DIR` | folder for snapshots | none |
-| `PULSAR_LOG_LEVEL`, `PULSAR_OTLP_ENDPOINT` | logging, OpenTelemetry | `info`, none |
+| `PULSAR_LOG_LEVEL`, `PULSAR_OTLP_ENDPOINT` | logging; an OpenTelemetry collector (OTLP over gRPC) that gets a span for each connection, with its session id and no tokens or addresses | `info`, none |
+
+Sessions are kept in memory: a restart ends them, and people make a new one.
 
 ## HTTP
 
 | Route | What |
 |---|---|
-| `GET /health` | health: the database (asked every 30 seconds), the dates of the TLS certificate (degraded in its last 14 days), and the load |
+| `GET /health` | health: the dates of the TLS certificate (degraded in its last 14 days), and the load |
 | `GET /health/liveness`, `/health/readiness` | whether the server runs, and whether it can take more clients (its load only) |
 | `GET /metrics`, `/metrics/json` | metrics (`src/metrics.rs` names them) |
 | `POST /v1/sessions`, `/v1/sessions/{id}/join`, `/v1/sessions/{id}/close`; `GET /v1/sessions/{id}` | sessions |
@@ -57,8 +57,11 @@ server that vouches for the sender, and the editor compares it with the home ser
 relay needs a public `https://` address for this. Relays from before this change do not exchange notifications with
 newer ones.
 
-The editors encrypt a session from one person to the other with a key made from its password (`crates/editor/project_session/src/link.rs`),
-so the relay carries what it can't read. It does see who is in which session, when, and how much they send.
+The editors encrypt a session from one person to the other with keys made with the help of its join token
+(`crates/editor/project_session/src/link.rs`). The relay creates that token, so **the relay must be trusted**: a
+dishonest or broken-into relay could put itself between the two and read and change everything they send. The
+encryption does protect a session from others who only see the traffic. The relay also sees who is in which session,
+when, and how much they send.
 
 ## Deploy
 

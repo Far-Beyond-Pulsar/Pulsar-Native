@@ -434,7 +434,32 @@ impl ViewportPanel {
             .when(self.shows_crosshair(), |viewport| {
                 viewport.child(controller::crosshair())
             })
-            .child(self.render_overlays(state, state_arc, plugin_panels, gpu_engine, cx))
+            .child(self.render_overlays(state, state_arc.clone(), plugin_panels, gpu_engine, cx))
+            .when(state.editor.isolation.is_some(), |viewport| {
+                let state_arc = state_arc.clone();
+                viewport.child(
+                    div()
+                        .absolute()
+                        .top_2()
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .justify_center()
+                        .child(
+                            div().occlude().child(
+                                ui::button::Button::new("exit-isolation")
+                                    .xsmall()
+                                    .label(t!("LevelEditor.View.ExitIsolation").to_string())
+                                    .on_click(move |_, window, _| {
+                                        crate::core::scene_edit::view_aids::toggle_isolation(
+                                            &mut state_arc.write(),
+                                        );
+                                        window.refresh();
+                                    }),
+                            ),
+                        ),
+                )
+            })
             .child(popup_element)
             .id("level-editor-viewport-context-menu")
     }

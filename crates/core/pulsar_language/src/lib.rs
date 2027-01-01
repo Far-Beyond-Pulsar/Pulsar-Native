@@ -21,6 +21,7 @@
 #![cfg_attr(test, expect(clippy::disallowed_methods))]
 
 pub mod alternative;
+pub mod describe;
 pub mod lsp_edits;
 pub mod native;
 pub mod registry;
@@ -33,6 +34,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use alternative::ServerAlternative;
+pub use describe::{DescribedServer, ServerFile};
 pub use native::{NativeLanguage, NativeRoot, NativeSources};
 pub use registry::LanguageRegistry;
 pub use script::{

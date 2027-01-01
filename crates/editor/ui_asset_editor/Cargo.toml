@@ -1,0 +1,22 @@
+[package]
+name = "ui_asset_editor"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The parts that the editors of asset files share. Plugins' editor crates build on it"
+
+[dependencies]
+gpui-ce = { workspace = true }
+ui = { workspace = true }
+ui_common = { workspace = true }
+plugin_editor_api = { workspace = true, features = ["editor"] }
+engine_fs = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+# Headless rendering of a workspace (`gpui::TestAppContext`, `#[gpui::test]`).
+gpui-ce = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

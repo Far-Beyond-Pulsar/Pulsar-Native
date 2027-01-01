@@ -151,6 +151,8 @@ pub(super) struct Delivery {
     /// The layers of the level that play set.
     layers: BTreeMap<String, LayerState>,
     level: Option<String>,
+    /// Told with `level`, for a player to compare theirs.
+    hash: Option<u64>,
     /// The tick at which it began.
     since: u32,
     /// Published and not sent yet, and what changed since the last send.
@@ -175,6 +177,8 @@ pub(super) struct Delivery {
     about: Option<ServerStatus>,
     /// Somebody came, left or said who they are since [`Shown::who`].
     is_who_new: bool,
+    /// Players not let in.
+    turned_away: u64,
 }
 
 /// The time since `since`, which becomes now.
@@ -226,6 +230,7 @@ impl Delivery {
             destroyed: Ended::default(),
             layers: BTreeMap::new(),
             level: None,
+            hash: None,
             since: 0,
             due: None,
             frames: Vec::new(),
@@ -243,6 +248,7 @@ impl Delivery {
             refused_us: 0,
             about: None,
             is_who_new: false,
+            turned_away: 0,
         }
     }
 
@@ -321,10 +327,13 @@ impl Delivery {
     fn obey(&mut self, order: Order) {
         match order {
             Order::Publish(publication) => self.publish(*publication),
-            Order::Level { tick, level, .. } => {
+            Order::Level {
+                tick, level, hash, ..
+            } => {
                 // What is due is about the level that ended.
                 self.due = None;
                 self.level = level.clone();
+                self.hash = hash;
                 self.since = tick;
                 self.mail.clear();
                 self.calls.clear();
@@ -347,7 +356,7 @@ impl Delivery {
                     (player.logs, player.states) = (0, Listener::default());
                     player.placed = false;
                 }
-                self.tell_all(&ServerMessage::Level { tick, level });
+                self.tell_all(&ServerMessage::Level { tick, level, hash });
             }
             // For a server of a world in zones.
             Order::Near(..) | Order::Servers(_) => {}
@@ -460,7 +469,11 @@ impl Delivery {
             player.placed = false;
         }
         let mut here = None;
-        for (id, place) in news.views {
+        for (id, spot) in news.views {
+            let from = (FrameKey(spot.on), spot.at);
+            let Some(place) = from_world(&self.anchors, from) else {
+                continue;
+            };
             if id == 0 {
                 here = Some(place);
             } else if let Some(player) = self.players.get_mut(&id) {
@@ -519,6 +532,7 @@ impl Delivery {
                 .collect();
         }
         shown.stats.traffic = self.host.traffic();
+        shown.stats.turned_away = self.turned_away;
         if sent {
             shown.stats.sends += 1;
             shown.stats.busy += self.times.network();
@@ -569,7 +583,13 @@ impl Delivery {
         }
     }
 
+    /// Not let a player in.
     fn turn_away(&mut self, id: u32, reason: &str) {
+        self.turned_away += 1;
+        self.send_away(id, reason);
+    }
+
+    fn send_away(&mut self, id: u32, reason: &str) {
         let reason = reason.to_owned();
         let refused = encode(&ServerMessage::Refused { reason });
         self.host.send(id, Channel::Main, &refused);
@@ -622,7 +642,7 @@ impl Delivery {
             reason = "You were removed from the game".to_owned();
         }
         tracing::info!(player = id, identity, reason, for_good, "Player removed");
-        self.turn_away(id, &reason);
+        self.send_away(id, &reason);
     }
 
     fn turn_away_for_version(&mut self, id: u32) {
@@ -663,7 +683,7 @@ impl Delivery {
                     **other != id && player.identity.as_ref() == Some(&identity)
                 });
                 for other in others.map(|(other, _)| *other).collect::<Vec<_>>() {
-                    self.turn_away(other, "You joined again from somewhere else");
+                    self.send_away(other, "You joined again from somewhere else");
                 }
             }
             None => self.turn_away(id, failure::NO_PROOF),
@@ -723,6 +743,7 @@ impl Delivery {
             protocol: PROTOCOL,
             player: self.numbers.unwrap_or(0) + id,
             level: self.level.clone(),
+            hash: self.hash,
             since: self.since,
             position_step: self.settings.position_step,
             cell_size: self.settings.cell_size,

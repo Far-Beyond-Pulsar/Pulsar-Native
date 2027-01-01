@@ -12,7 +12,7 @@ use pulsar_scenedb::cells::Range;
 use super::*;
 use crate::net::bot::Bot;
 use crate::net::grid::Grid;
-use crate::net::orders::News;
+use crate::net::orders::{News, Spot};
 
 /// The server's socket. Those who come from this machine come from `far`.
 struct Way {
@@ -361,7 +361,18 @@ impl Sea {
         let until = Instant::now() + Duration::from_secs(1);
         while Instant::now() < until {
             self.publish(News {
-                views: character.into_iter().collect(),
+                views: character
+                    .map(|(player, at)| {
+                        (
+                            player,
+                            Spot {
+                                on: LEVEL_FRAME.0,
+                                at,
+                            },
+                        )
+                    })
+                    .into_iter()
+                    .collect(),
                 ..News::default()
             });
             bot.tick(self.server.now());

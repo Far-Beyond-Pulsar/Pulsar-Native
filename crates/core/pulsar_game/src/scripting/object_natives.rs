@@ -179,6 +179,26 @@ inventory::submit! {
 mod tests {
     use super::*;
 
+    /// What a script reads and queues belongs to the driver frame that is
+    /// running. When the frame ends, by a panic too, nothing of it is left.
+    #[test]
+    fn nothing_of_a_script_frame_is_left_after_it_ends() {
+        use super::super::commands::{queue, CommandScope, WorldCommand};
+        let object = Entity::DANGLING;
+        let command = || WorldCommand::Destroy { entity: object };
+        let frame = std::panic::catch_unwind(|| {
+            let mut scope = CommandScope::begin();
+            let variables = HashMap::from([("count".to_owned(), Value::Int(3))]);
+            scope.set_variables(Snapshot::from([(object, variables)]));
+            assert!(queue(command()));
+            assert_eq!(get_int(object, "count"), 3);
+            panic!("a script frame panicked");
+        });
+        assert!(frame.is_err());
+        assert!(!queue(command()), "no frame takes commands");
+        assert_eq!(read(object, "count"), None);
+    }
+
     #[test]
     fn reads_come_from_the_installed_snapshot_and_default_otherwise() {
         let object = Entity::DANGLING;

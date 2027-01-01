@@ -319,6 +319,8 @@ fn run_level(
 fn report_status(game: &TickLoop, pace: &mut Pace) {
     let net = game.net_status();
     let load = pace.take_load();
+    let loads = game.server_player_loads();
+    let turned_away = game.server_stats().unwrap_or_default().turned_away;
     tracing::info!(
         players = net.peers,
         objects = net.objects,
@@ -326,6 +328,8 @@ fn report_status(game: &TickLoop, pace: &mut Pace) {
         tick_average_ms = load.average().as_secs_f64() * 1e3,
         tick_worst_ms = load.worst.as_secs_f64() * 1e3,
         ticks_lost = load.lost,
+        queued_bytes = loads.iter().map(|load| load.queued_bytes).sum::<usize>(),
+        turned_away,
         "Status"
     );
 }

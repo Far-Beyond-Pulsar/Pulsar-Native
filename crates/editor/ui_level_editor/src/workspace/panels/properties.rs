@@ -3,6 +3,7 @@
 use crate::state::LevelEditorState;
 use crate::ui::{ObjectHeaderSection, ObjectTypeFieldsSection, PropertiesPanel, TransformSection};
 use gpui::*;
+use rust_i18n::t;
 use std::sync::Arc;
 use ui::{
     dock::{Panel, PanelEvent},
@@ -33,7 +34,7 @@ pub struct PropertiesPanelWrapper {
     focus_handle: FocusHandle,
     // New field binding system
     object_header_section: Option<Entity<ObjectHeaderSection>>,
-    transform_section: Option<Entity<TransformSection>>,
+    pub(crate) transform_section: Option<Entity<TransformSection>>,
     object_type_fields_section: Option<Entity<ObjectTypeFieldsSection>>,
     current_object_id: Option<String>,
     /// The selected object's subscription: writes made elsewhere (a gizmo
@@ -471,7 +472,9 @@ impl Panel for PropertiesPanelWrapper {
     }
 
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "Properties".into_any_element()
+        t!("LevelEditor.Panels.Properties")
+            .to_string()
+            .into_any_element()
     }
 }
 

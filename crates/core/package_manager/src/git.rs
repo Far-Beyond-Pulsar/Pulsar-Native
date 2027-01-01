@@ -193,11 +193,14 @@ impl Remotes {
         match &self.origin {
             Origin::GitHub => Ok(repo.url()),
             Origin::Offline => Err(Error::Offline(repo.to_string())),
-            Origin::Folder(folder) => Ok(folder
-                .join(&repo.owner)
-                .join(&repo.name)
-                .to_string_lossy()
-                .into_owned()),
+            // Not joined as a path: it may be the address of a server, which
+            // takes no `\` on Windows either.
+            Origin::Folder(folder) => Ok(format!(
+                "{}/{}/{}",
+                folder.to_string_lossy(),
+                repo.owner,
+                repo.name
+            )),
         }
     }
 

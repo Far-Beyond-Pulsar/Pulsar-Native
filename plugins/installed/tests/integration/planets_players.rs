@@ -10,7 +10,7 @@ use installed_plugins::voxel_plugin::voxel_component::runtime::wait_for_voxel_wo
 use pulsar_content::ContentRoot;
 use pulsar_game::standalone;
 use pulsar_script_vm::Value as Script;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::multiplayer::{runner, Session, CHARACTER, CONTROLLER};
 use super::planets_zones::{on_planet, put_on_planet, start_planet, up, write_planet, RADIUS};
@@ -19,10 +19,19 @@ use crate::common::session::session;
 
 const PLAYERS: usize = 2;
 /// How fast a character walks, in metres a second.
-const WALKS: f64 = 4.0;
+pub(super) const WALKS: f64 = 4.0;
+
+/// What the players' characters are made of.
+pub(super) fn parts() -> Value {
+    let slot = |n: u32, class: &str| {
+        let id = format!("9e000000-0000-4000-8000-0000000000{n:02x}");
+        json!({ "slot_id": id, "class_name": class, "enabled": true, "data": {} })
+    };
+    json!([slot(0x21, CHARACTER), slot(0x22, CONTROLLER)])
+}
 
 /// Where machine `game` has the character of `player`, seen from its planet.
-fn place(session: &Session, game: usize, player: usize) -> DVec3 {
+pub(super) fn place(session: &Session, game: usize, player: usize) -> DVec3 {
     let thing = session.seen_by(game, player).expect("everyone is seen");
     let world = &session.games[game].scene_store.read_traced().world;
     on_planet(world, thing).expect("the planet is here")
@@ -39,14 +48,9 @@ fn players_walk_on_a_planet_in_flight() {
     let _session = session();
     let (source, out) = (tempfile::tempdir(), tempfile::tempdir());
     let (source, out) = (source.expect("a folder"), out.expect("a folder"));
-    let slot = |n: u32, class: &str| {
-        let id = format!("9e000000-0000-4000-8000-0000000000{n:02x}");
-        json!({ "slot_id": id, "class_name": class, "enabled": true, "data": {} })
-    };
-    let parts = json!([slot(0x21, CHARACTER), slot(0x22, CONTROLLER)]);
     let settings = "[project]\nname = \"Planets\"\nengine_version = \"nightly\"\n";
     write(&source.path().join("Pulsar.toml"), settings);
-    write_planet(source.path(), &runner(), parts);
+    write_planet(source.path(), &runner(), parts());
     package_loose(source.path(), out.path());
     let content = ContentRoot::open(out.path().join("Content")).expect("it was packaged");
     content.install();

@@ -8,6 +8,8 @@
 mod camera;
 pub(crate) use camera::editor_camera;
 mod handlers;
+#[cfg(test)]
+mod input_focus_tests;
 mod shortcuts;
 // The undo and redo every part of the editor shares.
 pub(crate) use handlers::step_history;
@@ -15,6 +17,7 @@ mod autosave;
 pub(in crate::ui::panel) use autosave::discard_unsaved as discard_recovery;
 pub(crate) mod layout_presets;
 mod lifecycle;
+mod main_loop;
 pub(crate) mod pie;
 mod playback_host;
 pub(crate) mod split_viewports;
@@ -123,8 +126,11 @@ pub struct LevelEditorPanel {
     /// A level kind's panels, by the kind's id (cached like the modes').
     level_panels: std::collections::HashMap<&'static str, Vec<Arc<dyn ui::dock::PanelView>>>,
 
-    // Keeps the polling task alive for the lifetime of the panel.
-    _root_input_poller: gpui::Task<()>,
+    /// What the editor asks of the panel through its state ([`main_loop`]).
+    main_loop: main_loop::Shared,
+    /// The windows whose change watches run it.
+    pumped_windows: std::collections::HashSet<gpui::WindowId>,
+    _main_loop_backstop: gpui::Task<()>,
 
     /// A gizmo drag on a Static/Stationary object, handed over by the
     /// poller and shown as a notification on the next render.
@@ -278,6 +284,7 @@ impl Render for LevelEditorPanel {
         gpui::render_stats::count("level editor root: render");
         let _t = gpui::render_stats::scope("level editor root: render");
 
+        self.pump_main_loop(window, cx);
         // Initialize workspace on first render
         self.initialize_workspace(window, cx);
         ai_sessions::mark_shown(&self.shared_state);
@@ -426,6 +433,8 @@ impl Render for LevelEditorPanel {
             // View operations
             .on_action(cx.listener(Self::on_toggle_grid))
             .on_action(cx.listener(Self::on_toggle_wireframe))
+            .on_action(cx.listener(Self::on_toggle_bounds))
+            .on_action(cx.listener(Self::on_toggle_isolation))
             .on_action(cx.listener(Self::on_toggle_lighting))
             .on_action(cx.listener(Self::on_toggle_performance_overlay))
             .on_action(cx.listener(Self::on_toggle_camera_mode_selector))
@@ -483,7 +492,9 @@ impl Render for LevelEditorPanel {
                 if let Some(ref workspace) = self.workspace {
                     workspace.clone().into_any_element()
                 } else {
-                    div().child("Loading workspace...").into_any_element()
+                    div()
+                        .child(t!("LevelEditor.Viewport.LoadingWorkspace").to_string())
+                        .into_any_element()
                 },
             );
         content = Self::on_camera_bookmarks(content, cx);

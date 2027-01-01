@@ -34,7 +34,7 @@ use std::time::{Duration, Instant};
 
 use engine_backend::scene::RuntimeLevel;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
-use helio_component::texture_report::{TextureRow, TextureSnapshot};
+use helio_textures::texture_report::{TextureRow, TextureSnapshot};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
@@ -322,12 +322,16 @@ fn residency_attribution_and_settle_time() {
         });
     }
 
-    let policy = helio_component::texture_policy::current();
+    let policy = helio_textures::texture_policy::current();
     let coarse = 128u32;
     let (margin, delay) = (policy.demand_margin_levels, policy.demand_shrink_delay_ms);
     eprintln!(
         "RES_POLICY margin={margin} shrink_delay_ms={delay} budget_mb={} evict_unseen={} unseen_s={} evict_pct={} prediction={:?} coarse={coarse}",
-        policy.texture_vram_budget_mb, policy.evict_unseen, policy.evict_unseen_seconds, policy.evict_budget_percent, policy.demand_prediction,
+        policy.texture_vram_budget_mb,
+        policy.evict_unseen,
+        policy.evict_unseen_seconds,
+        policy.evict_budget_percent,
+        policy.demand_prediction,
     );
 
     // `RES_PROFILE=1`: the engine's profile scopes, summed by name in two windows (the load, then the steady state).
@@ -373,7 +377,7 @@ fn residency_attribution_and_settle_time() {
             next_second = t + 1;
             let totals = pulsar_scenedb::gpu::shared_textures::totals();
             let pending_work = scene.read().world.asset_work_pending();
-            let full = helio_component::texture_report::snapshot();
+            let full = helio_textures::texture_report::snapshot();
             let (mut grows, mut trims, mut grown) = (0usize, 0usize, 0u64);
             for row in &full.rows {
                 let Some(l) = row.first_level.filter(|_| row.resident_bytes > 0) else {
@@ -405,12 +409,12 @@ fn residency_attribution_and_settle_time() {
                 snap_pending.pending,
                 pending_work,
                 snap_pending.with_demand,
-                helio_component::texture_detail::detail_bias(),
+                helio_textures::texture_detail::detail_bias(),
             );
         }
         if t >= next_attr {
             next_attr = t + every;
-            let snapshot = helio_component::texture_report::snapshot();
+            let snapshot = helio_textures::texture_report::snapshot();
             let a = attribute(&snapshot, coarse, margin, delay);
             eprintln!(
                 "RES_AT t={t}s textures={} named={} unnamed={} stale={}",
@@ -467,7 +471,7 @@ fn residency_attribution_and_settle_time() {
         }
     }
     // ---- the end state ----
-    let snapshot = helio_component::texture_report::snapshot();
+    let snapshot = helio_textures::texture_report::snapshot();
     let a = attribute(&snapshot, coarse, margin, delay);
     let totals = snapshot.totals.clone();
     eprintln!(
@@ -569,7 +573,9 @@ fn residency_attribution_and_settle_time() {
         );
     }
     if let Ok(path) = std::env::var("RES_CSV") {
-        let mut csv = String::from("path,w,h,levels,first_level,resident_bytes,native_bytes,demand_level,demand_age_ms,pending,usage,format\n");
+        let mut csv = String::from(
+            "path,w,h,levels,first_level,resident_bytes,native_bytes,demand_level,demand_age_ms,pending,usage,format\n",
+        );
         for row in &snapshot.rows {
             csv.push_str(&format!(
                 "{},{},{},{},{},{},{},{},{},{},{:?},{}\n",

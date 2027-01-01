@@ -7,6 +7,12 @@
 //! tab anywhere in the window or its pop-outs gets that tab activated, as the
 //! Content browser does, instead of a second editor.
 //!
+//! `query_open_editors` and `activate_open_editor` list those tabs and switch
+//! between them, and `query_available_file_types` and `create_file_of_type` make a
+//! new file. The chat has the same four tools and keeps its own entries, so that
+//! its approval rules hold; both run `open_editors` and
+//! `agent_chat_tools::file_types`.
+//!
 //! `editor_redraw` draws every window again.
 
 use std::path::{Path, PathBuf};
@@ -16,6 +22,8 @@ use gpui::{AnyWindowHandle, App, AppContext as _, Entity, Global, Window};
 use pulsar_mcp::{Annotations, McpToolRegistration, ToolResult};
 use serde_json::{json, Value};
 use ui::dock::{DockArea, TabPanel};
+
+use super::open_editors;
 
 /// Where an opened file's editor goes: the main window's center tab area, and
 /// the dock searched for a tab that already has the file. Set once the app is
@@ -128,6 +136,89 @@ fn open_file(arguments: &str) -> ToolResult {
     }
 }
 
+/// What a tool shared with the chat answered, as an MCP result.
+fn answer<E: std::fmt::Display>(outcome: Result<Value, E>) -> ToolResult {
+    match outcome {
+        Ok(value) => ToolResult::json(&value),
+        Err(error) => ToolResult::error(error.to_string()),
+    }
+}
+
+fn arguments_of(arguments: &str) -> Value {
+    serde_json::from_str(arguments).unwrap_or_else(|_| json!({}))
+}
+
+fn query_open_editors(_: &str) -> ToolResult {
+    let listed = ui_common::ui_call::call(Duration::from_secs(10), |cx| {
+        let dock = cx
+            .try_global::<OpenTarget>()
+            .ok_or_else(|| "the editor window is not ready".to_owned())?
+            .dock
+            .clone();
+        open_editors::refresh_snapshot(&dock, cx);
+        Ok(open_editors::snapshot_json())
+    });
+    answer(listed.and_then(|listed| listed))
+}
+
+fn activate_open_editor(arguments: &str) -> ToolResult {
+    let Some(index) = arguments_of(arguments)
+        .get("index")
+        .and_then(Value::as_u64)
+        .and_then(|index| usize::try_from(index).ok())
+    else {
+        return ToolResult::error(
+            "`index` is required: a tab's index from query_open_editors, 0 or more",
+        );
+    };
+    let activated = ui_common::ui_call::call(Duration::from_secs(10), move |cx| {
+        let (window, dock) = {
+            let target = cx
+                .try_global::<OpenTarget>()
+                .ok_or_else(|| "the editor window is not ready".to_owned())?;
+            (target.window, target.dock.clone())
+        };
+        open_editors::activate_in(window, &dock, index, cx)
+    });
+    answer(
+        activated
+            .and_then(|activated| activated)
+            .map(|()| json!({ "ok": true, "index": index, "activated": true })),
+    )
+}
+
+fn query_available_file_types(_: &str) -> ToolResult {
+    answer(agent_chat_tools::file_types::available())
+}
+
+fn create_file_of_type(arguments: &str) -> ToolResult {
+    let arguments = arguments_of(arguments);
+    let text = |key: &str| match arguments.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.as_str())),
+        Some(_) => Err(ToolResult::error(format!("`{key}` must be a string"))),
+    };
+    let (file_type_id, folder, name) = match (text("file_type_id"), text("folder"), text("name")) {
+        (Ok(Some(id)), Ok(folder), Ok(name)) => (id, folder, name),
+        (Ok(None), _, _) => {
+            return ToolResult::error(
+                "`file_type_id` is required: an id from query_available_file_types",
+            )
+        }
+        (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => return error,
+    };
+    // The open project, never the chat's workspace: a chat need not have run.
+    let Some(root) = engine_state::get_project_path() else {
+        return ToolResult::error("no project is open to create a file in");
+    };
+    answer(agent_chat_tools::file_types::create(
+        Path::new(&root),
+        file_type_id,
+        folder,
+        name,
+    ))
+}
+
 fn redraw(_: &str) -> ToolResult {
     match ui_common::ui_call::call(Duration::from_secs(5), |cx| cx.refresh_windows()) {
         Ok(()) => ToolResult::json(&json!({ "redrawn": true })),
@@ -159,6 +250,55 @@ pulsar_plugins::inventory::submit! {
     }
 }
 
+pulsar_plugins::inventory::submit! {
+    McpToolRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "query_open_editors",
+        title: "List the open editor tabs",
+        description: "List the editor tabs open in the centre of the main window, in order: index, panel_name, tab_name, is_active (one per group when the centre is split) and file_path (null for a tab with no file). Pass an index to activate_open_editor, and a file_path to tools that act on a file.",
+        input_schema: r#"{"type":"object","properties":{}}"#,
+        annotations: Annotations::READ_ONLY,
+        call: query_open_editors,
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    McpToolRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "activate_open_editor",
+        title: "Switch to an open editor tab",
+        description: "Show the open editor tab with this index from query_open_editors. Call query_open_editors just before: an index is a position, and changes when tabs open, close or move. To show a file by its path, open or not, use editor_open_file.",
+        input_schema: r#"{"type":"object","properties":{"index":{"type":"integer","minimum":0,"description":"The tab's index from query_open_editors."}},"required":["index"]}"#,
+        annotations: Annotations::WRITES_IDEMPOTENT,
+        call: activate_open_editor,
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    McpToolRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "query_available_file_types",
+        title: "List the file types",
+        description: "List the file types the editor and its plugins registered: id, extension, display_name, structure (one file, or a folder with a marker file) and creatable (false for a type that is only imported or produced by a tool). Pass the id of a creatable type to create_file_of_type.",
+        input_schema: r#"{"type":"object","properties":{}}"#,
+        annotations: Annotations::READ_ONLY,
+        call: query_available_file_types,
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    McpToolRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "create_file_of_type",
+        title: "Create a file of a type",
+        description: "Create a new file, or folder-based asset, of a registered type in the open project, as the Content browser's New menu does, with the type's default content. It never replaces a file: when the name is taken, a number is added. Returns the file_path it made; editor_open_file opens it.",
+        input_schema: r#"{"type":"object","properties":{"file_type_id":{"type":"string","description":"The id of a creatable type from query_available_file_types."},"folder":{"type":"string","description":"The folder to create it in, relative to the project; made when it is not there. Default: the project's root. Ignored for a type that has a directory of its own."},"name":{"type":"string","description":"The file name, without a path or extension. Default: New and the type's display name."}},"required":["file_type_id"]}"#,
+        // Each call makes one more file, and none is ever replaced.
+        annotations: Annotations::WRITES,
+        call: create_file_of_type,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     //! `editor_open_file` on a file that already has a tab activates that tab.
@@ -170,6 +310,8 @@ mod tests {
         div, point, px, size, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle,
         Focusable, IntoElement, Render, TestAppContext, Window, WindowBounds, WindowOptions,
     };
+    use pulsar_mcp::Annotations;
+    use serde_json::{json, Value};
     use ui::dock::{
         open_popout_with, DockChannel, Panel, PanelEvent, PanelView, PopoutSpec, TabPanel,
     };
@@ -423,6 +565,157 @@ mod tests {
             assert_eq!(shown, Ok(true));
             assert_eq!(tab_files(&tabs, cx), before);
             assert_eq!(active_file(&tabs, cx).as_deref(), Some(arena.as_path()));
+        }
+    }
+
+    const SHARED_WITH_CHAT: [&str; 4] = [
+        "query_open_editors",
+        "activate_open_editor",
+        "query_available_file_types",
+        "create_file_of_type",
+    ];
+
+    #[test]
+    fn the_catalogue_lists_the_chats_tools_and_says_what_they_do() {
+        let listed = pulsar_mcp::catalog::list();
+        let annotations = SHARED_WITH_CHAT.map(|name| {
+            let tools: Vec<_> = listed.iter().filter(|tool| tool.name == name).collect();
+            assert_eq!(tools.len(), 1, "{name}");
+            assert_eq!(tools[0].source, "engine", "{name}");
+            assert!(tools[0].input_schema["properties"].is_object(), "{name}");
+            tools[0].annotations
+        });
+        assert_eq!(
+            annotations,
+            [
+                Annotations::READ_ONLY,
+                Annotations::WRITES_IDEMPOTENT,
+                Annotations::READ_ONLY,
+                Annotations::WRITES,
+            ]
+        );
+    }
+
+    #[test]
+    fn the_chat_keeps_its_own_tools_and_their_approval() {
+        let mut registry = agent_chat_tools::build_default_registry();
+        let described = |registry: &agent_chat_tools::ToolRegistry| {
+            SHARED_WITH_CHAT.map(|name| {
+                let tools: Vec<_> = registry
+                    .definitions()
+                    .into_iter()
+                    .filter(|tool| tool.name == name)
+                    .collect();
+                assert_eq!(tools.len(), 1, "{name}");
+                tools[0].description.clone()
+            })
+        };
+        let own = described(&registry);
+        agent_chat_tools::refresh_catalog_tools(&mut registry);
+        assert!(registry.contains("editor_open_file"), "the catalogue is in");
+        assert_eq!(described(&registry), own);
+
+        assert_eq!(
+            agent_chat_tools::risk_for("create_file_of_type"),
+            agent_chat_tools::ToolRisk::Mutating
+        );
+        assert!(!agent_chat_tools::is_read_only("create_file_of_type"));
+    }
+
+    /// Runs the MCP tool `name` as a server worker does, off the UI thread,
+    /// while the UI thread serves its request.
+    fn call_tool(
+        cx: &mut TestAppContext,
+        name: &'static str,
+        arguments: Value,
+    ) -> pulsar_mcp::ToolResult {
+        let worker = std::thread::spawn(move || {
+            pulsar_mcp::catalog::call(name, &arguments.to_string()).expect("the tool is there")
+        });
+        while !worker.is_finished() {
+            cx.run_until_parked();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        worker.join().unwrap()
+    }
+
+    fn structured(result: &pulsar_mcp::ToolResult) -> Value {
+        assert!(!result.is_error, "{result:?}");
+        serde_json::from_str(result.structured.as_deref().unwrap()).unwrap()
+    }
+
+    #[gpui::test]
+    fn an_mcp_client_lists_and_switches_tabs(cx: &mut TestAppContext) {
+        let _globals = crate::app::engine_globals();
+        cx.executor().allow_parking();
+        let project = tempfile::tempdir().unwrap();
+        let files = ["Arena.level", "Canyon.level"].map(|file| project.path().join(file));
+        let (_, tabs) = editor_with_tabs(cx, project.path(), &files);
+        cx.update(ui_common::ui_call::install);
+
+        let listed = structured(&call_tool(cx, "query_open_editors", json!({})));
+        assert_eq!(listed["open_count"], 2);
+        assert_eq!(listed["active_index"], 1);
+        assert_eq!(
+            listed["editors"][0]["file_path"].as_str(),
+            files[0].to_str()
+        );
+
+        let switched = call_tool(cx, "activate_open_editor", json!({ "index": 0 }));
+        assert_eq!(structured(&switched)["activated"], true);
+        assert_eq!(active_file(&tabs, cx).as_deref(), Some(files[0].as_path()));
+        let listed = structured(&call_tool(cx, "query_open_editors", json!({})));
+        assert_eq!(listed["active_index"], 0);
+
+        for wrong in [json!({ "index": 2 }), json!({ "index": -1 }), json!({})] {
+            assert!(
+                call_tool(cx, "activate_open_editor", wrong.clone()).is_error,
+                "{wrong}"
+            );
+        }
+        assert_eq!(active_file(&tabs, cx).as_deref(), Some(files[0].as_path()));
+    }
+
+    /// A new level is made in the open project, by the id the level editor's
+    /// provider registers, and is one the loader reads.
+    #[test]
+    fn an_mcp_client_creates_a_level_in_the_open_project() {
+        let _globals = crate::app::engine_globals();
+        engine_state::EngineContext::new().set_global();
+        let mut manager = plugin_manager::PluginManager::new();
+        crate::register_all_builtin_editors(manager.builtin_registry_mut());
+        manager.register_builtin_editors();
+        plugin_manager::initialize_global(manager);
+        let call = |arguments: Value| {
+            pulsar_mcp::catalog::call("create_file_of_type", &arguments.to_string()).unwrap()
+        };
+
+        let project = tempfile::tempdir().unwrap();
+        engine_state::set_project_path(project.path().display().to_string());
+        let types = pulsar_mcp::catalog::call("query_available_file_types", "{}").unwrap();
+        let types = structured(&types);
+        let level = types["file_types"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|file_type| file_type["id"] == "level")
+            .expect("levels are registered");
+        assert_eq!(level["creatable"], true);
+
+        let arguments = json!({ "file_type_id": "level", "folder": "maps", "name": "Arena" });
+        let made = structured(&call(arguments));
+        let made = PathBuf::from(made["file_path"].as_str().unwrap());
+        assert_eq!(made, project.path().join("maps").join("Arena.level"));
+        let level: Value = serde_json::from_slice(&std::fs::read(&made).unwrap()).unwrap();
+        assert!(level["objects"].is_array());
+
+        for wrong in [
+            json!({}),
+            json!({ "file_type_id": "no such type" }),
+            json!({ "file_type_id": "level", "folder": ".." }),
+            json!({ "file_type_id": "level", "name": 3 }),
+        ] {
+            assert!(call(wrong.clone()).is_error, "{wrong}");
         }
     }
 }
