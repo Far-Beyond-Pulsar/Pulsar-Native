@@ -8,6 +8,7 @@ fn plugin(id: &str, requires: &[&str], by_default: bool) -> PluginDescriptor {
         name: id.into(),
         description: String::new(),
         icon: None,
+        links: Vec::new(),
         enabled_by_default: by_default,
         provides: vec![ProvidedContract {
             id: format!("{id}.rows"),

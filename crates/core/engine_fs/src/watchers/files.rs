@@ -90,6 +90,14 @@ pub fn watch_file_boxed(path: PathBuf, callback: Box<dyn Fn() + Send + Sync>) ->
     watch_file(path, callback)
 }
 
+/// [`watch_folder`] as a pointer a host hands to code that may run in a plugin library.
+pub type WatchFolder = fn(PathBuf, Box<dyn Fn(&Touched) + Send + Sync>) -> FileWatch;
+
+/// The [`WatchFolder`] of the image that takes its address.
+pub fn watch_folder_boxed(folder: PathBuf, cb: Box<dyn Fn(&Touched) + Send + Sync>) -> FileWatch {
+    watch_folder(folder, cb)
+}
+
 /// Observe a local file under an indexed project, including creation, removal
 /// and either endpoint of a rename. The callback runs on the index worker
 /// after the burst, with no registry lock held. The file may no longer exist.

@@ -86,6 +86,9 @@ pub struct PluginDescriptor {
     /// [`installed!`].
     #[serde(default)]
     pub icon: Option<String>,
+    /// Web pages about it, shown with it ([`Link`]).
+    #[serde(default)]
+    pub links: Vec<Link>,
     /// Whether a project that does not name it has it.
     #[serde(default = "enabled_by_default")]
     pub enabled_by_default: bool,
@@ -164,6 +167,10 @@ impl PluginDescriptor {
                 "plugin `{}` requires its own contract `{}`",
                 descriptor.id, own.id
             ));
+        }
+        for link in &descriptor.links {
+            link.check()
+                .map_err(|why| format!("plugin `{}`: {why}", descriptor.id))?;
         }
         for credit in &descriptor.credits {
             credit
@@ -357,8 +364,10 @@ pub use credit::{credit_logo, Credit, CreditLogo};
 mod external;
 pub use external::{External, ExternalFile};
 mod icon;
+mod link;
 mod unreadable;
 pub use icon::{icon_of, IconFormat, PluginIcon};
+pub use link::Link;
 pub use unreadable::UnreadableList;
 mod translation;
 pub use translation::{translated, translated_by, Translations};

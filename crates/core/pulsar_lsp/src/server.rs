@@ -20,6 +20,7 @@ mod handler;
 mod install;
 mod messages;
 mod process;
+mod watched_files;
 
 #[cfg(test)]
 mod tests;
@@ -38,7 +39,7 @@ use futures::{select_biased, FutureExt as _};
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Task};
 use serde_json::{json, Value};
 
-use engine_fs::watchers::{watch_file_boxed, WatchFile};
+use engine_fs::watchers::{watch_file_boxed, watch_folder_boxed, WatchFile, WatchFolder};
 
 use crate::diagnostics::{DiagnosticsStore, ServerId};
 use crate::documents::Documents;
@@ -130,6 +131,7 @@ pub struct LanguageServer {
     baseline: config::Baseline,
     /// What watches them (see [`LanguageServer::watch_with`]).
     watch: WatchFile,
+    watch_folder: WatchFolder,
     started_at: Option<Instant>,
     /// What starting is doing now ("Installing the server...").
     detail: String,
@@ -176,6 +178,7 @@ impl LanguageServer {
             config_changed: false,
             baseline: Default::default(),
             watch: watch_file_boxed,
+            watch_folder: watch_folder_boxed,
             started_at: None,
             detail: String::new(),
             last_activity: Instant::now(),
@@ -329,10 +332,12 @@ impl LanguageServer {
         ));
     }
 
-    /// Watch configuration files through the host's watcher. A server started
-    /// by a plugin's code would otherwise subscribe to a table nothing serves.
-    pub(crate) fn watch_with(&mut self, watch: WatchFile) {
+    /// Watch configuration files and registered folders through the host's
+    /// watcher. A server started by a plugin's code would otherwise subscribe
+    /// to a table nothing serves.
+    pub(crate) fn watch_with(&mut self, watch: WatchFile, watch_folder: WatchFolder) {
         self.watch = watch;
+        self.watch_folder = watch_folder;
     }
 
     /// Start the process (a no-op while one is running).
@@ -363,6 +368,7 @@ impl LanguageServer {
         self.child = Arc::new(Mutex::new(None));
         self.generation += 1;
         self.config_changed = false;
+        let watches = self.watch_folder;
         self.baseline = config::Baseline::new(self.watch);
         let baseline = self.baseline.clone();
         let files = self.language.config_files;
@@ -391,7 +397,7 @@ impl LanguageServer {
         let thread_tx = tx.clone();
         let spawned = editor_task_queue::spawn_service(description, move |task| {
             run_server(
-                spec, files, baseline, context, child_slot, thread_tx, task, transport,
+                spec, files, baseline, context, child_slot, thread_tx, task, transport, watches,
             );
         });
         match spawned {

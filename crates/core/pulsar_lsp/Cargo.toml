@@ -19,8 +19,10 @@ anyhow.workspace = true
 tracing.workspace = true
 flume = { workspace = true }
 futures = { workspace = true }
+globset = { workspace = true }
 pulsar_plugins = { workspace = true }
 pulsar_settings = { workspace = true }
 
 [dev-dependencies]
 gpui-ce = { workspace = true, features = ["test-support"] }
+tempfile = { workspace = true }

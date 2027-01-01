@@ -27,6 +27,7 @@ const MAX_WIDTH: f32 = 820.0;
 pub enum DetailRow {
     Header,
     Description,
+    Links,
     Problems,
     External,
     Requires,
@@ -41,6 +42,9 @@ pub fn detail_rows(entry: &Entry) -> Vec<DetailRow> {
     let mut rows = vec![DetailRow::Header];
     if !entry.description.is_empty() {
         rows.push(DetailRow::Description);
+    }
+    if !entry.links.is_empty() {
+        rows.push(DetailRow::Links);
     }
     if !entry.problems.is_empty() {
         rows.push(DetailRow::Problems);
@@ -76,6 +80,19 @@ pub fn render_detail_row(
             .text_sm()
             .text_color(cx.theme().muted_foreground)
             .child(pulsar_plugins::translated(&entry.description))
+            .into_any_element(),
+        DetailRow::Links => h_flex()
+            .flex_wrap()
+            .gap_2()
+            .children(entry.links.iter().enumerate().map(|(ix, link)| {
+                let url = link.url.clone();
+                Button::new(("plugin-link", ix))
+                    .small()
+                    .icon(IconName::ExternalLink)
+                    .label(link.label.clone())
+                    .tooltip(link.url.clone())
+                    .on_click(move |_, _, cx| cx.open_url(&url))
+            }))
             .into_any_element(),
         DetailRow::Problems => {
             let color = cx.theme().danger;
