@@ -3,6 +3,7 @@
 use crate::utils::performance_metrics::SharedPerformanceMetrics;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use rust_i18n::t;
 use ui::{
     dock::{Panel, PanelEvent},
     v_flex, ActiveTheme,
@@ -268,6 +269,6 @@ impl Panel for MemoryBreakdownPanel {
         "memory_breakdown"
     }
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "Memory".into_any_element()
+        t!("MissionControl.Memory").into_owned().into_any_element()
     }
 }

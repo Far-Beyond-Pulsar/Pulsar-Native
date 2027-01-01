@@ -5,6 +5,7 @@ use crate::utils::performance_metrics::SharedPerformanceMetrics;
 use crate::utils::system_info::SharedSystemInfo;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use rust_i18n::t;
 use ui::{
     dock::{Panel, PanelEvent},
     v_flex, ActiveTheme, StyledExt,
@@ -111,7 +112,7 @@ impl Render for GpuMetricsPanel {
                             .gap_1()
                             .child(info_row("Name", gpu_name, &theme))
                             .child(info_row("Vendor", gpu_vendor, &theme))
-                            .child(info_row("Driver", gpu_driver, &theme))
+                            .child(info_row(&t!("GpuMetrics.Driver"), gpu_driver, &theme))
                             .child(info_row("VRAM Total", vram_total, &theme)),
                     ),
             )
@@ -250,7 +251,7 @@ impl Panel for GpuMetricsPanel {
         "gpu_metrics"
     }
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "GPU".into_any_element()
+        t!("MissionControl.GPU").into_owned().into_any_element()
     }
     fn closable(&self, _cx: &App) -> bool {
         false
