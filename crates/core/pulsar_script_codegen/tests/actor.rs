@@ -20,6 +20,24 @@ fn empty_class(name: &str) -> Module {
     m
 }
 
+/// The item of `source` whose first line contains `start`: that line and the
+/// ones up to the brace that closes it at the same indentation.
+fn item(source: &str, start: &str) -> String {
+    let mut lines = source.lines().skip_while(|line| !line.contains(start));
+    let first = lines.next().expect("the item is generated");
+    let indent = &first[..first.len() - first.trim_start().len()];
+    let close = format!("{indent}}}");
+    let mut item = format!("{first}\n");
+    for line in lines {
+        item.push_str(line);
+        item.push('\n');
+        if line == close {
+            break;
+        }
+    }
+    item
+}
+
 #[test]
 fn names_follow_the_project_conventions() {
     assert_eq!(snake_case("PlayerController"), "player_controller");
@@ -32,18 +50,13 @@ fn names_follow_the_project_conventions() {
 fn the_actor_forwards_the_native_actor_callbacks() {
     let source = generate_actor("PlayerController", &empty_class("PlayerController"), &[]).unwrap();
     assert!(source.contains("pub struct PlayerController {"));
-    assert!(source.contains(
-        "fn begin_play(&mut self, _entity: Entity, _world: &mut World, _cx: &mut pulsar_game::lifecycle::ActorCx<'_>)"
+    // The callbacks' signatures, and the trait named by its full path, so it
+    // does not depend on whatever `Actor` the prelude exports (SceneDB's, for
+    // the deprecation window).
+    insta::assert_snapshot!(item(
+        &source,
+        "impl pulsar_game::lifecycle::NativeActor for"
     ));
-    assert!(source.contains(
-        "fn tick(&mut self, _entity: Entity, _world: &mut World, _cx: &mut pulsar_game::lifecycle::ActorCx<'_>, _delta_seconds: f32)"
-    ));
-    assert!(source.contains(
-        "fn end_play(&mut self, _entity: Entity, _world: &mut World, _cx: &mut pulsar_game::lifecycle::ActorCx<'_>)"
-    ));
-    // The impl names the trait by its full path, so it does not depend on
-    // whatever `Actor` the prelude exports (SceneDB's, for the deprecation window).
-    assert!(source.contains("impl pulsar_game::lifecycle::NativeActor for PlayerController"));
     assert!(!source.contains("impl Actor for"));
     assert!(!source.contains("GameTime"));
     // State is per actor; nothing is process-global.
@@ -73,16 +86,9 @@ fn enabled_prefab_components_are_hydrated_and_disabled_ones_are_not() {
         },
     ];
     let source = generate_actor("Crate", &empty_class("Crate"), &components).unwrap();
-    assert!(source.contains("__init_components(entity: Entity, world: &mut World)"));
-    assert!(
-        source.contains("attach_cached_default("),
-        "defaults decode once per class, not per actor"
-    );
-    assert!(source.contains("RigidbodyComponent"));
-    assert!(
-        source.contains(r#"{\"mass\": 2.0}"#),
-        "defaults are embedded as an escaped literal"
-    );
+    // Only the enabled component, its defaults an escaped literal decoded
+    // once per class.
+    insta::assert_snapshot!(item(&source, "pub fn __init_components"));
     assert!(!source.contains("LightComponent"));
 
     let none = generate_actor("Crate", &empty_class("Crate"), &[]).unwrap();
