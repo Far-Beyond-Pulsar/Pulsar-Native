@@ -333,8 +333,7 @@ jobs:
 
       - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
-        with:
-          cache: "true"
+      - uses: ./.github/actions/sccache
 
       # clippy is a superset of `cargo check`, so it replaces it here.
       - name: clippy (includes cargo check)
@@ -430,8 +429,7 @@ jobs:
 
       - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
-        with:
-          cache: "true"
+      - uses: ./.github/actions/sccache
 
       - name: cargo check
         run: cargo check ${{ matrix.profile }} --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --all-targets
@@ -471,8 +469,7 @@ jobs:
 
       - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
-        with:
-          cache: "true"
+      - uses: ./.github/actions/sccache
 
       # `std` is a shared library (`-C prefer-dynamic`). Cargo puts its folder on the path of the tests it
       # runs, but not of doctests, and on Windows no other folder on the path has the DLL (0xc0000135).
