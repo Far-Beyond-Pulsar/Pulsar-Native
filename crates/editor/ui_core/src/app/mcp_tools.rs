@@ -423,7 +423,8 @@ fn described(state: &EditorUndoState) -> String {
 }
 
 /// Check `call` against the open tabs and what their editors handed over, and
-/// make the step. Every refusal changes nothing.
+/// make the step. A refusal before the step changes nothing; what the editor's
+/// own step reports says whether anything was changed.
 fn step_editor(call: &StepCall, service: &UndoService, cx: &mut App) -> Result<Stepped, String> {
     let tabs = file_tabs(cx)?;
     let tab = target_tab(&tabs, call, service)?;
@@ -551,7 +552,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "editor_undo",
         title: "Undo the last edit of an open file",
-        description: "Take back the last edit of a file that is open in an editor, wherever in the file it was made, as its editor's Undo does. One call is one step. It is refused, and changes nothing, unless `revision` is the file's current one: call without it to learn the revision and what would be taken back. An editor that offers no undo to tools is refused, and so is a level: use level_editor_undo for that. The change is not saved. Only what the editor keeps a history of is stepped: not a change of a class's traits, and not the edits inside a macro that was deleted and restored.",
+        description: "Take back the last edit of a file that is open in an editor, wherever in the file it was made, as its editor's Undo does. One call is one step. It is refused, and changes nothing, unless `revision` is the file's current one: call without it to learn the revision and what would be taken back. An editor that offers no undo to tools is refused, and so is a level: use level_editor_undo for that. The change is not saved, except what the editor writes to disk at once, as its own Undo does: a step of a variable is written right away. A part with a graph of its own that was removed and restored has lost that graph's history, so edits made in that graph before that cannot be stepped.",
         input_schema: STEP_SCHEMA,
         annotations: Annotations::DESTRUCTIVE,
         call: editor_undo,
@@ -563,7 +564,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "editor_redo",
         title: "Redo the last undone edit of an open file",
-        description: "Make again the edit of an open file that was undone last, as its editor's Redo does. One call is one step, and there is nothing to redo once a new edit was made. It is refused, and changes nothing, unless `revision` is the file's current one: call without it to learn the revision and what would be made again. An editor that offers no redo to tools is refused, and so is a level: use level_editor_redo for that. The change is not saved. Only what the editor keeps a history of is stepped: not a change of a class's traits, and not the edits inside a macro that was deleted and restored.",
+        description: "Make again the edit of an open file that was undone last, as its editor's Redo does. One call is one step, and there is nothing to redo once a new edit was made. It is refused, and changes nothing, unless `revision` is the file's current one: call without it to learn the revision and what would be made again. An editor that offers no redo to tools is refused, and so is a level: use level_editor_redo for that. The change is not saved, except what the editor writes to disk at once, as its own Undo does: a step of a variable is written right away. A part with a graph of its own that was removed and restored has lost that graph's history, so edits made in that graph before that cannot be stepped.",
         input_schema: STEP_SCHEMA,
         annotations: Annotations::DESTRUCTIVE,
         call: editor_redo,
@@ -1055,7 +1056,7 @@ mod tests {
     }
 
     impl Edits {
-        fn new(labels: &[&str]) -> Arc<dyn EditorUndo> {
+        fn handed(labels: &[&str]) -> Arc<dyn EditorUndo> {
             let edits = Edits::default();
             edits.made.lock().unwrap().0 = labels.iter().map(ToString::to_string).collect();
             Arc::new(edits)
@@ -1124,7 +1125,7 @@ mod tests {
         let hero = project.path().join("Hero.asset");
         let (_, tabs) = editor_with_tabs(cx, project.path(), std::slice::from_ref(&hero));
         let service = UndoService::new();
-        let edits = Edits::new(&["add a", "add b"]);
+        let edits = Edits::handed(&["add a", "add b"]);
         service.register_editor(panel_of(&tabs, &hero, cx), &edits);
         let revision = |cx: &mut TestAppContext| cx.update(|cx| edits.state(cx)).unwrap().revision;
 
@@ -1200,7 +1201,7 @@ mod tests {
         });
         cx.run_until_parked();
         let (first, second) = (panel_of(&tabs, &hero, cx), second.unwrap());
-        let (mine, theirs) = (Edits::new(&["first"]), Edits::new(&["second"]));
+        let (mine, theirs) = (Edits::handed(&["first"]), Edits::handed(&["second"]));
         service.register_editor(first, &mine);
         service.register_editor(second, &theirs);
 

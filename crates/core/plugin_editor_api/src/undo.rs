@@ -487,7 +487,8 @@ pub trait EditorUndo: Send + Sync {
     fn state(&self, cx: &mut gpui::App) -> Result<EditorUndoState, String>;
 
     /// Take back or make again, as [`Self::state`] named it. `window` is the
-    /// one that shows the editor. `Err` says why nothing was changed.
+    /// one that shows the editor. `Err` says what went wrong: nothing was
+    /// changed, unless it says that something was.
     fn step(
         &self,
         step: UndoStep,
