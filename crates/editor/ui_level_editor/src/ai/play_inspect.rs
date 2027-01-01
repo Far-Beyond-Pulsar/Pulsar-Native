@@ -117,11 +117,11 @@ fn inspect(
             }
             .into());
         }
-        pie.pending_inspects
-            .retain(|call| !call.cancel.load(Ordering::Relaxed));
-        if pie.pending_inspects.len() >= MAX_CALLS {
+        pie.inspect_calls.retain(|call| call.strong_count() > 0);
+        if pie.inspect_calls.len() >= MAX_CALLS {
             return Err("too many reads wait for the game; try again when they answer".into());
         }
+        pie.inspect_calls.push(Arc::downgrade(&cancel));
         pie.pending_inspects.push(PlayInspect {
             query,
             wait,
@@ -172,7 +172,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "level_editor_play_inspect",
         title: "Read the running game",
-        description: "Read the game that Play runs in the level viewport (start it with level_editor_play_control) without stopping it, between two of its frames. Without `objects` it lists the game's objects with id, name, class, world position and rotation (100 a call, at most 200; `offset` for the rest; `name_contains` and `class` narrow the list). With `objects` (ids or names, at most 16) it gives those objects' script variables and component fields, and no list unless `name_contains`, `class`, `offset` or `limit` is given; a name that several objects have reads them all, a name with none is in `missing`. With `wait_for`, a variable or a component field of one object compared with `value`, the call waits until it holds, looking after every frame, at most `wait_seconds` (10 if not given, at most 60), and then answers as above with `condition.met` (true or false), `condition.current` and `waited_seconds`. A wait goes on while the object or component is not there yet; a variable or field that does not exist fails at once. `equals` is exact, so compare a number with a fraction by `greater` or `less`. A value that is an object is its id. When Play stops or the game quits during a wait, the answer has `game_ended`. A paused game (`paused`) does not change until it is resumed or stepped. Lists longer than 50 entries and strings longer than 500 characters are cut, and values that would take the answer past 32 KiB are left out (`cut`, `left_out_for_size`). Variables are those of an object's script; what compiled code keeps outside a component's fields is not read. A game in its own window (multiplayer, or a project whose code the editor cannot load) is not covered. It changes nothing.",
+        description: "Read the game that Play runs in the level viewport (start it with level_editor_play_control) without stopping it, between two of its frames. Without `objects` it lists the game's objects with id, name, class, world position and rotation (100 a call, at most 200; `offset` for the rest; `name_contains` and `class` narrow the list). With `objects` (ids or names, at most 16) it gives those objects' script variables and component fields, and no list unless `name_contains`, `class`, `limit` or an `offset` above 0 is given; a name that several objects have reads each of them (16 objects a call at most, `objects_not_read` counts the rest), a name with none is in `missing`. With `wait_for`, a variable or a component field of one object compared with `value`, the call waits until it holds, looking after every frame (for an object that is not in the game yet, every 100 ms), at most `wait_seconds` (10 if not given, at most 60), and then answers as above with `condition.met` (true or false), `condition.current` and, unless `wait_seconds` is 0, `waited_seconds`. A wait goes on while the object, the component or an entry deeper in a field path is not there yet; a variable or a component's field that does not exist fails at once. `equals` is exact, so compare a number with a fraction by `greater` or `less`. A value that is an object is its id. When Play stops or the game quits during a wait, the answer has `game_ended`. A paused game (`paused`) does not change until it is resumed or stepped. Lists, maps and a component's fields past 50 entries and strings past 500 characters are cut (`cut`). The variables and fields in `details` take at most 32 KiB together, and `condition.current` as much; a value that does not fit reads `<left out for size>` (`left_out_for_size` counts them: name fewer objects). A value too big by itself is not shown; `wait_for` with a deeper `field` path reads part of a component's field. The list of objects is not counted. Variables are those of an object's script; what compiled code keeps outside a component's fields is not read. A game in its own window (multiplayer, or a project whose code the editor cannot load) is not covered. It changes nothing.",
         input_schema: r#"{"type":"object","additionalProperties":false,"properties":{"objects":{"type":"array","maxItems":16,"description":"Ids or names of the objects whose variables and component fields are wanted.","items":{"type":"string"}},"name_contains":{"type":"string","description":"List only objects whose name contains this, case ignored."},"class":{"type":"string","description":"List only objects of this class."},"offset":{"type":"integer","minimum":0,"description":"Skip this many objects of the list."},"limit":{"type":"integer","minimum":1,"maximum":200,"description":"The most objects listed. Default 100."},"wait_for":{"type":"object","description":"Wait until this holds. Give `variable`, or `component` and `field`.","required":["object","op","value"],"additionalProperties":false,"properties":{"object":{"type":"string","description":"The object's id or name."},"variable":{"type":"string","description":"A script variable of the object."},"component":{"type":"string","description":"A component class of the object, e.g. from `details`."},"field":{"type":"string","description":"A field of that component; dots reach into it, e.g. color.0."},"op":{"type":"string","enum":["equals","not_equals","greater","greater_or_equal","less","less_or_equal"],"description":"How the value now is compared with `value`."},"value":{"description":"What to compare with. A number for greater and less."}}},"wait_seconds":{"type":"number","minimum":0,"maximum":60,"description":"How long `wait_for` waits at most. Default 10."},"viewport":{"type":"string","description":"Which level's game: the path of an open .level file. Omitted: the only open level."}}}"#,
         annotations: Annotations::READ_ONLY,
         call: level_editor_play_inspect,
@@ -263,6 +263,19 @@ mod tests {
         .unwrap_err();
         assert!(error.contains("did not answer"), "{error}");
         assert!(state.read().play.pie.pending_inspects.is_empty());
+    }
+
+    #[test]
+    fn reads_past_the_limit_are_refused_until_one_is_answered() {
+        let state = editor(true);
+        let mut held: Vec<Arc<AtomicBool>> = (0..MAX_CALLS).map(|_| Default::default()).collect();
+        state.write().play.pie.inspect_calls = held.iter().map(Arc::downgrade).collect();
+        let short = Duration::from_millis(20);
+        let error = inspect(&state, Inspect::default(), Duration::ZERO, short).unwrap_err();
+        assert!(error.contains("too many"), "{error}");
+        held.pop();
+        let error = inspect(&state, Inspect::default(), Duration::ZERO, short).unwrap_err();
+        assert!(error.contains("did not answer"), "{error}");
     }
 
     #[test]

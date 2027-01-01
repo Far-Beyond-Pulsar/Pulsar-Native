@@ -374,7 +374,9 @@ impl Running {
     fn end_inspections_of_an_ended_game(&mut self) {
         let why = {
             let status = self.status.lock();
-            if status.quit_requested {
+            if self.game.has_crashed() {
+                "the game crashed (see logs_query)"
+            } else if status.quit_requested {
                 "the game quit"
             } else if status.draw_failure.is_some() {
                 "the game cannot be drawn and Play is ending"
@@ -433,7 +435,10 @@ impl Running {
             self.present();
         }
         self.report();
-        // Between this frame and the next one.
+        // Between this frame and the next one. A crashed game is not read.
+        if self.game.has_crashed() {
+            self.end_inspections_of_an_ended_game();
+        }
         let game = &self.game;
         self.inspections
             .look(Instant::now(), &mut |request| game.request(request));

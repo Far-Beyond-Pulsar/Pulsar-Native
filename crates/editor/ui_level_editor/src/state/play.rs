@@ -104,6 +104,9 @@ pub struct PieControl {
     /// Reads of the running game tools wait for, taken by the Game tab on its
     /// next frame.
     pub pending_inspects: Vec<PlayInspect>,
+    /// One for each read not yet answered, here or on the game's thread, by
+    /// its [`PlayInspect::cancel`]: their number is limited.
+    pub inspect_calls: Vec<Weak<AtomicBool>>,
 }
 
 /// A read of the running game (`level_editor_play_inspect`), answered on the

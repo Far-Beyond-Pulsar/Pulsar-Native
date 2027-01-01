@@ -8,6 +8,7 @@ use std::time::Instant;
 use pulsar_game::inspect::{Inspect, Request};
 use serde_json::{json, Value};
 
+use super::game_thread::Stage;
 use super::GameViewport;
 use crate::state::PlayInspect;
 
@@ -148,12 +149,19 @@ impl GameViewport {
         };
         let calls = std::mem::take(&mut self.shared_state.write().play.pie.pending_inspects);
         for call in calls {
-            match &self.game {
-                Some(game) if !stopping => game.inspect(call),
-                _ => {
-                    let _ = call
-                        .reply
-                        .send(Err("the game stopped before it was read".into()));
+            let refusal = match &self.game {
+                // It reads no command until it has started, which can take
+                // longer than the caller waits.
+                Some(game) if !stopping => match game.status().stage {
+                    Stage::Running { .. } => None,
+                    _ => Some("the game is still starting; try again in a moment"),
+                },
+                _ => Some("the game stopped before it was read"),
+            };
+            match (&self.game, refusal) {
+                (Some(game), None) => game.inspect(call),
+                (_, refusal) => {
+                    let _ = call.reply.send(Err(refusal.unwrap_or_default().into()));
                 }
             }
         }

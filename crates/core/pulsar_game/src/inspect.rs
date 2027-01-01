@@ -32,6 +32,8 @@ const MAX_CHARS: usize = 500;
 const MAX_DEPTH: usize = 6;
 /// The bytes of variables and fields one answer holds at most.
 const MAX_DETAIL_BYTES: usize = 32 * 1024;
+/// Stands where a value would take the answer past that.
+const LEFT_OUT: &str = "<left out for size>";
 
 /// What the editor asks of the running game.
 #[derive(Serialize, Deserialize, Debug)]
@@ -134,7 +136,11 @@ impl Look {
             out["object_id"] = object.clone().into();
         }
         if let Some(current) = &self.current {
-            out["current"] = current.clone();
+            let mut room = MAX_DETAIL_BYTES;
+            out["current"] = match fits(current, &mut room) {
+                true => current.clone(),
+                false => LEFT_OUT.into(),
+            };
         }
         if let Some(why) = &self.why {
             out["why"] = why.clone().into();
@@ -342,11 +348,13 @@ fn detail(world: &World, scripts: Option<&ScriptDriver>, entity: Entity, room: &
         let mut variables = Map::new();
         for (name, value) in driver.runtime().variables(instance) {
             let value = variable_json(value, &entity_name(world), 0, &mut cut);
-            if fits(&value, room) {
-                variables.insert(name.to_owned(), value);
+            let value = if fits(&value, room) {
+                value
             } else {
                 left_out += 1;
-            }
+                LEFT_OUT.into()
+            };
+            variables.insert(name.to_owned(), value);
         }
         out["variables"] = variables.into();
     }
@@ -368,11 +376,12 @@ fn detail(world: &World, scripts: Option<&ScriptDriver>, entity: Entity, room: &
         match fields_of(world, component) {
             Ok(fields) => {
                 let fields = cut_json(fields, 0, &mut cut);
-                if fits(&fields, room) {
-                    entry["fields"] = fields;
+                entry["fields"] = if fits(&fields, room) {
+                    fields
                 } else {
                     left_out += 1;
-                }
+                    LEFT_OUT.into()
+                };
             }
             Err(why) => entry["unreadable"] = why.into(),
         }
@@ -554,6 +563,14 @@ fn look(
         _ => at.get(part),
     });
     let Some(current) = current else {
+        let first = field.split('.').next().unwrap_or_default();
+        if fields.get(first).is_some() {
+            // An entry of a list or a map, which may be added yet.
+            return Ok(Look::absent(
+                id,
+                format!("`{class}` has nothing at `{field}`"),
+            ));
+        }
         let names: Vec<&str> = fields
             .as_object()
             .map(|map| map.keys().map(String::as_str).take(MAX_ITEMS).collect())
@@ -591,10 +608,26 @@ fn look_at_variable(
         ));
     };
     let name = entity_name(world);
-    // A long list is not converted each frame to learn that it is no number.
-    let list = matches!(value, Value::List(_) | Value::Tuple(_) | Value::Map(_));
-    let met = if list && !condition.value.is_array() {
-        holds(&Json::Array(Vec::new()), condition.op, &condition.value)?
+    // A long list is not converted each frame to learn that it is no number, or
+    // has another length.
+    let length = match value {
+        Value::List(list) => Some(list.len()),
+        Value::Tuple(tuple) => Some(tuple.len()),
+        Value::Map(map) => Some(map.len()),
+        _ => None,
+    };
+    let differs = length.is_some_and(|length| {
+        condition
+            .value
+            .as_array()
+            .is_none_or(|wanted| wanted.len() != length)
+    });
+    let met = if differs {
+        match condition.op {
+            Op::Equals => false,
+            Op::NotEquals => true,
+            _ => return Err(format!("`{variable}` is a list or a map, not a number")),
+        }
     } else {
         let whole = value_to_json_naming(value, &name)
             .map_err(|why| format!("`{variable}` cannot be compared: {why}"))?;

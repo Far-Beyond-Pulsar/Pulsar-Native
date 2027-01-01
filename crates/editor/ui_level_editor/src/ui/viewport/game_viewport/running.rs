@@ -212,7 +212,8 @@ impl RunningGame {
     pub(super) fn request(&self, request: &str) -> Result<serde_json::Value, String> {
         let answer = match self {
             Self::Library(host) => host.request(request).ok_or(
-                "the game did not answer; a game built before it could be read needs Stop and Play",
+                "the game did not answer: the read failed (see logs_query), or the game was \
+                 built before it could be read (press Stop, then Play)",
             )?,
             Self::Editor(host) => {
                 let game = host.game.as_ref().ok_or("the game has ended")?;
@@ -226,6 +227,11 @@ impl RunningGame {
             Some(error) => Err(error.to_owned()),
             None => Ok(answer["ok"].take()),
         }
+    }
+
+    /// An in-editor game that panicked and was stopped.
+    pub(super) fn has_crashed(&self) -> bool {
+        matches!(self, Self::Editor(host) if host.game.is_none())
     }
 
     pub(super) fn has_simulation_control(&self) -> bool {
