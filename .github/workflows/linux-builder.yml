@@ -1,0 +1,41 @@
+name: Linux builder
+
+# Publishes the image that the Linux packages are built in (scripts/linux.Dockerfile), so that a build downloads it.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - scripts/linux.Dockerfile
+      - rust-toolchain.toml
+  workflow_dispatch:
+
+concurrency:
+  group: linux-builder-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: publish (${{ matrix.os }})
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    permissions:
+      contents: read
+      packages: write # push the image to GHCR
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Build and publish
+        run: scripts/in-linux-container --publish

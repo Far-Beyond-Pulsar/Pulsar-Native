@@ -2,15 +2,24 @@
 # Run a command in the Linux release container (scripts/linux.Dockerfile), at the root of the checkout.
 #
 #   scripts/in-linux-container cargo build --release
+#   scripts/in-linux-container --publish     build the image and push it to ghcr.io
 set -euo pipefail
 cd "$(dirname "$0")/.."
 engine=$(command -v podman || command -v docker) || { echo "podman or docker is needed" >&2; exit 1; }
-"$engine" build -t pulsar-linux - < scripts/linux.Dockerfile >&2
+# Named by what it is built from, so a changed file never meets an old image: it is built here until `main` publishes it.
+version=$(cat scripts/linux.Dockerfile rust-toolchain.toml | git hash-object --stdin | cut -c1-16)
+image="ghcr.io/far-beyond-pulsar/linux-builder:$version-$(uname -m)"
+build() { "$engine" build -t "$image" -f scripts/linux.Dockerfile . >&2; }
+if [ "${1:-}" = --publish ]; then
+  build
+  exec "$engine" push "$image"
+fi
+"$engine" image inspect "$image" > /dev/null 2>&1 || "$engine" pull "$image" >&2 || build
 sccache=()
 if [ -n "${SCCACHE_PATH:-}" ]; then
   sccache=(-v "$SCCACHE_PATH:/usr/local/bin/sccache:ro" -e RUSTC_WRAPPER -e SCCACHE_GHA_ENABLED -e SCCACHE_GHA_RW_MODE
     -e ACTIONS_CACHE_SERVICE_V2 -e ACTIONS_RESULTS_URL -e ACTIONS_RUNTIME_TOKEN)
 fi
-# The volume keeps the Rust toolchain and downloaded crates.
+# The volume keeps the downloaded crates.
 exec "$engine" run --rm --security-opt label=disable -v "$PWD:/src" -v pulsar-linux-home:/root \
-  -e CARGO_TARGET_DIR -e CARGO_NET_RETRY -e RUST_BACKTRACE ${sccache[@]+"${sccache[@]}"} pulsar-linux "$@"
+  -e CARGO_TARGET_DIR -e CARGO_NET_RETRY -e RUST_BACKTRACE ${sccache[@]+"${sccache[@]}"} "$image" "$@"
