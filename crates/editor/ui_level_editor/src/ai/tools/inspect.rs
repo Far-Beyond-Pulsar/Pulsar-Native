@@ -3,6 +3,7 @@
 //! frames at the same views with one setting different.
 
 use super::*;
+use crate::state::build::{BuildDomain, FramingRequest};
 use engine_backend::subsystems::render::EditorCameraState;
 use engine_state::settings::{global_config, ConfigValue, NS_PROJECT};
 use tool_registry_macros::tool;
@@ -50,6 +51,54 @@ pub fn level_editor_get_camera(ctx: &ToolContext) -> Result<Value> {
     )
 }
 
+/// Fly the viewport's camera to frame an object, as Focus (the F key) does: it
+/// keeps looking the way it looks now and moves until the object and everything
+/// under it fit the view. Some kinds of object are framed their own way, which
+/// may turn the camera. The selection and the level are not changed. Answers
+/// with the pose it flies to, as `level_editor_get_camera` gives it; the flight
+/// takes up to a few seconds.
+///
+/// # Arguments
+/// * `id` - The object; omit it for the selected one.
+#[tool(category = "level_editor", effect = "writes")]
+pub fn level_editor_frame_object(ctx: &ToolContext, id: Option<String>) -> Result<Value> {
+    let state = open_scene(ctx)?;
+    // A drag follows the pointer through the camera, so a flight would move
+    // what the person holds.
+    super::refuse_while_moving(&state)?;
+    frame(&state, id, std::time::Duration::from_secs(10))
+}
+
+fn frame(state: &StateArc, id: Option<String>, timeout: std::time::Duration) -> Result<Value> {
+    let id = {
+        let state = state.read();
+        let named = match id {
+            Some(id) => {
+                require_object(&state, &id)?;
+                Some(id)
+            }
+            None => state.scene.world().selected_id(),
+        };
+        named.ok_or_else(|| anyhow!("Nothing was framed: no object is selected. Pass `id`."))?
+    };
+    let pose = ask_viewport(
+        state,
+        timeout,
+        |build, reply| {
+            build.pending_framing = Some(FramingRequest {
+                object: id.clone(),
+                reply,
+            });
+        },
+        |build| build.pending_framing = None,
+    )?
+    .map_err(|why| anyhow!("Nothing was framed: {why}"))?;
+    Ok(
+        json!({ "id": id, "x": pose.position[0], "y": pose.position[1], "z": pose.position[2],
+               "yaw": pose.yaw, "pitch": pose.pitch }),
+    )
+}
+
 /// Where the viewport's camera is, as a level keeps it; `None` when it does not
 /// answer within `timeout`.
 pub(crate) fn camera_of(
@@ -64,22 +113,38 @@ pub(crate) fn camera_of(
     })
 }
 
-/// Leave a query for the viewport and wait for its answer. Holds the state lock
-/// only to leave the query, never while waiting.
+/// Ask the viewport where its camera is.
 pub(crate) fn query_camera(
     state: &StateArc,
     timeout: std::time::Duration,
 ) -> Result<EditorCameraState> {
+    ask_viewport(
+        state,
+        timeout,
+        |build, reply| build.pending_camera_query = Some(reply),
+        |build| build.pending_camera_query = None,
+    )
+}
+
+/// `leave` a request for the viewport and wait for its answer; `withdraw` it
+/// when none comes. Holds the state lock only to leave or withdraw the request,
+/// never while waiting.
+fn ask_viewport<T>(
+    state: &StateArc,
+    timeout: std::time::Duration,
+    leave: impl FnOnce(&mut BuildDomain, std::sync::mpsc::Sender<T>),
+    withdraw: impl FnOnce(&mut BuildDomain),
+) -> Result<T> {
     let (reply, answer) = std::sync::mpsc::channel();
-    state.write().build.pending_camera_query = Some(reply);
+    leave(&mut state.write().build, reply);
     let started = std::time::Instant::now();
     // A viewport that is resting draws no frame until asked. Ask for as long as the
-    // query waits: a redraw given up on is not made later.
+    // request waits: a redraw given up on is not made later.
     let _ = ui_common::ui_call::call(timeout, |cx| cx.refresh_windows());
     match answer.recv_timeout(timeout.saturating_sub(started.elapsed())) {
-        Ok(camera) => Ok(camera),
+        Ok(answer) => Ok(answer),
         Err(_) => {
-            state.write().build.pending_camera_query = None;
+            withdraw(&mut state.write().build);
             bail!(
                 "The viewport did not answer within {} s: is the level's viewport drawing?",
                 timeout.as_secs()
@@ -193,6 +258,62 @@ mod camera_tests {
         viewport.join().unwrap();
         assert_eq!(camera.position, [1.0, 2.0, 3.0]);
         assert_eq!((camera.yaw, camera.pitch), (0.5, -0.25));
+    }
+
+    #[test]
+    fn the_viewport_frames_the_selected_object() {
+        let state = editor();
+        let id = {
+            let mut state = state.write();
+            let spec = engine_backend::scene::SpawnObject::new("Crate");
+            let entity = state.scene.world_mut().spawn_object(spec).unwrap();
+            let id = state
+                .scene
+                .world()
+                .stable_id_of(entity)
+                .unwrap()
+                .to_string();
+            execute_command(
+                &mut state,
+                SceneCommand::SelectObject {
+                    id: Some(id.clone()),
+                },
+            );
+            id
+        };
+        let flown = EditorCameraState {
+            position: [0.0, 0.0, 8.0],
+            yaw: 0.0,
+            pitch: 0.0,
+        };
+        let viewport = {
+            let state = state.clone();
+            std::thread::spawn(move || loop {
+                let request = state.write().build.pending_framing.take();
+                if let Some(request) = request {
+                    let _ = request.reply.send(Ok(flown));
+                    return request.object;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            })
+        };
+        let answer = frame(&state, None, Duration::from_secs(30)).unwrap();
+        assert_eq!(viewport.join().unwrap(), id);
+        assert_eq!(answer["id"], json!(id));
+        assert_eq!(answer["z"], json!(8.0));
+    }
+
+    #[test]
+    fn framing_refuses_what_it_cannot_frame() {
+        let state = editor();
+        let timeout = Duration::from_millis(200);
+        let error = frame(&state, None, timeout).unwrap_err().to_string();
+        assert!(error.contains("no object is selected"), "{error}");
+        let error = frame(&state, Some("gone".into()), timeout)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("No object with id 'gone'"), "{error}");
+        assert!(state.read().build.pending_framing.is_none());
     }
 
     #[test]

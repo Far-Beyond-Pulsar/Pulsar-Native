@@ -320,50 +320,15 @@ impl LevelEditorPanel {
             let state = self.shared_state.read();
             let world = state.scene.world();
             engine_backend::scene::SceneWorldExt::selected_entity(&*world)
-                .and_then(|entity| focus_camera(&world, entity, camera.as_ref(), fov_y))
+                .map(|entity| framing::framed_camera(&world, entity, camera.as_ref(), fov_y))
         };
-        if let Some(framed) = framed {
-            self.fly_editor_camera_to(&framed);
+        match framed {
+            Some(Ok(framed)) => self.fly_editor_camera_to(&framed),
+            Some(Err(error)) => tracing::warn!("Focus: {error}"),
+            None => {}
         }
         cx.notify();
     }
-}
-
-/// A camera framing `entity`: as a plugin frames it
-/// ([`crate::extend::CameraFraming`]: a voxel world over its ground), or back
-/// from any other object along the current view until its bounds fit
-/// ([`framing`]).
-fn focus_camera(
-    world: &pulsar_scenedb::World,
-    entity: pulsar_scenedb::Entity,
-    camera: Option<&crate::scene_edit::LevelEditorCameraState>,
-    fov_y: f32,
-) -> Option<crate::scene_edit::LevelEditorCameraState> {
-    use glam::DVec3;
-    let eye = camera.map_or(DVec3::ZERO, |c| DVec3::from_array(c.position));
-    let forward = camera.map_or(DVec3::NEG_Z, |c| {
-        let (sy, cy) = f64::from(c.yaw).sin_cos();
-        let (sp, cp) = f64::from(c.pitch).sin_cos();
-        DVec3::new(sy * cp, sp, -cy * cp)
-    });
-    let (position, forward) =
-        if let Some(framed) = crate::extend::frame_object(world, entity, eye, forward) {
-            match framed {
-                Ok(framed) => framed,
-                Err(error) => {
-                    tracing::warn!("Focus: {error}");
-                    return None;
-                }
-            }
-        } else {
-            let position = framing::viewpoint(world, entity, forward, fov_y);
-            (position, forward)
-        };
-    Some(crate::scene_edit::LevelEditorCameraState {
-        position: position.to_array(),
-        yaw: forward.x.atan2(-forward.z) as f32,
-        pitch: forward.y.clamp(-1.0, 1.0).asin() as f32,
-    })
 }
 
 /// Runs on a worker. What to tell the user.
