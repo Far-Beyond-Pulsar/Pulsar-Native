@@ -9572,6 +9572,7 @@ dependencies = [
  "env_logger",
  "glam 0.33.12",
  "helio",
+ "helio-capture",
  "helio-core",
  "helio-feature-api",
  "helio-lens-api",
