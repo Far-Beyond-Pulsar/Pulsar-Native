@@ -180,6 +180,22 @@ fn captures(report: &FlightReport) -> Vec<Value> {
         .collect()
 }
 
+/// What the times were measured on: the same flight on other hardware, on
+/// another driver or in another build is a different number.
+fn environment(report: &FlightReport) -> Value {
+    let gpu = report.gpu.as_ref();
+    json!({
+        "gpu": gpu.map(|g| g.name.as_str()),
+        "backend": gpu.map(|g| g.backend.as_str()),
+        "driver": gpu.map(|g| g.driver.as_str()),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "build": if cfg!(debug_assertions) { "debug" } else { "release" },
+        // The renderer makes no frames of its own.
+        "frame_generation": "none",
+    })
+}
+
 /// The dearest of `list`.
 fn dearest(list: &[(&'static str, f32)]) -> Vec<Value> {
     let mut list = list.to_vec();
@@ -254,6 +270,7 @@ fn spikes(plan: &FlightPlan, report: &FlightReport) -> Value {
 /// The answer to the call.
 pub(super) fn summary(plan: &FlightPlan, report: &FlightReport) -> Value {
     json!({
+        "environment": environment(report),
         "resolution": resolution(report),
         "fps_limit": report.fps_limit,
         "paced_hz": report.paced_hz,
@@ -376,6 +393,19 @@ mod tests {
         // not counted as a fast one.
         assert_eq!(legs[1]["frames"], 2);
         assert_eq!(legs[1]["gpu_ms"]["mean"], 1.0);
+    }
+
+    #[test]
+    fn a_result_says_what_it_was_measured_on() {
+        let (plan, mut report) = flown();
+        assert_eq!(summary(&plan, &report)["environment"]["gpu"], Value::Null);
+        report.gpu = Some(engine_fs::crash_reports::Gpu::new(
+            "a card", "Vulkan", "radv", "25.1",
+        ));
+        let environment = &summary(&plan, &report)["environment"];
+        assert_eq!(environment["gpu"], "a card");
+        assert_eq!(environment["backend"], "Vulkan");
+        assert_eq!(environment["os"], std::env::consts::OS);
     }
 
     #[test]

@@ -248,6 +248,8 @@ pub struct FlightCapture {
 pub struct FlightReport {
     /// What the renderer drew at.
     pub resolution: Option<DrawnResolution>,
+    /// The graphics card, its API and driver that drew it.
+    pub gpu: Option<engine_fs::crash_reports::Gpu>,
     /// The frames a second the viewport was limited to (`viewport.max_fps`);
     /// `None`: no limit.
     pub fps_limit: Option<f32>,

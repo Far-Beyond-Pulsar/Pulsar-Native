@@ -352,6 +352,7 @@ impl FlightRun {
                     None => {
                         self.report.resolution =
                             Some(DrawnResolution::of(&renderer.renderer_config()));
+                        self.report.gpu = engine_fs::crash_reports::gpu();
                         self.report.start_settled = settled;
                         self.report.start_ms = took;
                         let limit = crate::services::render_runtimes::pacing_policy().max_fps;
