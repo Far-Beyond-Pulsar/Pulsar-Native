@@ -21,6 +21,7 @@ const READ: &[&str] = &[
     "level_editor_get_object",
     "level_editor_list_classes",
     "level_editor_list_component_classes",
+    "level_editor_list_create_entries",
     "level_editor_list_objects",
     "level_editor_query_scene",
 ];
@@ -39,7 +40,7 @@ const DESTROY: &[&str] = &[
 fn every_level_tool_declares_what_it_does() {
     // No plugin is linked into this test program: these are the editor's own.
     let tools = ai_tools();
-    assert_eq!(tools.len(), 43, "a tool was added or removed");
+    assert_eq!(tools.len(), 45, "a tool was added or removed");
     for name in READ.iter().chain(DESTROY) {
         assert!(
             tools.iter().any(|tool| tool.name == *name),

@@ -109,6 +109,9 @@ pub struct SceneDomain {
     /// Panels held still while a game plays show their own edits by it; what
     /// the game writes does not count.
     pub edit_count: u64,
+    /// How many undo steps have been recorded, for callers that say how many
+    /// one action made. Only grows: the history's length stops at its cap.
+    pub(crate) recorded_steps: u64,
     /// Set by callers without a renderer handle (the AI tools) after undo/redo,
     /// which may change the selection; the panel poller takes it and points
     /// the gizmo at the restored selection.
@@ -314,6 +317,7 @@ impl Default for SceneDomain {
             has_unsaved_changes: false,
             revision: 0,
             edit_count: 0,
+            recorded_steps: 0,
             pending_selection_sync: false,
             history: new_history(),
             undo_service: None,
@@ -360,6 +364,7 @@ impl SceneDomain {
             has_unsaved_changes: self.has_unsaved_changes,
             revision: self.revision,
             edit_count: self.edit_count,
+            recorded_steps: self.recorded_steps,
             pending_selection_sync: self.pending_selection_sync,
             history: new_history(),
             undo_service: self.undo_service.clone(),
@@ -640,6 +645,7 @@ impl SceneDomain {
     ) {
         let reselects = (pre_state.selection != post_state.selection)
             .then(|| (pre_state.selection.clone(), post_state.selection.clone()));
+        self.recorded_steps += 1;
         let mut history = lock(&self.history);
         history.push(SceneEdit::Scene(Box::new(SceneHistoryDelta {
             before: pre_state,
@@ -996,6 +1002,7 @@ impl SceneDomain {
     pub fn commit_extension_edit(&mut self, edit: Box<dyn crate::extend::ExtensionUndo>) {
         {
             let mut history = lock(&self.history);
+            self.recorded_steps += 1;
             history.push(SceneEdit::Extension(edit));
             history.seal();
         }

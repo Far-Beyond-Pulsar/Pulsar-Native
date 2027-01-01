@@ -747,6 +747,49 @@ fn the_assistants_npc_tools_write_behaviors_and_ask_npcs() {
     ui_level_editor::ai_sessions::unregister_editor(&state);
 }
 
+/// The assistant adds what the plugins register: a starter setup is several
+/// undo steps and says how many, and an add button that is disabled refuses.
+#[test]
+fn the_assistant_applies_a_starter_setup() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let level = dir.path().join("setup.level");
+    std::fs::write(&level, "{}").unwrap();
+    let state = Arc::new(parking_lot::RwLock::new(LevelEditorState::new()));
+    state.write().scene.current_scene = Some(level.clone());
+    ui_level_editor::ai_sessions::register_editor(&state);
+    let call = |tool: &str, args: serde_json::Value| {
+        ui_level_editor::ai_tools::execute_ai_tool(&level, tool, args)
+    };
+
+    let listed = call("level_editor_list_create_entries", json!({})).unwrap();
+    let presets = listed["presets"].as_array().unwrap();
+    assert!(
+        presets.iter().any(|preset| preset["id"] == "clear_day"),
+        "{presets:?}"
+    );
+
+    let made = call(
+        "level_editor_create_entry",
+        json!({ "preset": "clear_day" }),
+    )
+    .unwrap();
+    let steps = made["undo_steps"].as_u64().unwrap();
+    assert!(steps > 1, "{made}");
+
+    // There is a sun now, so the add button for one is disabled.
+    let sun = json!({ "entry": "environment_directional_light" });
+    let refused = call("level_editor_create_entry", sun).unwrap_err();
+    assert!(refused.to_string().contains("not offered"), "{refused}");
+
+    for _ in 0..steps {
+        assert!(state.write().scene.undo());
+    }
+    assert!(objects::get_all_objects(&state.read().scene.world()).is_empty());
+    assert!(!state.read().scene.can_undo());
+    ui_level_editor::ai_sessions::unregister_editor(&state);
+}
+
 /// The 2D level kind (`.level2d`, the sprites plugin's): its camera picker
 /// offers the front view only (the 3D views look at the world's plane
 /// edge-on), Save As defaults to the kind's extension, and a new file starts
