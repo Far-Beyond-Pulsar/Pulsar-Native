@@ -293,7 +293,6 @@ impl Render for GitSettingsForm {
                             .label("Add Hook")
                             .disabled(hooks_disabled)
                             .on_click({
-                                let form = form;
                                 move |_, window, cx| {
                                     form.update(cx, |this, cx| add_hook(this, window, cx));
                                 }

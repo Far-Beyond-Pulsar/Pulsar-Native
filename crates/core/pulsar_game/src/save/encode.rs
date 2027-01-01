@@ -167,7 +167,7 @@ fn value_json(
     value: &(dyn std::any::Any + Send + Sync),
 ) -> Option<Result<Value, String>> {
     let value = pulsar_world_registry::value_engine_class(class, value)?;
-    Some(value.to_json().map_err(|error| error))
+    Some(value.to_json())
 }
 
 fn base_value(base: &BaseComponent, class: Option<&ObjectClass>) -> Option<Component> {

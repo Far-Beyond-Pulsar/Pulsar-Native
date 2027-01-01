@@ -38,8 +38,6 @@ fn moving_paths_and_creating_ids_concurrently_never_deadlocks() {
         })
     };
     let creator = {
-        let index = index;
-        let root = root;
         std::thread::spawn(move || {
             for _ in 0..ROUNDS {
                 index

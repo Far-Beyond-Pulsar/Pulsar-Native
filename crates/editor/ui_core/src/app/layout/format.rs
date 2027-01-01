@@ -211,6 +211,10 @@ fn raw_for_write(path: &Path) -> std::io::Result<RawLayout> {
     }
     let bytes = engine_fs::virtual_fs::read_file(path).map_err(std::io::Error::other)?;
     // A file that is not text is damaged like any other: not one to keep for ever.
+    // The reader takes only text, so a copy is kept of what it refuses.
+    if std::str::from_utf8(&bytes).is_err() {
+        keep_unreadable_copy(path);
+    }
     let text = String::from_utf8_lossy(&bytes);
     if let Ok(value) = serde_json::from_str::<Value>(&text) {
         let version = value.get("version").and_then(Value::as_u64);
@@ -1170,6 +1174,14 @@ pub(super) mod tests {
         assert!(read_slot(&path, PRIMARY_SLOT).is_some());
         let copy = std::fs::read(path.with_extension("json.bak")).unwrap();
         assert_eq!(copy, b"\xff{");
+
+        // A bad byte inside a string parses once it is replaced, and is still copied.
+        let damaged = b"{\"version\":2,\"windows\":{\"\xff\":{}}}";
+        std::fs::remove_file(path.with_extension("json.bak")).unwrap();
+        std::fs::write(&path, damaged).unwrap();
+        write_slot(&path, PRIMARY_SLOT, &SavedWindowLayout::default()).unwrap();
+        let copy = std::fs::read(path.with_extension("json.bak")).unwrap();
+        assert_eq!(copy, damaged);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

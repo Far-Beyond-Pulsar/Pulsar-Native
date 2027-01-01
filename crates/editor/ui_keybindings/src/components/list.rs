@@ -219,7 +219,6 @@ fn render_row(ix: usize, entry: ActionEntry, cx: &mut Context<KeybindingsWindow>
                         }))
                 })
                 .child({
-                    let name = name;
                     Button::new(("reset-binding", ix))
                         .icon(IconName::Undo)
                         .ghost()

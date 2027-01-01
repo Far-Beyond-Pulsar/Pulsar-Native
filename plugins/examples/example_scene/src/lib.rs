@@ -227,18 +227,8 @@ pub fn spawn_object(
         transform.w_axis.z,
         radius,
     ];
-    // `+ 1`, not the raw SceneDB entity generation: `Entity::generation()`
-    // legitimately starts at 0 for any slot's first use (see
-    // `World::spawn_inner`) and only increments on despawn-then-reuse, but
-    // the object-batch gather shader treats `mesh_generation == 0u` as
-    // "this StaticObjectComponent row was never written" (its Zeroable
-    // default) and silently skips it -- so every object referencing a
-    // freshly-spawned, never-despawned mesh (the overwhelmingly common
-    // case: nearly every demo spawns its meshes once and never touches
-    // them again) was being dropped from every draw, unconditionally. The
-    // `+1` keeps 0 as a true "never written" sentinel while staying
-    // trivially recoverable (`stored - 1 == real generation`) if anything
-    // ever needs the raw value back.
+    // `+ 1` because the object-batch gather shader skips a row whose
+    // `mesh_generation` is 0, and a new entity's generation is 0.
     let component = StaticObjectComponent::from(helio_mesh_api::StaticObjectRow::new(
         mesh.index(),
         mesh.generation().wrapping_add(1),
@@ -282,8 +272,7 @@ pub fn update_light(world: &mut World, entity: Entity, light: GpuLight) {
 
 /// Builds a box mesh centred at `center` (mesh-local origin offset) with the
 /// given `half_extents`.  The conventional usage is `[0.0, 0.0, 0.0]` with the
-/// world position supplied via the transform passed to `insert_object`; the
-/// `center` parameter exists for backwards compatibility only.
+/// world position supplied via the transform passed to `spawn_object`.
 pub fn box_mesh(center: [f32; 3], half_extents: [f32; 3]) -> MeshUpload {
     let c = Vec3::from_array(center);
     let e = Vec3::from_array(half_extents);

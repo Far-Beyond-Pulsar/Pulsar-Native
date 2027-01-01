@@ -445,7 +445,7 @@ fn with_log(class: &str, rest: &Value, log: &SavedLog) -> Result<Value, String> 
     let value = joined(class, rest, log)?;
     let value = pulsar_world_registry::value_engine_class(class, &*value);
     let value = value.ok_or("nothing here knows its class")?;
-    value.to_json().map_err(|error| error)
+    value.to_json()
 }
 
 /// The value at `field` or `group.field`.

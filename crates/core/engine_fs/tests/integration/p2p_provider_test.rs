@@ -58,7 +58,7 @@ async fn test_read_file_sends_request() {
 
     let channel = MockChannel {
         sent: sent.clone(),
-        responses: responses,
+        responses,
     };
     let provider = P2pFsProvider::new(Arc::new(channel));
 

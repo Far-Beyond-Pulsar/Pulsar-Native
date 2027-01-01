@@ -698,7 +698,7 @@ mod undo_redo_tests {
         execute_command(
             &mut state,
             SceneCommand::SetComponentProperty {
-                id: id,
+                id,
                 class_name: "LightComponent".to_string(),
                 component_index: 0,
                 prop_name: "enabled".to_string(),

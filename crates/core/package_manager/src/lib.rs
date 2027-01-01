@@ -31,6 +31,8 @@
 //! these block: call them off the UI thread. [`status`], [`installed`],
 //! [`overview`] and [`mount_installed`] never use the network.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 mod apply;
 mod check;
 mod code;

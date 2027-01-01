@@ -1025,7 +1025,6 @@ impl HierarchyPanel {
             add_button,
             {
                 let state_clone = state_arc.clone();
-                let mailbox = mailbox;
                 Button::new("add_folder")
                     .icon(IconName::FolderPlus)
                     .ghost()

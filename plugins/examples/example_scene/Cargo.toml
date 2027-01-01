@@ -18,7 +18,6 @@ glam = { workspace = true }
 image = { workspace = true, features = ["png"] }
 log = { workspace = true }
 pollster = { workspace = true }
-# `#[derive(SceneStore)]` expands to reflection paths.
 pulsar_scenedb = { workspace = true }
 scenedb-inspector-agent = { workspace = true }
 wgpu = { workspace = true }
