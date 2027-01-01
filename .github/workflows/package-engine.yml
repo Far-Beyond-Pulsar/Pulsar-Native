@@ -235,8 +235,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { platform: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, smoke: true, container: "" }
-          - { platform: windows-arm64, os: windows-latest, target: aarch64-pc-windows-msvc, smoke: false, container: "" }
+          # No smoke check: it would open the editor on the private machine.
+          - { platform: windows-x86_64, os: [self-hosted, Windows, X64], target: x86_64-pc-windows-msvc, smoke: false, container: "" }
     steps: *package_steps
 
   package-macos:
