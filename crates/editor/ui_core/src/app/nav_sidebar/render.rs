@@ -8,6 +8,7 @@ use gpui::{
     Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render, SharedString,
     Window,
 };
+use rust_i18n::t;
 use std::sync::Arc;
 use std::time::Duration;
 use ui::button::{Button, ButtonVariants as _};
@@ -263,7 +264,10 @@ impl NavSidebar {
 
         // The same `Button` the statusbar uses: its click dispatch is proven,
         // a raw div's is not inside this cached view.
-        let button = |id: &'static str, icon: IconName, tooltip: &'static str, active: bool| {
+        let button = |id: &'static str,
+                      icon: IconName,
+                      tooltip: std::borrow::Cow<'static, str>,
+                      active: bool| {
             let mut btn = Button::new(id)
                 .ghost()
                 // Button applies its own icon size. Large gives a 24 px icon
@@ -285,7 +289,7 @@ impl NavSidebar {
         let files = button(
             "nav-activity-files",
             IconName::Page,
-            "Files",
+            t!("Sidebar.Files"),
             section.is_files(),
         )
         .on_click(
@@ -294,7 +298,7 @@ impl NavSidebar {
         let extensions = button(
             "nav-activity-extensions",
             IconName::Puzzle,
-            "Extensions",
+            t!("Sidebar.Extensions"),
             section == SidebarSection::Extensions,
         )
         .on_click(
@@ -303,7 +307,7 @@ impl NavSidebar {
         let agents = button(
             "nav-activity-agents",
             IconName::Bot,
-            "Agent Chat",
+            t!("Sidebar.AgentChat"),
             section == SidebarSection::Agents,
         )
         .on_click(
@@ -312,7 +316,7 @@ impl NavSidebar {
         let tasks = button(
             "nav-activity-tasks",
             IconName::TaskList,
-            "Tasks",
+            t!("Sidebar.Tasks"),
             section == SidebarSection::Tasks,
         )
         .on_click(
@@ -383,7 +387,7 @@ impl NavSidebar {
                         .p_3()
                         .text_sm()
                         .text_color(cx.theme().muted_foreground)
-                        .child("No tool that shows tasks is installed.")
+                        .child(t!("Sidebar.NoTaskTool").to_string())
                         .into_any_element(),
                 }
             }
@@ -434,7 +438,7 @@ impl NavSidebar {
                         .ghost()
                         .small()
                         .icon(IconName::PanelLeftOpen)
-                        .tooltip("Keep the sidebar open")
+                        .tooltip(t!("Sidebar.KeepOpen"))
                         .on_click(
                             cx.listener(|sidebar, _, _, cx| sidebar.set_pinned_open(true, cx)),
                         ),
@@ -521,9 +525,9 @@ impl NavSidebar {
                         IconName::Pin
                     })
                     .tooltip(if keep_open {
-                        "Open the sidebar on hover instead"
+                        t!("Sidebar.OpenOnHover")
                     } else {
-                        "Keep the sidebar open"
+                        t!("Sidebar.KeepOpen")
                     })
                     .on_click(cx.listener(move |sidebar, _, _, cx| {
                         sidebar.set_pinned_open(!keep_open, cx)
@@ -668,7 +672,7 @@ impl NavSidebar {
                     .ghost()
                     .xsmall()
                     .icon(IconName::FolderPlus)
-                    .tooltip("New group")
+                    .tooltip(t!("Sidebar.NewGroup"))
                     .on_click(cx.listener(|sidebar, _, window, cx| {
                         cx.stop_propagation();
                         sidebar.new_group(None, window, cx)
@@ -831,7 +835,7 @@ impl NavSidebar {
                 .pl(px(22.))
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child("Drag editors here")
+                .child(t!("Sidebar.DragEditors").to_string())
                 .into_any_element(),
             EditorRow::Empty => cell()
                 .flex()
@@ -839,7 +843,7 @@ impl NavSidebar {
                 .px_3()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child("No open editors")
+                .child(t!("Sidebar.NoOpenEditors").to_string())
                 .into_any_element(),
         }
     }
@@ -912,7 +916,7 @@ impl NavSidebar {
                                 .ghost()
                                 .xsmall()
                                 .icon(IconName::Edit)
-                                .tooltip("Rename group")
+                                .tooltip(t!("Sidebar.RenameGroup"))
                                 .on_click(cx.listener(move |sidebar, _, window, cx| {
                                     cx.stop_propagation();
                                     sidebar.start_group_rename(group, window, cx);
@@ -923,7 +927,7 @@ impl NavSidebar {
                                 .ghost()
                                 .xsmall()
                                 .icon(IconName::Trash)
-                                .tooltip("Remove group (its tabs stay open)")
+                                .tooltip(t!("Sidebar.RemoveGroup"))
                                 .on_click(cx.listener(move |sidebar, _, _, cx| {
                                     cx.stop_propagation();
                                     sidebar.delete_group(group, cx);
@@ -1016,7 +1020,11 @@ impl NavSidebar {
                             } else {
                                 IconName::Pin
                             })
-                            .tooltip(if pinned { "Unpin" } else { "Pin" })
+                            .tooltip(if pinned {
+                                t!("Sidebar.Unpin")
+                            } else {
+                                t!("Sidebar.Pin")
+                            })
                             .on_click(cx.listener(move |sidebar, _, _, cx| {
                                 cx.stop_propagation();
                                 sidebar.toggle_pin(&pin_key, cx);
@@ -1028,7 +1036,7 @@ impl NavSidebar {
                                 .ghost()
                                 .xsmall()
                                 .icon(IconName::Close)
-                                .tooltip("Close")
+                                .tooltip(t!("Sidebar.Close"))
                                 .on_click(cx.listener(move |sidebar, _, window, cx| {
                                     cx.stop_propagation();
                                     sidebar.close_tab(index, window, cx);
@@ -1102,15 +1110,19 @@ impl NavSidebar {
             hold_while_open(&sidebar, cx);
             let k = key.clone();
             menu = menu.item(
-                PopupMenuItem::new(if pinned { "Unpin" } else { "Pin" })
-                    .on_click(on(&sidebar, move |sidebar, _, cx| {
-                        sidebar.toggle_pin(&k, cx)
-                    })),
+                PopupMenuItem::new(if pinned {
+                    t!("Sidebar.Unpin")
+                } else {
+                    t!("Sidebar.Pin")
+                })
+                .on_click(on(&sidebar, move |sidebar, _, cx| {
+                    sidebar.toggle_pin(&k, cx)
+                })),
             );
             menu = menu.separator();
             let k = key.clone();
             menu = menu.item(
-                PopupMenuItem::new("New group with this editor")
+                PopupMenuItem::new(t!("Sidebar.NewGroupWithEditor"))
                     .on_click(on(&sidebar, move |sidebar, window, cx| {
                         sidebar.new_group(Some(k.clone()), window, cx)
                     })),
@@ -1128,7 +1140,7 @@ impl NavSidebar {
             if current.is_some() {
                 let k = key.clone();
                 menu = menu.item(
-                    PopupMenuItem::new("Remove from group")
+                    PopupMenuItem::new(t!("Sidebar.RemoveFromGroup"))
                         .on_click(on(&sidebar, move |sidebar, _, cx| {
                             sidebar.move_tab(&k, None, cx)
                         })),
@@ -1136,7 +1148,7 @@ impl NavSidebar {
             }
             if let Some(index) = close_index {
                 menu = menu.separator().item(
-                    PopupMenuItem::new("Close")
+                    PopupMenuItem::new(t!("Sidebar.Close"))
                         .on_click(on(&sidebar, move |sidebar, window, cx| {
                             sidebar.close_tab(index, window, cx)
                         })),

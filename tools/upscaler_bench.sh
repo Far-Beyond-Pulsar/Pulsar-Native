@@ -32,7 +32,7 @@ for plugin in "$@"; do
   vendors+="${vendors:+,}$name"
   echo "use $root as _;" >> "$test"
 done
-printf '#[path = "%s.rs"]\nmod %s;\n' common/session session gpu_local/upscaler_bench upscaler_bench >> "$test"
+printf 'mod common;\n#[path = "gpu_local/upscaler_bench.rs"]\nmod upscaler_bench;\n' >> "$test"
 sed -i "0,/^members = \[/s||members = [ $members|" Cargo.toml
 sed -i "0,/^\[dev-dependencies\]/s||[dev-dependencies]\n$dependencies|" plugins/installed/Cargo.toml
 select=(-p installed_plugins -p scenedb_impl -p profiling_impl --features scenedb_impl/gpu)

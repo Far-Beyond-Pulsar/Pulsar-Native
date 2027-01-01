@@ -1490,6 +1490,17 @@ fn the_class_card_draws_values_that_no_longer_fit(cx: &mut gpui::TestAppContext)
 fn selecting_an_instance_that_was_never_built_reads_no_file_on_the_ui_thread(
     cx: &mut gpui::TestAppContext,
 ) {
+    select_an_instance_without_reading_on_the_ui_thread(cx, false);
+}
+
+#[gpui::test]
+fn selecting_a_built_instance_reads_no_file_on_the_ui_thread(cx: &mut gpui::TestAppContext) {
+    select_an_instance_without_reading_on_the_ui_thread(cx, true);
+}
+
+/// Open the details of a placed instance on a thread registered as the UI
+/// thread, and wait for the class's card.
+fn select_an_instance_without_reading_on_the_ui_thread(cx: &mut gpui::TestAppContext, built: bool) {
     use crate::state::LevelEditorState;
     use crate::ui::ObjectTypeFieldsSection;
     use editor_task_queue::{register_current_thread, ThreadRole, ThreadSpec};
@@ -1501,8 +1512,10 @@ fn selecting_an_instance_that_was_never_built_reads_no_file_on_the_ui_thread(
     let id = {
         let mut world = state.scene.world_mut();
         let id = place(&mut world, &dir, 0.0);
-        let root = world.entity_for(&id).unwrap();
-        world.remove::<pulsar_class::world::BuiltFrom>(root);
+        if !built {
+            let root = world.entity_for(&id).unwrap();
+            world.remove::<pulsar_class::world::BuiltFrom>(root);
+        }
         id
     };
     state.scene.select_object(Some(id.clone()));

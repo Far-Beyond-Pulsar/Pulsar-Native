@@ -1081,6 +1081,7 @@ dependencies = [
  "pulsar_class",
  "pulsar_component_lifecycle",
  "pulsar_events",
+ "pulsar_fuzz",
  "pulsar_movie",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -6539,6 +6540,7 @@ dependencies = [
  "helio-core",
  "helio-mesh-api",
  "naga",
+ "pulsar_fuzz",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -8135,6 +8137,7 @@ dependencies = [
 name = "helio-voxel-data"
 version = "0.1.0"
 dependencies = [
+ "pulsar_fuzz",
  "serde",
  "serde_json",
 ]
@@ -8378,6 +8381,7 @@ dependencies = [
  "profiling_api",
  "pulsar_events",
  "pulsar_findings",
+ "pulsar_fuzz",
  "pulsar_plugins",
  "pulsar_settings",
  "scenedb_api",
@@ -9670,6 +9674,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "engine_fs",
+ "pulsar_fuzz",
  "rayon",
  "serde",
  "serde_json",
@@ -11042,6 +11047,7 @@ version = "0.1.0"
 dependencies = [
  "crc32fast",
  "lz4_flex",
+ "pulsar_fuzz",
  "serde",
  "serde_json",
  "thiserror 2.0.27",
@@ -13292,6 +13298,7 @@ dependencies = [
  "profiling_api",
  "pulsar_air",
  "pulsar_findings",
+ "pulsar_fuzz",
  "pulsar_gravity",
  "pulsar_liquids",
  "pulsar_reflection",
@@ -14854,6 +14861,7 @@ dependencies = [
  "getrandom 0.3.4",
  "level_files",
  "parking_lot",
+ "pulsar_fuzz",
  "pulsar_plugins",
  "rayon",
  "serde",
@@ -14942,7 +14950,6 @@ dependencies = [
  "directories",
  "dirs",
  "disk_locations",
- "dotenvy",
  "editor_task_queue",
  "engine_backend",
  "engine_fs",
@@ -15027,6 +15034,13 @@ version = "0.1.0"
 dependencies = [
  "parking_lot",
  "pulsar_plugins",
+]
+
+[[package]]
+name = "pulsar_fuzz"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
@@ -18423,6 +18437,7 @@ dependencies = [
  "pulsar_scene_model",
  "pulsar_timeline",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "sequencer_format",
  "sequencer_runtime",
@@ -18445,6 +18460,7 @@ dependencies = [
 name = "sequencer_format"
 version = "0.1.0"
 dependencies = [
+ "pulsar_fuzz",
  "pulsar_keyframes",
  "serde",
  "serde_json",
@@ -19560,6 +19576,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "image",
+ "pulsar_fuzz",
  "serde",
  "serde_json",
  "thiserror 2.0.27",
@@ -19619,6 +19636,7 @@ dependencies = [
  "helio_textures",
  "image",
  "parking_lot",
+ "pulsar_fuzz",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -23143,6 +23161,7 @@ dependencies = [
  "pulsar_air",
  "pulsar_class",
  "pulsar_events",
+ "pulsar_fuzz",
  "pulsar_gravity",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -23151,6 +23170,7 @@ dependencies = [
  "scenedb_api",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
 ]
 

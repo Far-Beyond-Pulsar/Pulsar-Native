@@ -7,6 +7,7 @@
 //! the prompt input area (`render_input_area`).
 
 use super::{afk::ChatMode, *};
+use rust_i18n::t;
 use ui::menu::popup_menu::PopupMenuExt;
 use ui::scroll::ScrollHandleOffsetable;
 use ui_common::tokens;
@@ -55,13 +56,13 @@ impl AgentChatPanel {
                     div()
                         .text_lg()
                         .font_semibold()
-                        .child("Start a conversation"),
+                        .child(t!("AgentChat.StartConversation").to_string()),
                 )
                 .child(
                     div()
                         .text_color(cx.theme().muted_foreground)
                         .text_center()
-                        .child("Try a prompt, compare a model, or fork a conversation."),
+                        .child(t!("AgentChat.StartHint").to_string()),
                 )
                 .into_any_element();
         }
@@ -125,7 +126,7 @@ impl AgentChatPanel {
                             .icon(IconName::ArrowDown)
                             .xsmall()
                             .primary()
-                            .tooltip("Jump to bottom")
+                            .tooltip(t!("AgentChat.JumpToBottom"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.messages_scroll_handle.scroll_to_bottom_smooth();
                                 cx.notify();
@@ -169,7 +170,11 @@ impl AgentChatPanel {
                             .border_color(theme.border)
                             .bg(theme.muted)
                             .text_xs()
-                            .child(div().font_weight(FontWeight::SEMIBOLD).child("AFK mode"))
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(t!("AgentChat.AfkMode").to_string()),
+                            )
                             .child(
                                 div()
                                     .truncate()
@@ -405,7 +410,7 @@ impl AgentChatPanel {
                                 .text_xs()
                                 .text_color(theme.warning)
                                 .child(Icon::new(IconName::TriangleAlert).size(tokens::ICON_ROW))
-                                .child("Waiting for approval"),
+                                .child(t!("AgentChat.WaitingForApproval").to_string()),
                         )
                     })
                     .child(
@@ -445,7 +450,7 @@ impl AgentChatPanel {
                                             .ghost()
                                             .min_w(px(25.))
                                             .child(attachment_icon(theme.foreground))
-                                            .tooltip("Attach image")
+                                            .tooltip(t!("AgentChat.AttachImage"))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.pick_chat_images(cx)
                                             })),
@@ -502,7 +507,7 @@ impl AgentChatPanel {
                                                         .rounded(px(1.))
                                                         .bg(theme.foreground),
                                                 )
-                                                .tooltip("Stop")
+                                                .tooltip(t!("StatusBar.Stop"))
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.stop_request(cx);
                                                 })),
@@ -512,14 +517,14 @@ impl AgentChatPanel {
                                         Button::new("agent-chat-send")
                                             .primary()
                                             .icon(IconName::Send)
-                                            .label("Send")
+                                            .label(t!("AgentChat.Send"))
                                             .disabled(
                                                 in_flight
                                                     || self.image_batches != 0
                                                     || (empty && self.draft_images().is_empty())
                                                     || model_status.is_some(),
                                             )
-                                            .tooltip("Send message (Enter)")
+                                            .tooltip(t!("AgentChat.SendTooltip"))
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.send_prompt(window, cx)
                                             })),

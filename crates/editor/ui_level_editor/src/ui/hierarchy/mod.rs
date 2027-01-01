@@ -593,11 +593,11 @@ impl HierarchyItem for SceneObjectItem {
                 IconName::EyeOff
             })
             .tooltip(if hidden_by_parent {
-                "Hidden by a parent (click to hide this object itself too)"
+                t!("LevelEditor.Hierarchy.HiddenByParent")
             } else if is_visible {
-                "Hide object"
+                t!("LevelEditor.Hierarchy.HideObject")
             } else {
-                "Show object"
+                t!("LevelEditor.Hierarchy.ShowObject")
             })
             .on_click(move |_, _, cx| {
                 use crate::commands::{execute_command, SceneCommand};
@@ -618,7 +618,7 @@ impl HierarchyItem for SceneObjectItem {
             .ghost()
             .xsmall()
             .icon(IconName::Copy)
-            .tooltip("Duplicate object")
+            .tooltip(t!("LevelEditor.Hierarchy.DuplicateObject"))
             .on_click(move |_, _, cx| {
                 let mut state = duplicate_state.write();
                 crate::commands::duplicate_and_select(&mut state, &duplicate_id);
@@ -630,7 +630,7 @@ impl HierarchyItem for SceneObjectItem {
             .ghost()
             .xsmall()
             .icon(IconName::Trash)
-            .tooltip("Delete object")
+            .tooltip(t!("LevelEditor.Hierarchy.DeleteObject"))
             .on_click(move |_, _, cx| {
                 use crate::commands::{execute_command, SceneCommand};
                 let mut state = delete_state.write();
@@ -749,12 +749,12 @@ impl HierarchyItem for SceneObjectItem {
 
         let menu = menu
             .menu_handler_with_icon(
-                "Mark Static (with children)",
+                t!("LevelEditor.Hierarchy.MarkStatic"),
                 IconName::Pin,
                 set_movability(ObjectMovability::Static),
             )
             .menu_handler_with_icon(
-                "Mark Movable (with children)",
+                t!("LevelEditor.Hierarchy.MarkMovable"),
                 IconName::Drag,
                 set_movability(ObjectMovability::Movable),
             )
@@ -763,9 +763,9 @@ impl HierarchyItem for SceneObjectItem {
             // nothing per member. An ordinary group composes its members instead.
             .menu_handler_with_icon(
                 if is_rigid_frame {
-                    "Make Ordinary Group"
+                    t!("LevelEditor.Hierarchy.MakeOrdinaryGroup")
                 } else {
-                    "Make Rigid Frame"
+                    t!("LevelEditor.Hierarchy.MakeRigidFrame")
                 },
                 IconName::Box,
                 {
@@ -800,7 +800,7 @@ impl HierarchyItem for SceneObjectItem {
                 |menu| {
                     let group_state = self.state_arc.clone();
                     menu.menu_handler_with_icon(
-                        "Group into Folder",
+                        t!("LevelEditor.Hierarchy.GroupIntoFolder"),
                         IconName::FolderPlus,
                         move |_, _| {
                             group_selection_into_folder(&mut group_state.write());
@@ -827,21 +827,29 @@ impl HierarchyItem for SceneObjectItem {
                 crate::ui::new_class::create_class_from(state.clone(), ids, cx);
             })
         });
-        menu.menu_handler_with_icon("Duplicate", IconName::Copy, move |_, app| {
-            let _ = app;
-            let mut state = duplicate_state.write();
-            crate::commands::duplicate_and_select(&mut state, &duplicate_id);
-        })
-        .menu_handler_with_icon("Delete", IconName::Trash, move |_, app| {
-            let _ = app;
-            let mut state = delete_state.write();
-            execute_command(
-                &mut state,
-                SceneCommand::RemoveObject {
-                    id: delete_id.clone(),
-                },
-            );
-        })
+        menu.menu_handler_with_icon(
+            t!("LevelEditor.Hierarchy.Duplicate"),
+            IconName::Copy,
+            move |_, app| {
+                let _ = app;
+                let mut state = duplicate_state.write();
+                crate::commands::duplicate_and_select(&mut state, &duplicate_id);
+            },
+        )
+        .menu_handler_with_icon(
+            t!("LevelEditor.Hierarchy.Delete"),
+            IconName::Trash,
+            move |_, app| {
+                let _ = app;
+                let mut state = delete_state.write();
+                execute_command(
+                    &mut state,
+                    SceneCommand::RemoveObject {
+                        id: delete_id.clone(),
+                    },
+                );
+            },
+        )
     }
 }
 
@@ -1065,7 +1073,7 @@ impl HierarchyPanel {
                     .icon(IconName::Folder)
                     .ghost()
                     .xsmall()
-                    .tooltip("Group selection into folder (ctrl/shift-click to select several)")
+                    .tooltip(t!("LevelEditor.Hierarchy.GroupSelectionTooltip"))
                     .on_click(move |_, _, cx| {
                         group_selection_into_folder(&mut state_clone.write());
                         if let Some(wrapper) = wrapper.upgrade() {

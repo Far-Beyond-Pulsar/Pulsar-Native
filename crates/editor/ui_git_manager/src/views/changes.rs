@@ -5,6 +5,7 @@ use crate::git_operations::{ConflictSide, MERGE_IN_PROGRESS};
 use crate::history::DiffTarget;
 use crate::{ChangeRow, GitLayout, GitManager};
 use gpui::{prelude::FluentBuilder as _, *};
+use rust_i18n::t;
 use ui::{
     ActiveTheme as _, Disableable as _, Icon, IconName,
     button::{Button, ButtonVariants as _},
@@ -38,12 +39,11 @@ pub(crate) fn render_changes_panel(
     let stashes = render_stashes(gm, cx);
     let body: AnyElement = if gm.changes_rows.is_empty() {
         if total > 0 {
-            placeholder(IconName::Search, "No changed files match the filter", cx)
-                .into_any_element()
+            placeholder(IconName::Search, t!("Changes.NoMatches"), cx).into_any_element()
         } else if !gm.repo_state.conflicts.is_empty() {
             div().flex_1().into_any_element()
         } else {
-            placeholder(IconName::Check, "No local changes", cx).into_any_element()
+            placeholder(IconName::Check, t!("Changes.Empty"), cx).into_any_element()
         }
     } else {
         // Only the rows in view are built; the row list itself is shared and
@@ -175,7 +175,11 @@ fn render_row(gm: &mut GitManager, row: ChangeRow, cx: &mut Context<GitManager>)
                         .text_color(muted_fg)
                         .child(format!(
                             "{} ({})",
-                            if staged { "Staged" } else { "Changes" },
+                            if staged {
+                                t!("Changes.Staged")
+                            } else {
+                                t!("Changes.Title")
+                            },
                             count
                         )),
                 )
@@ -191,7 +195,11 @@ fn render_row(gm: &mut GitManager, row: ChangeRow, cx: &mut Context<GitManager>)
                         )
                         .ghost()
                         .compact()
-                        .tooltip(if staged { "Unstage all" } else { "Stage all" })
+                        .tooltip(if staged {
+                            t!("Changes.UnstageAll")
+                        } else {
+                            t!("Changes.StageAll")
+                        })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if staged {
                                 this.unstage_all(cx);
@@ -331,7 +339,11 @@ fn render_row(gm: &mut GitManager, row: ChangeRow, cx: &mut Context<GitManager>)
                     })
                     .ghost()
                     .compact()
-                    .tooltip(if staged { "Unstage" } else { "Stage" })
+                    .tooltip(if staged {
+                        t!("Changes.Unstage")
+                    } else {
+                        t!("Changes.Stage")
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if staged {
                             this.unstage_file(for_stage.clone(), cx);
@@ -467,7 +479,7 @@ fn render_conflicts(gm: &GitManager, cx: &mut Context<GitManager>) -> Option<Any
         .when(merging, |this| {
             this.child(
                 Button::new("abort-merge")
-                    .label("Abort merge")
+                    .label(t!("Changes.AbortMerge"))
                     .ghost()
                     .compact()
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -505,8 +517,8 @@ fn render_conflicts(gm: &GitManager, cx: &mut Context<GitManager>) -> Option<Any
             )
             .child(
                 Button::new(SharedString::from(format!("ours-{}", path)))
-                    .label("Ours")
-                    .tooltip("Keep the version of the current branch")
+                    .label(t!("Changes.Ours"))
+                    .tooltip(t!("Changes.OursTip"))
                     .ghost()
                     .compact()
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -515,8 +527,8 @@ fn render_conflicts(gm: &GitManager, cx: &mut Context<GitManager>) -> Option<Any
             )
             .child(
                 Button::new(SharedString::from(format!("theirs-{}", path)))
-                    .label("Theirs")
-                    .tooltip("Take the incoming version")
+                    .label(t!("Changes.Theirs"))
+                    .tooltip(t!("Changes.TheirsTip"))
                     .ghost()
                     .compact()
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -526,7 +538,7 @@ fn render_conflicts(gm: &GitManager, cx: &mut Context<GitManager>) -> Option<Any
             .child(
                 Button::new(SharedString::from(format!("resolved-{}", path)))
                     .icon(IconName::Check)
-                    .tooltip("Mark resolved with the file as it is now")
+                    .tooltip(t!("Changes.MarkResolved"))
                     .ghost()
                     .compact()
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -595,8 +607,8 @@ fn render_stashes(gm: &GitManager, cx: &mut Context<GitManager>) -> Option<AnyEl
             .child(div().text_xs().text_color(muted_fg).child(when))
             .child(
                 Button::new(SharedString::from(format!("restore-{}", stash.id)))
-                    .label("Restore")
-                    .tooltip("Bring these changes back and remove the stash")
+                    .label(t!("Changes.Restore"))
+                    .tooltip(t!("Changes.RestoreTip"))
                     .ghost()
                     .compact()
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -606,7 +618,7 @@ fn render_stashes(gm: &GitManager, cx: &mut Context<GitManager>) -> Option<AnyEl
             .child(
                 Button::new(SharedString::from(format!("drop-{}", stash.id)))
                     .icon(IconName::Trash)
-                    .tooltip("Delete stash")
+                    .tooltip(t!("Changes.DeleteStash"))
                     .ghost()
                     .compact()
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -653,7 +665,7 @@ fn render_commit_box(
             || !gm.repo_state.untracked_files.is_empty());
 
     let label = if busy {
-        "Committing…".to_string()
+        t!("Changes.Committing").to_string()
     } else if merging {
         format!("Complete merge on {}", branch)
     } else if staged_count > 0 {
@@ -687,8 +699,8 @@ fn render_commit_box(
             this.child(
                 Button::new("stash-button")
                     .icon(IconName::Archive)
-                    .label("Stash all changes")
-                    .tooltip("Put every change aside, named after the summary if one is typed")
+                    .label(t!("Changes.StashAll"))
+                    .tooltip(t!("Changes.StashAllTip"))
                     .ghost()
                     .compact()
                     .w_full()
@@ -700,7 +712,7 @@ fn render_commit_box(
                 div()
                     .text_xs()
                     .text_color(muted_fg)
-                    .child("Stage files to commit them."),
+                    .child(t!("Changes.StageHint").to_string()),
             )
         })
 }

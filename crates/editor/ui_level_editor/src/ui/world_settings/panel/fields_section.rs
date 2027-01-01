@@ -4,6 +4,7 @@
 //! input plugin's player input mapping and the physics plugin's gravity are
 //! such fields; the shell names neither.
 
+use rust_i18n::t;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -474,7 +475,11 @@ impl WorldSettingsPanelImpl {
                     .child(label)
                     .child(
                         Button::new(format!("field-{}", field.id))
-                            .label(if value { "On" } else { "Off" })
+                            .label(if value {
+                                t!("LevelEditor.WorldSettings.On")
+                            } else {
+                                t!("LevelEditor.WorldSettings.Off")
+                            })
                             .small()
                             .when(value, |button| button.primary())
                             .on_click(cx.listener(move |_panel, _event, _window, cx| {
@@ -498,7 +503,11 @@ impl WorldSettingsPanelImpl {
                     .child(label)
                     .child(
                         Button::new(format!("field-{}", field.id))
-                            .label(if value { "On" } else { "Off" })
+                            .label(if value {
+                                t!("LevelEditor.WorldSettings.On")
+                            } else {
+                                t!("LevelEditor.WorldSettings.Off")
+                            })
                             .small()
                             .when(value, |button| button.primary())
                             .on_click(move |_, window, cx| {

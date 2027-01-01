@@ -5,6 +5,7 @@ use super::common::{avatar, lane_color, pill, placeholder, relative_time, virtua
 use crate::models::*;
 use crate::{GitManager, manager::GRAPH_ROW_HEIGHT};
 use gpui::{prelude::FluentBuilder as _, *};
+use rust_i18n::t;
 use ui::{ActiveTheme as _, IconName, h_flex, input::TextInput, v_flex};
 use ui_common::{chrome, tokens};
 
@@ -20,14 +21,11 @@ pub(crate) fn render_commit_list(
 ) -> impl IntoElement + use<> {
     if gm.commits.is_empty() {
         let (message, next) = if gm.commits_loading || !gm.commits_exhausted {
-            ("Loading history…", "")
+            (t!("History.Loading"), "".into())
         } else if gm.repo_state.has_commits {
-            ("No commits to show", "")
+            (t!("History.Empty"), "".into())
         } else {
-            (
-                "No commits yet",
-                "Stage your files and make the first commit.",
-            )
+            (t!("History.NoCommits"), t!("History.NoCommitsHint"))
         };
         return chrome::empty_state(IconName::GitCommit, message, next, cx).into_any_element();
     }
@@ -51,9 +49,9 @@ pub(crate) fn render_commit_list(
                 shown,
                 if shown == 1 { "" } else { "s" },
                 if searching {
-                    " so far, searching history…"
+                    t!("History.SoFar")
                 } else {
-                    ""
+                    "".into()
                 }
             )))
         });
@@ -62,9 +60,9 @@ pub(crate) fn render_commit_list(
         placeholder(
             IconName::Search,
             if searching {
-                "Searching history…"
+                t!("History.Searching")
             } else {
-                "No commits match the filter"
+                t!("History.NoMatches")
             },
             cx,
         )
@@ -119,7 +117,7 @@ pub(crate) fn render_commit_list(
                     .px_3()
                     .text_xs()
                     .text_color(muted)
-                    .child("Loading more commits…"),
+                    .child(t!("History.LoadingMore").to_string()),
             )
         })
         .into_any_element()
