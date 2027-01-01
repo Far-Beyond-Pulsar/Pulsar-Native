@@ -96,9 +96,3 @@ pub mod motion {
         target
     }
 }
-
-/// Opt-in marker for the complete upstream implementation while it is adapted.
-#[cfg(feature = "upstream-full")]
-pub mod upstream_full {
-    include!("upstream_full.rs");
-}

@@ -60,6 +60,10 @@ impl ProjectFileIndex {
         match self.never {}
     }
 
+    pub(crate) fn refresh_if_there(&self, _path: &Path) -> Result<()> {
+        match self.never {}
+    }
+
     pub fn reconcile(&self, _manifest: &[ManifestEntry]) -> Result<()> {
         match self.never {}
     }

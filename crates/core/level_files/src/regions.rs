@@ -34,6 +34,15 @@ pub struct Region {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RegionSize(f64);
 
+/// It is finite and at least [`RegionSize::LOWEST`].
+impl Eq for RegionSize {}
+
+impl std::hash::Hash for RegionSize {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.to_bits().hash(state);
+    }
+}
+
 impl RegionSize {
     /// Its key in the level's `world_settings`.
     pub const KEY: &'static str = "streaming_region_size";
@@ -69,7 +78,7 @@ impl RegionSize {
 }
 
 /// The regions of a level that are closed, and the size they are of.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ClosedRegions {
     pub size: RegionSize,
     pub regions: BTreeSet<Region>,
@@ -145,10 +154,55 @@ pub fn read_in_part(
     closed: &ClosedRegions,
     cache: Option<&Path>,
 ) -> Result<Option<ReadInPart>> {
+    let is_open = |region: Option<Region>| region.is_none_or(|it| !closed.regions.contains(&it));
+    read_chosen(path, closed.size, cache, is_open)
+}
+
+/// The split level `path` with the objects of the regions `regions` and nothing
+/// else: only their files are read. For who has the rest of the level already,
+/// such as a level that shows it. [`ReadInPart::regions`] says of every object
+/// where it is.
+///
+/// `None` as [`read_in_part`] says.
+pub fn read_only(
+    path: &Path,
+    size: RegionSize,
+    regions: &BTreeSet<Region>,
+    cache: Option<&Path>,
+) -> Result<Option<ReadInPart>> {
+    let is_wanted = |region: Option<Region>| region.is_some_and(|it| regions.contains(&it));
+    read_chosen(path, size, cache, is_wanted)
+}
+
+/// The size of the regions of the split level `path`; `None` when it is in one
+/// file.
+pub fn region_size(path: &Path) -> Result<Option<RegionSize>> {
+    let header: Value = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
+    Ok(is_split(&header).then(|| RegionSize::of(&header)))
+}
+
+/// Where the heads of the files of the level `level` of the project `project`
+/// are kept ([`Index::open`]), so that the next read need not read those of
+/// closed regions. `engine_fs::disk_budget` limits the folder. `None` for a
+/// level outside the project.
+pub fn heads_cache(project: &Path, level: &Path) -> Option<std::path::PathBuf> {
+    let level = level.strip_prefix(project).ok()?.to_string_lossy();
+    let name = level.replace(['\\', '/'], "__");
+    let folder = project.join(".pulsar").join("cache").join("level_heads");
+    Some(folder.join(name).with_extension("json"))
+}
+
+/// The split level `path` with the objects that `is_open` chooses by their
+/// region, `None` for one that has no place.
+fn read_chosen(
+    path: &Path,
+    size: RegionSize,
+    cache: Option<&Path>,
+    is_open: impl Fn(Option<Region>) -> bool,
+) -> Result<Option<ReadInPart>> {
     journal::recover(path)?;
     let header: Value = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
-    let size = RegionSize::of(&header);
-    if !is_split(&header) || closed.size != size {
+    if !is_split(&header) || size != RegionSize::of(&header) {
         return Ok(None);
     }
     #[cfg(test)]
@@ -189,10 +243,10 @@ pub fn read_in_part(
         if let Some(region) = region {
             regions.insert(object.id.clone(), region);
         }
-        if region.is_some_and(|region| closed.regions.contains(&region)) {
-            not_open.push(object.clone());
-        } else {
+        if is_open(region) {
             open.push(object);
+        } else {
+            not_open.push(object.clone());
         }
         let below = under(&mut children, Some(&object.id));
         next.extend(below.map(|below| (below, region)));

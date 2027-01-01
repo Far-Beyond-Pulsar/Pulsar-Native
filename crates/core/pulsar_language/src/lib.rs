@@ -21,6 +21,8 @@
 #![cfg_attr(test, expect(clippy::disallowed_methods))]
 
 pub mod alternative;
+pub mod config_schema;
+pub mod describe;
 pub mod lsp_edits;
 pub mod native;
 pub mod registry;
@@ -33,16 +35,19 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use alternative::ServerAlternative;
+pub use describe::{DescribedServer, ServerFile};
 pub use native::{NativeLanguage, NativeRoot, NativeSources};
 pub use registry::LanguageRegistry;
 pub use script::{
     CheckContext, CompileDiagnostic, ComponentEventMetadata, CookOptimization, DiagnosticSeverity,
     NativeRegistry, ScriptLanguage,
 };
-pub use settings::{server_settings_schema, ServerSettings, StartSetting, TraceLevel};
+pub use settings::{
+    server_launch_schema, server_settings_schema, ServerSettings, StartSetting, TraceLevel,
+};
 pub use spec::{
     CommandContext, CommandResult, InstallContext, LanguageServerSpec, LocateContext, LocateError,
-    ProgressEvent, ProgressKind, ProgressText, QuickFix, QuickFixEdit, ReadinessRule, RootStrategy,
+    ProgressEvent, ProgressKind, ProgressText, QuickFixEdit, ReadinessRule, RootStrategy,
     ServerCommand, ServerCommandSpec, ServerContext, ServerHooks, ServerInstaller, ServerSignal,
 };
 pub use starter::StarterSource;
@@ -172,30 +177,71 @@ macro_rules! submit_test_language {
     };
 }
 
-/// The standard settings group every language server gets (D10), derived from
-/// the registrations: `enabled`, `path`, `args`, `initialization_options`,
-/// `trace`, `start`, `idle_stop_minutes`. Registered under the language's own
-/// plugin while it is enabled; the plugin adds nothing for it. A server with
-/// a [`ServerAlternative`] also gets the `server` dropdown, and launch
-/// settings for each alternative.
+/// The standard settings groups every language server gets (D10), derived from
+/// the registrations. Registered under the language's own plugin while it is
+/// enabled; the plugin adds nothing for them.
+///
+/// The project's group holds `enabled`, `trace`, `start` and
+/// `idle_stop_minutes`, and for a server with a [`ServerAlternative`] the
+/// `server` dropdown.
 fn server_settings_groups() -> Vec<pulsar_settings::plugin::SettingsGroup> {
+    // rust-analyzer and other servers read a file of their own name anywhere
+    // in the project as their configuration, hence the suffix.
+    groups_of(
+        Some("server"),
+        server_settings_schema,
+        "completion, diagnostics and navigation",
+    )
+}
+
+/// The person's group: `path`, `args` and `initialization_options`, for the
+/// server and each alternative, and the settings of the server's
+/// [`ServerConfigSchema`](config_schema::ServerConfigSchema). Editor settings,
+/// so no project sets them.
+fn server_launch_groups() -> Vec<pulsar_settings::plugin::SettingsGroup> {
+    groups_of(None, server_launch_schema, "how it is launched")
+}
+
+/// One group for every registered server.
+fn groups_of(
+    file_suffix: Option<&'static str>,
+    schema: fn(&str, &str, &[&ServerAlternative]) -> pulsar_config::NamespaceSchema,
+    about: &'static str,
+) -> Vec<pulsar_settings::plugin::SettingsGroup> {
+    let mut seen = std::collections::HashSet::new();
     pulsar_plugins::all_registered::<Language>()
         .filter_map(|language| {
             let spec = language.server?;
+            if !seen.insert((language.origin, spec.id)) {
+                return None;
+            }
             Some(pulsar_settings::plugin::SettingsGroup {
                 origin: language.origin,
                 id: spec.id,
+                file_suffix,
                 schema: Arc::new(move || {
                     let alternatives: Vec<_> =
                         alternative::alternatives_of(language.origin, spec.id).collect();
-                    server_settings_schema(
+                    let mut schema = schema(
                         spec.display_name,
                         &format!(
-                            "The {} language server: completion, diagnostics and navigation for {} files",
+                            "The {} language server for {} files: {about}",
                             spec.display_name, language.display_name
                         ),
                         &alternatives,
-                    )
+                    );
+                    // A server's own settings are sent with its
+                    // initialization options, so they are the person's too.
+                    if file_suffix.is_none() {
+                        for registration in
+                            config_schema::ServerConfigSchema::for_server(language.origin, spec.id)
+                        {
+                            for (key, entry) in registration.settings() {
+                                schema = schema.setting(key, entry);
+                            }
+                        }
+                    }
+                    schema
                 }),
             })
         })
@@ -207,6 +253,14 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         id: "language.servers",
         groups: server_settings_groups,
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    pulsar_settings::plugin::EditorSettingsGroups {
+        origin: pulsar_plugins::engine_origin!(),
+        id: "language.launch",
+        groups: server_launch_groups,
     }
 }
 

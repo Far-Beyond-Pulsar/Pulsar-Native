@@ -61,7 +61,7 @@ fn probe_texture_heavy_level() {
     let (device, queue) = (Arc::new(device), Arc::new(queue));
 
     engine_state::EngineContext::new().set_global();
-    engine_state::set_project_path(project.clone());
+    engine_state::set_project_path(project);
     // Apply without waiting for assets: they stream in through the frame pump.
     let prepared = RuntimeLevel::prepare_for_project(Path::new(&level)).expect("level prepares");
     let camera = prepared.editor_camera();
@@ -249,7 +249,7 @@ fn report(scene: &engine_backend::scene::SharedScene, frames: u64, elapsed: Dura
         "PROBE t={:.0}s frames={frames} instances={total} graph_instances={graphs} bound={bound} resolve_custom={custom} resolve_other={fallback} errors={} ids={ids} slots={slots} held={held} bias={}",
         elapsed.as_secs_f32(),
         errors.len(),
-        helio_component::texture_detail::detail_bias(),
+        helio_textures::texture_detail::detail_bias(),
     );
     for error in errors.iter().take(5) {
         eprintln!("PROBE   error: {error}");

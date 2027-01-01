@@ -496,11 +496,10 @@ impl PulsarApp {
         if !self.state.layout_persist || !self.state.layout_ready || self.state.layout_closing {
             return;
         }
-        self.state.layout_save_task =
-            Some(ui_common::after_pause(SAVE_DEBOUNCE, cx, |app, cx| {
-                app.state.layout_save_task = None;
-                app.save_layout_now(false, cx);
-            }));
+        self.state.layout_save_task = Some(ui_common::after_pause(SAVE_DEBOUNCE, cx, |app, cx| {
+            app.state.layout_save_task = None;
+            app.save_layout_now(false, cx);
+        }));
     }
 
     /// Write the current layout now, cancelling any pending timer.
@@ -619,7 +618,7 @@ impl PulsarApp {
             self.state.layout_write_pending = Some(write);
             return;
         }
-        self.state.layout_write = Some(cx.in_task(
+        self.state.layout_write = Some(cx.try_in_task(
             editor_task_queue::TaskDescription::new(
                 "Save editor layout",
                 "layout",
@@ -630,7 +629,10 @@ impl PulsarApp {
                 write()
             },
             |app, result, cx| {
-                if let Err(error) = result {
+                if let Err(error) = result
+                    .map_err(|failed| failed.to_string())
+                    .and_then(|written| written.map_err(|error| error.to_string()))
+                {
                     tracing::warn!("could not save the editor layout: {error}");
                 }
                 app.state.layout_write = None;

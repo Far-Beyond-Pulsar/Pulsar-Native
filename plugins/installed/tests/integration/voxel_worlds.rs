@@ -101,7 +101,7 @@ fn the_player_walks_on_every_planet() {
     let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
     game.enable_project_scripting().expect("scripting starts");
     game.set_blocking_level_loads(true);
-    let control = game.control().clone();
+    let control = game.control();
 
     let planet = |centre: [f64; 3], radius, way: DVec3| Planet {
         centre: centre.into(),
@@ -245,7 +245,7 @@ fn a_planet_walked_dug_and_restored_over_and_over_stays_the_same() {
     game.enable_project_scripting().expect("scripting starts");
     game.set_blocking_level_loads(true);
     game.set_save_dir(saves.path());
-    let control = game.control().clone();
+    let control = game.control();
 
     /// Ticks to come down and stand after a load, to walk, and to settle.
     const STAND: u32 = 300;
@@ -294,11 +294,7 @@ fn a_planet_walked_dug_and_restored_over_and_over_stays_the_same() {
                 let here = at(world, player);
                 let walking = (STAND..STAND + WALK).contains(&step);
                 let forward = if walking { 1.0 } else { 0.0 };
-                if let Some((_, character)) = world
-                    .query_mut::<&mut CharacterComponent>()
-                    .into_iter()
-                    .next()
-                {
+                if let Some((_, character)) = world.query_mut::<&mut CharacterComponent>().next() {
                     character.move_input = [0.0, forward];
                 }
                 let mut log = log.lock().unwrap();

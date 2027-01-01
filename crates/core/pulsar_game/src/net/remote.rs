@@ -126,6 +126,11 @@ impl Remote {
         self.gone.as_ref().map(|(kind, _)| *kind)
     }
 
+    /// This side ends the session, and why.
+    pub fn turn_back(&mut self, kind: FailureKind, why: String) {
+        self.gone.get_or_insert((kind, why));
+    }
+
     /// It cannot be reached, and why, unless it answered already.
     pub fn give_up(&mut self, why: &str) {
         if self.joined.is_none() {
@@ -404,10 +409,11 @@ impl Remote {
             tracing::debug!(?error, "A state datagram could not be read");
         }
         if newest >= self.next_sweep {
-            self.next_sweep = newest + EARLY_TICKS;
+            self.next_sweep = newest.saturating_add(EARLY_TICKS);
             let states = &self.states;
             self.values.retain(|net, values| {
-                let stays = |held: &Held| held.lasting || held.tick + EARLY_TICKS >= newest;
+                let stays =
+                    |held: &Held| held.lasting || held.tick.saturating_add(EARLY_TICKS) >= newest;
                 states.contains_key(net) || values.values().any(stays)
             });
         }
@@ -552,6 +558,7 @@ mod tests {
         let mut remote = Remote::new(connection.expect("a client"), Arc::new(key));
         let welcome = ServerMessage::Welcome {
             protocol,
+            hash: None,
             player: 1,
             level: None,
             since: 0,
@@ -570,6 +577,7 @@ mod tests {
         let right = layout(0.002, 50.0).fingerprint();
         assert!(joins(PROTOCOL, 0.002, right));
         assert!(!joins(PROTOCOL + 1, 0.002, right));
+        assert!(!joins(PROTOCOL - 1, 0.002, right), "an older server");
         assert!(!joins(PROTOCOL, 0.004, right), "another step");
         assert!(!joins(PROTOCOL, 0.0, right), "no step at all");
         assert!(!joins(PROTOCOL, 0.002, right ^ 1));

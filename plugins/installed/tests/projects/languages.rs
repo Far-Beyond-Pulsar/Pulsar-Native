@@ -435,13 +435,17 @@ fn choosing_another_rust_server_replaces_the_running_one(cx: &mut gpui::TestAppC
     // Even when another test's project registered the group: this lets the service hear its changes.
     pulsar_settings::register_all_settings(engine_state::global_config());
     pulsar_settings::plugin::sync(engine_state::global_config());
+    pulsar_settings::plugin::sync_editor(engine_state::global_config());
     let settings = engine_state::global_config()
         .owner_handle(pulsar_settings::plugin::NS, "pulsar.rust/rust-analyzer")
         .expect("the Rust server group is registered while the plugin is enabled");
-    settings
+    let launch = engine_state::global_config()
+        .owner_handle(pulsar_settings::editor::NS, "pulsar.rust/rust-analyzer")
+        .expect("and the person's group for it");
+    launch
         .set("path", "/pulsar-test/no-such-rust-analyzer")
         .unwrap();
-    settings
+    launch
         .set("rust-glancer_path", "/pulsar-test/no-such-rust-glancer")
         .unwrap();
     settings.set("server", "").unwrap();
@@ -520,8 +524,9 @@ fn disabling_rust_stops_its_server_and_clears_its_diagnostics(cx: &mut gpui::Tes
     static BOUND: std::sync::Once = std::sync::Once::new();
     BOUND.call_once(|| pulsar_settings::register_all_settings(engine_state::global_config()));
     pulsar_settings::plugin::sync(engine_state::global_config());
+    pulsar_settings::plugin::sync_editor(engine_state::global_config());
     engine_state::global_config()
-        .owner_handle(pulsar_settings::plugin::NS, "pulsar.rust/rust-analyzer")
+        .owner_handle(pulsar_settings::editor::NS, "pulsar.rust/rust-analyzer")
         .expect("the Rust server group is registered while the plugin is enabled")
         .set("path", "/pulsar-test/no-such-rust-analyzer")
         .unwrap();
@@ -649,4 +654,36 @@ fn disabling_rust_stops_its_server_and_clears_its_diagnostics(cx: &mut gpui::Tes
 
     pulsar_plugins::deactivate();
     pulsar_settings::plugin::sync(engine_state::global_config());
+}
+
+/// rust-analyzer reads any `rust-analyzer.toml` in a workspace as its own
+/// configuration, so Pulsar's overrides of its settings are not saved under
+/// that name, and what an earlier editor saved there is carried over.
+#[test]
+fn rust_server_settings_are_not_saved_as_rust_analyzer_toml() {
+    use engine_state::plugin_settings;
+    let _session = session();
+    let project = tempfile::tempdir().unwrap();
+    let folder = project.path().join(".pulsar/plugin/pulsar.rust");
+    let earlier = project.path().join(".pulsar/plugin/engine.pulsar_lsp");
+    std::fs::create_dir_all(&earlier).unwrap();
+    std::fs::write(earlier.join("rust-analyzer.toml"), "path = \"/opt/ra\"\n").unwrap();
+
+    pulsar_plugins::activate_project(
+        project.path(),
+        engine_state::project_plugins(project.path()),
+    );
+    plugin_settings::activate(Some(project.path()));
+    let owner = format!("{RUST}/rust-analyzer");
+    plugin_settings::set(&owner, "trace", "messages".into()).unwrap();
+    plugin_settings::save().unwrap();
+
+    assert!(!folder.join("rust-analyzer.toml").exists());
+    assert!(!earlier.join("rust-analyzer.toml").exists());
+    let saved = std::fs::read_to_string(folder.join("rust-analyzer.server.toml")).unwrap();
+    assert!(
+        saved.contains("messages") && saved.contains("/opt/ra"),
+        "{saved}"
+    );
+    plugin_settings::activate(None);
 }

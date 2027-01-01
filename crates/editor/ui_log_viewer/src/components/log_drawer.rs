@@ -1,5 +1,6 @@
 use editor_task_queue::TaskLog;
 use gpui::{prelude::*, *};
+use rust_i18n::t;
 use std::{cell::RefCell, collections::VecDeque, ops::Range, rc::Rc, sync::Arc, time::Duration};
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -127,7 +128,7 @@ fn open_log_entry_modal(details: LogEntryDetails, window: &mut Window, cx: &mut 
             .width(px(980.0))
             .max_w(px(1200.0))
             .show_close(true)
-            .title("Log Entry Details")
+            .title(t!("LogDrawer.EntryDetails").to_string())
             .child(
                 v_flex()
                     .w_full()
@@ -159,7 +160,13 @@ fn open_log_entry_modal(details: LogEntryDetails, window: &mut Window, cx: &mut 
                                         div()
                                             .text_color(theme.foreground)
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .child(format!("Line {}", details.abs_line)),
+                                            .child(
+                                                t!(
+                                                    "LogDrawer.LineNumber",
+                                                    number = details.abs_line
+                                                )
+                                                .into_owned(),
+                                            ),
                                     ),
                             ),
                     )
@@ -171,31 +178,31 @@ fn open_log_entry_modal(details: LogEntryDetails, window: &mut Window, cx: &mut 
                             .border_color(theme.border)
                             .bg(theme.background)
                             .child(metadata_row(
-                                "Line".to_string(),
+                                t!("LogDrawer.Line").to_string(),
                                 details.abs_line.to_string(),
                             ))
                             .child(metadata_row(
-                                "Level".to_string(),
+                                t!("LogDrawer.Level").to_string(),
                                 details.level.label().to_string(),
                             ))
                             .child(metadata_row(
-                                "Characters".to_string(),
+                                t!("LogDrawer.Characters").to_string(),
                                 details.chars.to_string(),
                             ))
                             .child(metadata_row(
-                                "UTF-8 bytes".to_string(),
+                                t!("LogDrawer.Utf8Bytes").to_string(),
                                 details.bytes.to_string(),
                             ))
                             .child(metadata_row(
-                                "Buffered rows".to_string(),
+                                t!("LogDrawer.BufferedRows").to_string(),
                                 details.buffered_rows.to_string(),
                             ))
                             .child(metadata_row(
-                                "Filter active".to_string(),
+                                t!("LogDrawer.FilterActive").to_string(),
                                 if details.filtered_active {
-                                    "yes".to_string()
+                                    t!("LogDrawer.Yes").to_string()
                                 } else {
-                                    "no".to_string()
+                                    t!("LogDrawer.No").to_string()
                                 },
                             )),
                     )
@@ -207,7 +214,7 @@ fn open_log_entry_modal(details: LogEntryDetails, window: &mut Window, cx: &mut 
                                 div()
                                     .text_color(theme.muted_foreground)
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Full Log Message"),
+                                    .child(t!("LogDrawer.FullMessage").to_string()),
                             )
                             .child(
                                 div()
@@ -389,11 +396,13 @@ impl LogTableDelegate {
         Self {
             store,
             columns: vec![
-                Column::new("line", "Line").width(px(90.0)).resizable(true),
-                Column::new("level", "Level")
+                Column::new("line", t!("LogDrawer.Line").to_string())
+                    .width(px(90.0))
+                    .resizable(true),
+                Column::new("level", t!("LogDrawer.Level").to_string())
                     .width(px(88.0))
                     .resizable(true),
-                Column::new("message", "Message")
+                Column::new("message", t!("LogDrawer.Message").to_string())
                     .width(px(1600.0))
                     .resizable(true),
             ],
@@ -587,7 +596,9 @@ impl LogDrawer {
 
     fn ensure_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.search_input.is_none() {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search logs..."));
+            let input = cx.new(|cx| {
+                InputState::new(window, cx).placeholder(t!("LogDrawer.SearchLogs").to_string())
+            });
             self.search_input = Some(input);
         }
 
@@ -703,10 +714,6 @@ impl LogDrawer {
         self._background_task = Some(task);
         self.error_message = None;
         cx.notify();
-    }
-
-    pub fn stop_monitoring(&mut self) {
-        self._background_task = None;
     }
 
     fn ingest_lines(&mut self, lines: Vec<String>, cx: &mut Context<Self>) {
@@ -828,17 +835,25 @@ impl Render for LogDrawer {
             .child(
                 chrome::toolbar(cx)
                     .justify_between()
-                    .child(div().text_color(theme.muted_foreground).child(format!(
-                        "{} shown | {} buffered | {} seen | {} dropped",
-                        visible_count, buffered_count, total_seen, dropped_total
-                    )))
+                    .child(
+                        div().text_color(theme.muted_foreground).child(
+                            t!(
+                                "LogDrawer.Counts",
+                                shown = visible_count,
+                                buffered = buffered_count,
+                                seen = total_seen,
+                                dropped = dropped_total
+                            )
+                            .into_owned(),
+                        ),
+                    )
                     .child(
                         h_flex()
                             .gap_2()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .child(
                                 Button::new("clear-logs")
-                                    .label("Clear")
+                                    .label(t!("LogDrawer.Clear").to_string())
                                     .icon(IconName::Trash)
                                     .on_click(cx.listener(|this, _event, _window, cx| {
                                         this.clear_logs(cx);
@@ -847,7 +862,7 @@ impl Render for LogDrawer {
                             .when(!self.locked_to_bottom, |this| {
                                 this.child(
                                     Button::new("jump-to-latest")
-                                        .label("Jump to Latest")
+                                        .label(t!("LogDrawer.JumpToLatest").to_string())
                                         .icon(IconName::ChevronDown)
                                         .on_click(cx.listener(Self::jump_to_latest)),
                                 )
@@ -865,20 +880,22 @@ impl Render for LogDrawer {
                         None => div().flex_1().into_any_element(),
                     })
                     .when(!active_search.is_empty(), |this| {
-                        this.child(Button::new("clear-search").label("Clear Search").on_click(
-                            cx.listener(|this, _event, window, cx| {
-                                if let Some(search_input) = this.search_input.as_ref() {
-                                    search_input.update(cx, |input, cx| {
-                                        input.set_value("", window, cx);
-                                    });
-                                }
-                                this.set_search_query(String::new(), cx);
-                            }),
-                        ))
+                        this.child(
+                            Button::new("clear-search")
+                                .label(t!("LogDrawer.ClearSearch").to_string())
+                                .on_click(cx.listener(|this, _event, window, cx| {
+                                    if let Some(search_input) = this.search_input.as_ref() {
+                                        search_input.update(cx, |input, cx| {
+                                            input.set_value("", window, cx);
+                                        });
+                                    }
+                                    this.set_search_query(String::new(), cx);
+                                })),
+                        )
                     })
                     .child(
                         Button::new("filter-all")
-                            .label("All")
+                            .label(t!("LogDrawer.All").to_string())
                             .when(self.store.borrow().level_filter.is_none(), |btn| {
                                 btn.primary()
                             })
@@ -888,7 +905,7 @@ impl Render for LogDrawer {
                     )
                     .child(
                         Button::new("filter-error")
-                            .label("Errors")
+                            .label(t!("LogDrawer.Errors").to_string())
                             .when(
                                 self.store.borrow().level_filter == Some(LogLevel::Error),
                                 |btn| btn.primary(),
@@ -899,7 +916,7 @@ impl Render for LogDrawer {
                     )
                     .child(
                         Button::new("filter-warn")
-                            .label("Warnings")
+                            .label(t!("LogDrawer.Warnings").to_string())
                             .when(
                                 self.store.borrow().level_filter == Some(LogLevel::Warn),
                                 |btn| btn.primary(),
@@ -910,7 +927,7 @@ impl Render for LogDrawer {
                     )
                     .child(
                         Button::new("filter-info")
-                            .label("Info")
+                            .label(t!("LogDrawer.Info").to_string())
                             .when(
                                 self.store.borrow().level_filter == Some(LogLevel::Info),
                                 |btn| btn.primary(),
@@ -921,7 +938,7 @@ impl Render for LogDrawer {
                     )
                     .child(
                         Button::new("filter-debug")
-                            .label("Debug")
+                            .label(t!("LogDrawer.Debug").to_string())
                             .when(
                                 self.store.borrow().level_filter == Some(LogLevel::Debug),
                                 |btn| btn.primary(),
@@ -932,7 +949,7 @@ impl Render for LogDrawer {
                     )
                     .child(
                         Button::new("filter-trace")
-                            .label("Trace")
+                            .label(t!("LogDrawer.Trace").to_string())
                             .when(
                                 self.store.borrow().level_filter == Some(LogLevel::Trace),
                                 |btn| btn.primary(),
@@ -963,7 +980,7 @@ impl Render for LogDrawer {
                                 v_flex().size_full().items_center().justify_center().child(
                                     div()
                                         .text_color(theme.muted_foreground)
-                                        .child("Loading table..."),
+                                        .child(t!("LogDrawer.LoadingTable").to_string()),
                                 ),
                             )
                         }

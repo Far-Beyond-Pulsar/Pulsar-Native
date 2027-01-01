@@ -85,6 +85,7 @@ impl PulsarApp {
                             ),
                         }
                     }
+                    manager.refresh_file_types_and_editors();
                     plugin_manager::initialize_global(manager);
                 });
                 tracing::info!("[PulsarApp] plugins ready after {:?}", started.elapsed());

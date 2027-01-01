@@ -1,0 +1,238 @@
+{
+  "format_version": 2,
+  "main_graph": {
+    "nodes": {
+      "reached": {
+        "id": "reached",
+        "node_type": "event::on::BeginOverlap",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "properties": {
+          "scope": "self"
+        },
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "Body",
+            "name": "Body",
+            "pin_type": "Output",
+            "data_type": "Execution",
+            "connected_to": [
+              "c2"
+            ]
+          },
+          {
+            "id": "other",
+            "name": "other",
+            "pin_type": "Output",
+            "data_type": {
+              "Data": {
+                "base_type": "entity",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c0"
+            ]
+          }
+        ]
+      },
+      "player": {
+        "id": "player",
+        "node_type": "native::game::is_mine",
+        "position": {
+          "x": 260,
+          "y": 180
+        },
+        "properties": {},
+        "inputs": [
+          {
+            "id": "entity",
+            "name": "entity",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "entity",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c0"
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "id": "result",
+            "name": "result",
+            "pin_type": "Output",
+            "data_type": {
+              "Data": {
+                "base_type": "bool",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c1"
+            ]
+          }
+        ]
+      },
+      "is_player": {
+        "id": "is_player",
+        "node_type": "branch",
+        "position": {
+          "x": 520,
+          "y": 0
+        },
+        "properties": {},
+        "inputs": [
+          {
+            "id": "exec",
+            "name": "exec",
+            "pin_type": "Input",
+            "data_type": "Execution",
+            "connected_to": [
+              "c2"
+            ]
+          },
+          {
+            "id": "condition",
+            "name": "condition",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "bool",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": [
+              "c1"
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "id": "True",
+            "name": "True",
+            "pin_type": "Output",
+            "data_type": "Execution",
+            "connected_to": [
+              "c3"
+            ]
+          },
+          {
+            "id": "False",
+            "name": "False",
+            "pin_type": "Output",
+            "data_type": "Execution",
+            "connected_to": []
+          }
+        ]
+      },
+      "win": {
+        "id": "win",
+        "node_type": "native::game::end_match",
+        "position": {
+          "x": 780,
+          "y": 0
+        },
+        "properties": {
+          "won": true
+        },
+        "inputs": [
+          {
+            "id": "exec",
+            "name": "exec",
+            "pin_type": "Input",
+            "data_type": "Execution",
+            "connected_to": [
+              "c3"
+            ]
+          },
+          {
+            "id": "won",
+            "name": "won",
+            "pin_type": "Input",
+            "data_type": {
+              "Data": {
+                "base_type": "bool",
+                "wrappers": [],
+                "is_wildcard": false
+              }
+            },
+            "connected_to": []
+          }
+        ],
+        "outputs": [
+          {
+            "id": "exec_out",
+            "name": "exec_out",
+            "pin_type": "Output",
+            "data_type": "Execution",
+            "connected_to": []
+          }
+        ]
+      }
+    },
+    "connections": [
+      {
+        "id": "c0",
+        "source_node": "reached",
+        "source_pin": "other",
+        "target_node": "player",
+        "target_pin": "entity",
+        "connection_type": "Data"
+      },
+      {
+        "id": "c1",
+        "source_node": "player",
+        "source_pin": "result",
+        "target_node": "is_player",
+        "target_pin": "condition",
+        "connection_type": "Data"
+      },
+      {
+        "id": "c2",
+        "source_node": "reached",
+        "source_pin": "Body",
+        "target_node": "is_player",
+        "target_pin": "exec",
+        "connection_type": "Execution"
+      },
+      {
+        "id": "c3",
+        "source_node": "is_player",
+        "source_pin": "True",
+        "target_node": "win",
+        "target_pin": "exec",
+        "connection_type": "Execution"
+      }
+    ],
+    "metadata": {
+      "name": "EventGraph",
+      "description": "",
+      "version": "1.0.0",
+      "created_at": "2027-01-01T00:00:00Z",
+      "modified_at": "2027-01-01T00:00:00Z"
+    },
+    "comments": [],
+    "custom_event_defs": {}
+  },
+  "subgraphs": [],
+  "local_events": [],
+  "variables": [],
+  "blueprint_metadata": {
+    "blueprint_type": "Generic",
+    "description": "The way out: the player walking into it wins.",
+    "category": "Sample",
+    "tags": [],
+    "implemented_trait_ids": []
+  }
+}

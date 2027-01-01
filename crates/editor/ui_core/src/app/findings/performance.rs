@@ -1,6 +1,13 @@
 //! Performance the editor can see without a renderer: textures drawn below
 //! full detail to fit the texture VRAM budget, and an asset cache too small
 //! for what the scene keeps using (it evicts values it then rebuilds).
+//!
+//! The detail bias announces its changes. SceneDB's load budget and cache
+//! counters (a submodule) announce nothing, and thrashing is a rate, so these
+//! are sampled: every [`IDLE`], and every [`BUSY`] (plus the burst wait, about
+//! a second) while the cache is full or judged to be thrashing.
+
+use std::time::{Duration, Instant};
 
 use pulsar_findings::{Action, Category, Finding, SettingsWindow, Severity};
 
@@ -13,6 +20,12 @@ const THRASH_REBUILDS: u64 = 4;
 /// Ticks of thrashing in a row before it is reported, and calm ticks in a
 /// row before it clears.
 const SUSTAINED: u32 = 5;
+/// The least time between two samples of the cache: a wake for a setting in
+/// between two must not count as a tick.
+const TICK: Duration = Duration::from_millis(900);
+/// When to sample again with the cache not near thrashing.
+const IDLE: Duration = Duration::from_secs(5);
+const BUSY: Duration = Duration::from_millis(750);
 
 fn streaming_settings() -> Action {
     Action::OpenSettings {
@@ -28,26 +41,29 @@ pub(super) struct Performance {
     thrash_ticks: u32,
     calm_ticks: u32,
     thrashing: bool,
+    sampled: Option<Instant>,
 }
 
 impl Performance {
-    pub(super) fn collect(&mut self) -> Vec<Finding> {
+    /// The findings, and when to sample the counters again.
+    pub(super) fn collect(&mut self) -> (Vec<Finding>, Duration) {
         let mut out = Vec::new();
-        let bias = helio_component::texture_detail::detail_bias();
+        let bias = helio_textures::texture_detail::detail_bias();
         if bias > 0 {
             out.push(texture_detail(
                 bias,
-                helio_component::texture_detail::balanced_native_bytes(),
-                helio_component::texture_detail::vram_budget_bytes(),
+                helio_textures::texture_detail::balanced_native_bytes(),
+                helio_textures::texture_detail::vram_budget_bytes(),
             ));
         }
         out.extend(load_budget(&pulsar_scenedb::load_budget_use()));
         let stats = pulsar_scenedb::residency_stats();
-        if self.judge_cache(
-            stats.resident_bytes as u64,
-            stats.budget as u64,
-            stats.rebuilds,
-        ) {
+        let (resident, budget) = (stats.resident_bytes as u64, stats.budget as u64);
+        if self.sampled.is_none_or(|at| at.elapsed() >= TICK) {
+            self.sampled = Some(Instant::now());
+            self.judge_cache(resident, budget, stats.rebuilds);
+        }
+        if self.thrashing {
             out.push(
                 Finding::new("cache-thrash", Category::Performance, Severity::Warning, "The asset cache keeps rebuilding what it evicted")
                     .detail("Decoded asset data does not fit the CPU asset cache, so values are dropped and rebuilt from their source again and again (each rebuild decodes the file). Raise CPU Asset Cache in Project Settings > Streaming.")
@@ -56,7 +72,15 @@ impl Performance {
                     .action("Open Streaming settings", streaming_settings()),
             );
         }
-        out
+        (out, self.next_sample(resident, budget))
+    }
+
+    fn next_sample(&self, resident: u64, budget: u64) -> Duration {
+        if self.thrashing || self.thrash_ticks > 0 || is_full(resident, budget) {
+            BUSY
+        } else {
+            IDLE
+        }
     }
 
     /// Whether the cache is thrashing: full, and rebuilding evicted values
@@ -67,7 +91,7 @@ impl Performance {
             .last_rebuilds
             .map_or(0, |last| rebuilds.saturating_sub(last));
         self.last_rebuilds = Some(rebuilds);
-        let full = budget > 0 && resident as f64 >= budget as f64 * FULL;
+        let full = is_full(resident, budget);
         if full && new_rebuilds >= THRASH_REBUILDS {
             self.thrash_ticks += 1;
             self.calm_ticks = 0;
@@ -83,6 +107,10 @@ impl Performance {
         }
         self.thrashing
     }
+}
+
+fn is_full(resident: u64, budget: u64) -> bool {
+    budget > 0 && resident as f64 >= budget as f64 * FULL
 }
 
 /// An asset that takes more than the whole load budget: it loads alone, while
@@ -137,6 +165,15 @@ mod tests {
         };
         assert!(load_budget(&used(101)).is_some());
         assert!(load_budget(&used(100)).is_none());
+    }
+
+    #[test]
+    fn the_counters_are_sampled_often_only_near_thrashing() {
+        let mut perf = Performance::default();
+        assert_eq!(perf.next_sample(10, 100), IDLE);
+        assert_eq!(perf.next_sample(99, 100), BUSY);
+        perf.thrashing = true;
+        assert_eq!(perf.next_sample(10, 100), BUSY, "until it calms");
     }
 
     #[test]

@@ -3,7 +3,10 @@
 //! publishes the asset updates plugins ask for ([`AssetChangeKind`]).
 
 mod files;
-pub use files::{watch_file, watch_file_boxed, watch_folder, FileWatch, Touched, WatchFile};
+pub use files::{
+    watch_file, watch_file_boxed, watch_folder, watch_folder_boxed, FileWatch, Touched, WatchFile,
+    WatchFolder,
+};
 
 use anyhow::Result;
 use notify::event::{ModifyKind, RenameMode};
@@ -96,7 +99,7 @@ pub fn start_file_index_watcher(
                     apply_events(&file_index, ops);
                     // A change made outside the editor is on the event bus
                     // for nobody; what is derived from the project reads this.
-                    crate::events::note_change();
+                    crate::events::note_disk_change();
                 }
                 ctx.heartbeat();
             }
@@ -470,7 +473,7 @@ fn apply_move(file_index: &ProjectFileIndex, from: &Path, to: &Path) {
 
 /// What kind of asset update a changed file is, for the plugins whose files
 /// reload when they change on disk (an image, a material, an animation): the
-/// file index watcher publishes an [`AssetUpdated`](pulsar_events::AssetUpdated)
+/// file index watcher publishes an `AssetUpdated` (`pulsar_events`)
 /// of the first kind a registration names. A kind that publishes its own
 /// updates when it writes (a re-imported mesh, a saved class) registers none,
 /// so nothing reloads twice.
@@ -508,9 +511,9 @@ fn registered_kind(path: &Path) -> Option<ui_types_common::AssetKind> {
 
 fn publish(kind: ui_types_common::AssetKind, path: &Path) {
     if crate::virtual_fs::is_file(path) {
-        pulsar_events::publish_asset_updated(
-            pulsar_events::AssetUpdated::new(kind).with_path(path),
-        );
+        for publisher in ui_types_common::inventory::iter::<ui_types_common::AssetPublisher> {
+            (publisher.0)(kind.clone(), path);
+        }
     }
 }
 
@@ -843,7 +846,7 @@ mod tests {
         );
         let (from, to) = (root.join("a.ext"), root.join(new_name));
         std::fs::write(&from, b"asset").unwrap();
-        let index = ProjectFileIndex::open(root.clone()).unwrap();
+        let index = ProjectFileIndex::open(root).unwrap();
         let id = index.ensure_typed_asset_id("test", &from).unwrap();
         std::fs::rename(&from, &to).unwrap();
 
@@ -932,7 +935,7 @@ mod tests {
         let index = Arc::new(ProjectFileIndex::open(root.clone()).unwrap());
         let id = index.ensure_typed_asset_id("test", &kept).unwrap();
         let gone = index.ensure_typed_asset_id("test", &deleted).unwrap();
-        start_file_index_watcher(root.clone(), Arc::clone(&index)).unwrap();
+        start_file_index_watcher(root, Arc::clone(&index)).unwrap();
         let until = |what: &str, done: &dyn Fn() -> bool| {
             let end = Instant::now() + Duration::from_secs(20);
             while !done() {
@@ -977,7 +980,7 @@ mod tests {
         );
         let (old, new) = (root.join("a.ext"), root.join("b.ext"));
         std::fs::write(&old, b"").unwrap();
-        let index = ProjectFileIndex::open(root.clone()).unwrap();
+        let index = ProjectFileIndex::open(root).unwrap();
         index.ensure_typed_asset_id("test", &old).unwrap();
         std::fs::rename(&old, &new).unwrap();
         assert!(!index.holds_same_content(&old, &new));
@@ -992,7 +995,7 @@ mod tests {
         );
         let [a, b, c] = ["a.ext", "b.ext", "c.ext"].map(|name| root.join(name));
         std::fs::write(&a, b"asset").unwrap();
-        let index = ProjectFileIndex::open(root.clone()).unwrap();
+        let index = ProjectFileIndex::open(root).unwrap();
         let id = index.ensure_typed_asset_id("test", &a).unwrap();
         std::fs::rename(&a, &c).unwrap();
 

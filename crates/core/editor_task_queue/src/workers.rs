@@ -114,7 +114,7 @@ fn worker_loop(inner: Arc<QueueInner>, duration: TaskDuration, worker_index: usi
                     if let Some(record) = state.records.get_mut(&work.id) {
                         record.snapshot.status = TaskStatus::Running;
                     }
-                    inner.changed();
+                    inner.status_changed();
                     break work;
                 }
                 inner.ready.wait(&mut state);

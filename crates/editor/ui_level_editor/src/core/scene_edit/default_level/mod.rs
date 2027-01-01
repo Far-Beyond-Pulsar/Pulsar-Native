@@ -19,6 +19,10 @@ use super::{
     components, level_io, objects, LevelEditorCameraState, ObjectType, SceneObjectData, Transform,
 };
 use installed_plugins::meshes_plugin::helio_mesh_api::{MeshUpload, PackedVertex};
+use installed_plugins::meshes_plugin::meshes_component::components::{
+    StaticMeshMaterialSlot, StaticMeshMaterialSlots,
+};
+use installed_plugins::meshes_plugin::meshes_component::mesh_cache::ImportedSurfaceMaterial;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -47,29 +51,38 @@ struct Batch {
     file: String,
     name: String,
     mesh: MeshUpload,
-    material: Value,
+    material: ImportedSurfaceMaterial,
 }
 
-fn material_json(
+fn surface(
     base_color: [f32; 4],
     roughness: f32,
     metallic: f32,
     emissive: [f32; 3],
     emissive_intensity: f32,
     alpha: f32,
-) -> Value {
-    json!({
-        "base_color": base_color,
-        "metallic": metallic,
-        "roughness": roughness,
-        "emissive_color": emissive,
-        "emissive_intensity": emissive_intensity,
-        "alpha": alpha,
-        "uv_scale_x": 1.0,
-        "uv_scale_y": 1.0,
-        "uv_offset_x": 0.0,
-        "uv_offset_y": 0.0,
-    })
+) -> ImportedSurfaceMaterial {
+    ImportedSurfaceMaterial {
+        base_color,
+        roughness,
+        metallic,
+        emissive,
+        emissive_intensity,
+        alpha,
+        ..Default::default()
+    }
+}
+
+/// The material slots of a baked mesh: it holds geometry only, so it loads with
+/// one unnamed slot, which a component names "Material Slot 1".
+fn material_slots(surface: ImportedSurfaceMaterial) -> StaticMeshMaterialSlots {
+    StaticMeshMaterialSlots {
+        slots: vec![StaticMeshMaterialSlot {
+            name: "Material Slot 1".to_string(),
+            surface_override: Some(surface),
+            ..Default::default()
+        }],
+    }
 }
 
 fn build_batches() -> Vec<Batch> {
@@ -88,7 +101,7 @@ fn build_batches() -> Vec<Batch> {
                 vertices: mesh.vertices,
                 indices: mesh.indices,
             },
-            material: material_json(colour, rough, metal, emission, strength, 1.0),
+            material: surface(colour, rough, metal, emission, strength, 1.0),
         });
     }
     for (index, (mesh, colour)) in panes.into_iter().zip(colours).enumerate() {
@@ -102,7 +115,7 @@ fn build_batches() -> Vec<Batch> {
                 vertices: mesh.vertices,
                 indices: mesh.indices,
             },
-            material: material_json(
+            material: surface(
                 [colour[0], colour[1], colour[2], 1.0],
                 0.12,
                 0.0,
@@ -180,7 +193,7 @@ fn build_world(batches: &[Batch]) -> pulsar_scenedb::World {
             Some(architecture.clone()),
         );
         let mut mesh_data = static_mesh_component_json(&batch.file);
-        mesh_data["legacy_material_override"] = batch.material.clone();
+        mesh_data["material_slots"] = json!(material_slots(batch.material));
         components::add_component(
             &mut world,
             &id,

@@ -11,6 +11,7 @@ use bincode::{Decode, Encode};
 use engine_backend::scene::level_streaming::layers::LayerSetting;
 
 use super::ended::Ended;
+use super::frames::{Moves, TIME};
 use super::orders::{Made, News, Order, Placed, Said, Speaks, Speech, Unloaded};
 use super::protocol::{Call, ServerMessage, Steered};
 use super::states;
@@ -22,12 +23,16 @@ pub(super) enum ZoneSays {
     /// All that was said before is over. What the zone has of `level` follows.
     Begin {
         level: Option<String>,
+        /// [`TickLoop::level_hash`](crate::tick::TickLoop::level_hash) of it.
+        hash: Option<u64>,
         /// Who is new in the world begins in this zone.
         start: bool,
     },
     News {
         /// Which send it is, as all zones count them.
         slot: u64,
+        /// What is new of what its objects are relative to.
+        frames: Moves,
         /// Boxed: far larger than what else a zone says.
         news: Box<News>,
     },
@@ -100,6 +105,7 @@ struct Object {
 #[derive(Default)]
 pub(super) struct Feed {
     level: Option<String>,
+    hash: Option<u64>,
     start: bool,
     destroyed: Ended,
     layers: BTreeMap<String, (LayerSetting, Unloaded)>,
@@ -107,6 +113,8 @@ pub(super) struct Feed {
     /// What each player controls, and how many they had with it.
     controls: BTreeMap<u32, (u32, u32)>,
     speaks: BTreeMap<u32, Speaks>,
+    /// Where that is which objects are relative to.
+    anchors: BTreeMap<u64, [[f64; 3]; 4]>,
     /// The newest of each key of the states players are told of.
     states: BTreeMap<(String, u64), (states::Piece, states::Near)>,
     slot: u64,
@@ -122,9 +130,12 @@ impl Feed {
             #[cfg(not(target_arch = "wasm32"))]
             Order::Browsers(_) => return None,
             Order::Remove { .. } => return None,
-            Order::Level { level, start, .. } => {
+            Order::Level {
+                level, hash, start, ..
+            } => {
                 *self = Self {
                     level,
+                    hash,
                     start,
                     ..Self::default()
                 };
@@ -162,10 +173,12 @@ impl Feed {
                 }
             }
             Order::Publish(publication) => {
-                self.hear(&publication.news);
+                let frames = Moves::from(publication.frames);
+                self.hear(&publication.news, &frames);
                 self.slot = publication.slot;
                 ZoneSays::News {
                     slot: publication.slot,
+                    frames,
                     news: Box::new(publication.news),
                 }
             }
@@ -175,18 +188,26 @@ impl Feed {
     fn begin(&self) -> ZoneSays {
         ZoneSays::Begin {
             level: self.level.clone(),
+            hash: self.hash,
             start: self.start,
         }
     }
 
-    fn hear(&mut self, news: &News) {
+    fn hear(&mut self, news: &News, frames: &Moves) {
+        for (key, anchor) in &frames.moved {
+            match anchor {
+                Some(anchor) => self.anchors.insert(*key, *anchor),
+                None => self.anchors.remove(key),
+            };
+        }
         for made in &news.made {
             self.object(made.net).made = Some(made.clone());
         }
         for placed in &news.placed {
             self.object(placed.net).placed = Some(*placed);
         }
-        for said in &news.values {
+        // It is another time by when somebody comes.
+        for said in news.values.iter().filter(|said| said.field != TIME) {
             self.object(said.net)
                 .values
                 .insert(said.field, said.clone());
@@ -225,7 +246,7 @@ impl Feed {
                 self.states.insert(key, (piece.clone(), *near));
             }
         }
-        for net in news.gone.iter().chain(&news.went) {
+        for net in news.gone.iter().chain(&news.went).chain(&frames.ended) {
             self.objects.remove(net);
             self.controls.retain(|_, (pawn, _)| pawn != net);
         }
@@ -273,8 +294,14 @@ impl Feed {
         all.extend(layers.map(|(layer, (to, objects))| ZoneSays::Layer { layer, to, objects }));
         // After the layers: some were destroyed again since.
         all.extend(destroyed);
+        let anchors = self.anchors.iter();
+        let frames = Moves {
+            moved: anchors.map(|(key, at)| (*key, Some(*at))).collect(),
+            ended: Vec::new(),
+        };
         all.push(ZoneSays::News {
             slot,
+            frames,
             news: Box::new(news),
         });
         all
@@ -283,9 +310,12 @@ impl Feed {
 
 #[cfg(test)]
 mod tests {
+    use super::super::frames::NAME;
     use super::super::orders::{Publication, Steps, To};
     use super::*;
     use engine_backend::scene::level_streaming::layers::LayerState;
+    use pulsar_scene_model::frames::FrameKey;
+    use pulsar_scenedb::cells::Anchor;
 
     fn spawn(net: u32) -> ServerMessage {
         ServerMessage::Spawn {
@@ -305,6 +335,7 @@ mod tests {
         let mut feed = Feed::default();
         let level = Some("a.level".to_owned());
         feed.take(Order::Level {
+            hash: None,
             tick: 1,
             level: level.clone(),
             start: true,
@@ -329,6 +360,7 @@ mod tests {
         };
         let at = |net, x| Placed {
             net,
+            on: 0,
             lanes: Some(Steps {
                 position: [x, 0, 0],
                 ..Steps::default()
@@ -337,7 +369,18 @@ mod tests {
         // A gateway that was cut off may still have it where it was.
         let nowhere = Placed {
             net: 3,
+            on: 0,
             lanes: None,
+        };
+        let named = |net| Said {
+            net,
+            field: NAME,
+            to: To::Everyone,
+            bytes: vec![net as u8],
+        };
+        let time = Said {
+            field: TIME,
+            ..named(4)
         };
         let owns = |net, yours| ServerMessage::Owns { net, yours };
         let speaks = |net| {
@@ -365,7 +408,7 @@ mod tests {
             states: states(&[(1, 1), (2, 1)]),
             made: vec![made(1), made(2), made(4)],
             placed: vec![at(1, 5), at(2, 6)],
-            values: vec![said(0, 1), said(3, 2)],
+            values: vec![said(0, 1), said(3, 2), named(5), named(6), time],
             mail: vec![
                 (7, spawn(3)),
                 (7, owns(1, true)),
@@ -388,7 +431,17 @@ mod tests {
             mail: vec![(7, owns(1, false)), (6, owns(1, true))],
             ..News::default()
         };
-        feed.take(publish(11, second));
+        let Order::Publish(mut publication) = publish(11, second) else {
+            unreachable!();
+        };
+        let anchor = |at: f64| Anchor {
+            origin: [at; 3],
+            axes: [[at; 3]; 3],
+        };
+        let key = FrameKey(23);
+        publication.frames.moved = vec![(key, Some(anchor(1.0))), (key, Some(anchor(2.0)))];
+        publication.frames.ended = vec![5];
+        feed.take(Order::Publish(publication));
         feed.take(Order::Destroyed {
             stable_id: "door".into(),
         });
@@ -396,18 +449,26 @@ mod tests {
             states: states(&[(1, 3)]),
             made: vec![made(1)],
             placed: vec![at(1, 9), nowhere],
-            values: vec![said(0, 1), said(3, 4)],
+            values: vec![said(0, 1), said(3, 4), named(6)],
             mail: vec![(7, spawn(3)), (6, owns(1, true)), (7, controls(1, 1))],
             speaks: vec![(7, speaks(1)), (9, speaks(4))],
             ..News::default()
         };
         let expected = [
-            ZoneSays::Begin { level, start: true },
+            ZoneSays::Begin {
+                level,
+                hash: None,
+                start: true,
+            },
             ZoneSays::Destroyed {
                 stable_id: "door".into(),
             },
             ZoneSays::News {
                 slot: 11,
+                frames: Moves {
+                    moved: vec![(23, Some([[2.0; 3]; 4]))],
+                    ended: Vec::new(),
+                },
                 news: Box::new(whole),
             },
         ];
@@ -457,6 +518,7 @@ mod tests {
         assert_eq!(Some(&feed.whole()[2]), door.as_ref());
         // The next level has nothing of it.
         feed.take(Order::Level {
+            hash: None,
             tick: 2,
             level: None,
             start: false,

@@ -1,0 +1,142 @@
+# A build cluster on this machine for the editor: three coordinators and two
+# agents. Started with `up.ps1` or `up.sh`, which make the keys first.
+#
+# Every container shares the network of `net`, so 127.0.0.1:<port> names the same
+# program inside the cluster and on this machine. The ports are published on
+# 127.0.0.1 only: nothing else on the network can reach the cluster.
+
+name: pulsar-cluster
+
+x-node: &node
+  image: pulsar-cluster:local
+  pull_policy: never
+  init: true
+  restart: unless-stopped
+  network_mode: "service:net"
+  depends_on: [net]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "2" }
+
+x-coordinator: &coordinator
+  <<: *node
+  env_file: [cluster.env]
+  mem_limit: ${PULSAR_COORDINATOR_MEMORY:-512m}
+
+x-coordinator-env: &coordinator-env
+  NEBULA_PEERS: 1=127.0.0.1:7440,2=127.0.0.1:7441,3=127.0.0.1:7442
+  NEBULA_DATA_DIR: /var/lib/nebula
+
+x-agent: &agent
+  <<: *node
+  env_file: [cluster.env]
+  mem_limit: ${PULSAR_AGENT_MEMORY:-4g}
+  cpus: ${PULSAR_AGENT_CPUS:-4}
+
+x-agent-env: &agent-env
+  NEBULA_COORDINATORS: 127.0.0.1:7440,127.0.0.1:7441,127.0.0.1:7442
+  NEBULA_DATA_DIR: /var/lib/nebula
+  NEBULA_HOST: /opt/pulsar/pulsar_builder_host
+
+services:
+  net:
+    image: pulsar-cluster:local
+    pull_policy: never
+    build:
+      context: ../../..
+      dockerfile: tools/pulsar_builder_host/cluster/Dockerfile
+      args:
+        JOBS: ${PULSAR_BUILD_JOBS:-4}
+    command: [sleep, infinity]
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:7440-7442:7440-7442"
+      - "127.0.0.1:7450-7451:7450-7451"
+
+  coordinator-1:
+    <<: *coordinator
+    command: [nebula-coordinator, --id=1, "--listen=0.0.0.0:7440"]
+    environment: *coordinator-env
+    volumes: ["coordinator-1:/var/lib/nebula"]
+  coordinator-2:
+    <<: *coordinator
+    command: [nebula-coordinator, --id=2, "--listen=0.0.0.0:7441"]
+    environment: *coordinator-env
+    volumes: ["coordinator-2:/var/lib/nebula"]
+  coordinator-3:
+    <<: *coordinator
+    command: [nebula-coordinator, --id=3, "--listen=0.0.0.0:7442"]
+    environment: *coordinator-env
+    volumes: ["coordinator-3:/var/lib/nebula"]
+
+  # Runs the CPU jobs: texture cooking, packing and the like.
+  agent-cpu:
+    <<: *agent
+    command:
+      - nebula-agent
+      - --name=agent-cpu
+      - --blob-listen=0.0.0.0:7450
+      - --advertise=127.0.0.1:7450
+      - --cpu-lanes=${PULSAR_AGENT_LANES:-4}
+    environment: *agent-env
+    volumes: ["agent-cpu:/var/lib/nebula"]
+  # Runs the graphics jobs, on a software Vulkan device: Linux containers get no
+  # Vulkan card from Docker Desktop. Slow, and enough to try the path.
+  agent-gpu:
+    <<: *agent
+    command:
+      - nebula-agent
+      - --name=agent-gpu
+      - --blob-listen=0.0.0.0:7451
+      - --advertise=127.0.0.1:7451
+      - --cpu-lanes=1
+      - "--gpu=software:4096"
+    environment: *agent-env
+    volumes: ["agent-gpu:/var/lib/nebula"]
+
+  # The agents that `windows.ps1` starts run on the machine itself and give
+  # their address as 127.0.0.1:<port>. This passes those ports on to the
+  # machine, so that the address means the same agent inside the containers.
+  windows-agents:
+    image: alpine/socat:1.8.0.3
+    profiles: [windows]
+    init: true
+    restart: unless-stopped
+    network_mode: "service:net"
+    depends_on: [net]
+    entrypoint: [sh, -c]
+    command:
+      - |
+        for port in $$(seq 7452 $$((7451 + $$AGENTS))); do
+          socat TCP-LISTEN:$$port,bind=127.0.0.1,fork,reuseaddr TCP:host.docker.internal:$$port &
+        done
+        wait
+    environment:
+      AGENTS: ${PULSAR_WINDOWS_AGENTS:-4}
+
+  # Publishes the plugin set, then ends. `up` runs it.
+  publish:
+    image: pulsar-cluster:local
+    pull_policy: never
+    profiles: [publish]
+    network_mode: "service:net"
+    env_file: [cluster.env]
+    environment:
+      NEBULA_COORDINATORS: 127.0.0.1:7440,127.0.0.1:7441,127.0.0.1:7442
+    volumes: ["./sign.env:/run/sign.env:ro"]
+    command:
+      - sh
+      - -c
+      - |
+        for manifest in /opt/pulsar/nebula/*.json; do
+          nebula plugins add "$$manifest" --sign-key-file /run/sign.env || exit 1
+        done
+        nebula plugins list
+
+volumes:
+  coordinator-1:
+  coordinator-2:
+  coordinator-3:
+  agent-cpu:
+  agent-gpu:

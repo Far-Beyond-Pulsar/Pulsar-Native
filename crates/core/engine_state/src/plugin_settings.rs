@@ -31,6 +31,8 @@ type Layer = BTreeMap<String, BTreeMap<String, ConfigValue>>;
 #[derive(Default)]
 struct State {
     project: Layer,
+    /// Raw TOML values `read_layer` skipped, by owner.
+    raw: BTreeMap<String, toml::Table>,
     /// `<project>/.pulsar`, while a project is open.
     project_root: Option<PathBuf>,
     /// Owners whose layer changed since the last save.
@@ -49,18 +51,92 @@ fn layer_file(root: &Path, owner: &str) -> PathBuf {
     for segment in &segments[..segments.len().saturating_sub(1)] {
         path.push(segment);
     }
-    path.push(format!(
-        "{}.toml",
-        segments.last().copied().unwrap_or("_root")
-    ));
+    let name = segments.last().copied().unwrap_or("_root");
+    let suffixed = pulsar_settings::plugin::suffixed_owners();
+    match suffixed.iter().find(|(suffixed, _)| suffixed == owner) {
+        Some((_, suffix)) => path.push(format!("{name}.{suffix}.toml")),
+        None => path.push(format!("{name}.toml")),
+    }
     path
+}
+
+/// `<group>.toml` for `owner`, whatever file its group is saved in now.
+fn plain_layer_file(root: &Path, owner: &str) -> PathBuf {
+    let mut path = root.join(NS);
+    path.extend(owner.split('/').filter(|s| !s.is_empty()));
+    let name = path
+        .file_name()
+        .map_or("_root".into(), |name| name.to_owned());
+    path.set_file_name(format!("{}.toml", name.to_string_lossy()));
+    path
+}
+
+/// Where overrides of a suffixed group may still be under a name its tool
+/// reads: the group's own plain file first, then those it was moved from.
+fn claimed_files(root: &Path, owner: &str) -> Vec<PathBuf> {
+    let mut files = vec![plain_layer_file(root, owner)];
+    for moved in pulsar_plugins::registered::<pulsar_settings::plugin::SettingsMove>() {
+        if pulsar_settings::plugin::owner_of(moved.origin, moved.id) == owner {
+            files.push(plain_layer_file(root, moved.from));
+        }
+    }
+    files
+}
+
+/// Rename the saved overrides of suffixed groups away from the names their
+/// tools read. Nothing is lost: where the new file already holds something
+/// else, the old one is kept beside it as `<group>.toml.bak`.
+fn release_claimed_names(root: &Path) {
+    let Ok(provider) = LocalFsProvider::with_root(root.to_path_buf()) else {
+        return;
+    };
+    for (owner, _) in pulsar_settings::plugin::suffixed_owners() {
+        let to = layer_file(root, &owner);
+        for old in claimed_files(root, &owner) {
+            if !provider.exists(&old).unwrap_or(false) {
+                continue;
+            }
+            let renamed = (|| {
+                let bytes = provider.read_file(&old)?;
+                let kept = if !provider.exists(&to).unwrap_or(false) {
+                    Some(to.clone())
+                } else if provider.read_file(&to)? != bytes {
+                    Some(old.with_extension("toml.bak"))
+                } else {
+                    None
+                };
+                if let Some(kept) = &kept {
+                    if let Some(dir) = kept.parent() {
+                        engine_fs::virtual_fs::create_dir_all(dir)?;
+                    }
+                    provider.write_file_atomically(kept, &bytes)?;
+                }
+                provider.delete_path(&old)?;
+                anyhow::Ok(kept)
+            })();
+            match renamed {
+                Ok(Some(kept)) => tracing::info!(
+                    "plugin settings: moved {} to {}",
+                    old.display(),
+                    kept.display()
+                ),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::error!("plugin settings: cannot move {}: {error:#}", old.display())
+                }
+            }
+        }
+    }
 }
 
 /// Read one owner's file into raw TOML values (missing: empty).
 fn read_table(root: &Path, owner: &str) -> anyhow::Result<toml::Table> {
+    read_table_at(root, layer_file(root, owner))
+}
+
+fn read_table_at(root: &Path, path: PathBuf) -> anyhow::Result<toml::Table> {
     let provider = LocalFsProvider::with_root(root.to_path_buf())
         .with_context(|| format!("cannot access {}", root.display()))?;
-    let path = layer_file(root, owner);
     let bytes = match provider.read_file(&path) {
         Ok(bytes) => bytes,
         Err(error)
@@ -88,6 +164,15 @@ pub fn read_project_layer(project_root: &Path, owner: &str) -> anyhow::Result<to
     }
     // A project the editor has not opened since a group moved still has the
     // values under the old owner path (the editor copies them on open).
+    let suffixed = pulsar_settings::plugin::suffixed_owners();
+    if suffixed.iter().any(|(suffixed, _)| suffixed == owner) {
+        for file in claimed_files(&root, owner) {
+            let old = read_table_at(&root, file)?;
+            if !old.is_empty() {
+                return Ok(old);
+            }
+        }
+    }
     for moved in pulsar_plugins::registered::<pulsar_settings::plugin::SettingsMove>() {
         if pulsar_settings::plugin::owner_of(moved.origin, moved.id) == owner {
             let old = read_table(&root, moved.from)?;
@@ -230,6 +315,7 @@ pub fn activate(project: Option<&Path>) {
     let project_dir = project.map(project_root_of);
     let watched = project.map(reload::watch_root);
     if let Some(root) = &project_dir {
+        release_claimed_names(root);
         apply_moves(
             root,
             pulsar_plugins::registered::<pulsar_settings::plugin::SettingsMove>(),
@@ -239,14 +325,18 @@ pub fn activate(project: Option<&Path>) {
     report_retired_user_layer(&owners);
     let mut state = STATE.lock();
     state.project.clear();
+    state.raw.clear();
     state.dirty.clear();
     state.watches.clear();
     if let (Some(root), Some(watched)) = (&project_dir, &watched) {
         for owner in &owners {
             state.watches.push(reload::watch(root, watched, owner));
-            let layer = typed_layer(root, owner);
+            let (layer, raw) = typed_layer(root, owner);
             if !layer.is_empty() {
                 state.project.insert(owner.clone(), layer);
+            }
+            if !raw.is_empty() {
+                state.raw.insert(owner.clone(), raw);
             }
         }
     }
@@ -298,11 +388,21 @@ pub fn set(owner: &str, key: &str, value: ConfigValue) -> anyhow::Result<()> {
         .entry(owner.to_string())
         .or_default()
         .insert(key.to_string(), value);
+    remove_raw(state, owner, key);
     if !state.dirty.iter().any(|d| d == owner) {
         state.dirty.push(owner.to_string());
     }
     commit(guard, [owner.to_owned()]);
     Ok(())
+}
+
+fn remove_raw(state: &mut State, owner: &str, key: &str) -> bool {
+    let mut raw = state.raw.get_mut(owner);
+    let removed = raw.as_mut().is_some_and(|raw| raw.remove(key).is_some());
+    if raw.is_some_and(|raw| raw.is_empty()) {
+        state.raw.remove(owner);
+    }
+    removed
 }
 
 /// Remove the project's override of `owner.key` (the setting falls back to
@@ -318,7 +418,8 @@ pub fn reset(owner: &str, key: &str) {
     if state.project.get(owner).is_some_and(BTreeMap::is_empty) {
         state.project.remove(owner);
     }
-    if removed && !state.dirty.iter().any(|d| d == owner) {
+    let removed_raw = remove_raw(state, owner, key);
+    if (removed || removed_raw) && !state.dirty.iter().any(|d| d == owner) {
         state.dirty.push(owner.to_string());
     }
     commit(guard, [owner.to_owned()]);
@@ -328,8 +429,17 @@ fn write_layer(
     root: &Path,
     owner: &str,
     layer: Option<&BTreeMap<String, ConfigValue>>,
+    raw: Option<&toml::Table>,
 ) -> anyhow::Result<()> {
-    if layer.is_some_and(|layer| !layer.is_empty()) {
+    let mut table = raw.cloned().unwrap_or_default();
+    if let Some(layer) = layer {
+        table.extend(
+            layer
+                .iter()
+                .map(|(key, value)| (key.clone(), crate::settings::config_value_to_toml(value))),
+        );
+    }
+    if !table.is_empty() {
         engine_fs::virtual_fs::create_dir_all(root)
             .with_context(|| format!("cannot create {}", root.display()))?;
     } else if !engine_fs::virtual_fs::exists(root).unwrap_or(false) {
@@ -338,26 +448,21 @@ fn write_layer(
     let provider = LocalFsProvider::with_root(root.to_path_buf())
         .with_context(|| format!("cannot access {}", root.display()))?;
     let path = layer_file(root, owner);
-    match layer {
-        Some(layer) if !layer.is_empty() => {
-            let mut table = toml::Table::new();
-            for (key, value) in layer {
-                table.insert(key.clone(), crate::settings::config_value_to_toml(value));
-            }
-            let header = format!(
-                "# PulsarConfig - {NS}/{owner}\n# Only the settings this project overrides are listed.\n\n"
-            );
-            let body = toml::to_string(&table).context("failed to serialize plugin settings")?;
-            provider
-                .write_file_atomically(&path, format!("{header}{body}").as_bytes())
-                .with_context(|| format!("failed to write {}", path.display()))
-        }
-        _ => match provider.exists(&path) {
+    if !table.is_empty() {
+        let header = format!(
+            "# PulsarConfig - {NS}/{owner}\n# Only the settings this project overrides are listed.\n\n"
+        );
+        let body = toml::to_string(&table).context("failed to serialize plugin settings")?;
+        provider
+            .write_file_atomically(&path, format!("{header}{body}").as_bytes())
+            .with_context(|| format!("failed to write {}", path.display()))
+    } else {
+        match provider.exists(&path) {
             Ok(true) => provider
                 .delete_path(&path)
                 .with_context(|| format!("failed to remove {}", path.display())),
             _ => Ok(()),
-        },
+        }
     }
 }
 
@@ -370,7 +475,8 @@ pub fn save() -> anyhow::Result<()> {
     };
     let mut errors = Vec::new();
     for owner in dirty {
-        if let Err(error) = write_layer(&root, &owner, state.project.get(&owner)) {
+        let raw = state.raw.get(&owner);
+        if let Err(error) = write_layer(&root, &owner, state.project.get(&owner), raw) {
             errors.push(format!("{owner}: {error:#}"));
             state.dirty.push(owner);
         }
@@ -405,6 +511,7 @@ mod tests {
                     .validator(Validator::int_range(0, 10)),
             )
             .setting("name", SchemaEntry::new("Name", "base"))
+            .setting("trace", SchemaEntry::new("Trace", false))
     }
 
     const SETTINGS: PluginSettings = PluginSettings {
@@ -437,10 +544,13 @@ mod tests {
         std::fs::remove_dir_all(project).unwrap();
     }
 
+    static STATE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     /// The tests share the process-wide database and layer, so they run as
     /// one sequence.
     #[test]
     fn the_project_overrides_the_default_and_persists() {
+        let _serial = STATE_TEST_LOCK.lock();
         let project_dir = temp("project");
         let owner = "engine.scoped_test";
         sync_with(global_config(), [&SETTINGS], |_| true);
@@ -500,8 +610,9 @@ mod tests {
         save().unwrap();
         let headless = read_project_layer(&project_dir, owner).unwrap();
         assert_eq!(headless["name"].as_str(), Some("team"));
-        let layer = typed_layer(&project_dir.join(".pulsar"), owner);
+        let (layer, raw) = typed_layer(&project_dir.join(".pulsar"), owner);
         assert_eq!(layer["name"], ConfigValue::String("team".into()));
+        assert!(raw.is_empty());
         reload::test_external_edits(&project_dir, owner, &heard);
         writes_from_many_threads_do_not_deadlock(owner);
 
@@ -630,5 +741,147 @@ mod tests {
             Some(5)
         );
         let _ = std::fs::remove_dir_all(project);
+    }
+
+    fn project_with_file(label: &str, text: &str) -> (PathBuf, PathBuf) {
+        let project_dir = temp(label);
+        sync_with(global_config(), [&SETTINGS], |_| true);
+        *STATE.lock() = State::default();
+        let root = project_dir.join(".pulsar");
+        let file = layer_file(&root, "engine.scoped_test");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, text).unwrap();
+        (project_dir, file)
+    }
+
+    #[test]
+    fn unknown_settings_survive_a_save_of_another_setting() {
+        let _serial = STATE_TEST_LOCK.lock();
+        let owner = "engine.scoped_test";
+        let (project_dir, file) = project_with_file("unknown", "spacing = 4\n");
+
+        activate(Some(&project_dir));
+        set(owner, "trace", ConfigValue::Bool(true)).unwrap();
+        save().unwrap();
+
+        let table: toml::Table = toml::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(table["trace"].as_bool(), Some(true));
+        assert_eq!(table["spacing"].as_integer(), Some(4));
+        activate(None);
+        let _ = std::fs::remove_dir_all(project_dir);
+    }
+
+    #[test]
+    fn a_file_with_only_unknown_keys_survives_resetting_the_last_override() {
+        let _serial = STATE_TEST_LOCK.lock();
+        let owner = "engine.scoped_test";
+        let (project_dir, file) =
+            project_with_file("only_unknown", "level = 4\n\"future.setting\" = \"kept\"\n");
+
+        activate(Some(&project_dir));
+        reset(owner, "level");
+        save().unwrap();
+
+        let table: toml::Table = toml::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(file.exists(), "a file with kept keys is not deleted");
+        assert!(!table.contains_key("level"));
+        assert_eq!(table["future.setting"].as_str(), Some("kept"));
+        activate(None);
+        let _ = std::fs::remove_dir_all(project_dir);
+    }
+
+    #[test]
+    fn a_wrong_type_value_survives_saving_another_key() {
+        let _serial = STATE_TEST_LOCK.lock();
+        let owner = "engine.scoped_test";
+        let (project_dir, file) = project_with_file("wrong_type", "level = \"not a number\"\n");
+
+        activate(Some(&project_dir));
+        set(owner, "name", ConfigValue::String("saved".into())).unwrap();
+        save().unwrap();
+
+        let table: toml::Table = toml::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(table["level"].as_str(), Some("not a number"));
+        assert_eq!(table["name"].as_str(), Some("saved"));
+
+        set(owner, "level", ConfigValue::Int(5)).unwrap();
+        save().unwrap();
+        let table: toml::Table = toml::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(table["level"].as_integer(), Some(5));
+        activate(None);
+        let _ = std::fs::remove_dir_all(project_dir);
+    }
+
+    fn server_group() -> Vec<pulsar_settings::plugin::SettingsGroup> {
+        vec![pulsar_settings::plugin::SettingsGroup {
+            origin: pulsar_plugins::engine_origin!(),
+            id: "demo-analyzer",
+            schema: std::sync::Arc::new(schema),
+            file_suffix: Some("server"),
+        }]
+    }
+
+    pulsar_plugins::inventory::submit! {
+        pulsar_settings::plugin::SettingsGroups {
+            origin: pulsar_plugins::engine_origin!(),
+            id: "engine_state.test_servers",
+            groups: server_group,
+        }
+    }
+
+    pulsar_plugins::inventory::submit! {
+        pulsar_settings::plugin::SettingsMove {
+            origin: pulsar_plugins::engine_origin!(),
+            id: "demo-analyzer",
+            from: "engine.demo_old/demo-analyzer",
+        }
+    }
+
+    /// A server reads `<its name>.toml` anywhere in the project as its own
+    /// configuration, so its group is saved under another name, and what was
+    /// saved under that one is carried over.
+    #[test]
+    fn a_servers_overrides_leave_the_name_it_reads() {
+        let root = temp("claimed");
+        let owner =
+            pulsar_settings::plugin::owner_of(pulsar_plugins::engine_origin!(), "demo-analyzer");
+        let new = layer_file(&root, &owner);
+        assert!(
+            new.ends_with("demo-analyzer.server.toml"),
+            "{}",
+            new.display()
+        );
+        let plain = plain_layer_file(&root, &owner);
+        let moved = plain_layer_file(&root, "engine.demo_old/demo-analyzer");
+        std::fs::create_dir_all(plain.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+        let read = |path: &Path| std::fs::read_to_string(path).unwrap();
+
+        // A headless read of a project the editor has not opened since.
+        std::fs::write(&plain, "level = 3\n").unwrap();
+        let project = root.join("project");
+        let old = plain_layer_file(&project.join(".pulsar"), &owner);
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "level = 4\n").unwrap();
+        let headless = read_project_layer(&project, &owner).unwrap();
+        assert_eq!(headless["level"].as_integer(), Some(4));
+
+        release_claimed_names(&root);
+        assert!(!plain.exists());
+        assert_eq!(read(&new), "level = 3\n");
+
+        // An older editor writes the old names again: the new file wins, and
+        // what differs from it is kept.
+        std::fs::write(&plain, "level = 3\n").unwrap();
+        std::fs::write(&moved, "level = 9\n").unwrap();
+        release_claimed_names(&root);
+        assert!(!plain.exists() && !moved.exists());
+        assert!(
+            !plain.with_extension("toml.bak").exists(),
+            "nothing differed"
+        );
+        assert_eq!(read(&moved.with_extension("toml.bak")), "level = 9\n");
+        assert_eq!(read(&new), "level = 3\n");
+        let _ = std::fs::remove_dir_all(root);
     }
 }

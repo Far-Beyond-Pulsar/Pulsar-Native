@@ -1,0 +1,14 @@
+{
+  "relative": true,
+  "keys": [
+    { "seconds": 0, "x": 0, "y": 0, "z": 0, "yaw": 0, "pitch": 0 },
+    { "seconds": 1, "x": 1, "y": 0, "z": 0, "yaw": 3, "pitch": 0 },
+    { "seconds": 2, "x": 2, "y": 0, "z": 0, "yaw": 0, "pitch": 0 },
+    { "seconds": 3, "x": 3, "y": 0, "z": 0, "yaw": -3, "pitch": 0 },
+    { "seconds": 4, "x": 4, "y": 0, "z": 0, "yaw": 0, "pitch": 0 },
+    { "seconds": 5, "x": 3, "y": 0, "z": 0, "yaw": 3, "pitch": 0 },
+    { "seconds": 6, "x": 2, "y": 0, "z": 0, "yaw": 0, "pitch": 0 },
+    { "seconds": 7, "x": 1, "y": 0, "z": 0, "yaw": -3, "pitch": 0 },
+    { "seconds": 8, "x": 0, "y": 0, "z": 0, "yaw": 0, "pitch": 0 }
+  ]
+}

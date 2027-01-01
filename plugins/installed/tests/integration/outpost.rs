@@ -81,7 +81,7 @@ impl Run {
         } {
             let store = game.scene_store.write();
             let mut pose = store.world.get::<Transform>(pawn).unwrap().load();
-            self.player_height = f64::from(pose.position[1]);
+            self.player_height = pose.position[1];
             pose.position[0] = to[0] as _;
             pose.position[2] = to[1] as _;
             hierarchy_transform::set_world_transform(&store.world, pawn, pose);
@@ -165,4 +165,48 @@ fn outpost_is_played_to_the_end() {
     assert!(run.loudest > 0, "a beacon rang");
     assert!(run.won, "three beacons are lit");
     assert!(run.spectated && run.looked_back, "F1 and F1 again");
+}
+
+/// The engine's primitives are 200 units across, so a level scales them down.
+/// Left at a scale of one they bury the camera and shade the whole ground
+/// black (#4000).
+#[test]
+fn the_outposts_primitives_are_a_few_metres_at_most() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/examples/outpost/scene/default.level");
+    let level: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(path).expect("the level")).expect("json");
+    for object in level["objects"].as_array().expect("objects") {
+        let id = object["id"].as_str().expect("an id");
+        let is_primitive = level["components"][id]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|component| {
+                let mesh = component["data"]["mesh_asset"].as_str();
+                mesh.is_some_and(|mesh| mesh.starts_with("meshes/primitives/"))
+            });
+        if is_primitive {
+            for scale in object["transform"]["scale"].as_array().expect("a scale") {
+                let metres = scale.as_f64().expect("a number") * 200.0;
+                assert!(metres <= 5.0, "{id} is {metres} m across");
+            }
+        }
+    }
+}
+
+/// The edit viewport previews the widget's defaults, so they say what Play
+/// shows before a beacon is lit.
+#[test]
+fn the_outposts_hud_previews_what_play_shows() {
+    let hud = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/examples/outpost");
+    let hud = std::fs::read_to_string(hud.join("ui/HUD.widget")).unwrap();
+    let hud: serde_json::Value = serde_json::from_str(&hud).unwrap();
+    let default = |name: &str| {
+        let parameters = hud["parameters"].as_array().unwrap();
+        let parameter = parameters.iter().find(|p| p["name"] == name);
+        parameter.unwrap()["default"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(default("Coins"), "Beacons 0 / 3");
+    assert_eq!(default("Lives"), "");
 }

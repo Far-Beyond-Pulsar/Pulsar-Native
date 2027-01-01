@@ -66,7 +66,7 @@ pub fn open_project_file_index(project_root: &Path) -> Result<Option<Arc<Project
         if let Err(error) = crate::watchers::start_file_index_watcher(key, index.clone()) {
             tracing::warn!(%error, root = %index.project_root().display(), "Could not watch project file index for live changes");
         }
-        return Ok(Some(index.clone()));
+        return Ok(Some(index));
     }
 
     // A failed open is a whole-project scan that failed. Many callers ask for
@@ -96,10 +96,9 @@ pub fn open_project_file_index(project_root: &Path) -> Result<Option<Arc<Project
             index
         }
         Err(error) => {
-            failures.lock().insert(
-                key.clone(),
-                (std::time::Instant::now(), format!("{error:#}")),
-            );
+            failures
+                .lock()
+                .insert(key, (std::time::Instant::now(), format!("{error:#}")));
             return Err(error);
         }
     };

@@ -10,7 +10,7 @@
 //! The view re-renders when the `PlaybackState` or the build configurations
 //! change (`ResourceHandle::changed`), not on a poll.
 use engine_state::build_config::build_configurations;
-use engine_state::playback::{playback, PlaybackState};
+use engine_state::playback::playback;
 use gpui::*;
 use pulsar_platforms::{connected_devices, publishers};
 use ui::{
@@ -20,12 +20,11 @@ use ui::{
     popover::Popover,
     ActiveTheme as _, Sizable as _,
 };
-use ui_build::{BuildPicker, DevicePicker, PublisherPicker};
 
-use super::actions::SetTimeScale;
+use crate::play_build::{play_build, BuildButtons};
+
 use super::multiplayer_panel::{summary, trigger_icon, MultiplayerPanel};
 use super::playback_controls::PlaybackControls;
-use super::time_scale_dropdown::TimeScaleDropdown;
 
 /// Height of the global toolbar row. Matches the title bar so the two stack
 /// into one header.
@@ -34,9 +33,8 @@ pub const GLOBAL_TOOLBAR_HEIGHT: Pixels = px(34.);
 pub struct GlobalToolbarView {
     focus_handle: FocusHandle,
     multiplayer: Entity<MultiplayerPanel>,
-    build_picker: Entity<BuildPicker>,
-    device_picker: Entity<DevicePicker>,
-    publisher_picker: Entity<PublisherPicker>,
+    /// `None` where no build system was handed in.
+    build: Option<Box<dyn BuildButtons>>,
     /// Re-render this view when the playback state or the build
     /// configurations change; dropped (and so cancelled) with the view.
     _watches: Vec<Task<()>>,
@@ -69,7 +67,6 @@ where
 
 impl GlobalToolbarView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        ui_build::init();
         let watches = vec![
             watch(playback(), cx),
             watch(build_configurations(), cx),
@@ -79,15 +76,9 @@ impl GlobalToolbarView {
         Self {
             focus_handle: cx.focus_handle(),
             multiplayer: cx.new(MultiplayerPanel::new),
-            build_picker: cx.new(|cx| BuildPicker::new(window, cx)),
-            device_picker: cx.new(|cx| DevicePicker::new(window, cx)),
-            publisher_picker: cx.new(|cx| PublisherPicker::new(window, cx)),
+            build: play_build().map(|build| build.toolbar_buttons(window, cx)),
             _watches: watches,
         }
-    }
-
-    fn set(&mut self, f: impl FnOnce(&mut PlaybackState)) {
-        playback().update(f);
     }
 }
 
@@ -112,15 +103,18 @@ impl Render for GlobalToolbarView {
             .gap_2()
             .items_center()
             .bg(background)
-            .on_action(cx.listener(|this, a: &SetTimeScale, _, _| this.set(|s| s.time_scale = a.0)))
             .child({
-                let play = ui_build::play_button(&state, &configs, &self.build_picker);
-                let device =
-                    ui_build::device_button(&devices, &configs, &state, &self.device_picker);
+                let build = self.build.as_deref();
+                let play = build.map_or_else(
+                    || Empty.into_any_element(),
+                    |build| build.play(&state, &configs),
+                );
+                let device = build.map_or_else(
+                    || Empty.into_any_element(),
+                    |build| build.device(&devices, &configs, &state),
+                );
                 PlaybackControls::render(&state, play, device)
             })
-            .child(separator(cx))
-            .child(TimeScaleDropdown::render(&state, cx))
             .child(separator(cx))
             .child({
                 let panel = self.multiplayer.clone();
@@ -138,11 +132,10 @@ impl Render for GlobalToolbarView {
             })
             // Publishing sits at the far end, opposite the build and device controls.
             .child(div().flex_1())
-            .child(ui_build::publish_button(
-                &published,
-                &configs,
-                &state,
-                &self.publisher_picker,
-            ))
+            .children(
+                self.build
+                    .as_deref()
+                    .map(|build| build.publish(&published, &configs, &state)),
+            )
     }
 }

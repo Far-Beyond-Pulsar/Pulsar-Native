@@ -94,6 +94,7 @@ mod toml_version;
 pub mod plugin_settings;
 pub mod settings;
 pub mod settings_defaults;
+mod settings_secrets;
 pub mod unreadable_settings;
 
 pub use discord::DiscordPresence;
@@ -138,6 +139,7 @@ pub use settings::{
     NS_PROJECT,
 };
 pub use settings_defaults::register_default_settings;
+pub use settings_secrets::{set_secret_store, SecretStore};
 
 /// Set the current project path, and activate the project's plugins
 /// (`pulsar_plugins::activate_project`).
@@ -177,6 +179,19 @@ pub fn set_project_path(path: String) {
         ctx.set_project(project_ctx);
         playback::load_multiplayer_settings(&project_path);
     }
+    PROJECT_CHANGED.announce();
+}
+
+static PROJECT_CHANGED: pulsar_plugins::Listeners = pulsar_plugins::Listeners::new();
+
+/// Call `listener` after every [`set_project_path`], when
+/// [`get_project_path`] reads the new one, until the returned subscription
+/// drops ([`pulsar_plugins::Listeners::subscribe`]).
+#[must_use = "the listener is removed when the subscription drops"]
+pub fn subscribe_project_changes(
+    listener: impl Fn() + Send + 'static,
+) -> pulsar_plugins::Subscription {
+    PROJECT_CHANGED.subscribe(listener)
 }
 
 /// The project whose saved settings [`open_project`] has read.

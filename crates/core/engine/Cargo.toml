@@ -38,7 +38,11 @@ engine_backend.workspace = true
 pulsar_vr_runtime.workspace = true
 engine_state.workspace = true
 engine_fs = { workspace = true }
+# The folders the engine writes to and their limits, registered at start.
+disk_locations = { workspace = true }
 pulsar_auth.workspace = true
+# Secret editor settings.
+pulsar_secrets = { workspace = true }
 # Profiling - instrumentation-based
 profiling = { workspace = true }
 # Tracy frontend (crates.io `profiling` v1). Feature-unifies with gpui-ce's
@@ -70,7 +74,6 @@ toml = { workspace = true }
 
 sysuri.workspace = true
 urlencoding.workspace = true
-dotenv = { workspace = true }
 window_manager.workspace = true
 # The installed plugins, with their roots' editor registrations (Blueprints,
 # TypeScript, the trait and render graph editors and every other plugin's
@@ -99,6 +102,7 @@ pulsar_package = { workspace = true, default-features = false, features = ["scri
 ui_git_manager = { workspace = true }
 ui_live_edit = { workspace = true }
 ui_flamegraph = { workspace = true }
+ui_nebula = { workspace = true }
 ui_vram_map = { workspace = true }
 ui_scene_inspector = { workspace = true }
 ui_fab_search = { workspace = true }
@@ -117,8 +121,12 @@ dhat = { workspace = true, optional = true }
 # Blueprints, TypeScript and the trait and render graph editors are plugins
 # (`pulsar.blueprints`, `pulsar.typescript`, `pulsar.trait_editor`,
 # `pulsar.render_graph`) in the installed set, which a project enables.
-default = ["shared-dylibs"]
+default = ["shared-dylibs", "nebula-cluster"]
 dhat-heap = ["dep:dhat"]
+# Bakes, cooking and packing run on a Nebula cluster when one is configured. On
+# in the editor, and games do not link this crate, so they hold no networking code
+# (docs/public/docs/engine-dev/foundations/nebula.md).
+nebula-cluster = ["ui_nebula/cluster"]
 # Live shader editing is on by default through helio; this forwards the feature
 # for builds that disable helio's defaults. See engine_backend's feature of the
 # same name.
@@ -154,7 +162,7 @@ shared-dylibs = [
 # Build with `just build-static`, i.e. `--no-default-features --features static-bundle` and the
 # `-C prefer-dynamic=no` override (docs/public/docs/engine-dev/foundations/plugin-system.md, "Static bundle"). It is not a feature to
 # add to a default build: with `shared-dylibs` also on, the six libraries are linked again.
-static-bundle = ["link-plugins"]
+static-bundle = ["link-plugins", "nebula-cluster"]
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Win32_System_Diagnostics_Debug", "Win32_System_LibraryLoader"] }

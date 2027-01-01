@@ -59,6 +59,8 @@ pub struct Entry {
     pub id: String,
     pub name: String,
     pub description: String,
+    /// Web pages about it.
+    pub links: Vec<pulsar_plugins::Link>,
     pub kind: EntryKind,
     /// Whether the open project has it (the engine and loaded libraries
     /// always do).
@@ -248,6 +250,7 @@ impl Extensions {
             description: "What the engine itself registers: its own editors, roles, \
                           settings and scene seams."
                 .into(),
+            links: Vec::new(),
             kind: EntryKind::Engine,
             enabled: true,
             source: "engine crates".into(),
@@ -336,6 +339,7 @@ impl Extensions {
                 },
                 name: descriptor.name.clone(),
                 description: descriptor.description.clone(),
+                links: descriptor.links.clone(),
                 kind: EntryKind::Project,
                 enabled: wanted && allowed && !taken,
                 source: plugin.dir.clone(),
@@ -353,6 +357,7 @@ impl Extensions {
                 id: broken.dir.clone(),
                 name: broken.dir.clone(),
                 description: "A plugin of this project that cannot be built.".into(),
+                links: Vec::new(),
                 kind: EntryKind::Project,
                 enabled: false,
                 source: broken.dir.clone(),
@@ -447,6 +452,7 @@ impl Extensions {
                 id: format!("package:{}", info.id),
                 name: info.name.clone(),
                 description: info.description.clone(),
+                links: Vec::new(),
                 kind: EntryKind::Package,
                 enabled: info.downloaded,
                 source,
@@ -584,6 +590,7 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
         id: descriptor.id.clone(),
         name: descriptor.name.clone(),
         description: descriptor.description.clone(),
+        links: descriptor.links.clone(),
         kind: if descriptor.editor_only {
             EntryKind::EditorTool
         } else {
@@ -682,11 +689,6 @@ fn library_entry(library: &PluginDetails) -> Entry {
         group("editor.file_type", "File types", &library.file_types),
         group("editor.editor", "Editors", &library.editors),
         group("component.definition", "Components", &library.components),
-        group(
-            "editor.statusbar",
-            "Statusbar widgets",
-            &library.statusbar_buttons,
-        ),
         group("editor.ai_tool", "AI tools", &library.ai_tools),
     ]
     .into_iter()
@@ -697,6 +699,7 @@ fn library_entry(library: &PluginDetails) -> Entry {
         id: metadata.id.to_string(),
         name: metadata.name.clone(),
         description: metadata.description.clone(),
+        links: Vec::new(),
         kind: EntryKind::Library,
         enabled: true,
         source: library.library_path.display().to_string(),
@@ -1026,6 +1029,7 @@ mod tests {
             id: id.into(),
             name: "lib".into(),
             description: String::new(),
+            links: Vec::new(),
             kind: EntryKind::Library,
             enabled: true,
             source: format!("plugins/editor/{id}.dll"),

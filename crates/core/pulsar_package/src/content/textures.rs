@@ -1,26 +1,29 @@
 //! The shipped textures, ready for the GPU: decoded, with their mips and
 //! compressed, so that the player's computer does none of it
-//! (`helio_component::shipped_textures`).
+//! (`helio_textures::shipped_textures`).
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use helio_component::cooked_texture::TextureUse;
-use helio_component::shipped_textures::{
+use engine_fs::virtual_fs;
+use helio_textures::cooked_texture::TextureUse;
+use helio_textures::shipped_textures::{
     plan, Prepared, ShippedImage, TextureUseReader, SHIPPED_TEXTURES_DIR,
 };
-use helio_component::texture_groups::{self, Overrides};
+use helio_textures::texture_groups::{self, Overrides};
 use plugin_editor_api::CookOptimization;
 use pulsar_content::{AssetKind, BuildProfile, TEXTURE_OVERRIDES_FILE};
-use rayon::prelude::*;
+use pulsar_cook_builders::TextureInput;
+use pulsar_nebula::proto::{BuildId, JobId, JobSpec, LaneKind, Outcome};
+use pulsar_nebula::{Build, BuilderJob, Input, Resources, Status};
 
 use super::Cook;
 use crate::cook;
 use crate::shipped::{Content, ShippedFile};
 use crate::{platform_of, PackageError};
 
-/// How many textures are made at once: each holds its decoded image, 85 MiB
-/// for one of 4096 x 4096 with its mips.
+/// How many textures are made at once on this machine: each holds its decoded
+/// image, 85 MiB for one of 4096 x 4096 with its mips.
 const AT_ONCE: usize = 8;
 
 impl Cook<'_> {
@@ -51,7 +54,7 @@ impl Cook<'_> {
         let Some(text) = text else {
             return Overrides::default();
         };
-        let limit = helio_component::texture_policy::current().overrides_max_kb * 1024;
+        let limit = helio_textures::texture_policy::current().overrides_max_kb * 1024;
         if text.len() as u64 > limit {
             self.report.warnings.push(format!(
                 "the game ignores what the project says of single textures: it takes {} bytes, \
@@ -75,7 +78,7 @@ impl Cook<'_> {
         &mut self,
         asset_files: &mut Content,
         overrides: &Overrides,
-        cancelled: &dyn Fn() -> bool,
+        cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), PackageError> {
         let options = self.options;
         let samples_bc = matches!(
@@ -98,22 +101,14 @@ impl Cook<'_> {
                 Err(error) => self.not_prepared(&image.id, &error),
             }
         }
-        for some in wanted.chunks(AT_ONCE) {
-            if cancelled() {
-                return Err(PackageError::Cancelled);
-            }
-            let made: Vec<_> = some
-                .par_iter()
-                .map(|(_, file): &(String, Prepared)| ShippedFile::texture(file.clone()))
-                .collect();
-            for ((id, file), made) in some.iter().zip(made) {
-                match made {
-                    Ok(made) => {
-                        let path = format!("{SHIPPED_TEXTURES_DIR}/{}", file.name);
-                        asset_files.insert(path, made);
-                    }
-                    Err(error) => self.not_prepared(id, &error),
+        let made = make_textures(&wanted, cancelled)?;
+        for ((id, file), made) in wanted.iter().zip(made) {
+            match made {
+                Ok(made) => {
+                    let path = format!("{SHIPPED_TEXTURES_DIR}/{}", file.name);
+                    asset_files.insert(path, made);
                 }
+                Err(error) => self.not_prepared(id, &error),
             }
         }
         Ok(())
@@ -157,6 +152,120 @@ impl Cook<'_> {
             })
             .collect()
     }
+}
+
+pub(crate) type Made = Result<ShippedFile, String>;
+
+/// Make every file of `wanted`, one Nebula job each: on the cluster when one is
+/// configured, else here, [`AT_ONCE`] at a time.
+pub(crate) fn make_textures(
+    wanted: &[(String, Prepared)],
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<Vec<Made>, PackageError> {
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let made = if pulsar_nebula::cluster_available() {
+        make_as_builders(wanted, cancelled)?
+    } else {
+        make_here(wanted, cancelled)?
+    };
+    if cancelled() {
+        return Err(PackageError::Cancelled);
+    }
+    Ok(made)
+}
+
+fn title(id: &str) -> String {
+    format!("Texture: {id}")
+}
+
+fn no_job(error: pulsar_nebula::proto::GraphError) -> PackageError {
+    PackageError::Cook(error.to_string())
+}
+
+/// As closures, which keep what they make in this machine's derived-data cache.
+pub(crate) fn make_here(
+    wanted: &[(String, Prepared)],
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<Vec<Made>, PackageError> {
+    let mut made: Vec<Option<Made>> = wanted.iter().map(|_| None).collect();
+    {
+        let mut build = Build::new(BuildId::new()).label("Cook textures");
+        let mut jobs: Vec<JobId> = Vec::new();
+        for (at, ((id, file), slot)) in wanted.iter().zip(&mut made).enumerate() {
+            let mut spec = JobSpec::new(title(id), "cook.texture", LaneKind::Cpu);
+            // Each waits for the one `AT_ONCE` before it.
+            spec.needs = at
+                .checked_sub(AT_ONCE)
+                .map(|before| jobs[before])
+                .into_iter()
+                .collect();
+            let job = build
+                .job(spec, move |_| {
+                    *slot = Some(match cancelled() {
+                        true => Err("cancelled".to_owned()),
+                        false => ShippedFile::texture(file.clone()),
+                    });
+                    // A texture that cannot be made ships as it is, so the
+                    // jobs after it go on.
+                    Ok(Status::Done)
+                })
+                .map_err(no_job)?;
+            jobs.push(job);
+        }
+        pulsar_nebula::run(build);
+    }
+    Ok(made
+        .into_iter()
+        .map(|made| made.unwrap_or_else(|| Err("the job did not run".to_owned())))
+        .collect())
+}
+
+/// As [`pulsar_cook_builders::TEXTURE`] jobs, which can run anywhere: each reads
+/// only its image's bytes.
+fn make_as_builders(
+    wanted: &[(String, Prepared)],
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<Vec<Made>, PackageError> {
+    let mut outputs: Vec<Option<Vec<u8>>> = wanted.iter().map(|_| None).collect();
+    let mut jobs = Vec::new();
+    let report = {
+        let mut build = Build::new(BuildId::new()).label("Cook textures");
+        build.cancel_when(cancelled);
+        for ((id, file), output) in wanted.iter().zip(&mut outputs) {
+            let input = Input::lazy(move || {
+                let source = file.source();
+                let image = virtual_fs::read_file(source)
+                    .map_err(|e| format!("{}: {e:#}", source.display()))?;
+                let extension = source.extension().unwrap_or_default();
+                pulsar_cook_builders::encode(&TextureInput {
+                    extension: extension.to_string_lossy().into_owned(),
+                    recipe: file.recipe(),
+                    image,
+                })
+            });
+            let job = BuilderJob {
+                title: title(id),
+                builder: &pulsar_cook_builders::TEXTURE,
+                input,
+                store: None,
+                resources: Resources::default(),
+                output,
+            };
+            jobs.push(build.builder_job(job, &[]).map_err(no_job)?);
+        }
+        pulsar_nebula::run(build)
+    };
+    Ok(jobs
+        .into_iter()
+        .zip(outputs)
+        .map(|(job, output)| match (report.outcome(job), output) {
+            (_, Some(bytes)) => Ok(ShippedFile::made_texture(bytes)),
+            (Some(Outcome::Failed(why)), None) => Err(why.clone()),
+            _ => Err("the job did not run".to_owned()),
+        })
+        .collect())
 }
 
 /// The path of the file at `source` in the project at `root`, with `/`.

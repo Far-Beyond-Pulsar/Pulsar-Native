@@ -4,11 +4,11 @@
 //! [`file_type_for_path`].
 
 use crate::{FileTypeLookup, PluginManager};
-use once_cell::sync::OnceCell;
 use parking_lot::RwLock;
+use std::sync::OnceLock;
 
 /// Global plugin manager instance.
-static GLOBAL_PLUGIN_MANAGER: OnceCell<RwLock<PluginManager>> = OnceCell::new();
+static GLOBAL_PLUGIN_MANAGER: OnceLock<RwLock<PluginManager>> = OnceLock::new();
 
 /// Initialize the global plugin manager.
 /// This should be called once at application startup.
@@ -21,11 +21,21 @@ pub fn initialize_global(manager: PluginManager) {
         // handle always belongs to the global manager.
         let _ = GLOBAL_FILE_TYPE_LOOKUP.set(lookup);
     }
+    PUBLISHED.announce();
+}
+
+static PUBLISHED: pulsar_plugins::Listeners = pulsar_plugins::Listeners::new();
+
+/// Call `listener` when the global manager is published ([`initialize_global`]:
+/// [`global`] reads `None` until then), until the returned subscription drops.
+#[must_use = "the listener is removed when the subscription drops"]
+pub fn subscribe_published(listener: impl Fn() + Send + 'static) -> pulsar_plugins::Subscription {
+    PUBLISHED.subscribe(listener)
 }
 
 /// The global manager's file-type lookup, kept current by its registry.
-static GLOBAL_FILE_TYPE_LOOKUP: OnceCell<std::sync::Arc<arc_swap::ArcSwap<FileTypeLookup>>> =
-    OnceCell::new();
+static GLOBAL_FILE_TYPE_LOOKUP: OnceLock<std::sync::Arc<arc_swap::ArcSwap<FileTypeLookup>>> =
+    OnceLock::new();
 
 /// The file type registered for `path`, without touching the plugin manager's
 /// lock.

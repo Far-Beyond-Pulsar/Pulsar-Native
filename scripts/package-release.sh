@@ -67,6 +67,14 @@ case "$target" in
   *) prefix="lib"; ext="so" ;;
 esac
 
+stage=$(mktemp -d)
+finish() {
+  rm -rf -- "${stage:?}"
+  # After a failed build too: stopping waits for the crates still being saved, which die with the container.
+  if [ "${RUSTC_WRAPPER:-}" = sccache ]; then sccache --show-stats && sccache --stop-server > /dev/null || true; fi
+}
+trap finish EXIT
+
 if $build; then
   args=(build --release --locked ${cross_arg[@]+"${cross_arg[@]}"} -p pulsar_engine)
   for implementation in "${implementations[@]}"; do args+=(-p "$implementation"); done
@@ -76,13 +84,17 @@ if $build; then
   else
     cargo "${args[@]}"
   fi
+  # The compiler wrapper that sends compiles to a build cluster: the editor looks for it beside itself.
+  # It is of Nebula's own workspace, and stands alone, without the engine's shared std.
+  RUSTFLAGS="" cargo build --release --locked ${cross_arg[@]+"${cross_arg[@]}"} -p nebula-rustc \
+    --manifest-path crates/external/nebula/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-$root/target}/nebula"
 fi
 
 built="${CARGO_TARGET_DIR:-$root/target}${cross_arg[1]:+/$target}/release"
 command -v cygpath > /dev/null && built=$(cygpath -u "$built")
+wrapper="${CARGO_TARGET_DIR:-$root/target}/nebula${cross_arg[1]:+/$target}/release"
+command -v cygpath > /dev/null && wrapper=$(cygpath -u "$wrapper")
 version=$(sed -n '/^\[package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p;}' crates/core/engine/Cargo.toml | head -1)
-stage=$(mktemp -d)
-trap 'rm -rf -- "${stage:?}"' EXIT
 folder="pulsar_engine-$platform"
 
 # `package` is what the manifest's paths are relative to, `docs` where the manifest and texts go.
@@ -124,6 +136,7 @@ need() {
 }
 
 need "$built/pulsar_engine$exe"
+need "$wrapper/nebula-rustc$exe"
 for name in "${libraries[@]}" "${implementations[@]}"; do
   need "$built/$prefix$name.$ext"
 done
@@ -216,6 +229,7 @@ if signing_wanted "$target"; then
   ours=()
   for name in "${libraries[@]}" "${implementations[@]}"; do ours+=("$bin/$prefix$name.$ext"); done
   ours+=("$bin/$(basename "${std[0]}")")
+  ours+=("$bin/nebula-rustc$exe")
   if [[ "$target" == *apple* ]]; then
     # codesign takes what is in Contents/MacOS for code. The SDK's sources go in Resources, with a
     # link where the editor looks for them.

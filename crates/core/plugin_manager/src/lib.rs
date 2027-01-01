@@ -19,7 +19,7 @@
 //! | `attach` | sharing host runtimes with a library through its exported symbols |
 //! | `details` | plugin listings for the plugin manager window |
 //! | `catalog` | installed plugins and their linked contributions |
-//! | `contributions` | built-in registration, statusbar, scripts, components, `drain_*` |
+//! | `contributions` | built-in registration, scripts, components, `drain_*` |
 //! | `editors` | creating editors and new files |
 //! | `ai_tools` | AI tool bridges and tool execution |
 //! | `global` | the process-wide manager and lock-free file-type lookup |
@@ -114,7 +114,9 @@ pub use catalog::{
     RequirementState,
 };
 pub use error::PluginManagerError;
-pub use global::{file_type_by_extension, file_type_for_path, global, initialize_global};
+pub use global::{
+    file_type_by_extension, file_type_for_path, global, initialize_global, subscribe_published,
+};
 pub use linked::{is_linked, linked_plugins, LinkedPlugin};
 pub use permanent_library::{IntegrityError, PermanentLibrary, PermanentLibraryLoadError};
 pub use registry::{EditorRegistry, FileTypeLookup, FileTypeRegistry};
@@ -145,7 +147,6 @@ pub struct PluginDetails {
     pub file_types: Vec<String>,
     pub editors: Vec<String>,
     pub components: Vec<String>,
-    pub statusbar_buttons: Vec<String>,
     pub ai_tools: Vec<String>,
 }
 
@@ -191,7 +192,6 @@ struct LoadedPlugin {
 /// - Maintaining registries of file types and editors
 /// - Creating editor instances on demand
 /// - Managing built-in editors (same trait interface, no DLL loading)
-/// - Managing statusbar buttons registered by plugins
 ///
 /// # Safety
 ///
@@ -207,6 +207,9 @@ struct LoadedPlugin {
 pub struct PluginManager {
     /// All loaded plugins, indexed by plugin ID
     plugins: HashMap<PluginId, LoadedPlugin>,
+
+    /// The loaded plugins in the order they loaded, for re-asking them.
+    loaded_order: Vec<PluginId>,
 
     /// Registry of all file types
     file_type_registry: FileTypeRegistry,
@@ -230,12 +233,6 @@ pub struct PluginManager {
     /// the app's entities alive past the app.
     editor_services: WeakEditorServices,
 
-    /// Statusbar buttons registered by all plugins
-    /// Stored with plugin ownership tracking for proper cleanup
-    statusbar_buttons: Vec<(PluginId, StatusbarButtonDefinition)>,
-
-    /// Component factories from plugins, collected at load time.
-    /// Each entry is (class_name, factory).
     plugin_component_registrations: Vec<(String, plugin_editor_api::ComponentFactory)>,
 }
 
@@ -256,6 +253,7 @@ impl PluginManager {
     pub fn new() -> Self {
         Self {
             plugins: HashMap::new(),
+            loaded_order: Vec::new(),
             file_type_registry: FileTypeRegistry::new(),
             editor_registry: EditorRegistry::new(),
             builtin_registry: BuiltinEditorRegistry::new(),
@@ -263,7 +261,6 @@ impl PluginManager {
             project_root: None,
             editor_settings: EditorSettingsSnapshot::default(),
             editor_services: WeakEditorServices::default(),
-            statusbar_buttons: Vec::new(),
             plugin_component_registrations: Vec::new(),
         }
     }

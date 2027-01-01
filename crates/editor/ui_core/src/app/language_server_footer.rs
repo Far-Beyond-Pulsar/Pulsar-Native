@@ -5,11 +5,13 @@
 //! a function of what `LanguageServers` knows: nothing here names a server.
 
 use engine_state::plugin_settings;
+use engine_state::settings::GlobalSettings;
 use engine_state::{global_config, ConfigValue};
 use gpui::UpdateGlobal as _;
 use gpui::{prelude::*, px, AnyElement, App, Context, Corner, Hsla, IntoElement};
 use pulsar_language::TraceLevel;
 use pulsar_lsp::{LanguageServer, LanguageServers, ServerId, ServerStatus};
+use rust_i18n::t;
 use ui::{
     button::{Button, ButtonVariants as _},
     menu::PopupMenuItem,
@@ -309,10 +311,10 @@ pub(super) fn server_menu_lines(entry: &ServerEntry) -> Vec<MenuLine> {
         lines.push(item("Check again", Action::Restart));
         lines.push(MenuLine::Separator);
     } else if entry.status.is_running() {
-        lines.push(item("Restart", Action::Restart));
-        lines.push(item("Stop", Action::Stop));
+        lines.push(item(&t!("StatusBar.Restart"), Action::Restart));
+        lines.push(item(&t!("StatusBar.Stop"), Action::Stop));
     } else {
-        lines.push(item("Start", Action::Start));
+        lines.push(item(&t!("StatusBar.Start"), Action::Start));
     }
     lines.push(item("Open Log", Action::OpenLog));
     lines.push(MenuLine::Separator);
@@ -358,17 +360,12 @@ fn set_trace(origin: &'static str, group: &str, trace: TraceLevel) {
     }
 }
 
-/// Persist the executable the person picked as the project's `path` setting.
+/// Persist the executable the person picked as their editor `path` setting.
 fn set_path(origin: &'static str, group: &str, path: &std::path::Path) {
     let owner = pulsar_settings::plugin::owner_of(origin, group);
     let value = ConfigValue::String(path.to_string_lossy().into_owned());
-    match plugin_settings::set(&owner, "path", value) {
-        Ok(()) => {
-            if let Err(error) = plugin_settings::save() {
-                tracing::warn!("could not save the executable path: {error:#}");
-            }
-        }
-        Err(error) => tracing::warn!("could not set the executable path: {error:#}"),
+    if let Err(error) = GlobalSettings::new().set_and_save(&owner, "path", value) {
+        tracing::warn!("could not save the executable path: {error:#}");
     }
 }
 

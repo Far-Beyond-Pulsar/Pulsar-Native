@@ -690,6 +690,20 @@ type Statuses = BTreeMap<PathBuf, BTreeMap<String, Status>>;
 
 static STATUSES: Mutex<Statuses> = Mutex::new(BTreeMap::new());
 static REVISION: AtomicU64 = AtomicU64::new(0);
+static CHANGED: pulsar_plugins::Listeners = pulsar_plugins::Listeners::new();
+
+fn bump() {
+    REVISION.fetch_add(1, Ordering::AcqRel);
+    CHANGED.announce();
+}
+
+/// Call `listener` after every new [`revision`] until the returned
+/// subscription drops. It may run with the statuses locked: send into a
+/// channel and return.
+#[must_use = "the listener is removed when the subscription drops"]
+pub fn subscribe_changes(listener: impl Fn() + Send + 'static) -> pulsar_plugins::Subscription {
+    CHANGED.subscribe(listener)
+}
 
 fn all_statuses() -> std::sync::MutexGuard<'static, Statuses> {
     STATUSES.lock().unwrap_or_else(|poison| poison.into_inner())
@@ -707,7 +721,7 @@ pub fn set_status(project_root: &Path, id: &str, dir: &str, state: LoadState) {
                 state,
             },
         );
-    REVISION.fetch_add(1, Ordering::AcqRel);
+    bump();
 }
 
 /// Note that `id` has no library to load and can be built. A build that is
@@ -741,7 +755,7 @@ pub fn forget_unplanned(project_root: &Path, plan: Option<&Plan>) {
         matches!(status.state, LoadState::Loaded | LoadState::Building) || planned(id)
     });
     if project.len() != before {
-        REVISION.fetch_add(1, Ordering::AcqRel);
+        bump();
     }
 }
 
@@ -764,7 +778,7 @@ pub fn claim(project_root: &Path, id: &str, dir: &str) -> bool {
             state: LoadState::Building,
         },
     );
-    REVISION.fetch_add(1, Ordering::AcqRel);
+    bump();
     true
 }
 

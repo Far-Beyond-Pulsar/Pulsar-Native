@@ -11,6 +11,7 @@ use crate::path_utils::path_to_uri;
 use crate::protocol::{self, Connection};
 use pulsar_language::spec::{LanguageServerSpec, LocateContext, ServerCommand, ServerContext};
 
+use super::watched_files::WatchedFiles;
 use super::*;
 
 /// The body of a server's service thread: locate, spawn, handshake, read.
@@ -23,6 +24,7 @@ pub(super) fn run_server(
     tx: flume::Sender<Msg>,
     task: &editor_task_queue::TaskContext,
     transport: Transport,
+    watches: WatchFolder,
 ) {
     let label = format!("{}:{}", spec.id, context.root.display());
 
@@ -51,6 +53,7 @@ pub(super) fn run_server(
             task,
             connection,
             std::io::BufReader::new(reader),
+            watches,
         );
         task.set_phase("Exited");
         let _ = tx.send(Msg::Exited("closed its connection".to_string()));
@@ -150,6 +153,7 @@ pub(super) fn run_server(
         task,
         connection,
         std::io::BufReader::new(stdout),
+        watches,
     );
 
     // The stream ended: the process is exiting (or was killed).
@@ -211,6 +215,7 @@ pub(super) fn serve(
     task: &editor_task_queue::TaskContext,
     connection: Arc<Connection>,
     reader: impl std::io::BufRead,
+    watches: engine_fs::watchers::WatchFolder,
 ) {
     let label = format!("{}:{}", spec.id, context.root.display());
     task.set_phase("Handshake");
@@ -239,6 +244,7 @@ pub(super) fn serve(
 
     task.set_phase("Serving");
     task.set_idle(true);
+    let watched = WatchedFiles::new(connection.clone(), &context, watches, &label);
     let mut handler = ServerHandler {
         spec,
         context,
@@ -246,6 +252,7 @@ pub(super) fn serve(
         connection: connection.clone(),
         task: task.clone(),
         label,
+        watched,
     };
     protocol::run_reader(reader, &connection, &mut handler);
 }

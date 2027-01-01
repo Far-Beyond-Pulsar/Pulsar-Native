@@ -1,6 +1,10 @@
 //! A plugin's icon: an image the editor shows beside the plugin (the
-//! Extensions list and details). A plugin registers it from its root
-//! `build`, with the image compiled in:
+//! Extensions list and details). A plugin names it in its descriptor
+//! (`icon = "icon.png"`, relative to the descriptor); `installed!` compiles
+//! it in and registers it with the plugin's build.
+//!
+//! A plugin can also register it from its root `build`, with the image
+//! compiled in:
 //!
 //! ```ignore
 //! p.add(pulsar_plugins::PluginIcon {

@@ -110,7 +110,7 @@ fn find_files_recursive(
                 continue;
             }
             // A split level is its `.level` file; its objects can be many thousands.
-            if entry.is_dir && level_files::is_objects_folder(name) {
+            if entry.is_dir && engine_fs::is_objects_folder(name) {
                 continue;
             }
         }

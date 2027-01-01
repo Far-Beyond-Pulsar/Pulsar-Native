@@ -76,6 +76,7 @@ macro_rules! export_plugin_build {
         $crate::__link_shared_dylibs!();
         $crate::pulsar_plugins::export_library!();
         $crate::helio_core::export_runtime_attach!();
+        $crate::pulsar_nebula::export_attach!();
     };
 }
 
@@ -121,7 +122,6 @@ macro_rules! export_library_plugin {
             }
         }
 
-        impl $crate::statusbar::EditorPluginStatusbar for LibraryPlugin {}
         impl $crate::ai::EditorPluginAi for LibraryPlugin {}
         impl $crate::components::EditorPluginComponents for LibraryPlugin {
             fn component_definitions(&self) -> Vec<$crate::components::ComponentDefinition> {

@@ -41,6 +41,7 @@ pub mod events;
 pub mod file_index;
 pub mod format_version;
 pub mod import_options;
+mod level_folders;
 pub mod picker;
 pub mod private_paths;
 pub mod project_temp;
@@ -55,10 +56,11 @@ pub mod watchers;
 pub use asset_lookup::{asset_file_for_id, asset_path_for_id};
 pub use file_index::{
     asset_id_manifest, asset_link_generation, first_unresolved, move_open_project_file_indexes,
-    open_project_file_index, project_file_index_for_path, update_open_project_file_indexes,
-    AssetDep, AssetDependent, FileIndexQuery, FileIndexSort, FileTypeClassifier, IndexedFile,
-    ProjectFileIndex, ASSET_ID_MANIFEST,
+    normalize_absolute_path, open_project_file_index, project_file_index_for_path,
+    update_open_project_file_indexes, AssetDep, AssetDependent, FileIndexQuery, FileIndexSort,
+    FileTypeClassifier, IndexedFile, ProjectFileIndex, ASSET_ID_MANIFEST,
 };
+pub use level_folders::is_objects_folder;
 #[cfg(target_arch = "wasm32")]
 pub use providers::fetch_over_http;
 #[cfg(feature = "p2p")]

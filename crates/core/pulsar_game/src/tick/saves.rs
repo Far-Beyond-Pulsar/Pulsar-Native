@@ -22,7 +22,7 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -47,6 +47,9 @@ use crate::save::{encode, SaveStore, SlotInfo};
 mod auto;
 mod keep;
 mod left;
+
+/// How long the end of a session waits for the saves that are being written.
+pub(super) const SAVE_LIMIT: Duration = Duration::from_secs(30);
 
 /// One thing to do off the tick.
 enum Job {
@@ -701,6 +704,36 @@ impl TickLoop {
         }
     }
 
+    /// Wait for the writes that are left, for `within` at most. A write that
+    /// is not done by then is given up: the slot keeps what it held, as when
+    /// the game is killed, and the game still ends.
+    pub(super) fn finish_save_jobs(&mut self, within: Duration) {
+        let give_up = crate::clock::Instant::now() + within;
+        loop {
+            self.poll_save_jobs(false);
+            let Some(running) = &self.saves.running else {
+                return;
+            };
+            let done = match running
+                .recv_timeout(give_up.saturating_duration_since(crate::clock::Instant::now()))
+            {
+                Ok(done) => Some(done),
+                Err(RecvTimeoutError::Disconnected) => None,
+                Err(RecvTimeoutError::Timeout) => {
+                    tracing::error!(
+                        waiting = self.saves.waiting.len(),
+                        "A save was not written within {within:?}; the game ends without it"
+                    );
+                    self.saves.running = None;
+                    self.saves.waiting.clear();
+                    return;
+                }
+            };
+            self.saves.running = None;
+            self.save_job_done(done);
+        }
+    }
+
     fn save_job_done(&mut self, done: Option<(Done, Result<(), String>)>) {
         with_session(&self.scene_store.read_traced().world, |session| {
             session.slots_changed();
@@ -735,9 +768,24 @@ impl TickLoop {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use pulsar_component_lifecycle::PlayerFolder;
 
     use crate::prelude::{TickLoop, TickMode};
+
+    #[test]
+    fn the_end_of_a_session_does_not_wait_for_a_save_that_hangs() {
+        let mut game = TickLoop::new(TickMode::default(), 0);
+        // A write that never answers.
+        let (_writing, answer) = std::sync::mpsc::channel();
+        game.saves.running = Some(answer);
+        let started = std::time::Instant::now();
+        game.finish_save_jobs(Duration::from_millis(100));
+        assert!(started.elapsed() >= Duration::from_millis(100));
+        assert!(started.elapsed() < Duration::from_secs(20));
+        assert!(game.saves.running.is_none());
+    }
 
     #[test]
     fn component_systems_know_where_the_players_files_go() {

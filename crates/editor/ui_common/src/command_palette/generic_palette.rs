@@ -615,7 +615,7 @@ impl<D: PaletteDelegate> GenericPalette<D> {
         let cache_root = self.thumbnail_cache_root.clone();
         let request_path = path.clone();
         let (tx, rx) = smol::channel::bounded(1);
-        crate::thumbnails::service().request(path.clone(), cache_root, move |image| {
+        crate::thumbnails::service().request(path, cache_root, move |image| {
             let _ = smol::block_on(tx.send(image));
         });
         cx.spawn(async move |this, cx| {

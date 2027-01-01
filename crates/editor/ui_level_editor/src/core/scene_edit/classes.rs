@@ -400,7 +400,22 @@ pub fn class_instance_view(
 ) -> Option<ClassInstanceView> {
     let root = entity(world, id)?;
     let stored = class_world::class_instance_of(world, root)?;
-    let Some(def) = registry.definition_for(&stored) else {
+    let found = registry
+        .definition_for(&stored)
+        .map(|def| (def.class_variables(), def));
+    class_instance_view_of(world, id, found.as_ref().map(|(vars, def)| (def, vars)))
+}
+
+/// [`class_instance_view`] from a definition and variables already read:
+/// `None` for a class that is not in the project. Reads no file.
+pub fn class_instance_view_of(
+    world: &World,
+    id: &str,
+    found: Option<(&ClassDefinition, &ClassVariables)>,
+) -> Option<ClassInstanceView> {
+    let root = entity(world, id)?;
+    let stored = class_world::class_instance_of(world, root)?;
+    let Some((def, class_variables)) = found else {
         return Some(ClassInstanceView {
             class_name: stored.class_name.clone(),
             class_id: stored.class.to_string(),
@@ -420,7 +435,7 @@ pub fn class_instance_view(
             conflicts: Vec::new(),
         });
     };
-    Some(view_of(world, root, &def, &def.class_variables()))
+    Some(view_of(world, root, def, class_variables))
 }
 
 fn view_of(
@@ -930,14 +945,22 @@ pub fn slot_defaults(
     id: &str,
     registry: &ClassRegistry,
 ) -> std::collections::HashMap<usize, SlotDefault> {
-    let template = class_root_of(world, id)
+    let definition = class_root_of(world, id)
         .and_then(|root| class_world::class_instance_of(world, root))
-        .and_then(|instance| registry.definition_for(&instance))
-        .map(|def| pulsar_class::template(&def));
-    match template {
-        Some(template) => slot_defaults_from(world, id, &template),
+        .and_then(|instance| registry.definition_for(&instance));
+    match definition {
+        Some(definition) => slot_defaults_of(world, id, &definition),
         None => Default::default(),
     }
+}
+
+/// [`slot_defaults`] from a definition already read. Reads no file.
+pub fn slot_defaults_of(
+    world: &World,
+    id: &str,
+    definition: &ClassDefinition,
+) -> std::collections::HashMap<usize, SlotDefault> {
+    slot_defaults_from(world, id, &pulsar_class::template(definition))
 }
 
 /// [`slot_defaults`] from the template the instance was built from, without the

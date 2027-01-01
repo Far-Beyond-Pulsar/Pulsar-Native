@@ -13,9 +13,10 @@ use pulsar_class::{ClassIndex, ClassRegistry};
 use pulsar_content::{
     AssetRegistry, BuildProfile, ProjectSettings, ASSET_REGISTRY_FILE, PROJECT_SETTINGS_FILE,
 };
+use pulsar_nebula::Live;
 
 mod cooked;
-mod textures;
+pub(crate) mod textures;
 
 use cooked::{CookedAsset, CookedAssets, CookedFile};
 
@@ -23,6 +24,7 @@ use crate::always;
 use crate::asset_ids::{AssetExtensions, IdTable};
 use crate::graph::Role;
 use crate::shipped::{AssetCook, AssetHashes, Content, CookedAgain, FileTime, ShippedFile};
+use crate::units::unit;
 use crate::{
     activate_plugins, client_only, compile, cook, default_engine_assets, project_natives,
     project_settings, saved_settings, secrets, translations, PackageError, PackageOptions,
@@ -37,6 +39,7 @@ pub(crate) fn cook_content(
     options: &PackageOptions,
     report: &mut PackageReport,
     release: bool,
+    units: &Live<'_>,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<Content, PackageError> {
     let mut settings = project_settings(project, options.profile)?;
@@ -57,7 +60,12 @@ pub(crate) fn cook_content(
     }
 
     // 1. Scripts.
-    let compiled = compile_scripts(project, &settings, options, report, release)?;
+    // A job's title is its kind, then a colon. The first also names the build.
+    let name = project.file_name().unwrap_or_default().to_string_lossy();
+    let title = format!("Scripts: {name}");
+    let compiled = unit(units, "package.scripts", title, || {
+        compile_scripts(project, &settings, options, report, release)
+    })?;
     let registry = ClassRegistry::scan(project);
 
     // 2. Cook.
@@ -81,7 +89,8 @@ pub(crate) fn cook_content(
             .with_ids(ids)
             .with_file_types(extensions.clone(), packages_whole)
             .with_path_files(pulsar_plugins::registered())
-            .with_references(pulsar_plugins::registered()),
+            .with_references(pulsar_plugins::registered())
+            .with_script_named(pulsar_plugins::registered()),
         assets: cook::AssetSet::default(),
         files: BTreeMap::new(),
         package_files: Content::new(),
@@ -91,6 +100,7 @@ pub(crate) fn cook_content(
         placed: Vec::new(),
         shown_levels: Vec::new(),
         shipped_ids: Vec::new(),
+        units,
     };
     cook.cook_classes(&compiled.classes)?;
     cook.add_script_assets(&compiled.classes, &extensions);
@@ -156,6 +166,7 @@ pub(crate) fn cook_content(
         &cook.resolver,
         &mut cook.assets,
         &mut cooked_assets,
+        units,
         cancelled,
     )?;
     // Cooked content names the game instance by its class id.
@@ -305,12 +316,16 @@ struct Cook<'a> {
     shown_levels: Vec<String>,
     /// `(content path, kind, id)` of every shipped file that carries an id.
     shipped_ids: Vec<(String, String, String)>,
+    /// The package build, one job for each thing cooked.
+    units: &'a Live<'a>,
 }
 
 impl Cook<'_> {
     fn cook_classes(&mut self, classes: &[compile::CompiledClass]) -> Result<(), PackageError> {
+        let units = self.units;
         for class in classes {
-            self.cook_class(class)?;
+            let title = format!("Class: {}", class.entry.name);
+            unit(units, "package.class", title, || self.cook_class(class))?;
         }
         Ok(())
     }
@@ -433,6 +448,11 @@ impl Cook<'_> {
     /// on where a plugin got its files in the editor.
     fn add_plugin_snapshot(&mut self) {
         for (rel, bytes) in virtual_fs::plugin_snapshot(self.project) {
+            // A plugin's samples ship only when the game names them, as the
+            // project's own files do ([`cook::AssetResolver::ships_whole`]).
+            if virtual_fs::is_plugin_examples_path(self.project, &self.project.join(&rel)) {
+                continue;
+            }
             if self.options.server && client_only::is_plugin_file(&rel) {
                 continue;
             }
@@ -659,7 +679,10 @@ impl Cook<'_> {
                 return Ok(());
             };
             if cooked.insert(rel.clone()) {
-                self.cook_level(registry, &rel, listed, cancelled)?;
+                let title = format!("Level: {rel}");
+                unit(self.units, "package.level", title, || {
+                    self.cook_level(registry, &rel, listed, cancelled)
+                })?;
             }
         }
     }
@@ -1176,7 +1199,7 @@ impl Cook<'_> {
         registry_out: AssetRegistry,
         asset_files: Content,
     ) -> Result<Content, PackageError> {
-        let prepared = helio_component::shipped_textures::SHIPPED_TEXTURES_DIR;
+        let prepared = helio_textures::shipped_textures::SHIPPED_TEXTURES_DIR;
         let assets = asset_files.keys().filter(|id| !id.starts_with(prepared));
         self.report.assets = assets.count();
         self.files.insert(
@@ -1335,6 +1358,7 @@ fn collect_asset_dependencies(
     resolver: &cook::AssetResolver,
     assets: &mut cook::AssetSet,
     cooked_assets: &mut CookedAssets,
+    units: &Live<'_>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), PackageError> {
     // With two jobs allowed, the assets known now are all asked for at once;
@@ -1399,7 +1423,9 @@ fn collect_asset_dependencies(
                 return Ok(shipped(id_dependencies(resolver, source, &[])));
             }
         }
-        let output = cook.run()?;
+        // The preparation above is waited for outside the job: it has jobs
+        // of its own, which need the lanes.
+        let output = unit(units, "cook.asset", format!("Asset: {id}"), || cook.run())?;
         if output.files.is_empty() {
             return Err(PackageError::Cook(format!(
                 "asset {id}: its registered cook handler emitted no files"
@@ -1750,6 +1776,7 @@ mod asset_dependency_tests {
             placed: Vec::new(),
             shown_levels: Vec::new(),
             shipped_ids: Vec::new(),
+            units: Box::leak(Box::new(crate::units::open())),
         }
     }
 
@@ -2101,6 +2128,7 @@ mod asset_dependency_tests {
             placed: Vec::new(),
             shown_levels: Vec::new(),
             shipped_ids: Vec::new(),
+            units: &crate::units::open(),
         };
         // One more file of an object does not keep any out of the game.
         std::fs::copy(&lamp, part.path().join("copy.object")).unwrap();
@@ -2140,6 +2168,7 @@ mod asset_dependency_tests {
                 &resolver,
                 &mut assets,
                 &mut cooked,
+                &crate::units::open(),
                 &|| cancelled,
             );
             (result, cooked.assets.len())

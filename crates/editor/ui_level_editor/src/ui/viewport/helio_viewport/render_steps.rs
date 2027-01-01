@@ -385,12 +385,12 @@ impl HelioViewport {
         screenshot_progress: Option<(u64, u64)>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let viewport = cx.entity().clone();
+        let viewport = cx.entity();
         div()
             .id("helio-viewport-drop")
             .size_full()
             .on_drag_move::<AssetPayload>({
-                let viewport = cx.entity().clone();
+                let viewport = cx.entity();
                 move |event, window, cx| {
                     let payload = event.drag(cx).clone();
                     let local_x: f32 = (event.event.position.x - event.bounds.origin.x).into();
