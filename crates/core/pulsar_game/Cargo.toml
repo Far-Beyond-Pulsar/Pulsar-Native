@@ -32,6 +32,7 @@ tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
 # functions it links as natives.
 pulsar_script_runtime = { workspace = true }
 pulsar_script_vm = { workspace = true }
+pulsar_hot_code = { workspace = true }
 inventory = { workspace = true }
 pulsar_std = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

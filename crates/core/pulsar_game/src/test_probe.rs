@@ -18,6 +18,31 @@ pub(crate) struct VmProbe {
     pub(crate) charges: i32,
 }
 
+#[pulsar_scenedb::component_methods]
+impl VmProbe {
+    #[reflect_method]
+    fn spend(&mut self, amount: i32) -> i32 {
+        self.charges -= amount;
+        self.charges
+    }
+
+    /// Named as the property's own setter: scripts call this one.
+    #[reflect_method]
+    fn set_charges(&mut self, value: i32) {
+        self.charges = value * 10;
+    }
+
+    /// Give `amount` charges to the probe of `other`.
+    #[world_method]
+    fn give(world: &mut World, entity: Entity, other: Entity, amount: i32) -> Result<(), String> {
+        let other = pulsar_world_registry::instances::resolve_instance(world, other, "VmProbe", 0)
+            .ok_or("the other object has no VmProbe")?;
+        world.get_mut::<VmProbe>(entity).ok_or("no probe")?.charges -= amount;
+        world.get_mut::<VmProbe>(other).ok_or("no probe")?.charges += amount;
+        Ok(())
+    }
+}
+
 impl pulsar_reflection::PropertyDefaults for VmProbe {
     fn property_default(&self, _property: &str) -> Option<Box<dyn std::any::Any>> {
         None
@@ -56,7 +81,19 @@ impl EngineClass for VmProbe {
     fn get_methods() -> Vec<MethodMetadata> {
         let i32_info: &'static RuntimeTypeInfo =
             RUNTIME_TYPE_REGISTRY.get::<i32>().expect("i32 registered");
-        vec![MethodMetadata {
+        let set_charges = MethodMetadata {
+            name: "set_charges",
+            display_name: "Set Charges".into(),
+            category: None,
+            params: vec![MethodParameter {
+                name: "value",
+                type_info: i32_info,
+            }],
+            return_type: None,
+            flags: MethodFlags::NONE,
+            caller: Box::new(|_, _| unreachable!("the block has one of this name")),
+        };
+        let add_charges = MethodMetadata {
             name: "add_charges",
             display_name: "Add Charges".into(),
             category: None,
@@ -80,7 +117,8 @@ impl EngineClass for VmProbe {
                     Some(Box::new(probe.charges))
                 },
             ),
-        }]
+        };
+        vec![set_charges, add_charges]
     }
 
     fn create_default() -> Box<dyn EngineClass> {

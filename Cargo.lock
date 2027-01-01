@@ -15092,6 +15092,7 @@ dependencies = [
  "pulsar_crash",
  "pulsar_events",
  "pulsar_gravity",
+ "pulsar_hot_code",
  "pulsar_hot_reload",
  "pulsar_language",
  "pulsar_localization",

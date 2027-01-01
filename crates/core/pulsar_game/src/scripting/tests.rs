@@ -1603,11 +1603,13 @@ mod pie_session {
             .unwrap();
         assert_eq!(listed["components"][0]["class_name"], "VmProbe");
         assert_eq!(listed["components"][1]["index"], 1);
-        assert_eq!(listed["components"][0]["methods"][0]["name"], "add_charges");
-        assert_eq!(
-            listed["components"][0]["methods"][0]["parameters"][0]["name"],
-            "amount"
-        );
+        let methods = listed["components"][0]["methods"].as_array().unwrap();
+        let names: Vec<_> = methods
+            .iter()
+            .map(|m| m["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["spend", "set_charges", "give", "add_charges"]);
+        assert_eq!(methods[3]["parameters"][0]["name"], "amount");
 
         let call = Call {
             object: "rock".into(),
@@ -1670,6 +1672,41 @@ mod pie_session {
         assert_eq!(done["returned"], 7);
         assert_eq!(done["paused"], true);
         assert_eq!(charges(&session), 7);
+
+        // What the component's `#[component_methods]` block offers.
+        let block = |method: &str, index, args| Call {
+            method: Some(method.into()),
+            index: Some(index),
+            args,
+            ..call.clone()
+        };
+        let spent = session.call(&block("spend", 1, vec![json!(7)])).unwrap();
+        assert_eq!(
+            spent["returned"],
+            i32::MAX - 7,
+            "the second one of the class"
+        );
+        session
+            .call(&block("give", 1, vec![json!("rock"), json!(2)]))
+            .unwrap();
+        assert_eq!(charges(&session), 9);
+        session.call(&block("spend", 0, vec![json!(2)])).unwrap();
+        session
+            .call(&block("add_charges", 1, vec![json!(9)]))
+            .unwrap();
+        let error = session
+            .call(&block("give", 0, vec![json!(null), json!(2)]))
+            .unwrap_err();
+        assert!(error.contains("give` ran and failed"), "{error}");
+        assert!(error.contains("no VmProbe"), "{error}");
+        // The block's method, not the one the class registers by that name.
+        session
+            .call(&block("set_charges", 0, vec![json!(1)]))
+            .unwrap();
+        assert_eq!(charges(&session), 10);
+        session
+            .call(&block("add_charges", 0, vec![json!(-3)]))
+            .unwrap();
 
         let request = serde_json::to_string(&crate::inspect::Request::Call(Call {
             index: Some(1),
