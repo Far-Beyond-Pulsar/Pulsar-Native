@@ -60,6 +60,7 @@ struct State {
     workspace_root: PathBuf,
     watch_folder: WatchFolder,
     logged_outside: bool,
+    logged_invalid: BTreeSet<String>,
     registrations: Registrations,
     watches: BTreeMap<PathBuf, FileWatch>,
     snapshot: BTreeMap<PathBuf, Stamp>,
@@ -85,6 +86,7 @@ impl WatchedFiles {
             workspace_root: canonical_or(&context.root),
             watch_folder,
             logged_outside: false,
+            logged_invalid: BTreeSet::new(),
             registrations: BTreeMap::new(),
             watches: BTreeMap::new(),
             snapshot: BTreeMap::new(),
@@ -221,8 +223,20 @@ fn parse_watcher(item: &Value, state: &mut State) -> Option<Watcher> {
         log_outside_project(state, &base);
         return None;
     }
-    let mut glob = GlobBuilder::new(pattern.trim_start_matches("./"));
-    let glob = glob.literal_separator(true).build().ok()?.compile_matcher();
+    let mut builder = GlobBuilder::new(pattern.trim_start_matches("./"));
+    let glob = match builder.literal_separator(true).build() {
+        Ok(glob) => glob.compile_matcher(),
+        Err(_) => {
+            if state.logged_invalid.insert(pattern.clone()) {
+                tracing::debug!(
+                    server = %state.label,
+                    pattern = %pattern,
+                    "invalid file watcher pattern"
+                );
+            }
+            return None;
+        }
+    };
     Some(Watcher { base, glob, kind })
 }
 
