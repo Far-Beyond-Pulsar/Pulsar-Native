@@ -128,6 +128,16 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Sprite> {
             "a sprite needs a layer and a frame".into(),
         ));
     }
+    // Blank pixels compress to almost nothing, so a small file can ask for any
+    // number of full canvases.
+    let canvas = u64::from(f.width) * u64::from(f.height);
+    let cels = (f.layers.len() as u64).saturating_mul(f.frames.len() as u64);
+    if canvas.saturating_mul(cels) > MOST_PIXELS {
+        return Err(SpriteError::Format(format!(
+            "{cels} cels of {}x{} are more pixels than can be held",
+            f.width, f.height
+        )));
+    }
     let mut layers = Vec::new();
     for l in f.layers {
         if l.cels.len() != f.frames.len() {
@@ -191,6 +201,9 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Sprite> {
     sprite.assign_ids();
     Ok(sprite)
 }
+
+/// The most pixels of all cels together, 2 GiB of them.
+const MOST_PIXELS: u64 = 1 << 29;
 
 /// One frame as a PNG.
 pub fn export_png(s: &Sprite, frame: usize) -> Result<Vec<u8>> {
@@ -410,6 +423,21 @@ mod tests {
             serde_json::from_slice(&to_bytes(&drawn()).unwrap()).unwrap();
         v["version"] = 99.into();
         assert!(from_bytes(&serde_json::to_vec(&v).unwrap()).is_err());
+    }
+
+    #[test]
+    fn more_cels_than_memory_holds_are_refused() {
+        let mut v: serde_json::Value =
+            serde_json::from_slice(&to_bytes(&drawn()).unwrap()).unwrap();
+        v["width"] = MAX_DIM.into();
+        v["height"] = MAX_DIM.into();
+        let frame = v["frames"][0].clone();
+        v["frames"] = vec![frame; 100].into();
+        for layer in v["layers"].as_array_mut().unwrap() {
+            layer["cels"] = vec![serde_json::Value::Null; 100].into();
+        }
+        let why = from_bytes(&serde_json::to_vec(&v).unwrap()).unwrap_err();
+        assert!(why.to_string().contains("more pixels"), "{why}");
     }
 
     #[test]
