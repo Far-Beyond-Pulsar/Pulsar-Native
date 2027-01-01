@@ -904,6 +904,7 @@ fn execute(
     step_title: &Mutex<String>,
     reuse: bool,
 ) -> BuildResult {
+    let _policy = pulsar_nebula::set_policy(plan.cluster.clone());
     // The flag `cancel_build` raises; each cargo command watches it too.
     let cancel = build_cancel().read().0.clone();
     let platforms = check_platforms(plan, project_root, step_title)?;
@@ -1224,6 +1225,7 @@ mod tests {
         let of = |platform| Plan {
             profile: BuildProfile::Release,
             steps: vec![step(platform), step(platform)],
+            cluster: Default::default(),
             warnings: Vec::new(),
         };
         assert_eq!(compiled_platforms(&of(None), Some(host)), [host]);
@@ -1260,6 +1262,7 @@ mod tests {
         let plan = Plan {
             profile: BuildProfile::Release,
             steps: vec![Step::RegenerateCoreProjectFiles],
+            cluster: Default::default(),
             warnings: Vec::new(),
         };
         let progress = Progress::new(Default::default(), Default::default());

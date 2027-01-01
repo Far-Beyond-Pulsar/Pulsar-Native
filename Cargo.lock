@@ -4270,6 +4270,7 @@ dependencies = [
  "parking_lot",
  "pulsar-config",
  "pulsar_auth",
+ "pulsar_nebula",
  "pulsar_plugins",
  "pulsar_settings",
  "rust-discord-activity",
