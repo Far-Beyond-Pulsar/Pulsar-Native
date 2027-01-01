@@ -319,12 +319,13 @@ fn selection_and_order_stay_put_while_thumbnails_and_new_files_arrive(cx: &mut T
 
     // Something else writes into the folder and the listing is read again.
     std::fs::write(dir.path().join("aa.txt"), [0u8]).unwrap();
-    drawer.update(cx, |drawer, cx| {
-        drawer.refresh(cx);
-        drawer.request_folder_listing(dir.path(), cx);
-    });
     let give_up = Instant::now() + Duration::from_secs(20);
-    while drawer.update(cx, |drawer, _| shown(drawer).len() < 5) {
+    // As a render does: ask for the listing, which is read again once the
+    // watcher has seen the file. Nothing refreshes by hand.
+    while drawer.update(cx, |drawer, cx| {
+        drawer.request_folder_listing(dir.path(), cx);
+        shown(drawer).len() < 5
+    }) {
         assert!(Instant::now() < give_up, "the new file was never listed");
         std::thread::sleep(Duration::from_millis(5));
         cx.run_until_parked();

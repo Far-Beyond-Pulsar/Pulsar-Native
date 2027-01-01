@@ -57,6 +57,18 @@ enum News {
     Downloaded(Result<(), String>),
 }
 
+/// Tells the window that a task ended without saying, by a panic or by a
+/// cancel while it was queued: disarmed when the task has said.
+fn unanswered<T: 'static>(
+    news: &smol::channel::Sender<News>,
+    say: fn(Result<T, String>) -> News,
+) -> editor_task_queue::OnDrop<impl FnOnce()> {
+    let news = news.clone();
+    editor_task_queue::OnDrop::new(move || {
+        let _ = news.try_send(say(Err("The task did not finish. Try again.".into())));
+    })
+}
+
 /// Where the window is.
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
@@ -120,12 +132,16 @@ impl LicenseWindow {
                 "plugins",
                 TaskDuration::Short,
             ),
-            move |_| {
-                let read =
-                    Web::new().and_then(|web| ExternalStore::user().license(&external, &web));
-                let result = read.as_ref().map(|_| ()).map_err(Clone::clone);
-                let _ = news.try_send(News::License(read));
-                result
+            {
+                let unsent = unanswered(&self.news, News::License);
+                move |_| {
+                    let read =
+                        Web::new().and_then(|web| ExternalStore::user().license(&external, &web));
+                    let result = read.as_ref().map(|_| ()).map_err(Clone::clone);
+                    let _ = news.try_send(News::License(read));
+                    unsent.disarm();
+                    result
+                }
             },
         ));
     }
@@ -153,16 +169,20 @@ impl LicenseWindow {
                 "plugins",
                 TaskDuration::Long,
             ),
-            move |ctx| {
-                let result = Web::new().and_then(|web| {
-                    store.download(&plugin, &external, HOST, &web, &mut |got, of| {
-                        ctx.report_progress(got as f32 / of.max(1) as f32, megabytes(got));
-                        let _ = news.try_send(News::Progress(got, of));
-                        !ctx.is_cancelled()
-                    })
-                });
-                let _ = news.try_send(News::Downloaded(result.clone()));
-                result
+            {
+                let unsent = unanswered(&self.news, News::Downloaded);
+                move |ctx| {
+                    let result = Web::new().and_then(|web| {
+                        store.download(&plugin, &external, HOST, &web, &mut |got, of| {
+                            ctx.report_progress(got as f32 / of.max(1) as f32, megabytes(got));
+                            let _ = news.try_send(News::Progress(got, of));
+                            !ctx.is_cancelled()
+                        })
+                    });
+                    let _ = news.try_send(News::Downloaded(result.clone()));
+                    unsent.disarm();
+                    result
+                }
             },
         ));
         cx.notify();

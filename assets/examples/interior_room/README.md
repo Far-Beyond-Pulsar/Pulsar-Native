@@ -3,8 +3,11 @@
 One furnished room for judging materials, lighting, shadows and temporal quality.
 
 ```sh
-cargo run --release -p pulsar_engine -- --project-path assets/examples/interior_room
+just run-linked --project-path assets/examples/interior_room
 ```
+
+`just run-linked` builds the editor with every plugin linked into it, so it needs
+[`just`](https://github.com/casey/just). A plain `cargo run` does not build the plugins.
 
 The editor opens looking at the shelf. What to look at:
 
