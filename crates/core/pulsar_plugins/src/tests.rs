@@ -9,6 +9,7 @@ fn plugin(id: &str, requires: &[&str], by_default: bool) -> PluginDescriptor {
         description: String::new(),
         icon: None,
         readme: None,
+        changelog: None,
         homepage: None,
         repository: None,
         documentation: None,

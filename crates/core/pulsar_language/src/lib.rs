@@ -101,6 +101,20 @@ impl pulsar_plugins::Contribution for Language {
     fn label(&self) -> String {
         self.display_name.to_string()
     }
+
+    fn children(&self) -> Vec<pulsar_plugins::Summary> {
+        self.file_extensions
+            .iter()
+            .map(|extension| {
+                pulsar_plugins::Summary::new(
+                    "language.extension",
+                    *extension,
+                    *extension,
+                    self.origin,
+                )
+            })
+            .collect()
+    }
 }
 
 pulsar_plugins::registration!(Language);

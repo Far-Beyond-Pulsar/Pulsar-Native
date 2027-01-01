@@ -94,7 +94,7 @@ pub fn package_of(plugin_id: &str) -> Option<Package> {
     })
 }
 
-/// The largest text of a plugin a program carries: its README.
+/// The largest text of a plugin a program carries: its README or changelog.
 pub const DOCUMENT_LIMIT: usize = 64 * 1024;
 
 /// A text of a plugin, shown on its page.
@@ -111,7 +111,8 @@ pub struct Document {
 pub struct PluginDocument {
     /// The plugin's root crate (`pulsar_plugins::origin!()`).
     pub origin: &'static str,
-    /// Which document: [`PluginDocument::README`].
+    /// Which document: [`PluginDocument::README`] or
+    /// [`PluginDocument::CHANGELOG`].
     pub kind: &'static str,
     pub path: &'static str,
     pub text: &'static str,
@@ -119,6 +120,7 @@ pub struct PluginDocument {
 
 impl PluginDocument {
     pub const README: &'static str = "readme";
+    pub const CHANGELOG: &'static str = "changelog";
 }
 
 impl Contribution for PluginDocument {

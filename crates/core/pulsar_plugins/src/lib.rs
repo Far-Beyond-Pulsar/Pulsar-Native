@@ -90,6 +90,10 @@ pub struct PluginDescriptor {
     /// Cargo finds for the root crate. Compiled in by [`installed!`].
     #[serde(default)]
     pub readme: Option<String>,
+    /// The changelog of its page, relative to this file. Compiled in by
+    /// [`installed!`]; without one the page has no such tab.
+    #[serde(default)]
+    pub changelog: Option<String>,
     /// Its web pages, shown with it ([`Facts`]). Each is an `https://`
     /// address. `homepage` and `repository` replace what its `Cargo.toml`
     /// says, and `issues` replaces the GitHub issues of the repository.
@@ -274,7 +278,8 @@ inventory::collect!(InstalledPlugin);
 /// the crate then has `PLUGIN_DESCRIPTOR` (the source) and
 /// `plugin_descriptor()` (parsed). The plugin's build also registers the
 /// crate's version, authors, license and web pages ([`PluginPackage`]), and
-/// compiles in a descriptor's `icon` and the README ([`PluginDocument`]).
+/// compiles in a descriptor's `icon`, the README and the changelog
+/// ([`PluginDocument`]).
 #[macro_export]
 macro_rules! installed {
     ($path:literal, $build:path) => {
@@ -300,6 +305,9 @@ macro_rules! installed {
         const __PLUGIN_README: ::core::option::Option<(&'static str, &'static str)> =
             $crate::plugin_document!($path, "readme");
 
+        const __PLUGIN_CHANGELOG: ::core::option::Option<(&'static str, &'static str)> =
+            $crate::plugin_document!($path, "changelog");
+
         fn __plugin_build(p: &mut $crate::PluginBuilder) {
             let build: ::core::option::Option<fn(&mut $crate::PluginBuilder)> = $build;
             if let ::core::option::Option::Some(build) = build {
@@ -313,13 +321,18 @@ macro_rules! installed {
                 homepage: env!("CARGO_PKG_HOMEPAGE"),
                 repository: env!("CARGO_PKG_REPOSITORY"),
             });
-            if let ::core::option::Option::Some((path, text)) = __PLUGIN_README {
-                p.add($crate::PluginDocument {
-                    origin: p.origin(),
-                    kind: $crate::PluginDocument::README,
-                    path,
-                    text,
-                });
+            for (kind, document) in [
+                ($crate::PluginDocument::README, __PLUGIN_README),
+                ($crate::PluginDocument::CHANGELOG, __PLUGIN_CHANGELOG),
+            ] {
+                if let ::core::option::Option::Some((path, text)) = document {
+                    p.add($crate::PluginDocument {
+                        origin: p.origin(),
+                        kind,
+                        path,
+                        text,
+                    });
+                }
             }
             if let ::core::option::Option::Some((format, bytes)) = __PLUGIN_ICON {
                 p.add($crate::PluginIcon {

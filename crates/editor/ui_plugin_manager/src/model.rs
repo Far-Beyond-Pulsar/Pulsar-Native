@@ -66,6 +66,8 @@ pub struct Entry {
     /// Its README, by top-level block ([`crate::readme::blocks`]). Shared, as
     /// the view copies entries to draw them.
     pub readme: std::sync::Arc<Vec<String>>,
+    /// Its changelog, likewise.
+    pub changelog: std::sync::Arc<Vec<String>>,
     pub kind: EntryKind,
     /// Whether the open project has it (the engine and loaded libraries
     /// always do).
@@ -257,6 +259,7 @@ impl Extensions {
                 .into(),
             facts: Default::default(),
             readme: Default::default(),
+            changelog: Default::default(),
             kind: EntryKind::Engine,
             enabled: true,
             source: "engine crates".into(),
@@ -346,8 +349,12 @@ impl Extensions {
                 name: descriptor.name.clone(),
                 description: descriptor.description.clone(),
                 facts: pulsar_plugins::Facts::new(descriptor, Some(&plugin.package)),
-                readme: readme_of(
+                readme: blocks_of(
                     plugin.readme.as_ref(),
+                    &pulsar_plugins::Facts::new(descriptor, Some(&plugin.package)),
+                ),
+                changelog: blocks_of(
+                    plugin.changelog.as_ref(),
                     &pulsar_plugins::Facts::new(descriptor, Some(&plugin.package)),
                 ),
                 kind: EntryKind::Project,
@@ -369,6 +376,7 @@ impl Extensions {
                 description: "A plugin of this project that cannot be built.".into(),
                 facts: Default::default(),
                 readme: Default::default(),
+                changelog: Default::default(),
                 kind: EntryKind::Project,
                 enabled: false,
                 source: broken.dir.clone(),
@@ -465,6 +473,7 @@ impl Extensions {
                 description: info.description.clone(),
                 facts: Default::default(),
                 readme: Default::default(),
+                changelog: Default::default(),
                 kind: EntryKind::Package,
                 enabled: info.downloaded,
                 source,
@@ -602,8 +611,12 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
         descriptor,
         pulsar_plugins::package_of(&descriptor.id).as_ref(),
     );
-    let readme = readme_of(
+    let readme = blocks_of(
         pulsar_plugins::document_of(&descriptor.id, PluginDocument::README).as_ref(),
+        &facts,
+    );
+    let changelog = blocks_of(
+        pulsar_plugins::document_of(&descriptor.id, PluginDocument::CHANGELOG).as_ref(),
         &facts,
     );
     Entry {
@@ -612,6 +625,7 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
         description: descriptor.description.clone(),
         facts,
         readme,
+        changelog,
         kind: if descriptor.editor_only {
             EntryKind::EditorTool
         } else {
@@ -641,10 +655,10 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
     }
 }
 
-/// The blocks of `readme`, its relative links going to the repository in
+/// The blocks of `document`, its relative links going to the repository in
 /// `facts`.
-fn readme_of(
-    readme: Option<&pulsar_plugins::Document>,
+fn blocks_of(
+    document: Option<&pulsar_plugins::Document>,
     facts: &pulsar_plugins::Facts,
 ) -> std::sync::Arc<Vec<String>> {
     let repository = facts
@@ -653,8 +667,8 @@ fn readme_of(
         .find(|link| link.label == pulsar_plugins::Facts::REPOSITORY)
         .map(|link| link.url.as_str());
     std::sync::Arc::new(
-        readme
-            .map(|readme| crate::readme::blocks(&readme.text, &readme.path, repository))
+        document
+            .map(|document| crate::readme::blocks(&document.text, &document.path, repository))
             .unwrap_or_default(),
     )
 }
@@ -747,6 +761,7 @@ fn library_entry(library: &PluginDetails) -> Entry {
             ..Default::default()
         },
         readme: Default::default(),
+        changelog: Default::default(),
         kind: EntryKind::Library,
         enabled: true,
         source: library.library_path.display().to_string(),
@@ -863,6 +878,7 @@ mod project_plugin_tests {
                 .unwrap(),
                 package: Default::default(),
                 readme: None,
+                changelog: None,
                 crates: Vec::new(),
             }],
             broken: vec![BrokenPlugin {
@@ -1084,6 +1100,7 @@ mod tests {
             description: String::new(),
             facts: Default::default(),
             readme: Default::default(),
+            changelog: Default::default(),
             kind: EntryKind::Library,
             enabled: true,
             source: format!("plugins/editor/{id}.dll"),

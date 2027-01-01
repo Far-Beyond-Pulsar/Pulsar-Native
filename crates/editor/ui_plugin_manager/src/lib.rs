@@ -7,6 +7,7 @@ mod handlers;
 mod license_window;
 pub mod model;
 pub mod packages;
+mod page;
 mod readme;
 mod report;
 mod screen;

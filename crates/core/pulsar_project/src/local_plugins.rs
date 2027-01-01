@@ -50,6 +50,8 @@ pub struct LocalPlugin {
     pub package: pulsar_plugins::Package,
     /// Its README, read from its files.
     pub readme: Option<pulsar_plugins::Document>,
+    /// Its changelog, read from its files.
+    pub changelog: Option<pulsar_plugins::Document>,
     /// Its root crate and the crates it depends on by path.
     pub crates: Vec<LocalCrate>,
 }
@@ -229,6 +231,10 @@ pub(crate) fn read_plugin(path: &Path, dir: &str) -> Result<LocalPlugin, String>
     Ok(LocalPlugin {
         dir: dir.to_owned(),
         readme: read_readme(path, &descriptor, &manifest),
+        changelog: descriptor
+            .changelog
+            .as_deref()
+            .and_then(|name| read_document(path, name)),
         package: pulsar_plugins::Package::of_manifest(&manifest),
         descriptor,
         crates,
@@ -249,6 +255,11 @@ fn read_readme(
         (None, Some(value)) => value.as_str()?,
         (None, None) => "README.md",
     };
+    read_document(path, name)
+}
+
+/// The file `name` of the plugin in `path`, under the same limits.
+fn read_document(path: &Path, name: &str) -> Option<pulsar_plugins::Document> {
     let inside = Path::new(name).components().all(|part| {
         matches!(
             part,
