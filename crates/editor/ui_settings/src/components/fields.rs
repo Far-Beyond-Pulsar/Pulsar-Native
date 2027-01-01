@@ -118,6 +118,10 @@ impl SliderRelease {
 /// How long the typing has to pause before a number is written.
 const TYPING_PAUSE: Duration = Duration::from_millis(500);
 
+/// The width of a number field: wide enough for the seven digits of the
+/// largest limits (1048576), narrower than the other controls.
+const NUMBER_FIELD_WIDTH: f32 = 120.0;
+
 /// A number field and the setting it writes.
 #[derive(Clone)]
 struct NumberField {
@@ -530,7 +534,8 @@ impl SettingsScreen {
                 let input = self.number_state(&id, &current, min, max, step, restart, window, cx);
                 NumberInput::new(&input)
                     .small()
-                    .w(px(160.0))
+                    .center_text()
+                    .w(px(NUMBER_FIELD_WIDTH))
                     .into_any_element()
             }
             Some(FieldType::Slider { min, max, step }) if is_draggable(min, max, step) => {
@@ -570,7 +575,8 @@ impl SettingsScreen {
                 let input = self.number_state(&id, &current, min, max, step, restart, window, cx);
                 NumberInput::new(&input)
                     .small()
-                    .w(px(160.0))
+                    .center_text()
+                    .w(px(NUMBER_FIELD_WIDTH))
                     .into_any_element()
             }
             Some(FieldType::TextInput {
