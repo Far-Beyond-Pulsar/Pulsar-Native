@@ -16,7 +16,6 @@ ai_plugin = { workspace = true, optional = true }
 skeletal_animation_plugin = { workspace = true }
 asset_viewer_plugin = { workspace = true, optional = true }
 audio_plugin = { workspace = true }
-bake_plugin = { workspace = true }
 blueprint_editor_plugin = { workspace = true, optional = true }
 cables_plugin = { workspace = true }
 camera_rigs_plugin = { workspace = true }
@@ -84,7 +83,6 @@ editor = [
     "skeletal_animation_plugin/editor",
     "dep:asset_viewer_plugin",
     "audio_plugin/editor",
-    "bake_plugin/editor",
     "dep:blueprint_editor_plugin",
     "cables_plugin/editor",
     "camera_rigs_plugin/editor",
@@ -210,7 +208,9 @@ helio_textures = { workspace = true }
 plugin_editor_api = { workspace = true, features = ["editor"] }
 # The absent meshes: no model importer, no skinned access.
 asset_import = { workspace = true }
-wgpu = { workspace = true }
+# `noop`: the shipped pipelines are validated on a machine with no usable driver
+# (tests/pipelines_on_device.rs).
+wgpu = { workspace = true, features = ["noop"] }
 pollster = { workspace = true }
 glam = { workspace = true }
 serde_json = { workspace = true }

@@ -172,10 +172,6 @@ impl Watch {
         self.primed = true;
     }
 
-    pub fn is_primed(&self) -> bool {
-        self.primed
-    }
-
     /// The world's revision when last read.
     pub fn revision(&self) -> u64 {
         self.rev

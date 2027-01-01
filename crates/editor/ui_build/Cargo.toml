@@ -11,7 +11,6 @@ engine_fs = { workspace = true }
 ui = { workspace = true }
 ui_common = { workspace = true }
 # A publisher's "configure" opens its settings page, and is checked again when that changes.
-ui_settings = { workspace = true }
 pulsar_settings = { workspace = true }
 window_manager = { workspace = true }
 engine_state = { workspace = true }
@@ -28,6 +27,8 @@ pulsar_movie = { workspace = true }
 pulsar_platforms = { workspace = true }
 # What a failed build or a crashed game tells the Problems panel.
 pulsar_findings = { workspace = true }
+# Its cargo builds are Nebula jobs, on a cluster when one is configured.
+pulsar_nebula = { workspace = true }
 # The build tools (`build_start`, `build_status`, ...) it registers, and the UI-thread bridge they use.
 pulsar_mcp = { workspace = true }
 pulsar_plugins = { workspace = true }

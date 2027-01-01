@@ -551,6 +551,28 @@ jobs:
           cargo build $PROFILE -p pulsar_game $IMPL --all-targets
           cargo test $PROFILE -p pulsar_game $IMPL --test integration generated_project_compiles:: -- --ignored
 
+      # Only a failed job: what it ran and what it left behind, so that a failure of one system can be
+      # reproduced without the runner.
+      - name: Gather what the failed run left
+        if: ${{ failure() }}
+        run: scripts/collect-failure-artifacts.sh
+
+      - name: Say what the failed run was
+        if: ${{ failure() }}
+        run: |
+          python=$(command -v python3 || command -v python)
+          "$python" -I .github/scripts/run_info.py --out target/failure-artifacts/run-info.json -- \
+            package-smoke "${{ matrix.run_on }}"
+
+      - name: Keep what the failed run left
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: failure-artifacts-package-smoke-${{ matrix.run_on }}
+          path: target/failure-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # A plugin's repository tests its crates, but some have no workflow that does. They are tested here when
   # CI is started by hand, and before each release (release.yml). Not on pull requests: it compiles most of
   # the engine again.

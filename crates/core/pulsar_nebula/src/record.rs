@@ -134,10 +134,10 @@ impl Open {
         self.machines.push(machine);
         self.writer.record(&Record::Process(ProcessRecord {
             process_id: process_id(machine),
-            name: if machine.0 == 0 {
-                "This machine".to_owned()
-            } else {
-                format!("Machine {}", machine.0)
+            name: match crate::machine_name(machine) {
+                _ if machine.0 == 0 => "This machine".to_owned(),
+                Some(name) => name,
+                None => format!("Machine {}", machine.0),
             },
         }));
     }
