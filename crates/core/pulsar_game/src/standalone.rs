@@ -260,6 +260,7 @@ pub(crate) fn own_compute_pool() {
                 // In the editor's own process, and in tests.
                 tracing::debug!("{error}");
             }
+            editor_task_queue::helio::install_for_game();
         });
     }
 }

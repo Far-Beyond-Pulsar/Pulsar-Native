@@ -6,15 +6,15 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use engine_backend::scene::{SharedScene, new_scene, pump_assets};
+use engine_backend::scene::{new_scene, pump_assets, SharedScene};
 use helio_textures::cooked_texture::{CookFormat, TextureUse};
 use helio_textures::texture_assets::{
-    LoadedTexture, claim_texture_group, needed_texture, release_texture_claim,
-    texture_source_for_file, texture_source_values,
+    claim_texture_group, needed_texture, release_texture_claim, texture_source_for_file,
+    texture_source_values, LoadedTexture,
 };
-use helio_textures::texture_groups::{GroupValues, cook_settings, note_stale_source};
+use helio_textures::texture_groups::{cook_settings, note_stale_source, GroupValues};
 use parking_lot::RwLock;
-use pulsar_scenedb::{AssetId, AssetView, Entity, SceneStore, register_binding};
+use pulsar_scenedb::{register_binding, AssetId, AssetView, Entity, SceneStore};
 
 // A group a plugin would register: no size limit, loaded in one step.
 inventory::submit! {

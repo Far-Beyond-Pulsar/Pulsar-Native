@@ -835,6 +835,7 @@ ui_asset_editor       = { path = "crates/editor/ui_asset_editor" }
 ui_common             = { path = "crates/editor/ui_common" }
 ui_loading_screen     = { path = "crates/editor/ui_loading_screen" }
 ui_about              = { path = "crates/editor/ui_about" }
+ui_avatar             = { path = "crates/editor/ui_avatar" }
 ui_build              = { path = "crates/editor/ui_build" }
 ui_mcp                = { path = "crates/editor/ui_mcp" }
 ui_documentation      = { path = "crates/editor/ui_documentation" }
@@ -1323,12 +1324,25 @@ dbg_macro = "deny"
 # File IO goes through `engine_fs` (the root clippy.toml lists the methods;
 # architecture/std-fs-allowed.txt the files allowed to touch the disk).
 disallowed_methods = "deny"
+# How a doc comment's list is indented.
+doc_lazy_continuation = "allow"
+doc_overindented_list_items = "allow"
 # Common in tests, and rarely clearer the other way.
 field_reassign_with_default = "allow"
+# Fires on two `#[category(...)]` with the same colour, which is how our macro reads them.
+duplicated_attributes = "allow"
+# Sizes differ by a few hundred bytes in values held one at a time.
+large_enum_variant = "allow"
 len_without_is_empty = "allow"
+# Maths over several arrays by one index reads better as written.
+needless_range_loop = "allow"
 result_large_err = "allow"
+# `!(x > 0.0)` is also true for NaN, which is why it is written so.
+neg_cmp_op_on_partial_ord = "allow"
 # An error by default, and the voxel plugin has one.
 reversed_empty_ranges = "allow"
+# A list of changed ranges often starts with one.
+single_range_in_vec_init = "allow"
 todo = "deny"
 too_many_arguments = "allow"
 type_complexity = "allow"
@@ -1451,6 +1465,5 @@ ignored-paths = [
     "crates/core/pulsar_std/src/engine/helpers/mod.rs",
     "crates/editor/ui_about/src/utils/mod.rs",
     "crates/editor/ui_common/src/menu/dev_popover.rs",
-    "crates/core/window_manager/src/window_manager_tests.rs",
     "crates/ui/wgpui-base/src/**",
 ]

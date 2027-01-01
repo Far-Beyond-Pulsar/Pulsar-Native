@@ -55,7 +55,7 @@ pub enum MultiuserMode {
 ///
 /// Stores all connection details needed by subsystems to participate
 /// in collaborative editing.  Stored inside `EngineContext::multiuser`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MultiuserContext {
     /// Active collaboration mode.
     pub mode: MultiuserMode,

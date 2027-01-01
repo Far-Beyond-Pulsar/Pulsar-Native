@@ -48,36 +48,11 @@ pub fn render_hint_diff(
     let after_content = hint.after_content.clone().unwrap_or_default();
     let (left_lines, right_lines) = compute_aligned_diff(&before_content, &after_content);
 
-    let deleted_bg = Hsla {
-        h: 0.0,
-        s: 0.4,
-        l: 0.15,
-        a: 1.0,
-    };
-    let deleted_text = Hsla {
-        h: 0.0,
-        s: 0.7,
-        l: 0.7,
-        a: 1.0,
-    };
-    let added_bg = Hsla {
-        h: 120.0,
-        s: 0.4,
-        l: 0.15,
-        a: 1.0,
-    };
-    let added_text = Hsla {
-        h: 120.0,
-        s: 0.7,
-        l: 0.7,
-        a: 1.0,
-    };
-    let spacer_bg = Hsla {
-        h: 0.0,
-        s: 0.0,
-        l: 0.12,
-        a: 1.0,
-    };
+    let deleted_bg = cx.theme().danger.opacity(0.15);
+    let deleted_text = cx.theme().danger;
+    let added_bg = cx.theme().success.opacity(0.15);
+    let added_text = cx.theme().success;
+    let spacer_bg = cx.theme().muted.opacity(0.5);
     let unchanged_bg = cx.theme().sidebar;
     let unchanged_text = cx.theme().foreground;
     let line_num_color = cx.theme().muted_foreground;
@@ -213,12 +188,7 @@ pub fn render_hint_diff(
                         .border_r_1()
                         .border_b_1()
                         .border_color(cx.theme().border.opacity(0.6))
-                        .bg(Hsla {
-                            h: 0.0,
-                            s: 0.4,
-                            l: 0.12,
-                            a: 1.0,
-                        })
+                        .bg(cx.theme().danger.opacity(0.12))
                         .child(
                             h_flex()
                                 .gap_1p5()
@@ -226,23 +196,13 @@ pub fn render_hint_diff(
                                 .child(
                                     ui::Icon::new(IconName::Close)
                                         .size(tokens::ICON_ROW)
-                                        .text_color(Hsla {
-                                            h: 0.0,
-                                            s: 0.8,
-                                            l: 0.6,
-                                            a: 1.0,
-                                        }),
+                                        .text_color(cx.theme().danger),
                                 )
                                 .child(
                                     div()
                                         .text_xs()
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_color(Hsla {
-                                            h: 0.0,
-                                            s: 0.7,
-                                            l: 0.65,
-                                            a: 1.0,
-                                        })
+                                        .text_color(cx.theme().danger)
                                         .child(t!("Problems.Before").to_string()),
                                 ),
                         ),
@@ -255,12 +215,7 @@ pub fn render_hint_diff(
                         .py_1p5()
                         .border_b_1()
                         .border_color(cx.theme().border.opacity(0.6))
-                        .bg(Hsla {
-                            h: 120.0,
-                            s: 0.4,
-                            l: 0.12,
-                            a: 1.0,
-                        })
+                        .bg(cx.theme().success.opacity(0.12))
                         .child(
                             h_flex()
                                 .gap_1p5()
@@ -268,23 +223,13 @@ pub fn render_hint_diff(
                                 .child(
                                     ui::Icon::new(IconName::Check)
                                         .size(tokens::ICON_ROW)
-                                        .text_color(Hsla {
-                                            h: 120.0,
-                                            s: 0.8,
-                                            l: 0.5,
-                                            a: 1.0,
-                                        }),
+                                        .text_color(cx.theme().success),
                                 )
                                 .child(
                                     div()
                                         .text_xs()
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_color(Hsla {
-                                            h: 120.0,
-                                            s: 0.7,
-                                            l: 0.55,
-                                            a: 1.0,
-                                        })
+                                        .text_color(cx.theme().success)
                                         .child(t!("Problems.After").to_string()),
                                 ),
                         ),

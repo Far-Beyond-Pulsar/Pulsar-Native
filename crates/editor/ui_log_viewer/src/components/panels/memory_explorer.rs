@@ -18,6 +18,7 @@
 //! Tracking is off by default (it captures a backtrace per large allocation).
 //! The GPU and Process views work without it.
 
+use ui_common::format::bytes as fmt_bytes;
 use crate::utils::gpu_alloc_report::{self, GpuReport};
 use crate::utils::large_allocs::{self, LargeSnapshot};
 use crate::utils::memory_report;
@@ -35,9 +36,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use ui::{
-    ActiveTheme,
     dock::{Panel, PanelEvent},
-    h_flex, v_flex,
+    h_flex, v_flex, ActiveTheme,
 };
 use ui_common::chrome;
 use ui_common::in_task::InTask as _;
@@ -565,20 +565,6 @@ impl MemoryExplorerPanel {
             self.expanded.insert(key);
         }
         cx.notify();
-    }
-}
-
-fn fmt_bytes(bytes: u64) -> String {
-    const KIB: f64 = 1024.0;
-    let b = bytes as f64;
-    if b >= KIB * KIB * KIB {
-        format!("{:.2} GiB", b / (KIB * KIB * KIB))
-    } else if b >= KIB * KIB {
-        format!("{:.1} MiB", b / (KIB * KIB))
-    } else if b >= KIB {
-        format!("{:.1} KiB", b / KIB)
-    } else {
-        format!("{bytes} B")
     }
 }
 
@@ -1384,7 +1370,11 @@ impl MemoryExplorerPanel {
             .border_color(theme.border)
             .children(columns.iter().map(|&(label, key, grows)| {
                 let arrow = if sort.key == key {
-                    if sort.descending { " ▼" } else { " ▲" }
+                    if sort.descending {
+                        " ▼"
+                    } else {
+                        " ▲"
+                    }
                 } else {
                     ""
                 };

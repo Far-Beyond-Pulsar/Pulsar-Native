@@ -64,24 +64,9 @@ impl DiagnosticSeverity {
 
     pub fn color(&self, cx: &App) -> Hsla {
         match self {
-            Self::Error => Hsla {
-                h: 0.0,
-                s: 0.85,
-                l: 0.55,
-                a: 1.0,
-            },
-            Self::Warning => Hsla {
-                h: 38.0,
-                s: 0.95,
-                l: 0.55,
-                a: 1.0,
-            },
-            Self::Information => Hsla {
-                h: 210.0,
-                s: 0.80,
-                l: 0.60,
-                a: 1.0,
-            },
+            Self::Error => cx.theme().danger,
+            Self::Warning => cx.theme().warning,
+            Self::Information => cx.theme().info,
             Self::Hint => cx.theme().muted_foreground,
         }
     }

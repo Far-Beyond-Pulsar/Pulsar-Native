@@ -6,7 +6,6 @@ mod command_palette_setup;
 mod construction;
 mod constructors;
 pub mod event_handlers;
-mod failed_panel;
 mod footer;
 mod language_server_footer;
 mod layout;

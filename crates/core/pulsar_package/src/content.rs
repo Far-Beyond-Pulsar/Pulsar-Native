@@ -11,7 +11,7 @@ use engine_backend::scene::level_streaming::squares;
 use engine_fs::virtual_fs;
 use pulsar_class::{ClassIndex, ClassRegistry};
 use pulsar_content::{
-    ASSET_REGISTRY_FILE, AssetRegistry, BuildProfile, PROJECT_SETTINGS_FILE, ProjectSettings,
+    AssetRegistry, BuildProfile, ProjectSettings, ASSET_REGISTRY_FILE, PROJECT_SETTINGS_FILE,
 };
 
 mod cooked;
@@ -24,9 +24,9 @@ use crate::asset_ids::{AssetExtensions, IdTable};
 use crate::graph::Role;
 use crate::shipped::{AssetCook, AssetHashes, Content, CookedAgain, FileTime, ShippedFile};
 use crate::{
-    PackageError, PackageOptions, PackageReport, activate_plugins, client_only, compile, cook,
-    default_engine_assets, project_natives, project_settings, saved_settings, secrets,
-    translations,
+    activate_plugins, client_only, compile, cook, default_engine_assets, project_natives,
+    project_settings, saved_settings, secrets, translations, PackageError, PackageOptions,
+    PackageReport,
 };
 
 /// Scripts and cook (steps 1 and 2 of [`crate::package`]): every file the game's

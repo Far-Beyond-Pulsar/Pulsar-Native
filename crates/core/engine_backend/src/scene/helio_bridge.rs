@@ -736,8 +736,8 @@ pub fn first_fixed_in_group(
     pulsar_scenedb::Entity,
     helio_component::components::ObjectMovability,
 )> {
+    use pulsar_scene_model::frames::{frame_above, SpaceSlot};
     use pulsar_scene_model::SceneWorldExt as _;
-    use pulsar_scene_model::frames::{SpaceSlot, frame_above};
     let fixed = |candidate| {
         let movability = helio_component::components::object_movability(world, candidate)?;
         (!movability.can_move()).then_some((candidate, movability))

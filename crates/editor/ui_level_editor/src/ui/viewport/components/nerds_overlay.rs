@@ -5,6 +5,7 @@
 //! of its own, which redraws nothing. A refresh notifies only this view, so the viewport and its other
 //! overlays remain untouched.
 
+use rust_i18n::t;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -197,7 +198,7 @@ impl Render for NerdsOverlay {
                         Button::new("close_nerds")
                             .icon(ui::IconName::Close)
                             .ghost()
-                            .tooltip("Close")
+                            .tooltip(t!("LevelEditor.Performance.Close").to_string())
                             .on_click(move |_, _, _| {
                                 close_state.write().overlays.set_show_nerds_overlay(false);
                             }),

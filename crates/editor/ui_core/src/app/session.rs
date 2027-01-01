@@ -11,8 +11,9 @@ use std::time::Duration;
 
 use engine_fs::events::{FsEvent, FsEventSource};
 use engine_fs::sync_status::{FileEditor, SessionPhase};
+use engine_state::EngineContext;
 use gpui::*;
-use project_session::{LinkState, Session, ShareIn};
+use project_session::{LinkState, Session, ShareIn, Status};
 use tokio::sync::broadcast::error::TryRecvError;
 use ui::collab::proto::document::{CollabDocument, DocumentRegistry};
 use ui::collab::proto::share::{Node, To};
@@ -56,6 +57,8 @@ struct Driver {
     /// Files shown with someone else in them.
     badged: BTreeSet<String>,
     review_opened: bool,
+    /// The status bar shows a session written here.
+    in_status_bar: bool,
     /// The colour the settings last asked for.
     wanted_color: Option<u32>,
     /// The colour the running [`Shared`] shows us in.
@@ -133,11 +136,12 @@ impl Driver {
                 .as_ref()
                 .map(|_| engine_fs::events::subscribe());
         }
-        let Some(session) = self.session.clone() else {
+        let status = self.session.as_ref().map(|session| session.status());
+        self.status_bar(status.as_ref());
+        let (Some(session), Some(status)) = (self.session.clone(), status) else {
             return;
         };
         profiling::profile_scope!("session::tick");
-        let status = session.status();
         let joined = match status.link {
             LinkState::Connected => true,
             LinkState::Listening => session.is_host(),
@@ -183,6 +187,29 @@ impl Driver {
         {
             self.review_opened = true;
             ui_multiplayer::open_sync_review(&session, cx);
+        }
+    }
+
+    /// Show a direct session in the status bar. A relay session shows itself.
+    fn status_bar(&mut self, status: Option<&Status>) {
+        let Some(engine) = EngineContext::global() else {
+            return;
+        };
+        match status.filter(|status| !status.relay) {
+            Some(status) => {
+                let account = engine.auth_profile();
+                let shown = ui_multiplayer::status_bar_context(
+                    status,
+                    account.as_ref().map(|a| a.login.as_str()),
+                    account.as_ref().and_then(|a| a.avatar_url.as_deref()),
+                );
+                if engine.multiuser().as_ref() != Some(&shown) {
+                    engine.set_multiuser(shown);
+                }
+                self.in_status_bar = true;
+            }
+            None if std::mem::take(&mut self.in_status_bar) => engine.clear_multiuser(),
+            None => {}
         }
     }
 
