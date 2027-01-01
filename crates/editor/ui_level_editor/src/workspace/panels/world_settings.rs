@@ -1,9 +1,9 @@
 //! World Settings dock panel.
 
-use rust_i18n::t;
 use crate::state::LevelEditorState;
 use crate::ui::{WorldSettingsPanelImpl, WorldSettingsWatch};
 use gpui::*;
+use rust_i18n::t;
 use std::sync::Arc;
 use ui::{
     dock::{Panel, PanelEvent},
@@ -127,7 +127,9 @@ impl Panel for WorldSettingsPanel {
     }
 
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        t!("LevelEditor.Panels.World").to_string().into_any_element()
+        t!("LevelEditor.Panels.World")
+            .to_string()
+            .into_any_element()
     }
 }
 

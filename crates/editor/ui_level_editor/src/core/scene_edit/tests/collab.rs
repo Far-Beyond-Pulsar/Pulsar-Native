@@ -716,7 +716,10 @@ fn another_persons_selection_and_caret_redraw_no_window() {
     assert!(!seen.is_empty(), "the caret never arrived");
     for pump in seen {
         let redraw = pump.redraw();
-        assert!(redraw.editor && redraw.text_fields && !redraw.everything, "{pump:?}");
+        assert!(
+            redraw.editor && redraw.text_fields && !redraw.everything,
+            "{pump:?}"
+        );
     }
 }
 

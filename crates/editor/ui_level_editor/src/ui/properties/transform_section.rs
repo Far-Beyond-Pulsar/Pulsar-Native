@@ -3,10 +3,10 @@
 //! This component provides a clean UI for editing position, rotation, and scale
 //! of scene objects using the field binding system for automatic sync and undo/redo.
 
-use rust_i18n::t;
 use engine_backend::scene::lock::SceneLockExt as _;
 use gpui::{prelude::*, *};
 use pulsar_reflection::prims::style;
+use rust_i18n::t;
 use std::sync::Arc;
 use ui::{h_flex, v_flex, ActiveTheme, IconName, Sizable};
 use ui_common::tokens;

@@ -112,8 +112,9 @@ impl EventEmitter<RunFindingAction> for ProblemsDrawer {}
 
 impl ProblemsDrawer {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t!("Problems.Search.Placeholder").to_string()));
+        let search_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("Problems.Search.Placeholder").to_string())
+        });
         cx.subscribe(
             &search_input,
             |this, input, event: &ui::input::InputEvent, cx| {

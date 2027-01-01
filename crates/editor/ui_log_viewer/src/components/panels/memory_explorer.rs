@@ -18,7 +18,6 @@
 //! Tracking is off by default (it captures a backtrace per large allocation).
 //! The GPU and Process views work without it.
 
-use ui_common::format::bytes as fmt_bytes;
 use crate::utils::gpu_alloc_report::{self, GpuReport};
 use crate::utils::large_allocs::{self, LargeSnapshot};
 use crate::utils::memory_report;
@@ -40,6 +39,7 @@ use ui::{
     h_flex, v_flex, ActiveTheme,
 };
 use ui_common::chrome;
+use ui_common::format::bytes as fmt_bytes;
 use ui_common::in_task::InTask as _;
 use ui_common::tokens;
 
