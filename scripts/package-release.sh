@@ -84,6 +84,10 @@ if $build; then
   else
     cargo "${args[@]}"
   fi
+  # The compiler wrapper that sends compiles to a build cluster: the editor looks for it beside itself.
+  # It is of Nebula's own workspace, and stands alone, without the engine's shared std.
+  RUSTFLAGS="" cargo build --release --locked ${cross_arg[@]+"${cross_arg[@]}"} -p nebula-rustc \
+    --manifest-path crates/external/nebula/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-$root/target}/nebula"
 fi
 
 built="${CARGO_TARGET_DIR:-$root/target}${cross_arg[1]:+/$target}/release"
@@ -130,6 +134,7 @@ need() {
 }
 
 need "$built/pulsar_engine$exe"
+need "${CARGO_TARGET_DIR:-$root/target}/nebula${cross_arg[1]:+/$target}/release/nebula-rustc$exe"
 for name in "${libraries[@]}" "${implementations[@]}"; do
   need "$built/$prefix$name.$ext"
 done
@@ -222,6 +227,7 @@ if signing_wanted "$target"; then
   ours=()
   for name in "${libraries[@]}" "${implementations[@]}"; do ours+=("$bin/$prefix$name.$ext"); done
   ours+=("$bin/$(basename "${std[0]}")")
+  ours+=("$bin/nebula-rustc$exe")
   if [[ "$target" == *apple* ]]; then
     # codesign takes what is in Contents/MacOS for code. The SDK's sources go in Resources, with a
     # link where the editor looks for them.
