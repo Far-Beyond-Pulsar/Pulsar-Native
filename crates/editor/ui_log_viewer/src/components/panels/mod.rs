@@ -1,7 +1,7 @@
 //! Mission Control workspace panels — one file per panel.
 
-mod chart_card;
 pub mod callers;
+mod chart_card;
 pub mod cpu;
 pub mod gpu;
 pub mod logs;
