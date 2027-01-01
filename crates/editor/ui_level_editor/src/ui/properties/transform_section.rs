@@ -3,10 +3,10 @@
 //! This component provides a clean UI for editing position, rotation, and scale
 //! of scene objects using the field binding system for automatic sync and undo/redo.
 
+use rust_i18n::t;
 use engine_backend::scene::lock::SceneLockExt as _;
 use gpui::{prelude::*, *};
 use pulsar_reflection::prims::style;
-use rust_i18n::t;
 use std::sync::Arc;
 use ui::{h_flex, v_flex, ActiveTheme, IconName, Sizable};
 use ui_common::tokens;
@@ -575,7 +575,7 @@ impl Render for TransformSection {
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(cx.theme().foreground)
-                            .child("Transform"),
+                            .child(t!("LevelEditor.Properties.Transform").to_string()),
                     ),
             )
             .when(!self.collapsed, |this| {
@@ -585,7 +585,7 @@ impl Render for TransformSection {
                         v_flex()
                             .gap_1p5()
                             .child(self.render_vector3_field(
-                                "Position",
+                                &t!("LevelEditor.Properties.Position"),
                                 self.shown_held[0..3].iter().any(Option::is_some),
                                 &self.position_x,
                                 &self.position_y,
@@ -593,7 +593,7 @@ impl Render for TransformSection {
                                 cx,
                             ))
                             .child(self.render_vector3_field(
-                                "Rotation",
+                                &t!("LevelEditor.Properties.Rotation"),
                                 self.shown_held[3..6].iter().any(Option::is_some),
                                 &self.rotation_x,
                                 &self.rotation_y,
@@ -601,7 +601,7 @@ impl Render for TransformSection {
                                 cx,
                             ))
                             .child(self.render_vector3_field(
-                                "Scale",
+                                &t!("LevelEditor.Properties.Scale"),
                                 self.shown_held[6..9].iter().any(Option::is_some),
                                 &self.scale_x,
                                 &self.scale_y,

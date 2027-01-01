@@ -149,6 +149,7 @@ pub(in crate::app::layout) fn resolve_layout(
                 owners: &owners,
                 saved_files: &saved_files,
                 probed,
+                panicked: false,
                 window,
                 cx,
             };

@@ -2,19 +2,7 @@
 
 use pulsar_scenedb::Entity;
 
-pub fn bytes(bytes: u64) -> String {
-    const KIB: f64 = 1024.0;
-    let b = bytes as f64;
-    if b >= KIB * KIB * KIB {
-        format!("{:.2} GiB", b / (KIB * KIB * KIB))
-    } else if b >= KIB * KIB {
-        format!("{:.1} MiB", b / (KIB * KIB))
-    } else if b >= KIB {
-        format!("{:.1} KiB", b / KIB)
-    } else {
-        format!("{bytes} B")
-    }
-}
+pub use ui_common::format::bytes;
 
 /// A count with thousands separators.
 pub use pulsar_reflection::value_tree::grouped as count;

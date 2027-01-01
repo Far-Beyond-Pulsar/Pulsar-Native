@@ -6,6 +6,8 @@ publish = false
 description = "The shell pieces every Pulsar app window uses (opening windows, the account menu and theme picker, the editor-tool registrations). UI framework, window manager and engine_state only: the editor and the Hub share them"
 
 [dependencies]
+# Profile pictures.
+ui_avatar = { workspace = true }
 gpui-ce.workspace = true
 ui.workspace = true
 window_manager.workspace = true
@@ -13,9 +15,6 @@ pulsar_plugins = { workspace = true }
 engine_state.workspace = true
 pulsar_auth.workspace = true
 editor_task_queue = { workspace = true }
-reqwest = { workspace = true, features = ["blocking", "charset", "http2", "rustls-no-provider", "system-proxy"] }
-image.workspace = true
-smallvec.workspace = true
 smol = { workspace = true }
 
 [lints]

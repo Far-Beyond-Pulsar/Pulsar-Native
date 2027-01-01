@@ -14,8 +14,8 @@ pulsar_plugins = { workspace = true }
 pulsar_findings = { workspace = true }
 pulsar_install_layout = { workspace = true }
 plugin_manager = { workspace = true }
-editor_task_queue = { workspace = true }
 engine_fs = { workspace = true }
+editor_task_queue = { workspace = true }
 engine_state = { workspace = true }
 # Edits the plugin list in Pulsar.toml and keeps the rest of the file.
 package_manager = { workspace = true }

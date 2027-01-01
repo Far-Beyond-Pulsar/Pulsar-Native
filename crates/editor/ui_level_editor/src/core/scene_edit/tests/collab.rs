@@ -697,6 +697,29 @@ fn cameras_and_text_carets_are_seen_by_the_others_in_the_senders_color() {
     assert_ne!(back[0].1, seen[0].1, "each has their own color");
 }
 
+/// Somebody else selecting an object or moving their caret redraws no window:
+/// only the level editor and the text fields that show carets.
+#[test]
+fn another_persons_selection_and_caret_redraw_no_window() {
+    let mut id = String::new();
+    let mut p = pair(|w| {
+        id = objects::add_object(w, object("cube", None), None);
+    });
+    p.settle();
+    p.guest.set_caret(Some((&id, "name", 3)));
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let seen: Vec<Pump> = p
+        .settle()
+        .into_iter()
+        .filter(|pump| pump.presence_changed)
+        .collect();
+    assert!(!seen.is_empty(), "the caret never arrived");
+    for pump in seen {
+        let redraw = pump.redraw();
+        assert!(redraw.editor && redraw.text_fields && !redraw.everything, "{pump:?}");
+    }
+}
+
 // ---- a drag, streamed and interpolated ------------------------------------------
 //
 // Time is stepped by hand (2 ms resolution): the sender's viewport writes the

@@ -19,6 +19,7 @@
 //! the text it would show has changed. The overlay container itself never
 //! changes after it is built.
 
+use rust_i18n::t;
 use std::sync::Arc;
 use std::time::Duration;
 use ui_common::tokens;
@@ -64,17 +65,17 @@ fn card(theme: &Theme) -> Div {
         .border_color(theme.border.opacity(0.3))
 }
 
-fn card_title(title: &'static str, theme: &Theme) -> impl IntoElement {
+fn card_title(title: impl Into<SharedString>, theme: &Theme) -> impl IntoElement {
     div()
         .text_xs()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.foreground)
-        .child(title)
+        .child(title.into())
 }
 
 /// Compact stat display: label and value in a single line.
 fn stat_line(
-    label: &'static str,
+    label: impl Into<SharedString>,
     value: impl Into<SharedString>,
     color: Hsla,
     theme: &Theme,
@@ -82,7 +83,7 @@ fn stat_line(
     h_flex()
         .gap_2()
         .items_center()
-        .child(div().text_xs().text_color(theme.foreground).child(label))
+        .child(div().text_xs().text_color(theme.foreground).child(label.into()))
         .child(
             div()
                 .text_xs()
@@ -211,7 +212,7 @@ impl Render for HeadlineStats {
                 theme,
             ))
             .child(stat_line(
-                "Frame Time",
+                t!("LevelEditor.GPU.FrameTime").to_string(),
                 self.shown[2].clone(),
                 frame_time_color(self.frame_ms, theme),
                 theme,
@@ -288,7 +289,7 @@ impl Render for RenderingStats {
                 h_flex()
                     .w_full()
                     .justify_between()
-                    .child(card_title("Rendering", theme))
+                    .child(card_title(t!("LevelEditor.Performance.Rendering").to_string(), theme))
                     // Every pass waits for the GPU (Project Settings >
                     // Rendering): the times below measure that, not the scene.
                     .when(self.pass_stepping, |row| {
@@ -336,7 +337,7 @@ impl Render for RenderingStats {
             // The vertical field of view and what set it: a plugin's optics
             // override the project setting.
             .child(stat_line(
-                "FOV",
+                t!("LevelEditor.Properties.FOV").to_string(),
                 self.shown[5].clone(),
                 theme.foreground,
                 theme,
@@ -399,7 +400,7 @@ impl Render for InputStats {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         card(theme)
-            .child(card_title("Input", theme))
+            .child(card_title(t!("LevelEditor.Performance.Input").to_string(), theme))
             .child(stat_line(
                 "Latency",
                 self.shown.clone(),
@@ -452,7 +453,7 @@ impl ChartSections {
 
     fn chart(
         &self,
-        title: &'static str,
+        title: impl Into<SharedString>,
         history: &History,
         clamp: Option<f64>,
         color: Hsla,
@@ -476,17 +477,17 @@ impl Render for ChartSections {
         v_flex()
             .w_full()
             .gap_2()
-            .child(self.chart("FPS History", &self.fps, None, fps_color, theme))
+            .child(self.chart(t!("LevelEditor.Performance.FPSHistory").to_string(), &self.fps, None, fps_color, theme))
             // Spikes are capped so one hitch does not flatten the rest.
             .child(self.chart(
-                "Frame Time (ms)",
+                t!("LevelEditor.Performance.FrameTime").to_string(),
                 &self.frame_time,
                 Some(50.0),
                 frame_color,
                 theme,
             ))
             .child(self.chart(
-                "Input Latency (ms)",
+                t!("LevelEditor.Performance.InputLatency").to_string(),
                 &self.latency,
                 None,
                 theme.warning,
@@ -568,14 +569,14 @@ impl Render for PerformanceOverlay {
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme.foreground)
-                                    .child("Performance"),
+                                    .child(t!("LevelEditor.Performance.Title").to_string()),
                             ),
                     )
                     .child(
                         Button::new("collapse_performance")
                             .icon(IconName::Close)
                             .ghost()
-                            .tooltip("Close")
+                            .tooltip(t!("LevelEditor.Performance.Close").to_string())
                             .on_click(move |_, _, _| {
                                 state
                                     .write()
@@ -613,7 +614,7 @@ where
         return Button::new("expand_performance")
             .icon(IconName::Activity)
             .ghost()
-            .tooltip("Show Performance Stats")
+            .tooltip(t!("LevelEditor.Performance.ShowStats").to_string())
             .on_click(move |_, _, _| {
                 state_arc
                     .write()

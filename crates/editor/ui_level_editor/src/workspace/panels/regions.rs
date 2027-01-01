@@ -25,6 +25,8 @@ pub struct RegionsPanel {
     state: Arc<parking_lot::RwLock<LevelEditorState>>,
     /// What the map shows.
     shown: Vec<RegionInfo>,
+    /// The level is split, so that nothing to show means no region yet.
+    split: bool,
     pump_started: bool,
 }
 
@@ -35,6 +37,7 @@ impl RegionsPanel {
             focus_handle: cx.focus_handle(),
             state,
             shown: Vec::new(),
+            split: false,
             pump_started: false,
         }
     }
@@ -50,15 +53,17 @@ impl RegionsPanel {
             if state.editor_loading.snapshot().is_some() || state.scene.is_play_mode() {
                 return;
             }
+            let split = state.scene.world_settings.is_split();
             let revision = split_files::regions_revision(&state.scene.world());
-            if last == Some(revision) {
+            if last == Some((split, revision)) {
                 return;
             }
-            last = Some(revision);
+            last = Some((split, revision));
             let now = state.scene.regions();
             drop(state);
-            if now != this.shown {
+            if now != this.shown || split != this.split {
                 this.shown = now;
+                this.split = split;
                 cx.notify();
             }
         });
@@ -144,13 +149,19 @@ impl Render for RegionsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.start_pump(window, cx);
         if self.shown.is_empty() {
-            return ui_common::chrome::empty_state(
-                IconName::Map,
-                t!("LevelEditor.RegionsPanel.None"),
-                t!("LevelEditor.RegionsPanel.Split"),
-                cx,
-            )
-            .into_any_element();
+            let (title, hint) = if self.split {
+                (
+                    t!("LevelEditor.RegionsPanel.NoneYet"),
+                    t!("LevelEditor.RegionsPanel.FirstSave"),
+                )
+            } else {
+                (
+                    t!("LevelEditor.RegionsPanel.None"),
+                    t!("LevelEditor.RegionsPanel.Split"),
+                )
+            };
+            return ui_common::chrome::empty_state(IconName::Map, title, hint, cx)
+                .into_any_element();
         }
         let open = self.shown.iter().filter(|it| it.is_open).count();
         let line = t!("LevelEditor.RegionsPanel.Open", open => open, all => self.shown.len());
