@@ -195,6 +195,10 @@ impl Live<'_> {
     /// Add a job and run it on the calling thread, once a lane of its kind is
     /// free. What `spec` needs is ignored: the caller has done it already.
     ///
+    /// The work may run a build of its own (an asset's cook handler does), so
+    /// where there is only one lane of the kind, the job takes none of it: the
+    /// build inside would wait for it for ever.
+    ///
     /// A job must not call this: it holds a lane while it waits for another.
     pub fn run(
         &self,
@@ -213,8 +217,13 @@ impl Live<'_> {
             let Some(job) = added else {
                 return Outcome::Failed("the job could not be added".to_owned());
             };
+            let count = executor.lanes.count(lane);
             let index = loop {
-                match state.take(lane, executor.lanes.count(lane)) {
+                // One past the last lane: freeing it does nothing.
+                if count == 1 {
+                    break count;
+                }
+                match state.take(lane, count) {
                     Some(index) => break index,
                     None => executor.changed.wait(&mut state),
                 }
@@ -730,6 +739,25 @@ mod tests {
             self.0.lock().insert(key.to_owned(), output.to_vec());
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_job_of_an_open_build_can_run_a_build_of_its_own_on_one_lane() {
+        let executor = Local::new(Lanes { cpu: 1, gpu: 1 });
+        let live = executor.open(BuildId::new());
+        let outcome = live.run(JobSpec::new("Outer", "test", LaneKind::Cpu), |_| {
+            let mut inner = Build::new(BuildId::new());
+            inner
+                .job(JobSpec::new("Inner", "test", LaneKind::Cpu), |_| {
+                    Ok(Status::Done)
+                })
+                .map_err(|e| e.to_string())?;
+            match executor.run(inner).succeeded() {
+                true => Ok(Status::Done),
+                false => Err("the build inside failed".to_owned()),
+            }
+        });
+        assert_eq!(outcome, Outcome::Succeeded);
     }
 
     #[test]
