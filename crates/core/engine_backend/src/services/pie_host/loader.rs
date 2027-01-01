@@ -9,9 +9,10 @@ use pulsar_events::gamma::ffi::{ForeignBus, RawBus};
 use pulsar_library_image::{MissingSymbols, Provided};
 use pulsar_pie_abi::{
     EngineContext as PieContext, FnAbiVersion, FnAssetUpdated, FnControl, FnEventBus,
-    FnEventsSnapshot, FnInit, FnInput, FnResize, FnShutdown, FnTakeProblems, FnTick,
+    FnEventsSnapshot, FnInit, FnInput, FnRequest, FnResize, FnShutdown, FnTakeProblems, FnTick,
     PIE_ABI_VERSION, SYM_ABI_VERSION, SYM_ASSET_UPDATED, SYM_CONTROL, SYM_EVENTS_SNAPSHOT,
-    SYM_EVENT_BUS, SYM_INIT, SYM_INPUT, SYM_RESIZE, SYM_SHUTDOWN, SYM_TAKE_PROBLEMS, SYM_TICK,
+    SYM_EVENT_BUS, SYM_INIT, SYM_INPUT, SYM_REQUEST, SYM_RESIZE, SYM_SHUTDOWN, SYM_TAKE_PROBLEMS,
+    SYM_TICK,
 };
 
 use super::{log_cb, pie_lock_world, pie_unlock_world, sym_name};
@@ -27,6 +28,7 @@ pub(super) struct EntryPoints {
     pub(super) shutdown: FnShutdown,
     pub(super) asset_updated: Option<FnAssetUpdated>,
     pub(super) events_snapshot: Option<FnEventsSnapshot>,
+    pub(super) request: Option<FnRequest>,
     pub(super) control: Option<FnControl>,
     pub(super) take_problems: Option<FnTakeProblems>,
     pub(super) event_bus: Option<FnEventBus>,
@@ -227,6 +229,7 @@ pub(super) unsafe fn resolve_entry_points(lib: &Library) -> Result<EntryPoints, 
         shutdown: required(lib, SYM_SHUTDOWN)?,
         asset_updated: optional(lib, SYM_ASSET_UPDATED),
         events_snapshot: optional(lib, SYM_EVENTS_SNAPSHOT),
+        request: optional(lib, SYM_REQUEST),
         control: optional(lib, SYM_CONTROL),
         take_problems: optional(lib, SYM_TAKE_PROBLEMS),
         event_bus: optional(lib, SYM_EVENT_BUS),

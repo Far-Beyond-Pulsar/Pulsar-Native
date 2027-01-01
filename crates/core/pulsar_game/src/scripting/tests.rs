@@ -1480,6 +1480,84 @@ mod pie_session {
         instance_id_for(stable, &COUNTER.into())
     }
 
+    /// What `level_editor_play_inspect` asks a running game.
+    #[test]
+    fn a_running_game_is_read_by_name_and_a_condition_follows_its_ticks() {
+        use crate::inspect::{Condition, Inspect, Op};
+        let project = counter_project();
+        let level = level(
+            project.path(),
+            &[("c1", None, Some((COUNTER, "Counter"))), ("rock", None, None)],
+        );
+        let store = editor_world(project.path(), &level);
+        let (mut session, _log) = start(project.path(), &store);
+        session.tick();
+        session.tick();
+
+        let read = session
+            .inspect(&Inspect {
+                objects: vec!["c1".into(), "nobody".into()],
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(read["details"][0]["class"], "Counter");
+        assert_eq!(read["details"][0]["position"], serde_json::json!([0.0, 0.0, 0.0]));
+        assert!(read["details"][0]["variables"]["count"].as_i64().unwrap() >= 1);
+        assert_eq!(read["missing"], serde_json::json!(["nobody"]));
+        assert!(read.get("objects").is_none(), "only what was named: {read}");
+
+        let all = session.inspect(&Inspect::default()).unwrap();
+        assert_eq!(all["total_objects"], 2);
+        let one = session
+            .inspect(&Inspect {
+                limit: 1,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(one["objects"].as_array().unwrap().len(), 1);
+        assert_eq!(one["next_offset"], 1);
+
+        let now = read["details"][0]["variables"]["count"].as_i64().unwrap();
+        let wait = Inspect {
+            condition: Some(Condition {
+                object: "c1".into(),
+                variable: Some("count".into()),
+                component: None,
+                field: None,
+                op: Op::Greater,
+                value: serde_json::json!(now),
+                pinned: None,
+            }),
+            only_when_met: true,
+            ..Default::default()
+        };
+        let not_yet = session.inspect(&wait).unwrap();
+        assert_eq!(not_yet["condition"]["met"], false);
+        assert_eq!(not_yet["condition"]["object_id"], "c1");
+        assert!(not_yet.get("objects").is_none());
+        session.tick();
+        let met = session.inspect(&wait).unwrap();
+        assert_eq!(met["condition"]["met"], true);
+        assert_eq!(met["total_objects"], 2, "met: the whole answer");
+
+        let ask = |object: &str, variable: &str| {
+            let mut query = wait.clone();
+            let condition = query.condition.as_mut().unwrap();
+            condition.object = object.into();
+            condition.variable = Some(variable.into());
+            session.inspect(&query)
+        };
+        let error = ask("c1", "cuont").unwrap_err();
+        assert!(error.contains("count"), "a typo is told at once: {error}");
+        let absent = ask("nobody", "count").unwrap();
+        assert_eq!(absent["condition"]["met"], false);
+        assert!(absent["condition"]["why"].as_str().unwrap().contains("nobody"));
+
+        let answer = session.request("{\"nonsense\":{}}");
+        assert!(answer.contains("does not understand"), "{answer}");
+        session.shutdown();
+    }
+
     /// Done-when: two placed instances each run bound to their own
     /// entity, and a third placed during Play starts on the next tick.
     #[test]

@@ -101,6 +101,21 @@ pub struct PieControl {
     /// Alive while a call's input waits, plays or is still held down: a second
     /// call is refused until then.
     pub input_call: Weak<AtomicBool>,
+    /// Reads of the running game tools wait for, taken by the Game tab on its
+    /// next frame.
+    pub pending_inspects: Vec<PlayInspect>,
+}
+
+/// A read of the running game (`level_editor_play_inspect`), answered on the
+/// game's thread between two frames.
+#[derive(Clone, Debug)]
+pub struct PlayInspect {
+    pub query: pulsar_game::inspect::Inspect,
+    /// How long to wait for the query's condition to hold.
+    pub wait: Duration,
+    /// Set by the caller when it stops waiting.
+    pub cancel: Arc<AtomicBool>,
+    pub reply: Sender<Result<serde_json::Value, String>>,
 }
 
 /// One step of a [`PlayInput`]: what reaches the game, and when.

@@ -91,6 +91,9 @@ pub mod movie;
 // Play In Editor — host-driven embedding
 #[cfg(feature = "client")]
 pub mod embed;
+// What the editor reads of that game (`level_editor_play_inspect`).
+#[cfg(feature = "client")]
+pub mod inspect;
 #[cfg(feature = "client")]
 mod game_view;
 #[cfg(feature = "client")]

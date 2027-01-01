@@ -25,10 +25,11 @@ use pulsar_pie_abi::InputEvent;
 use ui_helio_viewport::SurfaceTarget;
 
 use super::frame_times::FrameTimes;
+use super::inspecting::Inspections;
 use super::running::RunningGame;
 use super::screenshot::{self, UnseenFrames};
 use super::EVENTS_POLL;
-use crate::state::LevelEditorState;
+use crate::state::{LevelEditorState, PlayInspect};
 
 /// A game's tick and its renderer's construction recurse deeper than a
 /// thread's default stack allows for.
@@ -50,6 +51,7 @@ enum Command {
     Step(u32),
     /// Whether the events overlay is open.
     WatchEvents(bool),
+    Inspect(Box<PlayInspect>),
     Stop,
 }
 
@@ -194,6 +196,12 @@ impl GameThread {
         self.send(Command::Step(frames));
     }
 
+    /// Read the game between two of its frames. A game that ended drops the
+    /// call, which its caller hears.
+    pub(super) fn inspect(&self, call: PlayInspect) {
+        self.send(Command::Inspect(Box::new(call)));
+    }
+
     pub(super) fn watch_events(&mut self, watching: bool) {
         if self.watching_events != watching {
             self.watching_events = watching;
@@ -235,6 +243,8 @@ struct Running {
     last_tick: Instant,
     watching_events: bool,
     events_polled: Instant,
+    /// Reads waiting for their condition.
+    inspections: Inspections,
 }
 
 fn run(
@@ -282,6 +292,7 @@ fn run(
         last_tick: Instant::now(),
         watching_events: false,
         events_polled: Instant::now(),
+        inspections: Default::default(),
     };
 
     // One tick for each frame the display can show. The game runs the
@@ -303,6 +314,7 @@ fn run(
         // A tick longer than the interval is not made up for.
         due = due.max(Instant::now());
     }
+    running.inspections.end("Play was stopped or started again");
     running.game.stop();
 }
 
@@ -348,7 +360,29 @@ impl Running {
             }
             // Ends the loop before it gets here.
             Command::Stop => {}
+            Command::Inspect(call) => {
+                let game = &self.game;
+                self.inspections
+                    .begin(*call, Instant::now(), &mut |request| game.request(request));
+                self.end_inspections_of_an_ended_game();
+            }
         }
+    }
+
+    /// A game that quit or cannot be drawn is not ticked again: nothing it is
+    /// waited for will come.
+    fn end_inspections_of_an_ended_game(&mut self) {
+        let why = {
+            let status = self.status.lock();
+            if status.quit_requested {
+                "the game quit"
+            } else if status.draw_failure.is_some() {
+                "the game cannot be drawn and Play is ending"
+            } else {
+                return;
+            }
+        };
+        self.inspections.end(why);
     }
 
     /// Advance the game to now, and see to what it shows and reports.
@@ -399,6 +433,11 @@ impl Running {
             self.present();
         }
         self.report();
+        // Between this frame and the next one.
+        let game = &self.game;
+        self.inspections
+            .look(Instant::now(), &mut |request| game.request(request));
+        self.end_inspections_of_an_ended_game();
     }
 
     fn tick(&mut self) {

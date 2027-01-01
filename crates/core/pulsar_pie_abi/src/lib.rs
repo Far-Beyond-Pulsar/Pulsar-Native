@@ -419,3 +419,17 @@ pub const SYM_CONTROL: &[u8] = b"pulsar_pie_control";
 pub const SYM_TAKE_PROBLEMS: &[u8] = b"pulsar_pie_take_problems";
 /// Optional; see [`FnEventBus`].
 pub const SYM_EVENT_BUS: &[u8] = b"pulsar_pie_event_bus";
+/// Optional; see [`FnRequest`].
+pub const SYM_REQUEST: &[u8] = b"pulsar_pie_request";
+
+/// Takes the answer to a [`FnRequest`]; the bytes are read during the call.
+pub type ReplyFn = unsafe extern "C" fn(userdata: *mut c_void, answer: *const u8, len: usize);
+
+/// Ask the running game something (UTF-8 JSON), between two of its frames.
+/// The answer goes to `reply`, once, or not at all when no game runs.
+pub type FnRequest = unsafe extern "C" fn(
+    request: *const u8,
+    len: usize,
+    userdata: *mut c_void,
+    reply: ReplyFn,
+);
