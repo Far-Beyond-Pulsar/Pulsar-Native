@@ -30,12 +30,12 @@ impl Handler for ServerHandler {
         self.task.set_idle(false);
         self.task.heartbeat();
         let outcome = match method {
-            "client/registerCapability" | "client/unregisterCapability" => {
-                if method == "client/registerCapability" {
-                    self.watched.register(params);
-                } else {
-                    self.watched.unregister(params);
-                }
+            "client/registerCapability" => {
+                self.watched.register(params);
+                RequestOutcome::Reply(Value::Null)
+            }
+            "client/unregisterCapability" => {
+                self.watched.unregister(params);
                 RequestOutcome::Reply(Value::Null)
             }
             // Nothing to do but acknowledge: tsserver and others wait for it.
