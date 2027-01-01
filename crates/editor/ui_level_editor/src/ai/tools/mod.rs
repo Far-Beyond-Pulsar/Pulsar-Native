@@ -41,6 +41,7 @@ pub(crate) use inspect::camera_of;
 pub(super) use inspect::query_camera;
 mod objects;
 mod scene;
+mod surface;
 mod view;
 
 pub type StateArc = Arc<parking_lot::RwLock<LevelEditorState>>;

@@ -13,6 +13,7 @@ use super::annotations_of;
 
 const READ: &[&str] = &[
     "level_editor_describe_component_class",
+    "level_editor_find_surface",
     "level_editor_get_camera",
     "level_editor_get_class_instance",
     "level_editor_get_components",
@@ -38,7 +39,7 @@ const DESTROY: &[&str] = &[
 fn every_level_tool_declares_what_it_does() {
     // No plugin is linked into this test program: these are the editor's own.
     let tools = ai_tools();
-    assert_eq!(tools.len(), 42, "a tool was added or removed");
+    assert_eq!(tools.len(), 43, "a tool was added or removed");
     for name in READ.iter().chain(DESTROY) {
         assert!(
             tools.iter().any(|tool| tool.name == *name),

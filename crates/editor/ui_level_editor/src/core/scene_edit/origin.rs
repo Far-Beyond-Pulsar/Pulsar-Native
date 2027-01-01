@@ -10,15 +10,15 @@
 //!
 //! Bounds come from the content geometry kinds register
 //! (`PickRegistration`: tight triangle bounds, the same data picking uses),
-//! so any kind with content works and nothing here names one.
+//! so any kind with content works and nothing here names one. They are measured
+//! by [`super::bounds`].
 
-use engine_backend::scene::hierarchy_transform::{world_matrix_of, world_transform_of};
-use engine_backend::scene::pick::content_triangles;
+use super::bounds::{self, Bounds};
+use engine_backend::scene::hierarchy_transform::world_transform_of;
 use engine_backend::scene::pivots::offset_for_point;
 use engine_backend::scene::SceneWorldExt;
-use glam::{DMat4, DVec3};
+use glam::DVec3;
 use pulsar_scenedb::{Entity, World};
-use std::collections::HashMap;
 
 /// Where each object's own origin goes ("Per Object").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,93 +52,14 @@ pub enum GroupOrigin {
     World,
 }
 
-/// A world-space box.
-#[derive(Clone, Copy, Debug)]
-struct Bounds {
-    min: DVec3,
-    max: DVec3,
-}
-
-impl Bounds {
-    fn point(p: DVec3) -> Self {
-        Self { min: p, max: p }
-    }
-    fn grow(&mut self, p: DVec3) {
-        self.min = self.min.min(p);
-        self.max = self.max.max(p);
-    }
-    fn union(self, other: Self) -> Self {
-        Self {
-            min: self.min.min(other.min),
-            max: self.max.max(other.max),
-        }
-    }
-    fn center(self) -> DVec3 {
-        (self.min + self.max) * 0.5
-    }
-    fn bottom(self) -> DVec3 {
-        let c = self.center();
-        DVec3::new(c.x, self.min.y, c.z)
-    }
-    fn top(self) -> DVec3 {
-        let c = self.center();
-        DVec3::new(c.x, self.max.y, c.z)
-    }
-}
-
 /// The world bounds of each of `entities` (each with everything beneath it):
 /// its content's triangles, or, with none, the positions of it and what is
-/// beneath it. One pass over the world's triangles however many objects.
+/// beneath it.
 fn world_bounds(world: &World, entities: &[Entity]) -> Vec<Option<Bounds>> {
-    // Which of `entities` each object belongs to (an object under two selected
-    // ones counts for both).
-    let mut owners: HashMap<Entity, Vec<usize>> = HashMap::new();
-    for (index, &entity) in entities.iter().enumerate() {
-        owners.entry(entity).or_default().push(index);
-        for below in world.descendants_of(Some(entity)) {
-            owners.entry(below).or_default().push(index);
-        }
-    }
-    let mut bounds: Vec<Option<Bounds>> = vec![None; entities.len()];
-    let mut matrices: HashMap<Entity, Option<DMat4>> = HashMap::new();
-    let wanted = |object| owners.contains_key(&object);
-    content_triangles(world, &wanted, &mut |object, triangle| {
-        let Some(indices) = owners.get(&object) else {
-            return true;
-        };
-        let Some(matrix) = *matrices
-            .entry(object)
-            .or_insert_with(|| world_matrix_of(world, object))
-        else {
-            return true;
-        };
-        for vertex in triangle {
-            let at = matrix.transform_point3(vertex.as_dvec3());
-            for &index in indices {
-                match &mut bounds[index] {
-                    Some(b) => b.grow(at),
-                    slot => *slot = Some(Bounds::point(at)),
-                }
-            }
-        }
-        true
-    });
-    for (index, &entity) in entities.iter().enumerate() {
-        if bounds[index].is_some() {
-            continue;
-        }
-        // No content: the positions of the object and what is beneath it.
-        let mut positions = std::iter::once(entity)
-            .chain(world.descendants_of(Some(entity)))
-            .filter_map(|e| world_transform_of(world, e))
-            .map(|t| DVec3::from_array(t.position));
-        if let Some(first) = positions.next() {
-            let mut b = Bounds::point(first);
-            positions.for_each(|p| b.grow(p));
-            bounds[index] = Some(b);
-        }
-    }
-    bounds
+    bounds::measure(world, entities)
+        .iter()
+        .map(|it| it.triangle_bounds().or_else(|| it.position_bounds()))
+        .collect()
 }
 
 /// The selected `ids` that exist, with their entities.
