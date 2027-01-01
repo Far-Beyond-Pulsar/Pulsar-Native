@@ -8,6 +8,7 @@ use pulsar_config::{DropdownOption, FieldType, NamespaceSchema, SchemaEntry, Val
 use serde_json::Value;
 
 use crate::alternative::{alternatives_of, ServerAlternative};
+use crate::config_schema;
 use crate::spec::LanguageServerSpec;
 
 /// How much of the protocol conversation reaches the server's log.
@@ -151,6 +152,13 @@ impl ServerSettings {
         let launch = |key: &str| editor.as_ref().and_then(|handle| handle.value(key));
         let mut settings = Self::from_values(value, launch);
         settings.choose_alternative(alternatives_of(origin, id), value, launch);
+        settings.initialization_options = config_schema::initialization_options(
+            origin,
+            id,
+            settings.alternative,
+            launch,
+            settings.initialization_options.take(),
+        );
         settings
     }
 

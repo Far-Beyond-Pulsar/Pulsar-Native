@@ -21,6 +21,7 @@
 #![cfg_attr(test, expect(clippy::disallowed_methods))]
 
 pub mod alternative;
+pub mod config_schema;
 pub mod describe;
 pub mod lsp_edits;
 pub mod native;
@@ -194,7 +195,9 @@ fn server_settings_groups() -> Vec<pulsar_settings::plugin::SettingsGroup> {
 }
 
 /// The person's group: `path`, `args` and `initialization_options`, for the
-/// server and each alternative. Editor settings, so no project sets them.
+/// server and each alternative, and the settings of the server's
+/// [`ServerConfigSchema`](config_schema::ServerConfigSchema). Editor settings,
+/// so no project sets them.
 fn server_launch_groups() -> Vec<pulsar_settings::plugin::SettingsGroup> {
     groups_of(None, server_launch_schema, "how it is launched")
 }
@@ -219,14 +222,26 @@ fn groups_of(
                 schema: Arc::new(move || {
                     let alternatives: Vec<_> =
                         alternative::alternatives_of(language.origin, spec.id).collect();
-                    schema(
+                    let mut schema = schema(
                         spec.display_name,
                         &format!(
                             "The {} language server for {} files: {about}",
                             spec.display_name, language.display_name
                         ),
                         &alternatives,
-                    )
+                    );
+                    // A server's own settings are sent with its
+                    // initialization options, so they are the person's too.
+                    if file_suffix.is_none() {
+                        for registration in
+                            config_schema::ServerConfigSchema::for_server(language.origin, spec.id)
+                        {
+                            for (key, entry) in registration.settings() {
+                                schema = schema.setting(key, entry);
+                            }
+                        }
+                    }
+                    schema
                 }),
             })
         })

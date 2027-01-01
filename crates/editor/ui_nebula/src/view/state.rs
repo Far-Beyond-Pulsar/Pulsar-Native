@@ -31,6 +31,7 @@ impl SessionView {
             tab: Tab::Overview,
             build: None,
             following: true,
+            whole: false,
             scroll_y: 0.0,
             selected: None,
             hover: None,
@@ -193,7 +194,19 @@ impl SessionView {
 
     pub(super) fn fit(&mut self) {
         let (a, b) = self.range();
-        self.time = TimeWindow::around(a, b);
+        self.time = if self.build.is_none() && !self.whole {
+            TimeWindow::new(b.saturating_sub(RECENT_NS), b)
+        } else {
+            TimeWindow::around(a, b)
+        };
+    }
+
+    /// Show all of the shown build, or of the recording, and follow it.
+    pub(super) fn show_all(&mut self, cx: &mut Context<Self>) {
+        self.following = true;
+        self.whole = true;
+        self.fit();
+        cx.notify();
     }
 
     /// The build the side panel and the statistics describe: the shown one,
@@ -208,6 +221,7 @@ impl SessionView {
     pub(super) fn show_build(&mut self, build: Option<BuildId>, cx: &mut Context<Self>) {
         self.build = build;
         self.following = true;
+        self.whole = false;
         self.fit();
         self.refresh_queries(cx);
         cx.notify();
