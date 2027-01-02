@@ -4169,6 +4169,7 @@ dependencies = [
  "pulsar_language",
  "pulsar_library_image",
  "pulsar_pie_abi",
+ "pulsar_places",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene",
@@ -15732,6 +15733,15 @@ name = "pulsar_pie_abi"
 version = "0.1.0"
 
 [[package]]
+name = "pulsar_places"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "pulsar_plugins",
+ "scenedb_api",
+]
+
+[[package]]
 name = "pulsar_platforms"
 version = "0.1.0"
 dependencies = [
@@ -16035,6 +16045,7 @@ version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
  "pulsar_events",
+ "pulsar_places",
  "pulsar_plugins",
  "scenedb_api",
 ]
