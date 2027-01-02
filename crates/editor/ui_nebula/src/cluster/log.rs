@@ -149,7 +149,10 @@ fn lines(data: &Data, level: Level, needle: &str) -> Vec<Line> {
             at_ns: trouble.at_ns,
             level,
             word,
-            source: machine.unwrap_or_else(|| "this machine".to_owned()),
+            source: machine.unwrap_or_else(|| {
+                let sent = !trouble.sent.is_empty();
+                if sent { "cluster" } else { "this machine" }.to_owned()
+            }),
             text: ClusterView::said_of(data, trouble),
             opens: Some(Opens::Trouble(trouble.key.clone())),
         });
@@ -405,10 +408,13 @@ impl ClusterView {
             .gap(d(4.0))
             .child(fact("What happened", say(data.verdict(trouble))));
         let mut said = None;
+        let line = trouble.line.as_ref();
         // A run that was given up is no failed compile, so nebula-rustc says
         // nothing of it.
-        if trouble.fate != Fate::Again {
-            let line = trouble.line.as_ref();
+        if let Some(line) = line.filter(|_| !trouble.sent.is_empty()) {
+            let told = part("What nebula-rustc said".to_owned());
+            said = Some(told.child(wrote(readable(&line.why), false)));
+        } else if trouble.fate != Fate::Again {
             let code = line.and_then(|line| {
                 let told = exit_of(&line.why).map(str::to_owned);
                 told.or_else(|| line.exit.filter(|_| !line.here).map(|e| e.to_string()))

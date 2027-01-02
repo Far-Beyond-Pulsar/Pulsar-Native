@@ -207,9 +207,23 @@ impl Compile {
         }
     }
 
-    /// Its name and times, as one can be told twice.
-    pub fn told_apart(&self) -> (String, u64, u64) {
-        (self.name.clone(), self.start_ns, self.end_ns)
+    /// Its name, times and code, as one can be told twice. A compile that was
+    /// sent again has a note of its own, which can end in the same millisecond.
+    pub fn told_apart(&self) -> (String, u64, u64, String) {
+        let code = self.code.clone();
+        (self.name.clone(), self.start_ns, self.end_ns, code)
+    }
+
+    /// Why the first try failed and the builds of all that did, when
+    /// `nebula-rustc` sent it to the cluster again and it then compiled.
+    fn sent_again(&self) -> Option<(&str, Vec<BuildId>)> {
+        let said = (self.code == "retried").then_some(self.why.as_str())?;
+        let (why, builds) = said.rsplit_once("\nFailed builds: ")?;
+        let builds: Result<Vec<_>, _> = builds
+            .split(' ')
+            .map(|id| id.parse().map(BuildId))
+            .collect();
+        Some((why, builds.ok()?))
     }
 
     fn key(&self) -> String {
@@ -269,6 +283,8 @@ pub struct Trouble {
     pub runs: Vec<usize>,
     /// The run that followed the ones given up.
     pub last: Option<usize>,
+    /// The builds of the tries that failed, when `nebula-rustc` sent it again.
+    pub sent: Vec<BuildId>,
     pub fate: Fate,
     pub at_ns: u64,
 }
@@ -646,6 +662,28 @@ pub fn busy<'a>(
 fn judge(jobs: &mut [Job], compiles: &[Compile]) -> Vec<Trouble> {
     let mut troubles: HashMap<String, Trouble> = HashMap::new();
     let mut told: HashMap<&str, Vec<&Compile>> = HashMap::new();
+    let mut sent: HashMap<BuildId, String> = HashMap::new();
+    for compile in compiles {
+        let Some((why, builds)) = compile.sent_again() else {
+            continue;
+        };
+        let key = format!("sent/{}", compile.key());
+        sent.extend(builds.iter().map(|build| (*build, key.clone())));
+        let trouble = Trouble {
+            key: key.clone(),
+            unit: compile.name.clone(),
+            line: Some(Compile {
+                why: why.to_owned(),
+                ..compile.clone()
+            }),
+            runs: Vec::new(),
+            last: None,
+            sent: builds,
+            fate: Fate::Again,
+            at_ns: compile.end_ns,
+        };
+        troubles.insert(key, trouble);
+    }
     for compile in compiles.iter().filter(|c| c.failed_there()) {
         told.entry(&compile.name).or_default().push(compile);
         let good = compile.here && compile.exit.is_none_or(|exit| exit <= 0);
@@ -655,13 +693,22 @@ fn judge(jobs: &mut [Job], compiles: &[Compile]) -> Vec<Trouble> {
             line: Some(compile.clone()),
             runs: Vec::new(),
             last: None,
+            sent: Vec::new(),
             fate: if good { Fate::Redone } else { Fate::Failed },
             at_ns: compile.end_ns,
         });
     }
     let mut tries: HashMap<(BuildId, u32), Vec<usize>> = HashMap::new();
-    for (at, job) in jobs.iter().enumerate() {
-        if let (true, Some(build)) = (job.on_cluster(), job.build) {
+    for (at, job) in jobs.iter_mut().enumerate() {
+        let Some(build) = job.build.filter(|_| job.on_cluster()) else {
+            continue;
+        };
+        // Every run of a build that was sent again is of a try that failed.
+        if let Some(trouble) = sent.get(&build).and_then(|key| troubles.get_mut(key)) {
+            trouble.runs.push(at);
+            job.fate = Some(trouble.fate);
+            job.trouble = Some(trouble.key.clone());
+        } else {
             tries.entry((build, job.job)).or_default().push(at);
         }
     }
@@ -691,6 +738,7 @@ fn judge(jobs: &mut [Job], compiles: &[Compile]) -> Vec<Trouble> {
             at_ns: jobs[newest].end(0),
             runs: given,
             last: Some(last),
+            sent: Vec::new(),
             fate: Fate::Again,
         };
         troubles.insert(key, trouble);
@@ -725,6 +773,7 @@ fn judge(jobs: &mut [Job], compiles: &[Compile]) -> Vec<Trouble> {
             line: None,
             runs: Vec::new(),
             last: None,
+            sent: Vec::new(),
             fate: Fate::Failed,
             at_ns: end,
         });
@@ -1042,6 +1091,12 @@ impl Data {
         self.troubles.iter().find(|t| t.key == key)
     }
 
+    /// It was a try of a compile that `nebula-rustc` then sent again.
+    fn was_sent_again(&self, job: &Job) -> bool {
+        let trouble = job.trouble.as_ref().and_then(|key| self.trouble(key));
+        trouble.is_some_and(|trouble| !trouble.sent.is_empty())
+    }
+
     pub fn on_cluster(&self) -> impl Iterator<Item = &Job> {
         self.jobs.iter().filter(|job| job.on_cluster())
     }
@@ -1052,6 +1107,20 @@ impl Data {
 
     /// What became of a compile that went wrong, in a sentence.
     pub fn verdict(&self, trouble: &Trouble) -> String {
+        match trouble.sent.len() {
+            0 => {}
+            1 => {
+                return "A try of it failed on the cluster and was sent again. It compiled after \
+                        that."
+                    .to_owned()
+            }
+            n => {
+                return format!(
+                    "{n} tries of it failed on the cluster and were sent again. It compiled after \
+                     that."
+                )
+            }
+        }
         if trouble.fate == Fate::Again {
             let last = trouble.last.and_then(|at| self.jobs.get(at));
             let then = match last {
@@ -1183,11 +1252,13 @@ impl Data {
             0 => {}
             1 => out.push((
                 Warning,
-                "1 job was given up by an agent and run again. The Log says why.".to_owned(),
+                "1 job was run again after failing or being given up. The Log says why.".to_owned(),
             )),
             n => out.push((
                 Warning,
-                format!("{n} jobs were given up by an agent and run again. The Log says why."),
+                format!(
+                    "{n} jobs were run again after failing or being given up. The Log says why."
+                ),
             )),
         }
         let failed = self.troubles.iter().filter(|t| t.fate == Fate::Failed);
@@ -1206,8 +1277,11 @@ impl Data {
                 ),
             ));
         }
-        // A failed build whose runs are not in the lane history.
-        let seen: HashSet<BuildId> = self.jobs.iter().filter_map(|j| j.build).collect();
+        // A failed build whose runs are not in the lane history, and that was
+        // not sent again.
+        let sent = self.troubles.iter().flat_map(|t| t.sent.iter().copied());
+        let runs = self.jobs.iter().filter_map(|j| j.build);
+        let seen: HashSet<BuildId> = runs.chain(sent).collect();
         for build in &self.builds {
             let b = &build.summary;
             if b.failed > 0 && !seen.contains(&b.build) {
@@ -1470,6 +1544,7 @@ impl Data {
                 None => "",
                 Some(Fate::Failed) => " · failed",
                 Some(Fate::Redone) => " · failed, then compiled here",
+                Some(Fate::Again) if self.was_sent_again(job) => " · failed, sent again",
                 Some(Fate::Again) => " · given up, run again",
             };
             say(format!("{} · {}{marked}", job.unit(), took(job)))
