@@ -4,6 +4,12 @@
 //! games built with this SDK name. The release packaging runs it
 //! (`scripts/package-release.sh`).
 
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a command line tool: what it prints is its interface"
+)]
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 

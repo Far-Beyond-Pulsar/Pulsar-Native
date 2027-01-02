@@ -37,6 +37,12 @@
 //! user's editor settings, as any editor does: give it a copy of a project
 //! that matters.
 
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a command line tool: what it prints is its interface"
+)]
+
 mod editor;
 mod report;
 mod routes;

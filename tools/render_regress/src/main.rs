@@ -23,6 +23,12 @@
 //! (`<script> <who> <command...>`), so a full suite interleaves with other
 //! users of the GPU.
 
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a command line tool: what it prints is its interface"
+)]
+
 mod expect;
 mod frames;
 mod manifest;

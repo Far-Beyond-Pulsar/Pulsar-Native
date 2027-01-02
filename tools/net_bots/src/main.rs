@@ -28,6 +28,12 @@
 //! the server objects move, appear and are destroyed. Then everything stands
 //! still, and each player's objects are compared with the server's.
 
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a command line tool: what it prints is its interface"
+)]
+
 mod children;
 mod directed;
 mod flood;

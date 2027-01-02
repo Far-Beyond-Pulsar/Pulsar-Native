@@ -17,6 +17,8 @@
 //! Run `cargo run -p hack_gen` after a dependency or feature change. With `--check` it changes no file and
 //! fails when the committed manifest is out of date.
 
+#![expect(clippy::print_stderr, reason = "a command line tool: what it prints is its interface")]
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::path::{Path, PathBuf};

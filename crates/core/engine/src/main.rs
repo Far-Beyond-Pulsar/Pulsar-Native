@@ -311,6 +311,10 @@ fn main() {
 
 /// Process-wide setup that must happen before anything else in `main`: TLS
 /// provider, the dialog helper, the DXC requirement and the startup hint.
+#[expect(
+    clippy::print_stdout,
+    reason = "said to whoever started the editor from a terminal"
+)]
 fn prepare_process() {
     // First: nothing else runs yet.
     add_cargo_to_path();
