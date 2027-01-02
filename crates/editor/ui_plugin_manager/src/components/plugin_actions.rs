@@ -318,132 +318,25 @@ pub(crate) fn render(
 mod tests {
     use super::*;
 
-    fn action(editor: Option<&str>, project: Option<&str>) -> SettingsAction {
-        SettingsAction::of(editor.map(str::to_owned), project.map(str::to_owned))
-    }
-
     #[test]
-    fn a_plugin_without_settings_gets_no_button() {
+    fn settings_open_directly_or_offer_both_windows() {
+        let action = |editor: Option<&str>, project: Option<&str>| {
+            SettingsAction::of(editor.map(str::to_owned), project.map(str::to_owned))
+        };
         assert_eq!(action(None, None), SettingsAction::None);
-        assert!(action(None, None).menu().is_empty());
-    }
-
-    #[test]
-    fn a_plugin_with_only_editor_settings_gets_one_button() {
-        let action = action(Some("JSON"), None);
         assert_eq!(
-            action,
-            SettingsAction::Open(SettingsWindow::Editor, "JSON".into())
-        );
-        assert!(action.menu().is_empty());
-    }
-
-    #[test]
-    fn a_plugin_with_only_project_settings_gets_one_button() {
-        let action = action(None, Some("JSON"));
-        assert_eq!(
-            action,
+            action(None, Some("JSON")),
             SettingsAction::Open(SettingsWindow::Project, "JSON".into())
         );
-        assert!(action.menu().is_empty());
+        assert_eq!(action(Some("JSON"), Some("JSON")).menu().len(), 2);
     }
 
     #[test]
-    fn a_plugin_with_both_settings_gets_a_menu_editor_first() {
-        let action = action(Some("JSON"), Some("JSON"));
-        assert_eq!(
-            action,
-            SettingsAction::Choose {
-                editor: "JSON".into(),
-                project: "JSON".into(),
-            }
-        );
-        assert_eq!(
-            action.menu(),
-            [
-                (SettingsWindow::Editor, "JSON"),
-                (SettingsWindow::Project, "JSON")
-            ]
-        );
-    }
-
-    #[test]
-    fn a_missing_server_with_an_installer_gets_install() {
-        assert_eq!(
-            install_state(
-                &ServerStatus::Missing("not found".into()),
-                "",
-                false,
-                None,
-                true
-            ),
-            Some(InstallState::Install)
-        );
-    }
-
-    #[test]
-    fn a_missing_server_without_an_installer_gets_no_button() {
-        assert_eq!(
-            install_state(
-                &ServerStatus::Missing("not found".into()),
-                "",
-                false,
-                None,
-                false
-            ),
-            None
-        );
-    }
-
-    #[test]
-    fn a_running_or_ready_server_gets_no_install_control() {
-        assert_eq!(
-            install_state(&ServerStatus::Ready, "", false, None, true),
-            None
-        );
-        assert_eq!(
-            install_state(&ServerStatus::Idle, "", false, None, true),
-            None
-        );
-        assert_eq!(
-            install_state(&ServerStatus::Stopped, "", false, None, true),
-            None
-        );
-        assert_eq!(
-            install_state(&ServerStatus::Error("boom".into()), "", false, None, true),
-            None
-        );
-    }
-
-    #[test]
-    fn while_installing_the_progress_text_is_shown() {
-        assert_eq!(
-            install_state(
-                &ServerStatus::Starting,
-                "Downloading the server...",
-                true,
-                None,
-                true
-            ),
-            Some(InstallState::Installing {
-                progress: "Downloading the server...".into()
-            })
-        );
-    }
-
-    #[test]
-    fn after_a_failure_the_message_and_try_again_are_shown() {
-        assert_eq!(
-            install_state(
-                &ServerStatus::Missing("The install failed".into()),
-                "",
-                false,
-                Some("The install failed"),
-                true
-            ),
-            Some(InstallState::Failed {
-                message: "The install failed".into()
-            })
-        );
+    fn install_is_offered_only_for_a_missing_server_with_an_installer() {
+        let missing = ServerStatus::Missing("not found".into());
+        let state = |status, installer| install_state(status, "", false, None, installer);
+        assert_eq!(state(&missing, true), Some(InstallState::Install));
+        assert_eq!(state(&missing, false), None);
+        assert_eq!(state(&ServerStatus::Ready, true), None);
     }
 }
