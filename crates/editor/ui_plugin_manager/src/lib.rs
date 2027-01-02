@@ -10,6 +10,7 @@ pub mod packages;
 mod page;
 mod readme;
 mod report;
+pub mod recommend;
 mod screen;
 
 pub use screen::PluginManagerWindow;

@@ -166,5 +166,7 @@ impl PulsarApp {
         super::project_plugins::prune_external_files();
         // Says so when the project waits for its packages; downloads nothing.
         ui_plugin_manager::packages::notify_missing(window, cx);
+        // Offers what the project recommends and has off, once.
+        ui_plugin_manager::recommend::project_opened(window, cx);
     }
 }

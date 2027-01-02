@@ -7,7 +7,7 @@ use ui_common::tokens;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use package_manager::{AddRequest, Incoming, Listing, Overview, Peek, Plan};
+use package_manager::{AddRequest, Category, Incoming, Listing, Overview, Peek, Plan};
 use pulsar_project::local_plugins::TrustStore;
 use pulsar_project::package_plugins::Review;
 use rust_i18n::t;
@@ -73,6 +73,8 @@ pub(crate) struct Packages {
     browsing: bool,
     /// What to find among them.
     find: Entity<InputState>,
+    /// Only the listed packages of this category are shown.
+    category: Option<Category>,
     _find_changed: Subscription,
     /// The new-package form is open.
     making: bool,
@@ -122,6 +124,7 @@ impl Packages {
             sample: None,
             browsing: false,
             find,
+            category: None,
             _find_changed: find_changed,
             making: false,
             local_id: input("studio.name"),
@@ -129,6 +132,13 @@ impl Packages {
             stale: false,
             watch: None,
         }
+    }
+}
+
+impl Packages {
+    /// A project is open, and no package is being looked at or changed.
+    pub(crate) fn ready_to_add(&self) -> bool {
+        self.project.is_some() && !self.adding && self.session.is_idle()
     }
 }
 
@@ -585,7 +595,12 @@ impl PluginManagerWindow {
     }
 
     /// Look at a listed package: the add form, filled in for it.
-    fn open_listing(&mut self, listing: &Listing, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_listing(
+        &mut self,
+        listing: &Listing,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.open_add_form(window, cx);
         let request = listing.request();
         for (input, text) in [
@@ -641,7 +656,45 @@ impl PluginManagerWindow {
             body.push(warning_line(text, cx));
         }
         let text = self.packages.find.read(cx).text().to_string();
-        let found = registry.search(&text);
+        let mut found = registry.search(&text);
+        // Only those that a listed package has; with none, there is no filter.
+        let listed = |category: &Category| {
+            let categories = registry.packages.iter().flat_map(|p| &p.categories);
+            categories.into_iter().any(|listed| listed == category)
+        };
+        let categories: Vec<Category> = Category::ALL.into_iter().filter(listed).collect();
+        let chosen = self.packages.category.filter(|c| categories.contains(c));
+        if let Some(chosen) = chosen {
+            found.retain(|listing| listing.categories.contains(&chosen));
+        }
+        if !categories.is_empty() {
+            let buttons = std::iter::once(None)
+                .chain(categories.into_iter().map(Some))
+                .enumerate()
+                .map(|(n, category)| {
+                    Button::new(("package-category", n))
+                        .xsmall()
+                        .label(category_label(category))
+                        .map(|button| {
+                            if category == chosen {
+                                button.primary()
+                            } else {
+                                button.ghost()
+                            }
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.packages.category = category;
+                            cx.notify();
+                        }))
+                });
+            body.push(
+                h_flex()
+                    .gap_1()
+                    .flex_wrap()
+                    .children(buttons)
+                    .into_any_element(),
+            );
+        }
         if found.is_empty() {
             let why = if registry.packages.is_empty() {
                 t!("Packages.Browse.Empty")
@@ -664,15 +717,56 @@ impl PluginManagerWindow {
     }
 
     fn render_listing(&self, n: usize, listing: &Listing, cx: &mut Context<Self>) -> AnyElement {
-        let mut from = vec![listing.id.clone(), listing.repository.clone()];
-        if !listing.author.is_empty() {
-            from.push(listing.author.clone());
+        let mut from = Vec::new();
+        if let Some(version) = &listing.version {
+            from.push(version.to_string());
         }
+        from.extend(listing.released.clone());
+        from.extend([listing.author.clone(), listing.id.clone()]);
+        if let Some(has_code) = listing.has_code {
+            let kind = if has_code {
+                t!("Packages.Browse.Code")
+            } else {
+                t!("Packages.Browse.Content")
+            };
+            from.push(kind.into_owned());
+        }
+        let too_new = listing
+            .version
+            .as_ref()
+            .filter(|_| listing.needs_newer_engine(&package_manager::engine_version()));
         let packages = &self.packages.overview.packages;
         if packages.iter().any(|package| package.id == listing.id) {
             from.push(t!("Packages.Browse.InProject").into_owned());
         }
         let chosen = listing.clone();
+        let replaced = listing.replaced_by.clone().map(|other| {
+            let registry = self.packages.session.registry.as_ref();
+            let name = registry
+                .and_then(|registry| registry.packages.iter().find(|p| p.id == other))
+                .map_or_else(|| other.clone(), |p| p.name.clone());
+            h_flex()
+                .gap_2()
+                .items_center()
+                .child(warning_line(
+                    t!("Packages.Browse.ReplacedBy", name = name).into_owned(),
+                    cx,
+                ))
+                .child(
+                    Button::new(("show-replacement", n))
+                        .xsmall()
+                        .ghost()
+                        .label(t!("Packages.Button.ShowReplacement").into_owned())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.packages.category = None;
+                            let other = other.clone();
+                            this.packages
+                                .find
+                                .update(cx, |find, cx| find.set_value(other, window, cx));
+                            cx.notify();
+                        })),
+                )
+        });
         h_flex()
             .w_full()
             .p_3()
@@ -681,16 +775,22 @@ impl PluginManagerWindow {
             .rounded_md()
             .border_1()
             .border_color(cx.theme().border)
+            .child(listing_icon(listing, cx))
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
                     .gap_1()
                     .child(heading(listing.name.clone(), cx))
-                    .child(text_line(from.join(" · "), cx))
                     .when(!listing.description.is_empty(), |this| {
                         this.child(text_line(listing.description.clone(), cx))
-                    }),
+                    })
+                    .child(text_line(from.join(" · "), cx))
+                    .when_some(too_new, |this, version| {
+                        let text = t!("Packages.Browse.NeedsNewer", version = version.to_string());
+                        this.child(warning_line(text.into_owned(), cx))
+                    })
+                    .children(replaced),
             )
             .child(
                 Button::new(("open-listed-package", n))
@@ -1675,6 +1775,52 @@ pub(crate) fn state_label(row: &PackageRow) -> String {
         PackageState::Update(version) => t!("Packages.State.Update", version = version),
     }
     .into_owned()
+}
+
+/// The name of a category; of `None`, of all of them.
+fn category_label(category: Option<Category>) -> String {
+    match category {
+        None => t!("Packages.Category.All"),
+        Some(Category::Languages) => t!("Packages.Category.Languages"),
+        Some(Category::Rendering) => t!("Packages.Category.Rendering"),
+        Some(Category::Gameplay) => t!("Packages.Category.Gameplay"),
+        Some(Category::Assets) => t!("Packages.Category.Assets"),
+        Some(Category::EditorTools) => t!("Packages.Category.EditorTools"),
+    }
+    .into_owned()
+}
+
+/// A listing's icon, framed like a plugin's in the list.
+fn listing_icon(listing: &Listing, cx: &App) -> AnyElement {
+    let frame = div()
+        .size_11()
+        .flex_shrink_0()
+        .rounded_lg()
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .justify_center();
+    match &listing.icon {
+        Some((format, bytes)) => {
+            let image = Image::from_bytes(ui_common::image_format(*format), bytes.clone());
+            frame
+                .child(
+                    img(std::sync::Arc::new(image))
+                        .size_full()
+                        .object_fit(ObjectFit::Contain),
+                )
+                .into_any_element()
+        }
+        None => frame
+            .border_1()
+            .border_color(cx.theme().border)
+            .child(
+                Icon::new(IconName::Box)
+                    .size(tokens::ICON_LARGE)
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .into_any_element(),
+    }
 }
 
 fn heading(text: String, cx: &App) -> AnyElement {

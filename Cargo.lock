@@ -13356,6 +13356,7 @@ dependencies = [
 name = "package_manager"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "editor_task_queue",
  "engine_fs",
  "git2",
@@ -22844,10 +22845,14 @@ dependencies = [
  "package_manager",
  "plugin_manager",
  "pulldown-cmark",
+ "pulsar_install_layout",
+ "pulsar_language",
  "pulsar_plugins",
  "pulsar_project",
  "reqwest",
  "rust-i18n",
+ "serde",
+ "serde_json",
  "smol",
  "sysinfo 0.39.6",
  "tempfile",

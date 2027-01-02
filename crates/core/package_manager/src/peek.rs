@@ -10,6 +10,7 @@ use crate::fetch::{releases, Release};
 use crate::id::{check_folder, check_package_id, is_commit, GitHubRepo};
 use crate::manifest::{Declared, MANIFEST_FILE, MAX_MANIFEST};
 use crate::plan::{release_candidates, AddRequest, MAX_OLDER_TRIED};
+use crate::registry;
 use crate::resolve::Source;
 use crate::{refused, Context, Error, Result};
 
@@ -75,7 +76,8 @@ pub fn peek_add(ctx: &Context<'_>, request: &AddRequest) -> Result<Peek> {
         // The newest this engine is new enough for, else the newest.
         let mut newest = None;
         let mut fitting = None;
-        for release in release_candidates(&releases, &source, request)?
+        let withdrawn = registry::listed(ctx).withdrawn(&source);
+        for release in release_candidates(&releases, &source, request, &withdrawn)?
             .into_iter()
             .take(MAX_OLDER_TRIED)
         {

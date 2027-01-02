@@ -21,6 +21,7 @@ use crate::lock::{Lock, LockedPackage};
 use crate::manifest::Manifest;
 use crate::preview::check_plugin_names;
 use crate::project::{self, disk_error, Asked, Entries, Entry, Files};
+use crate::registry;
 use crate::resolve::{compatible, resolve_with, Chosen, Local, Requirement, Source, Want};
 use crate::snapshot::{hex, join, Origin, Snapshot};
 use crate::store;
@@ -440,11 +441,13 @@ pub(crate) fn check_project(project: &Path) -> Result<()> {
     store::check_written_files(project)
 }
 
-/// The releases `request` can mean, newest first. At least one.
+/// The releases `request` can mean, newest first. At least one. A `withdrawn`
+/// one only when asked for by its version.
 pub(crate) fn release_candidates<'a>(
     releases: &'a [Release],
     source: &Source,
     request: &AddRequest,
+    withdrawn: &[Version],
 ) -> Result<Vec<&'a Release>> {
     let mut id = request.id.clone();
     let named: BTreeSet<&str> = releases.iter().filter_map(|r| r.id.as_deref()).collect();
@@ -469,7 +472,7 @@ pub(crate) fn release_candidates<'a>(
     let mut candidates = releases_of(releases, id.as_deref());
     candidates.retain(|r| match &wanted {
         Some(version) => r.version == *version,
-        None => r.version.pre.is_empty(),
+        None => r.version.pre.is_empty() && !withdrawn.contains(&r.version),
     });
     if candidates.is_empty() {
         return refused(format!(
@@ -491,12 +494,16 @@ pub(crate) fn newest_release(
 ) -> Result<(String, Asked)> {
     let ctx = fetcher.ctx;
     let releases = releases(fetcher.tags(&source.repo)?);
+    let withdrawn = registry::listed(ctx).withdrawn(source);
+    let candidates = release_candidates(&releases, source, request, &withdrawn)?;
+    if request.version.is_some() {
+        if let Some(release) = candidates.iter().find(|r| withdrawn.contains(&r.version)) {
+            notes.push(format!("{} was withdrawn", release.version));
+        }
+    }
     let mut fitting = None;
     let mut newer_engine = None;
-    for release in release_candidates(&releases, source, request)?
-        .into_iter()
-        .take(MAX_OLDER_TRIED)
-    {
+    for release in candidates.into_iter().take(MAX_OLDER_TRIED) {
         let snapshot = read(fetcher, source, &release.commit.to_string())?;
         let manifest = &snapshot.manifest;
         match &manifest.engine {
@@ -706,11 +713,13 @@ fn newer<'a>(
     releases: &'a [Release],
     name: &str,
     current: &'a Version,
+    withdrawn: &'a [Version],
 ) -> impl Iterator<Item = &'a Release> {
     releases_of(releases, Some(name))
         .into_iter()
         .filter(move |r| {
             r.version > *current
+                && !withdrawn.contains(&r.version)
                 && compatible(current, &r.version)
                 && (r.version.pre.is_empty() || !current.pre.is_empty())
         })
@@ -724,6 +733,7 @@ pub fn available_updates(ctx: &Context<'_>, project: &Path) -> Result<BTreeMap<S
     let lock = before.lock_or_empty();
     let mut fetcher = Fetcher::new(ctx, project, lock.clone());
     let mut found = BTreeMap::new();
+    let listed = registry::listed(ctx);
     for (name, entry) in &before.entries()? {
         let Asked::Version(asked) = &entry.asked else {
             continue;
@@ -731,7 +741,8 @@ pub fn available_updates(ctx: &Context<'_>, project: &Path) -> Result<BTreeMap<S
         ctx.checkpoint()?;
         let current = current_version(&lock, name, asked);
         let releases = releases(fetcher.tags(&entry.source.repo)?);
-        if let Some(release) = newer(&releases, name, &current).next() {
+        let withdrawn = listed.withdrawn(&entry.source);
+        if let Some(release) = newer(&releases, name, &current, &withdrawn).next() {
             found.insert(name.clone(), release.version.to_string());
         };
     }
@@ -758,6 +769,7 @@ pub fn plan_update(ctx: &Context<'_>, project: &Path, id: Option<&str>) -> Resul
     }
     let mut fetcher = Fetcher::new(ctx, project, old.clone());
     let mut notes = Vec::new();
+    let listed = registry::listed(ctx);
     for (name, entry) in &mut entries {
         let Asked::Version(asked) = &entry.asked else {
             continue;
@@ -767,7 +779,8 @@ pub fn plan_update(ctx: &Context<'_>, project: &Path, id: Option<&str>) -> Resul
         }
         let current = current_version(&old, name, asked);
         let releases = releases(fetcher.tags(&entry.source.repo)?);
-        for release in newer(&releases, name, &current).take(MAX_OLDER_TRIED) {
+        let withdrawn = listed.withdrawn(&entry.source);
+        for release in newer(&releases, name, &current, &withdrawn).take(MAX_OLDER_TRIED) {
             let snapshot = fetcher.read(&entry.source, &release.commit.to_string())?;
             match &snapshot.manifest.engine {
                 Some(engine) if *engine > ctx.engine => notes.push(format!(

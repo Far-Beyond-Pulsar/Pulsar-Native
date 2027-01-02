@@ -91,7 +91,7 @@ pub use plan::{
 };
 pub use preview::{preview_add, Preview};
 pub use project::switch_plugins;
-pub use registry::{registry, registry_of, Listing, Registry, REGISTRY};
+pub use registry::{registry, registry_of, Category, Links, Listing, Registry, REGISTRY};
 pub use resolve::{resolve, Catalog, Chosen, Loaded, Requirement, Source, Want};
 pub use samples::{copy_sample, sample_destination};
 pub use store::{while_packages_rest, Lease, STORE_DIR};

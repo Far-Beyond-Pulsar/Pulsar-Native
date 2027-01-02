@@ -14,6 +14,7 @@ fn plugin(id: &str, requires: &[&str], by_default: bool) -> PluginDescriptor {
         repository: None,
         documentation: None,
         issues: None,
+        contributes: Contributes::default(),
         enabled_by_default: by_default,
         provides: vec![ProvidedContract {
             id: format!("{id}.rows"),

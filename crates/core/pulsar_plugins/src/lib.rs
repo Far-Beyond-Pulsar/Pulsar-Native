@@ -106,6 +106,10 @@ pub struct PluginDescriptor {
     /// Where its known problems are listed and new ones reported.
     #[serde(default)]
     pub issues: Option<String>,
+    /// What it handles, for those who cannot run it: the package registry
+    /// reads this from the file ([`Contributes`]).
+    #[serde(default)]
+    pub contributes: Contributes,
     /// Whether a project that does not name it has it.
     #[serde(default = "enabled_by_default")]
     pub enabled_by_default: bool,
@@ -142,6 +146,16 @@ pub struct PluginDescriptor {
 
 fn enabled_by_default() -> bool {
     true
+}
+
+/// `contributes` of a descriptor. A registration says the same to the engine;
+/// this is for readers of the file alone.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Contributes {
+    /// The file extensions it handles, without a dot (`["json", "jsonc"]`).
+    #[serde(default)]
+    pub extensions: Vec<String>,
 }
 
 impl PluginDescriptor {
@@ -553,6 +567,27 @@ pub(crate) fn add_installed(descriptor: PluginDescriptor) {
     reactivate_for_installed();
 }
 
+/// The plugins a project suggests to its team: `plugins` of `[recommended]` in
+/// its `Pulsar.toml`, each once. A suggestion only: nothing is turned on by it.
+pub fn recommended_plugins(project_file: &str) -> Vec<String> {
+    let Ok(table) = toml::from_str::<toml::Table>(project_file) else {
+        return Vec::new();
+    };
+    let listed = table
+        .get("recommended")
+        .and_then(|recommended| recommended.get("plugins"))
+        .and_then(toml::Value::as_array);
+    let mut seen = BTreeSet::new();
+    listed
+        .into_iter()
+        .flatten()
+        .filter_map(toml::Value::as_str)
+        .filter(|id| !id.is_empty() && seen.insert(*id))
+        .take(64)
+        .map(str::to_owned)
+        .collect()
+}
+
 /// A project's `[plugins]` list: the plugins it names, enabled or not.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProjectPlugins {
@@ -916,6 +951,15 @@ pub fn restrict_to_project(id: &str, project_root: &Path) {
         .write()
         .unwrap_or_else(|poison| poison.into_inner())
         .insert(id.to_owned(), project_root.to_path_buf());
+}
+
+/// Whether plugin `id` was said to belong to a project
+/// ([`restrict_to_project`]): one of its own, or of its packages.
+pub fn belongs_to_a_project(id: &str) -> bool {
+    RESTRICTED
+        .read()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .contains_key(id)
 }
 
 /// `project`, with every plugin that belongs to a project other than the one

@@ -568,6 +568,9 @@ fn found_packages(registry: &package_manager::Registry, text: &str) -> String {
         if !listing.description.is_empty() {
             let _ = writeln!(out, "  {}", plain(&listing.description));
         }
+        if let Some(other) = &listing.replaced_by {
+            let _ = writeln!(out, "  deprecated: use {} instead", plain(other));
+        }
         let folder = listing.folder.as_ref();
         let folder = folder.map(|folder| format!(" --folder {folder}"));
         let _ = writeln!(
@@ -1034,7 +1037,7 @@ mod tests {
                 author: String::new(),
                 repository: "acme/packs".into(),
                 folder: Some("rocks".into()),
-                tags: Vec::new(),
+                ..Default::default()
             }],
             ..Default::default()
         };

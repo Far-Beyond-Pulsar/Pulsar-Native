@@ -92,6 +92,8 @@ pub struct PluginManagerWindow {
     pub(crate) project: Option<ProjectExtensions>,
     /// The project's packages from GitHub.
     pub(crate) packages: Packages,
+    /// The Recommended section.
+    pub(crate) recommended: crate::recommend::Section,
     /// The read of the catalog in flight: one at a time.
     catalog_task: Option<Task<()>>,
     /// Something changed while it ran, so what it brings may be old.
@@ -267,6 +269,7 @@ impl PluginManagerWindow {
             loaded_from: (0, 0, 0, 0),
             project: None,
             packages: Packages::new(window, cx),
+            recommended: Default::default(),
             catalog_task: None,
             reload_again: false,
             trust_error: None,
@@ -632,6 +635,8 @@ impl Render for PluginManagerWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.reload_if_changed(cx);
         self.sync_packages(cx);
+        self.sync_recommended(cx);
+        self.add_recommended(window, cx);
         let total = self
             .model
             .entries
@@ -665,6 +670,7 @@ impl Render for PluginManagerWindow {
         let package_buttons = self.render_package_buttons(cx);
         let package_banners = self.render_package_banners(cx);
         let package_pane = self.render_package_pane(window, cx);
+        let recommended = self.render_recommended(cx);
         let narrow = self.narrow;
 
         // Measure the width this view is laid out at — a standalone window or
@@ -759,6 +765,7 @@ impl Render for PluginManagerWindow {
                             .map(|project| self.render_project_banner(project, cx)),
                     )
                     .children(package_banners)
+                    .children(recommended.filter(|_| package_pane.is_none()))
                     .when(package_pane.is_none(), |this| {
                         this.child(render_extension_toolbar(
                             &search_input,
