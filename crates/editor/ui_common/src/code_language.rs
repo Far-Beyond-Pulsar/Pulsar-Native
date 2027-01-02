@@ -8,13 +8,16 @@
 //! registry changes and the set is built again.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use gpui::HighlightStyle;
 use mockaco_gpui::Language;
 use mockaco_language::{BracketPair, HostLanguage, LanguageConfig, TextMateGrammars};
 use pulsar_language::{Grammar, LanguageRegistry};
 use serde::Deserialize;
+use ui::highlighter::HighlightTheme;
 
 /// One language of the host: its id, extensions, comment markers and brackets,
 /// and the highlighter of its grammar.
@@ -72,6 +75,25 @@ impl GrammarSet {
             None => Language::from_path(path),
         }
     }
+
+    /// The host language a code block names by id or file extension.
+    fn host_for_name(
+        &self,
+        registry: &LanguageRegistry,
+        name: &str,
+    ) -> Option<&'static HostLanguage> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let language = registry
+            .all()
+            .iter()
+            .copied()
+            .find(|language| language.id.eq_ignore_ascii_case(name))
+            .or_else(|| registry.for_path(Path::new(&format!("block.{name}"))))?;
+        self.languages.get(language.id).copied()
+    }
 }
 
 struct Cached {
@@ -83,25 +105,127 @@ struct Cached {
 // new snapshot, so the grammars are built again then and only then.
 static CACHE: Mutex<Option<Cached>> = Mutex::new(None);
 
+fn cache_grammars(cache: &mut Option<Cached>, registry: &Arc<LanguageRegistry>) {
+    let stale = cache
+        .as_ref()
+        .is_none_or(|cached| !Arc::ptr_eq(&cached.registry, registry));
+    if stale {
+        *cache = Some(Cached {
+            registry: registry.clone(),
+            grammars: GrammarSet::new(registry),
+        });
+    }
+}
+
 /// The language for `path`: the enabled plugin's grammar when one colours its
 /// language, else Mockaco's built-in language for its extension.
 pub fn language_for(path: &Path) -> Language {
     let registry = LanguageRegistry::current();
     let mut cache = CACHE.lock().unwrap_or_else(|poison| poison.into_inner());
-    let stale = cache
-        .as_ref()
-        .is_none_or(|cached| !Arc::ptr_eq(&cached.registry, &registry));
-    if stale {
-        *cache = Some(Cached {
-            registry: registry.clone(),
-            grammars: GrammarSet::new(&registry),
-        });
-    }
+    cache_grammars(&mut cache, &registry);
     cache
         .as_ref()
         .expect("the grammar set was just built")
         .grammars
         .language_of(&registry, path)
+}
+
+// Mockaco token kinds mapped to the UI theme's syntax names, as in the code
+// editor: first match wins.
+const SYNTAX_MAP: &[(&str, &[&str])] = &[
+    ("keyword", &["keyword"]),
+    ("keyword.operator", &["keyword", "operator"]),
+    ("function", &["function"]),
+    ("function.method", &["function"]),
+    ("function.macro", &["function", "preproc"]),
+    ("type", &["type", "enum"]),
+    ("type.builtin", &["type"]),
+    ("constructor", &["constructor", "type"]),
+    ("string", &["string"]),
+    ("character", &["string"]),
+    ("escape", &["string.escape", "string"]),
+    ("comment", &["comment"]),
+    ("comment.documentation", &["comment.doc", "comment"]),
+    ("constant", &["constant", "boolean"]),
+    ("constant.builtin", &["constant", "boolean"]),
+    ("number", &["number"]),
+    ("attribute", &["attribute"]),
+    ("property", &["property"]),
+    ("variable", &["variable"]),
+    ("variable.parameter", &["variable"]),
+    ("variable.builtin", &["variable.special", "variable"]),
+    ("operator", &["operator"]),
+    (
+        "punctuation.bracket",
+        &["punctuation.bracket", "punctuation"],
+    ),
+    (
+        "punctuation.delimiter",
+        &["punctuation.delimiter", "punctuation"],
+    ),
+    (
+        "punctuation.list_marker",
+        &["punctuation.list_marker", "punctuation"],
+    ),
+    ("label", &["label"]),
+    ("tag", &["tag"]),
+    ("title", &["title"]),
+    ("link_text", &["link_text"]),
+    ("link_uri", &["link_uri"]),
+    ("emphasis", &["emphasis"]),
+    ("emphasis.strong", &["emphasis.strong"]),
+];
+
+fn style_for_kind(theme: &HighlightTheme, kind: &str) -> Option<HighlightStyle> {
+    let (_, names) = SYNTAX_MAP.iter().find(|(name, _)| *name == kind)?;
+    for name in *names {
+        if let Some(style) = theme.style(name) {
+            if style.color.is_some() {
+                return Some(style);
+            }
+        }
+    }
+    None
+}
+
+/// Colour `text` in a code block's `language` with the enabled plugins'
+/// grammars, using the same grammar set as the code editor. `None` when no
+/// plugin has a grammar for that language.
+pub fn highlight(
+    language: &str,
+    text: &str,
+    theme: &HighlightTheme,
+) -> Option<Vec<(Range<usize>, HighlightStyle)>> {
+    let registry = LanguageRegistry::current();
+    let host = {
+        let mut cache = CACHE.lock().unwrap_or_else(|poison| poison.into_inner());
+        cache_grammars(&mut cache, &registry);
+        cache
+            .as_ref()
+            .expect("the grammar set was just built")
+            .grammars
+            .host_for_name(&registry, language)?
+    };
+    let providers = host.providers()?;
+    let document = mockaco_core::Document::new(text);
+    let snapshot = document.snapshot();
+    let result = providers
+        .highlighter
+        .highlight(&snapshot, 0..snapshot.len_bytes())
+        .ok()?;
+    Some(
+        result
+            .tokens
+            .into_iter()
+            .filter_map(|token| {
+                if token.range.start >= token.range.end {
+                    return None;
+                }
+                let style = style_for_kind(theme, token.kind.as_str())?;
+                Some((token.range, style))
+            })
+            .collect(),
+    )
 }
 
 fn language_config(grammar: &Grammar, registry: &LanguageRegistry) -> LanguageConfig {

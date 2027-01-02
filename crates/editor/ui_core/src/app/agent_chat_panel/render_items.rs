@@ -1075,6 +1075,7 @@ impl AgentChatPanel {
                 window,
                 cx,
             )
+            .code_highlighter(Some(ui_common::code_language::highlight))
             .defer_initial_parse()
             .debounce_ms(0)
             .selectable()

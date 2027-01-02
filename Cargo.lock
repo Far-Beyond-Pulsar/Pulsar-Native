@@ -22272,6 +22272,7 @@ dependencies = [
  "gpui-ce",
  "image",
  "irosashi",
+ "mockaco-core",
  "mockaco-gpui",
  "mockaco-language",
  "open",
