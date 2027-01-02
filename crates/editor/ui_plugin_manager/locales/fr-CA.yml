@@ -193,3 +193,8 @@ Packages.Browse.Empty: "Aucun paquet n'est encore dans la liste. Un paquet absen
 Packages.Browse.NothingFound: "Aucun paquet de la liste ne contient ces mots."
 Packages.Browse.More: "%{count} de plus. Tapez pour les trouver."
 Packages.Browse.InProject: "dans ce projet"
+
+# Extensions window: plugin actions
+PluginActions.Settings: "Paramètres"
+PluginActions.EditorSettings: "Paramètres de l'éditeur"
+PluginActions.ProjectSettings: "Paramètres du projet"

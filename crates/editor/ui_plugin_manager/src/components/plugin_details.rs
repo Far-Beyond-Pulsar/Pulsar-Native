@@ -267,6 +267,9 @@ fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl I
                         .child(format!("{} · {}", entry.id, entry.source)),
                 ),
         )
+        .when_some(super::plugin_actions::render(entry), |this, actions| {
+            this.child(actions)
+        })
 }
 
 /// Each set of a vendor's files that `entry` needs, with the way to its license.

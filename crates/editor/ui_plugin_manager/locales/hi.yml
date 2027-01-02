@@ -192,3 +192,8 @@ Packages.Browse.Empty: "अभी सूची में कोई पैके�
 Packages.Browse.NothingFound: "सूची के किसी पैकेज में ये शब्द नहीं हैं।"
 Packages.Browse.More: "%{count} और। खोजने के लिए लिखें।"
 Packages.Browse.InProject: "इस प्रोजेक्ट में है"
+
+# Extensions window: plugin actions
+PluginActions.Settings: "सेटिंग्स"
+PluginActions.EditorSettings: "संपादक सेटिंग्स"
+PluginActions.ProjectSettings: "प्रोजेक्ट सेटिंग्स"

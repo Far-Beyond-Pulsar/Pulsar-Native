@@ -190,3 +190,8 @@ Packages.Browse.Empty: "No packages are listed yet. One that is not listed is ad
 Packages.Browse.NothingFound: "No listed package has these words."
 Packages.Browse.More: "%{count} more. Type to find them."
 Packages.Browse.InProject: "in this project"
+
+# Extensions window: plugin actions
+PluginActions.Settings: "Settings"
+PluginActions.EditorSettings: "Editor Settings"
+PluginActions.ProjectSettings: "Project Settings"
