@@ -22,6 +22,10 @@ nebula-proto = { workspace = true }
 engine_fs = { workspace = true }
 pulsar_plugins = { workspace = true }
 engine_state = { workspace = true }
+# Engine parts only plugins name, which the host links to take their
+# registrations: asset preparers and the sun.
+asset_preparation = { workspace = true }
+pulsar_air = { workspace = true }
 pulsar_settings = { workspace = true }
 # The graphics device GPU builders run on.
 helio-core = { workspace = true }

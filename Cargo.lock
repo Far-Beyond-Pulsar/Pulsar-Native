@@ -15104,6 +15104,7 @@ dependencies = [
 name = "pulsar_builder_host"
 version = "0.1.0"
 dependencies = [
+ "asset_preparation",
  "bincode",
  "engine_backend",
  "engine_fs",
@@ -15116,6 +15117,7 @@ dependencies = [
  "plugin_manager",
  "pollster 1.0.3",
  "profiling_api",
+ "pulsar_air",
  "pulsar_cook_builders",
  "pulsar_nebula",
  "pulsar_plugins",

@@ -578,7 +578,7 @@ pub trait Registration: Contribution + inventory::Collect {
 /// ```
 #[macro_export]
 macro_rules! registration {
-    ($($ty:ty),* $(,)?) => {$(
+    ($($ty:ident),* $(,)?) => {$(
         $crate::inventory::collect!($ty);
         impl $crate::Registration for $ty {
             fn declared_with_the_registration_macro() {}

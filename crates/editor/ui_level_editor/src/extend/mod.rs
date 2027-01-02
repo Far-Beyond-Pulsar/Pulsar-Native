@@ -54,7 +54,7 @@ use crate::tool_modes::ToolMode;
 /// Declares extension points (`pulsar_plugins::registration!`) and their
 /// summaries for the plugin catalog: `Type: "category", |r| id, label;`.
 macro_rules! extension_point {
-    ($($ty:ty: $category:literal, |$r:ident| $id:expr, $label:expr;)*) => {$(
+    ($($ty:ident: $category:literal, |$r:ident| $id:expr, $label:expr;)*) => {$(
         impl pulsar_plugins::Contribution for $ty {
             const CATEGORY: &'static str = $category;
 

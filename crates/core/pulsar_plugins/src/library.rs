@@ -74,7 +74,18 @@ inventory::collect!(Importer);
 /// which does it itself).
 #[macro_export]
 macro_rules! importer {
-    ($($ty:ty),* $(,)?) => {$(
+    ($($ty:ident),* $(,)?) => {$(
+        // A symbol that every program linking this crate keeps, and with it
+        // the object file that holds the entry below. Without one the linker
+        // drops an entry that nothing else in the program refers to, and a
+        // program that only loads plugin libraries (a builder host) would
+        // turn their registrations of the type down.
+        const _: () = {
+            #[unsafe(export_name = concat!(
+                "pulsar_importer_", env!("CARGO_CRATE_NAME"), "_", line!(), "_", stringify!($ty)
+            ))]
+            static KEEP: u8 = 0;
+        };
         $crate::inventory::submit! {
             $crate::library::Importer {
                 category: <$ty as $crate::Contribution>::CATEGORY,
