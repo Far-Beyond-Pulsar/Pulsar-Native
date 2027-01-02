@@ -9607,6 +9607,8 @@ dependencies = [
 name = "json_plugin"
 version = "0.1.0"
 dependencies = [
+ "mockaco-core",
+ "mockaco-language",
  "plugin_editor_api",
  "pulsar_language",
  "pulsar_plugins",
@@ -11240,7 +11242,7 @@ dependencies = [
 [[package]]
 name = "mockaco-core"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=79a566d3985c654b91702291cde914281be3e539#79a566d3985c654b91702291cde914281be3e539"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=030ab1534142df8d698665912f9184f8672829b7#030ab1534142df8d698665912f9184f8672829b7"
 dependencies = [
  "regex",
  "ropey 1.6.1",
@@ -11249,7 +11251,7 @@ dependencies = [
 [[package]]
 name = "mockaco-diff"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=79a566d3985c654b91702291cde914281be3e539#79a566d3985c654b91702291cde914281be3e539"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=030ab1534142df8d698665912f9184f8672829b7#030ab1534142df8d698665912f9184f8672829b7"
 dependencies = [
  "mockaco-core",
  "similar 3.3.0",
@@ -11258,7 +11260,7 @@ dependencies = [
 [[package]]
 name = "mockaco-gpui"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=79a566d3985c654b91702291cde914281be3e539#79a566d3985c654b91702291cde914281be3e539"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=030ab1534142df8d698665912f9184f8672829b7#030ab1534142df8d698665912f9184f8672829b7"
 dependencies = [
  "gpui-ce",
  "mockaco-core",
@@ -11270,7 +11272,7 @@ dependencies = [
 [[package]]
 name = "mockaco-language"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=79a566d3985c654b91702291cde914281be3e539#79a566d3985c654b91702291cde914281be3e539"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=030ab1534142df8d698665912f9184f8672829b7#030ab1534142df8d698665912f9184f8672829b7"
 dependencies = [
  "irosashi",
  "mockaco-core",
@@ -11282,7 +11284,7 @@ dependencies = [
 [[package]]
 name = "mockaco-renderer"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=79a566d3985c654b91702291cde914281be3e539#79a566d3985c654b91702291cde914281be3e539"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=030ab1534142df8d698665912f9184f8672829b7#030ab1534142df8d698665912f9184f8672829b7"
 dependencies = [
  "mockaco-core",
 ]
@@ -22269,6 +22271,9 @@ dependencies = [
  "engine_state",
  "gpui-ce",
  "image",
+ "irosashi",
+ "mockaco-gpui",
+ "mockaco-language",
  "open",
  "parking_lot",
  "plugin_editor_api",
