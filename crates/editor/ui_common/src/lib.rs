@@ -37,6 +37,7 @@ mod choice_pin_editor;
 pub mod chrome;
 pub mod close_hooks;
 pub mod code_background;
+pub mod code_language;
 pub mod command_palette;
 pub mod composite_editor;
 pub mod composite_model;
