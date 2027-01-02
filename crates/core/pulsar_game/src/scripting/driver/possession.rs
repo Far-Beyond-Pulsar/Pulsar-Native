@@ -281,6 +281,10 @@ impl ScriptDriver {
 
     /// End everyone's.
     pub(super) fn end_possessions(&mut self, world: &mut World, report: &mut DriverReport) {
+        #[expect(
+            clippy::needless_collect,
+            reason = "ending a possession removes it from the map"
+        )]
         for player in self.players.possessed.keys().copied().collect::<Vec<_>>() {
             self.end_possession_of(world, player, report);
         }
@@ -396,6 +400,10 @@ impl ScriptDriver {
     /// own channel), and the player's view target becomes the pawn
     /// (`follow_pawn_view`).
     pub(super) fn advance_possession(&mut self, world: &mut World, report: &mut DriverReport) {
+        #[expect(
+            clippy::needless_collect,
+            reason = "possessing removes entries from the map"
+        )]
         for player in self.players.pending.keys().copied().collect::<Vec<_>>() {
             if self.is_character_ready(world, player, report) {
                 if let Some(pending) = self.players.pending.remove(&player) {

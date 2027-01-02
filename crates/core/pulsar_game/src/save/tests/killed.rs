@@ -186,8 +186,8 @@ fn the_server_that_is_killed() {
         match random.below(12) {
             0 if here.len() > 2 => {
                 here.remove(&(random.below(PLAYERS.len() as u64) as usize));
-                let still: Vec<_> = here.iter().filter_map(|who| PLAYERS.get(*who)).collect();
-                let still: Vec<_> = still.into_iter().copied().collect();
+                let still = here.iter().filter_map(|who| PLAYERS.get(*who));
+                let still: Vec<_> = still.copied().collect();
                 seat(&mut game, &still);
             }
             1 => {

@@ -509,6 +509,10 @@ impl Delivery {
                 self.spawns.insert(net, spawn);
                 continue;
             }
+            #[expect(
+                clippy::needless_collect,
+                reason = "telling a player needs all of `self`"
+            )]
             for player in self.players.keys().copied().collect::<Vec<_>>() {
                 self.tell(player, &spawn);
             }
@@ -578,6 +582,10 @@ impl Delivery {
 
     fn tell_all(&mut self, message: &ServerMessage) {
         let bytes = encode(message);
+        #[expect(
+            clippy::needless_collect,
+            reason = "telling a player needs all of `self`"
+        )]
         for player in self.players.keys().copied().collect::<Vec<_>>() {
             self.tell(player, &bytes);
         }
@@ -603,6 +611,10 @@ impl Delivery {
         let strangers = self.players.iter().filter(|(_, player)| {
             player.identity.is_none() && now >= player.joined_us + IDENTIFY_US
         });
+        #[expect(
+            clippy::needless_collect,
+            reason = "turning a player away changes the players"
+        )]
         for id in strangers.map(|(id, _)| *id).collect::<Vec<_>>() {
             self.turn_away(id, failure::NOT_INTRODUCED);
         }
@@ -620,6 +632,10 @@ impl Delivery {
         let refused = |player: &Player| self.refused.reason(player.identity.as_ref()?);
         let players = self.players.iter();
         let refused = players.filter_map(|(id, player)| Some((*id, refused(player)?)));
+        #[expect(
+            clippy::needless_collect,
+            reason = "turning a player away changes the players"
+        )]
         for (id, reason) in refused.collect::<Vec<_>>() {
             self.turn_away(id, &reason);
         }
@@ -682,6 +698,10 @@ impl Delivery {
                 let others = self.players.iter().filter(|(other, player)| {
                     **other != id && player.identity.as_ref() == Some(&identity)
                 });
+                #[expect(
+                    clippy::needless_collect,
+                    reason = "sending a player away changes the players"
+                )]
                 for other in others.map(|(other, _)| *other).collect::<Vec<_>>() {
                     self.send_away(other, "You joined again from somewhere else");
                 }
@@ -1154,6 +1174,10 @@ impl Delivery {
             .zip(sockets.par_iter_mut())
             .for_each(send);
         let lost = self.players.iter().filter(|(_, player)| player.lost);
+        #[expect(
+            clippy::needless_collect,
+            reason = "forgetting a player removes it from the map"
+        )]
         for id in lost.map(|(id, _)| *id).collect::<Vec<_>>() {
             tracing::warn!(player = id, "Player stopped answering; disconnected");
             self.host.disconnect(id, now);

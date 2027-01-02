@@ -63,6 +63,10 @@ impl ScriptDriver {
                 // They may own something here and have played elsewhere.
                 let theirs = world.query::<&replication::Owner>();
                 let theirs = theirs.filter(|(_, owner)| owner.0 == player);
+                #[expect(
+                    clippy::needless_collect,
+                    reason = "the loop changes the world the query borrows"
+                )]
                 for object in theirs.map(|(object, _)| object).collect::<Vec<_>>() {
                     replication::set_owner(world, object, None);
                 }
@@ -126,6 +130,10 @@ impl ScriptDriver {
         // their character.
         let theirs = world.query::<&replication::Owner>();
         let theirs = theirs.filter(|(_, owner)| owner.0 == player);
+        #[expect(
+            clippy::needless_collect,
+            reason = "the loop changes the world the query borrows"
+        )]
         for object in theirs.map(|(object, _)| object).collect::<Vec<_>>() {
             if world.get::<PlayerSpawn>(object).is_some() {
                 self.apply_destroy(world, object, report);
