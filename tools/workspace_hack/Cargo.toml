@@ -343,8 +343,8 @@ object-0_39_1 = { package = "object", version = "=0.39.1", default-features = fa
 once_cell = { version = "=1.21.4", default-features = false, features = ["alloc", "default", "race", "std"] }
 open = { version = "=5.4.5", default-features = false, features = [] }
 opener = { version = "=0.8.5", default-features = false, features = ["reveal"] }
-openxr = { version = "=0.21.1", default-features = false, features = ["default", "libloading", "loaded"] }
-openxr-sys = { version = "=0.13.1", default-features = false, features = [] }
+openxr = { version = "=0.23.0", default-features = false, features = ["default", "libloading", "loaded"] }
+openxr-sys = { version = "=0.15.0", default-features = false, features = [] }
 option-ext = { version = "=0.2.0", default-features = false, features = [] }
 ordered-float = { version = "=5.5.1", default-features = false, features = ["default", "std"] }
 owned_ttf_parser = { version = "=0.25.3", default-features = false, features = ["apple-layout", "default", "glyph-names", "gvar-alloc", "opentype-layout", "std", "variable-fonts"] }
@@ -1412,8 +1412,8 @@ object-0_39_1 = { package = "object", version = "=0.39.1", default-features = fa
 once_cell = { version = "=1.21.4", default-features = false, features = ["alloc", "default", "race", "std"] }
 open = { version = "=5.4.5", default-features = false, features = [] }
 opener = { version = "=0.8.5", default-features = false, features = ["reveal"] }
-openxr = { version = "=0.21.1", default-features = false, features = ["default", "libloading", "loaded"] }
-openxr-sys = { version = "=0.13.1", default-features = false, features = [] }
+openxr = { version = "=0.23.0", default-features = false, features = ["default", "libloading", "loaded"] }
+openxr-sys = { version = "=0.15.0", default-features = false, features = [] }
 option-ext = { version = "=0.2.0", default-features = false, features = [] }
 ordered-float = { version = "=5.5.1", default-features = false, features = ["default", "std"] }
 owned_ttf_parser = { version = "=0.25.3", default-features = false, features = ["apple-layout", "default", "glyph-names", "gvar-alloc", "opentype-layout", "std", "variable-fonts"] }

@@ -1220,7 +1220,7 @@ mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e
 mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
 naga = "31"
 object = { version = "0.39", default-features = false }
-openxr = "0.21"
+openxr = "0.23"
 parking_lot_core = "0.9"
 pdb = "0.8"
 pem = "3"
