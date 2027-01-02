@@ -16,16 +16,9 @@ use pulldown_cmark::{Event, LinkType, Options, Parser, Tag};
 /// repository. Without one, and for any address that is not a web or mail
 /// address, the link is plain text.
 pub fn blocks(text: &str, path: &str, repository: Option<&str>) -> Vec<String> {
-    // As the renderer reads it (`ui::text`), so that it finds nothing this
-    // does not.
-    let options = Options::ENABLE_TABLES
-        | Options::ENABLE_FOOTNOTES
-        | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS
-        | Options::ENABLE_MATH;
     let mut root = Node::new(None, 0..text.len());
     let mut open = Vec::new();
-    for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
+    for (event, range) in Parser::new_ext(text, options()).into_offset_iter() {
         match event {
             Event::Start(tag) => open.push(Node::new(Some(Kind::Tag(tag)), range)),
             Event::End(_) => {
@@ -57,7 +50,63 @@ pub fn blocks(text: &str, path: &str, repository: Option<&str>) -> Vec<String> {
             format!("{indent}{}", block.write(text, &base).trim_end())
         })
         .filter(|block| !block.trim().is_empty())
+        .map(|block| {
+            if is_harmless(&block) {
+                block
+            } else {
+                as_code(&block)
+            }
+        })
         .collect()
+}
+
+/// The options of the renderer (`ui::text`).
+fn options() -> Options {
+    Options::ENABLE_TABLES
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_MATH
+}
+
+/// Whether drawing `block` loads nothing and links only to the web.
+///
+/// Rewriting is not enough for that. Removing HTML can join what stood around
+/// it into an image or a tag, and before the renderer reads a text it rewrites
+/// `$$`, `\(` and `\[`, which can turn code into HTML.
+fn is_harmless(block: &str) -> bool {
+    let code = block.trim_start_matches(' ');
+    let fenced =
+        block.len() - code.len() <= 3 && (code.starts_with("```") || code.starts_with("~~~"));
+    let rewritten = !fenced && ["$$", "\\(", "\\["].iter().any(|mark| block.contains(mark));
+    if rewritten && (block.contains('<') || block.contains("![")) {
+        return false;
+    }
+    Parser::new_ext(block, options()).all(|event| match event {
+        Event::Html(_) | Event::InlineHtml(_) => false,
+        Event::Start(Tag::Image { .. } | Tag::HtmlBlock) => false,
+        Event::Start(Tag::Link { dest_url, .. }) => scheme(&dest_url).is_some_and(is_web),
+        _ => true,
+    })
+}
+
+/// `block` as a code block, which shows its source.
+fn as_code(block: &str) -> String {
+    let longest = block.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    format!("{fence}\n{block}\n{fence}")
+}
+
+fn scheme(url: &str) -> Option<&str> {
+    url.split_once(':')
+        .map(|(scheme, _)| scheme)
+        .filter(|scheme| !scheme.contains(['/', '?', '#']))
+}
+
+fn is_web(scheme: &str) -> bool {
+    ["https", "http", "mailto"]
+        .iter()
+        .any(|known| scheme.eq_ignore_ascii_case(known))
 }
 
 enum Kind<'a> {
@@ -137,10 +186,18 @@ impl<'a> Node<'a> {
 fn escape(text: &str) -> String {
     let mut escaped = String::new();
     for c in text.chars() {
-        if "\\`*_[]<>!|".contains(c) {
-            escaped.push('\\');
+        match c {
+            // Not `\[`, which the renderer reads as the start of a formula.
+            '[' => escaped.push_str("&#91;"),
+            ']' => escaped.push_str("&#93;"),
+            '\n' => escaped.push(' '),
+            c => {
+                if "\\`*_<>!|$".contains(c) {
+                    escaped.push('\\');
+                }
+                escaped.push(c);
+            }
         }
-        escaped.push(if c == '\n' { ' ' } else { c });
     }
     escaped
 }
@@ -172,15 +229,8 @@ impl Base {
                 .replace('<', "%3C")
                 .replace('>', "%3E")
         };
-        let scheme = url
-            .split_once(':')
-            .map(|(scheme, _)| scheme)
-            .filter(|scheme| !scheme.contains(['/', '?', '#']));
-        if let Some(scheme) = scheme {
-            let web = ["https", "http", "mailto"]
-                .iter()
-                .any(|known| scheme.eq_ignore_ascii_case(known));
-            return web.then(|| encoded(url));
+        if let Some(scheme) = scheme(url) {
+            return is_web(scheme).then(|| encoded(url));
         }
         // A place in the page itself, or another host without a scheme.
         if url.starts_with('#') || url.starts_with("//") {
@@ -249,6 +299,32 @@ mod tests {
             }
         }
         assert_eq!(one("![a logo](a.png)"), "a logo");
+    }
+
+    #[test]
+    fn what_would_load_after_all_is_shown_as_code() {
+        for text in [
+            // Removed HTML joins what stood around it.
+            "<<b></b>img src=\"https://example.com/a.png\">",
+            "!<span></span>[a](https://example.com/a.png)",
+            "[a]<b></b>(file:///etc/passwd)",
+            // The renderer makes `$$` a code block, which ends the other one.
+            "- $$\n  ```\n  $$\n  <img src=\"https://example.com/a.png\">",
+            "    \\[\n    <img src=\"https://example.com/a.png\">\\]",
+        ] {
+            for block in blocks(text, "README.md", REPOSITORY) {
+                assert!(is_harmless(&block), "{text:?} became {block:?}");
+            }
+        }
+        assert_eq!(
+            one("!<span></span>[a](https://example.com/a.png)"),
+            "```\n![a](<https://example.com/a.png>)\n```"
+        );
+        // A fenced block is left as it is.
+        assert_eq!(
+            one("```sh\necho $$ > <file>\n```"),
+            "```sh\necho $$ > <file>\n```"
+        );
     }
 
     #[test]

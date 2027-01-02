@@ -69,9 +69,9 @@ pub struct PluginManagerWindow {
     developers: bool,
     /// The entry and search the tab was chosen for: a reload keeps it.
     page_of: (Option<String>, String),
-    /// Whether the details pane is too narrow for a column beside the README
-    /// (measured each frame).
-    pane_narrow: bool,
+    /// Whether the pane that shows a page is too narrow for a column beside
+    /// the README (measured each frame).
+    pub(crate) pane_narrow: bool,
     visible: Vec<usize>,
     search_input: Entity<InputState>,
     search_query: String,
@@ -404,24 +404,6 @@ impl PluginManagerWindow {
                 .border_color(cx.theme().border.opacity(0.7))
                 .child(render_facts(&entry, cx))
         });
-        let weak = cx.entity().downgrade();
-        let measure = canvas(
-            move |bounds, _, cx| {
-                let Some(this) = weak.upgrade() else { return };
-                this.update(cx, |this, cx| {
-                    let narrow = bounds.size.width < px(PANE_NARROW_BREAKPOINT);
-                    if this.pane_narrow != narrow {
-                        this.pane_narrow = narrow;
-                        this.refresh_details();
-                        cx.notify();
-                    }
-                });
-            },
-            |_, (), _, _| {},
-        )
-        .w_full()
-        .h(px(0.));
-
         let rows = div()
             .relative()
             .size_full()
@@ -459,7 +441,7 @@ impl PluginManagerWindow {
 
         v_flex()
             .size_full()
-            .child(measure)
+            .child(measure_pane(cx))
             .child(
                 div()
                     .id("plugin-above-tabs")
@@ -583,6 +565,28 @@ impl PluginManagerWindow {
             },
         ));
     }
+}
+
+/// Measures the width of the pane that shows a page, for
+/// [`PluginManagerWindow::pane_narrow`]. It takes no height.
+pub(crate) fn measure_pane(cx: &mut Context<PluginManagerWindow>) -> impl IntoElement {
+    let weak = cx.entity().downgrade();
+    canvas(
+        move |bounds, _, cx| {
+            let Some(this) = weak.upgrade() else { return };
+            this.update(cx, |this, cx| {
+                let narrow = bounds.size.width < px(PANE_NARROW_BREAKPOINT);
+                if this.pane_narrow != narrow {
+                    this.pane_narrow = narrow;
+                    this.refresh_details();
+                    cx.notify();
+                }
+            });
+        },
+        |_, (), _, _| {},
+    )
+    .w_full()
+    .h(px(0.))
 }
 
 impl Focusable for PluginManagerWindow {

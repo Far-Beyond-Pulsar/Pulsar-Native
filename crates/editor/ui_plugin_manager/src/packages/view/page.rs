@@ -17,7 +17,7 @@ use super::{heading, text_line};
 use crate::components::{render_facts, render_header, render_readme_block};
 use crate::model::{of_package, Entry, EntryKind, PackageText};
 use crate::packages::state::{Job, VersionsOf};
-use crate::screen::PluginManagerWindow;
+use crate::screen::{measure_pane, PluginManagerWindow};
 
 /// What differs between the pages of packages.
 pub(super) struct PackagePage {
@@ -79,6 +79,7 @@ impl PluginManagerWindow {
             .as_ref()
             .is_some_and(|of| self.packages.versions_tab.as_ref() == Some(of));
         let mut body = vec![
+            measure_pane(cx).into_any_element(),
             render_header(entry, cx).into_any_element(),
             h_flex()
                 .flex_wrap()
@@ -138,7 +139,7 @@ impl PluginManagerWindow {
         }
         let readme = v_flex().w_full().gap_3().children(blocks);
         let facts = render_facts(entry, cx);
-        body.push(if self.narrow {
+        body.push(if self.pane_narrow {
             v_flex()
                 .w_full()
                 .gap_3()

@@ -96,20 +96,21 @@ pub fn features(entry: &Entry) -> Vec<Feature> {
         }
         found
     };
-    // A file type is listed as `Name (.extension)`.
-    let mut extensions: BTreeSet<String> = of("language.extension")
-        .into_iter()
-        .map(|extension| format!(".{extension}"))
-        .collect();
+    // A file type is listed as `Name (.extension)`. A language's is not an
+    // asset type.
+    let mut extensions = BTreeSet::new();
     let mut asset_types = BTreeSet::new();
-    for file_type in of("editor.file_type") {
-        match file_type.rsplit_once(" (") {
-            Some((name, extension)) if extension.starts_with('.') => {
+    for (category, is_asset) in [("language.file_type", false), ("editor.file_type", true)] {
+        for file_type in of(category) {
+            let (name, extension) = match file_type.rsplit_once(" (") {
+                Some((name, extension)) if extension.starts_with('.') => {
+                    (name, Some(extension.trim_end_matches(')')))
+                }
+                _ => (file_type.as_str(), None),
+            };
+            extensions.extend(extension.map(str::to_owned));
+            if is_asset {
                 asset_types.insert(name.to_owned());
-                extensions.insert(extension.trim_end_matches(')').to_owned());
-            }
-            _ => {
-                asset_types.insert(file_type);
             }
         }
     }
@@ -184,7 +185,10 @@ mod tests {
                 "language",
                 "json",
                 "JSON",
-                &["Language extension: json", "Language extension: jsonc"],
+                &[
+                    "Language file type: JSON (.json)",
+                    "Language file type: JSON (.jsonc)",
+                ],
             ),
             group("editor.ai_tool", "outline_symbols", "outline_symbols", &[]),
         ];
