@@ -324,8 +324,9 @@ impl LanguageServers {
         }
     }
 
-    /// Run `id`'s managed install (the person chose it in the footer), then
-    /// start it. A no-op for a server whose spec offers none.
+    /// Run `id`'s managed install (the person chose it in the footer or on the
+    /// plugin's page), then start it. A no-op for a server whose spec offers
+    /// none.
     pub fn install(&mut self, id: &ServerId, cx: &mut Context<Self>) {
         if let Some(server) = self.server(id, cx) {
             server.update(cx, |server, cx| {
