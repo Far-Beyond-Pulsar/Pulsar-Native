@@ -147,7 +147,7 @@ pub fn apply(cx: &mut App) {
     cx.set_global(interface_preferences(
         mode_setting.as_deref() == Some("system"),
     ));
-    let material = match text(keys::WINDOW_MATERIAL).as_deref() {
+    let window_material = match text(keys::WINDOW_MATERIAL).as_deref() {
         Some("opaque") => Some(ThemeWindowBackground::Opaque),
         Some("transparent") => Some(ThemeWindowBackground::Transparent),
         Some("blurred") => Some(ThemeWindowBackground::Blurred),
@@ -155,8 +155,8 @@ pub fn apply(cx: &mut App) {
     };
     let config = |mode| {
         let mut theme = theme_config(cx, mode);
-        if let Some(material) = material {
-            std::rc::Rc::make_mut(&mut theme).window_background = Some(material);
+        if let Some(background) = window_material {
+            std::rc::Rc::make_mut(&mut theme).window_background = Some(background);
         }
         theme
     };
