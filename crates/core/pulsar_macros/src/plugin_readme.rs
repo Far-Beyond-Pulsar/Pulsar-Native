@@ -1,4 +1,8 @@
 //! `plugin_readme!`: a plugin descriptor's README and its images, compiled in.
+//!
+//! An image that is not a PNG, JPEG or WebP, is over the 2 MB limit or cannot
+//! be read is left out of the compiled images, so the README keeps its
+//! Markdown image and the page shows its alt text instead.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -48,22 +52,15 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
         if images.iter().any(|(seen, ..)| seen == &image) {
             continue;
         }
-        let format = image_format(&readme_file, &image);
         let file = resolve_image(&readme_file, &image);
-        let bytes = crate::plugin_icon::read_bytes(&file).unwrap_or_else(|error| {
-            panic!(
-                "plugin README `{}`: image `{image}` (`{}`): {error}",
-                readme_file.display(),
-                file.display()
-            )
-        });
+        let Some(format) = image_format(&image) else {
+            continue;
+        };
+        let Ok(bytes) = crate::plugin_icon::read_bytes(&file) else {
+            continue;
+        };
         if bytes.len() > MAX_IMAGE {
-            panic!(
-                "plugin README `{}`: image `{image}` (`{}`) is {} bytes, over the 2 MB limit",
-                readme_file.display(),
-                file.display(),
-                bytes.len()
-            );
+            continue;
         }
         images.push((image, file, format));
     }
@@ -121,19 +118,16 @@ fn on_own_line(source: &str, range: &std::ops::Range<usize>) -> bool {
         && source[range.end..line_end].trim().is_empty()
 }
 
-fn image_format(readme_file: &Path, image: &str) -> TokenStream2 {
+fn image_format(image: &str) -> Option<TokenStream2> {
     let extension = Path::new(image)
         .extension()
         .and_then(|extension| extension.to_str())
         .map(str::to_ascii_lowercase);
     match extension.as_deref() {
-        Some("png") => quote!(::pulsar_plugins::IconFormat::Png),
-        Some("jpg" | "jpeg") => quote!(::pulsar_plugins::IconFormat::Jpeg),
-        Some("webp") => quote!(::pulsar_plugins::IconFormat::Webp),
-        _ => panic!(
-            "plugin README `{}`: image `{image}` is not a PNG, JPEG or WebP image",
-            readme_file.display()
-        ),
+        Some("png") => Some(quote!(::pulsar_plugins::IconFormat::Png)),
+        Some("jpg" | "jpeg") => Some(quote!(::pulsar_plugins::IconFormat::Jpeg)),
+        Some("webp") => Some(quote!(::pulsar_plugins::IconFormat::Webp)),
+        _ => None,
     }
 }
 

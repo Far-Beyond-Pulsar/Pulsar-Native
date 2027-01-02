@@ -16,7 +16,8 @@ pub struct PluginReadmeImage {
     pub bytes: &'static [u8],
 }
 
-/// A plugin's README and the images it embeds.
+/// A plugin's README and the images it embeds. Images that could not be
+/// compiled in are absent here and show as their alt text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PluginReadme {
     /// The plugin's root crate (`pulsar_plugins::origin!()`).

@@ -531,6 +531,29 @@ Inline ![Web](https://example.com/web.png) text and ![Again](docs/shot.png)
     }
 
     #[test]
+    fn relative_images_without_compiled_bytes_become_alt_text() {
+        let source = "\
+![Unsupported format](animation.gif)
+
+![Too large](huge.png)
+
+![Missing file](absent.png)
+";
+        let parts = prepare_readme(source, &[], None);
+        assert_eq!(
+            text_of(&parts),
+            "Unsupported format\n\nToo large\n\nMissing file\n",
+            "{parts:?}"
+        );
+        for hidden in ["animation.gif", "huge.png", "absent.png"] {
+            assert!(!text_of(&parts).contains(hidden), "{parts:?}");
+        }
+        assert!(!parts
+            .iter()
+            .any(|part| matches!(part, ReadmePart::Image { .. })));
+    }
+
+    #[test]
     fn a_relative_image_in_a_list_is_not_on_a_line_of_its_own() {
         static PNG: &[u8] = b"png-bytes";
         let images = [PluginReadmeImage {
