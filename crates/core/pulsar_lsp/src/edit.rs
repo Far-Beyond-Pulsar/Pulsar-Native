@@ -26,7 +26,9 @@ use engine_fs::virtual_fs;
 use gpui::{App, Global};
 use serde_json::Value;
 
+use crate::error::{EditError, FileAction};
 use crate::path_utils::{path_key, uri_to_path};
+use crate::{LspError, Result};
 use plan::Step;
 
 /// One text edit: zero-based line, UTF-16 column (LSP positions).
@@ -87,7 +89,7 @@ pub struct WorkspaceEdit {
 impl WorkspaceEdit {
     /// Parse the LSP value: `documentChanges` (text-document edits and
     /// resource operations, in order) when present, else `changes`.
-    pub fn from_value(value: &Value) -> Result<Self, String> {
+    pub fn from_value(value: &Value) -> Result<Self> {
         let mut changes = Vec::new();
         let option = |op: &Value, name: &str| {
             op.get("options")
@@ -113,13 +115,20 @@ impl WorkspaceEdit {
                         path: uri_of(change, "uri")?,
                         ignore_if_not_exists: option(change, "ignoreIfNotExists"),
                     }),
-                    Some(other) => return Err(format!("unknown resource operation `{other}`")),
+                    Some(other) => {
+                        return Err(EditError::UnknownOperation {
+                            operation: other.to_owned(),
+                        }
+                        .into())
+                    }
                     None => {
                         let uri = change
                             .get("textDocument")
                             .and_then(|document| document.get("uri"))
                             .and_then(Value::as_str)
-                            .ok_or("a document change without a textDocument.uri")?;
+                            .ok_or(EditError::MissingField {
+                                field: "textDocument.uri",
+                            })?;
                         changes.push(FileChange::Edit {
                             path: uri_to_path(uri),
                             edits: parse_edits(change.get("edits"))?,
@@ -159,20 +168,27 @@ impl WorkspaceEdit {
     }
 }
 
-fn uri_of(change: &Value, field: &str) -> Result<PathBuf, String> {
+fn uri_of(change: &Value, field: &'static str) -> Result<PathBuf> {
     change
         .get(field)
         .and_then(Value::as_str)
         .map(uri_to_path)
-        .ok_or_else(|| format!("a resource operation without `{field}`"))
+        .ok_or_else(|| EditError::MissingField { field }.into())
 }
 
-fn parse_edits(value: Option<&Value>) -> Result<Vec<LspTextEdit>, String> {
+fn parse_edits(value: Option<&Value>) -> Result<Vec<LspTextEdit>> {
     value
         .and_then(Value::as_array)
-        .ok_or("text edits are not a list")?
+        .ok_or(EditError::EditsNotList)?
         .iter()
-        .map(|edit| LspTextEdit::parse(edit).ok_or_else(|| format!("malformed text edit: {edit}")))
+        .map(|edit| {
+            LspTextEdit::parse(edit).ok_or_else(|| {
+                EditError::MalformedEdit {
+                    edit: edit.to_string(),
+                }
+                .into()
+            })
+        })
         .collect()
 }
 
@@ -183,7 +199,7 @@ fn offset_of(
     text: &str,
     line_starts: &[usize],
     (line, column): (u32, u32),
-) -> Result<usize, String> {
+) -> std::result::Result<usize, EditError> {
     let line = line as usize;
     let Some(&start) = line_starts.get(line) else {
         // The position just past the last line terminator is a (virtual)
@@ -191,7 +207,7 @@ fn offset_of(
         return if line == line_starts.len() {
             Ok(text.len())
         } else {
-            Err(format!("line {line} is past the end of the file"))
+            Err(EditError::LineOutOfRange { line: line as u32 })
         };
     };
     let end = line_starts.get(line + 1).copied().unwrap_or(text.len());
@@ -234,17 +250,18 @@ fn line_starts(text: &str) -> Vec<usize> {
 
 /// `text` with `edits` applied. Edits are against the original text, must
 /// not overlap, and inserts at one position keep their order.
-pub fn apply_text_edits(text: &str, edits: &[LspTextEdit]) -> Result<String, String> {
+pub fn apply_text_edits(text: &str, edits: &[LspTextEdit]) -> Result<String> {
     let starts = line_starts(text);
     let mut resolved: Vec<(usize, usize, &str)> = Vec::with_capacity(edits.len());
     for edit in edits {
         let start = offset_of(text, &starts, edit.start)?;
         let end = offset_of(text, &starts, edit.end)?;
         if end < start {
-            return Err(format!(
-                "an edit ends before it starts ({:?} to {:?})",
-                edit.start, edit.end
-            ));
+            return Err(EditError::ReversedRange {
+                start: edit.start,
+                end: edit.end,
+            }
+            .into());
         }
         resolved.push((start, end, edit.new_text.as_str()));
     }
@@ -254,7 +271,7 @@ pub fn apply_text_edits(text: &str, edits: &[LspTextEdit]) -> Result<String, Str
     let mut at = 0;
     for (start, end, new_text) in resolved {
         if start < at {
-            return Err("two edits overlap".to_string());
+            return Err(EditError::Overlap.into());
         }
         out.push_str(&text[at..start]);
         out.push_str(new_text);
@@ -304,7 +321,7 @@ pub fn apply_workspace_edit<C>(
     edit: &WorkspaceEdit,
     buffers: Option<&dyn BufferEdits<C>>,
     cx: &mut C,
-) -> Result<Applied, String> {
+) -> Result<Applied> {
     let mut applied = Applied::default();
     for step in plan::plan(edit, buffers, cx)? {
         commit(step, buffers, cx, &mut applied)?;
@@ -317,7 +334,7 @@ fn commit<C>(
     buffers: Option<&dyn BufferEdits<C>>,
     cx: &mut C,
     applied: &mut Applied,
-) -> Result<(), String> {
+) -> Result<()> {
     match step {
         Step::Buffer { path, edits, text } => {
             // A host that did not follow a rename has no buffer under the new
@@ -325,8 +342,12 @@ fn commit<C>(
             let Some(host) = buffers.filter(|host| host.text(&path, cx).is_some()) else {
                 return write(path, &text, applied);
             };
-            host.apply(&path, &edits, cx)
-                .map_err(|e| format!("{}: {e}", path.display()))?;
+            host.apply(&path, &edits, cx).map_err(|message| {
+                LspError::from(EditError::Buffer {
+                    path: path.clone(),
+                    message,
+                })
+            })?;
             if !applied.edited_buffers.contains(&path) {
                 applied.edited_buffers.push(path);
             }
@@ -335,20 +356,20 @@ fn commit<C>(
         Step::Create { path } => {
             create_parent(&path)?;
             virtual_fs::write_file_atomically(&path, b"")
-                .map_err(|e| format!("cannot create {}: {e}", path.display()))?;
+                .map_err(|source| LspError::file(FileAction::Create, &path, source))?;
             applied.resource_operations += 1;
         }
         Step::Rename { from, to, replace } => {
             if replace {
                 virtual_fs::delete_path(&to)
-                    .map_err(|e| format!("cannot replace {}: {e}", to.display()))?;
+                    .map_err(|source| LspError::file(FileAction::Replace, &to, source))?;
                 if let Some(host) = buffers {
                     host.deleted(&to, cx);
                 }
             }
             create_parent(&to)?;
             virtual_fs::rename(&from, &to)
-                .map_err(|e| format!("cannot rename {}: {e}", from.display()))?;
+                .map_err(|source| LspError::file(FileAction::Rename, &from, source))?;
             if let Some(host) = buffers {
                 host.renamed(&from, &to, cx);
             }
@@ -356,7 +377,7 @@ fn commit<C>(
         }
         Step::Delete { path } => {
             virtual_fs::delete_path(&path)
-                .map_err(|e| format!("cannot delete {}: {e}", path.display()))?;
+                .map_err(|source| LspError::file(FileAction::Delete, &path, source))?;
             if let Some(host) = buffers {
                 host.deleted(&path, cx);
             }
@@ -366,21 +387,21 @@ fn commit<C>(
     Ok(())
 }
 
-fn write(path: PathBuf, text: &str, applied: &mut Applied) -> Result<(), String> {
+fn write(path: PathBuf, text: &str, applied: &mut Applied) -> Result<()> {
     virtual_fs::write_file_atomically(&path, text.as_bytes())
-        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        .map_err(|source| LspError::file(FileAction::Write, &path, source))?;
     if !applied.written_files.contains(&path) {
         applied.written_files.push(path);
     }
     Ok(())
 }
 
-fn create_parent(path: &Path) -> Result<(), String> {
+fn create_parent(path: &Path) -> Result<()> {
     let Some(parent) = path.parent() else {
         return Ok(());
     };
     virtual_fs::create_dir_all(parent)
-        .map_err(|e| format!("cannot create {}: {e}", parent.display()))
+        .map_err(|source| LspError::file(FileAction::Create, parent, source))
 }
 
 /// The editor's buffers as a GPUI global, set by whoever owns the editors
@@ -391,7 +412,7 @@ pub struct EditHost(pub Arc<dyn BufferEdits<App>>);
 impl Global for EditHost {}
 
 /// Apply `edit` against the editor buffers registered as the [`EditHost`].
-pub fn apply_workspace_edit_in_app(edit: &WorkspaceEdit, cx: &mut App) -> Result<Applied, String> {
+pub fn apply_workspace_edit_in_app(edit: &WorkspaceEdit, cx: &mut App) -> Result<Applied> {
     let host = cx.try_global::<EditHost>().map(|host| host.0.clone());
     apply_workspace_edit(edit, host.as_deref(), cx)
 }

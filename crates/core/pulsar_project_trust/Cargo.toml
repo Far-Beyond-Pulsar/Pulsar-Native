@@ -8,6 +8,8 @@ description = "Which projects' own native code the user allowed on this machine"
 [dependencies]
 engine_fs = { workspace = true }
 pulsar_install_layout = { workspace = true }
+# `Listeners`, for the announcement of a changed list.
+pulsar_plugins = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 

@@ -3,6 +3,8 @@ name = "join_codes_plugin"
 license = "MPL-2.0"
 version = "0.1.0"
 edition = "2024"
+authors = ["Far Beyond Pulsar"]
+repository = "https://github.com/Far-Beyond-Pulsar/Pulsar-Native"
 publish = false
 description = "Join codes (pulsar.join_codes): the plugin's root crate, the one place it registers its session service and the settings"
 

@@ -29,6 +29,7 @@ fn cooked(
         &resolver,
         &mut assets,
         &mut cooked,
+        &crate::units::open(),
         &|| false,
     )
     .unwrap();

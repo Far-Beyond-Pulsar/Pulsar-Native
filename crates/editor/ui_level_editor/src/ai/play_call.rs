@@ -12,7 +12,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::Duration;
 
-use pulsar_game::play_call::Call;
+use pulsar_game_link::query::Call;
 use pulsar_mcp::{Annotations, McpToolRegistration, ToolResult};
 use serde::Deserialize;
 use serde_json::Value;

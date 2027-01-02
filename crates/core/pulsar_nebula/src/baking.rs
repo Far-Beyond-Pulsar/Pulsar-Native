@@ -345,6 +345,7 @@ mod tests {
         use crate::proto::wire::{AgentStatus, ClusterStatus, Gpu};
 
         let agent = |name: &str, cards: &[&str], alive: bool| AgentStatus {
+            load: Default::default(),
             name: name.into(),
             os: "linux".into(),
             arch: "x86_64".into(),

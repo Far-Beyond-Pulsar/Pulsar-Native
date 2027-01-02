@@ -133,6 +133,16 @@ pub const TAG_TOOL_WRITABLE: &str = "tool_writable";
 /// language server's options: no tool is given the value.
 pub const TAG_SECRET: &str = "secret";
 
+/// A tag that puts a setting on a tab of its page: `tab:Language server`.
+/// Settings without one share the page's first tab. A page shows tabs only
+/// when it has more than one.
+pub const TAB_PREFIX: &str = "tab:";
+
+/// The tab `tags` name ([`TAB_PREFIX`]).
+pub fn tab_of(tags: &[String]) -> Option<&str> {
+    tags.iter().find_map(|tag| tag.strip_prefix(TAB_PREFIX))
+}
+
 /// A tag that says what a number counts: `unit:display pixels`.
 pub const UNIT_PREFIX: &str = "unit:";
 

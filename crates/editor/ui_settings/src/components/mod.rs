@@ -74,6 +74,8 @@ pub struct SettingsScreen {
 
     /// The page shown, by id (it survives a rebuild or a search).
     pub(crate) selected_page: Option<String>,
+    /// The tab chosen on that page, by label; its first one until then.
+    pub(crate) selected_tab: Option<String>,
     /// The section the content is scrolled to (highlighted in the tree).
     pub(crate) selected_section: Option<usize>,
     pub(crate) rows: Vec<ContentRow>,
@@ -215,6 +217,7 @@ impl SettingsScreen {
             tree_scroll: UniformListScrollHandle::new(),
             tree_scrollbar: ScrollbarState::default(),
             selected_page: None,
+            selected_tab: None,
             selected_section: None,
             rows: Vec::new(),
             headings: Vec::new(),

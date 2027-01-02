@@ -36,6 +36,7 @@ fn activate(off: &[&str]) {
         &pulsar_plugins::ProjectPlugins::default().with(off, false),
     ));
     pulsar_settings::plugin::sync(engine_state::global_config());
+    pulsar_settings::plugin::sync_editor(engine_state::global_config());
 }
 
 fn wait_for(
@@ -83,7 +84,7 @@ fn setup(cx: &mut TestAppContext) -> Setup {
     BOUND.call_once(|| pulsar_settings::register_all_settings(engine_state::global_config()));
     activate(&[]);
     engine_state::global_config()
-        .owner_handle(pulsar_settings::plugin::NS, SERVER_GROUP)
+        .owner_handle(pulsar_settings::editor::NS, SERVER_GROUP)
         .expect("the server group is registered while the plugin is enabled")
         .set(
             "path",
@@ -174,7 +175,7 @@ fn live_typescript_reports_and_clears_a_type_error(cx: &mut TestAppContext) {
     let server = s.service.update(cx, |service, cx| {
         // Change the executable between discovery and the very first open.
         engine_state::global_config()
-            .owner_handle(pulsar_settings::plugin::NS, SERVER_GROUP)
+            .owner_handle(pulsar_settings::editor::NS, SERVER_GROUP)
             .unwrap()
             .set("path", cli)
             .unwrap();

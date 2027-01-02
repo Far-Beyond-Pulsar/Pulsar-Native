@@ -3944,6 +3944,7 @@ dependencies = [
  "futures",
  "helio-tasks",
  "parking_lot",
+ "pulsar_plugins",
  "rayon",
  "tokio",
  "tracing",
@@ -4270,6 +4271,7 @@ dependencies = [
  "parking_lot",
  "pulsar-config",
  "pulsar_auth",
+ "pulsar_nebula",
  "pulsar_plugins",
  "pulsar_settings",
  "rust-discord-activity",
@@ -4905,7 +4907,6 @@ dependencies = [
  "image",
  "log",
  "pollster 1.0.3",
- "scenedb-inspector-agent",
  "scenedb_api",
  "wgpu",
  "winit",
@@ -9167,6 +9168,7 @@ dependencies = [
  "input_plugin",
  "inventory",
  "join_codes_plugin",
+ "json_plugin",
  "lens_plugin",
  "level_files",
  "lifecycle_fixture_plugin",
@@ -9578,6 +9580,15 @@ checksum = "0348cde6df2b507ba3c3753beba226baba8567af588d6568cdb9877f02c75b60"
 dependencies = [
  "serde",
  "ucd-trie",
+]
+
+[[package]]
+name = "json_plugin"
+version = "0.1.0"
+dependencies = [
+ "plugin_editor_api",
+ "pulsar_language",
+ "pulsar_plugins",
 ]
 
 [[package]]
@@ -11515,6 +11526,7 @@ dependencies = [
  "clap",
  "nebula-net",
  "nebula-proto",
+ "nebula-web",
  "openraft",
  "serde",
  "thiserror 2.0.27",
@@ -11631,6 +11643,7 @@ dependencies = [
  "nebula-net",
  "nebula-proto",
  "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -11659,6 +11672,18 @@ dependencies = [
  "serde",
  "serde_json",
  "wgpu",
+]
+
+[[package]]
+name = "nebula-web"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "nebula-client",
+ "nebula-proto",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -15184,11 +15209,16 @@ dependencies = [
  "engine_fs",
  "helio_textures",
  "image",
+ "nebula-agent",
+ "nebula-coordinator",
+ "nebula-net",
  "nebula-proto",
  "pulsar_content",
  "pulsar_nebula",
+ "rayon",
  "serde",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -15397,6 +15427,7 @@ dependencies = [
  "pulsar_core",
  "pulsar_crash",
  "pulsar_events",
+ "pulsar_game_link",
  "pulsar_gravity",
  "pulsar_hot_code",
  "pulsar_hot_reload",
@@ -15574,11 +15605,15 @@ dependencies = [
  "engine_fs",
  "flume 0.12.0",
  "futures",
+ "globset",
  "gpui-ce",
+ "parking_lot",
  "pulsar_language",
  "pulsar_plugins",
  "pulsar_settings",
  "serde_json",
+ "tempfile",
+ "thiserror 2.0.27",
  "tracing",
  "ui",
 ]
@@ -15588,6 +15623,7 @@ name = "pulsar_macros"
 version = "0.1.0"
 dependencies = [
  "proc-macro2",
+ "pulldown-cmark",
  "quote",
  "syn 2.0.119",
  "toml 1.2.3+spec-1.1.0",
@@ -15633,6 +15669,7 @@ version = "0.1.0"
 dependencies = [
  "bincode",
  "engine_fs",
+ "futures-util",
  "getrandom 0.2.17",
  "inventory",
  "nebula",
@@ -15796,6 +15833,7 @@ version = "0.1.0"
 dependencies = [
  "engine_fs",
  "pulsar_install_layout",
+ "pulsar_plugins",
  "serde",
  "serde_json",
  "tempfile",
@@ -22266,13 +22304,16 @@ dependencies = [
  "pulsar_content",
  "pulsar_events",
  "pulsar_findings",
+ "pulsar_game",
  "pulsar_install_layout",
  "pulsar_language",
  "pulsar_lsp",
  "pulsar_mcp",
+ "pulsar_pie_abi",
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_project",
+ "pulsar_project_trust",
  "pulsar_secrets",
  "pulsar_settings",
  "pulsar_world_registry",
@@ -22307,6 +22348,7 @@ dependencies = [
  "ui_type_debugger",
  "ui_types_common",
  "ui_vr",
+ "wgpu",
  "window_manager",
 ]
 
@@ -22624,6 +22666,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_findings",
  "pulsar_game",
+ "pulsar_game_link",
  "pulsar_gravity",
  "pulsar_install_layout",
  "pulsar_language",
@@ -22707,6 +22750,7 @@ dependencies = [
  "pulsar_language",
  "pulsar_lsp",
  "pulsar_project",
+ "pulsar_project_trust",
  "pulsar_settings",
  "serde",
  "serde_json",
@@ -22821,18 +22865,21 @@ dependencies = [
 name = "ui_nebula"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "editor_task_queue",
  "engine_fs",
  "engine_state",
  "gpui-ce",
  "image",
  "inventory",
+ "parking_lot",
  "profiling_store",
  "pulsar_nebula",
  "pulsar_plugins",
  "pulsar_settings",
  "rust-i18n",
  "serde_json",
+ "sysinfo 0.39.6",
  "tempfile",
  "tracing",
  "ui",
@@ -22851,6 +22898,7 @@ dependencies = [
  "gpui-ce",
  "package_manager",
  "plugin_manager",
+ "pulldown-cmark",
  "pulsar_plugins",
  "pulsar_project",
  "reqwest",

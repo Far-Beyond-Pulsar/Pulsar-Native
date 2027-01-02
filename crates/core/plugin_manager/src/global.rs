@@ -4,8 +4,8 @@
 //! [`file_type_for_path`].
 
 use crate::{FileTypeLookup, PluginManager};
-use std::sync::OnceLock;
 use parking_lot::RwLock;
+use std::sync::OnceLock;
 
 /// Global plugin manager instance.
 static GLOBAL_PLUGIN_MANAGER: OnceLock<RwLock<PluginManager>> = OnceLock::new();
@@ -21,6 +21,16 @@ pub fn initialize_global(manager: PluginManager) {
         // handle always belongs to the global manager.
         let _ = GLOBAL_FILE_TYPE_LOOKUP.set(lookup);
     }
+    PUBLISHED.announce();
+}
+
+static PUBLISHED: pulsar_plugins::Listeners = pulsar_plugins::Listeners::new();
+
+/// Call `listener` when the global manager is published ([`initialize_global`]:
+/// [`global`] reads `None` until then), until the returned subscription drops.
+#[must_use = "the listener is removed when the subscription drops"]
+pub fn subscribe_published(listener: impl Fn() + Send + 'static) -> pulsar_plugins::Subscription {
+    PUBLISHED.subscribe(listener)
 }
 
 /// The global manager's file-type lookup, kept current by its registry.

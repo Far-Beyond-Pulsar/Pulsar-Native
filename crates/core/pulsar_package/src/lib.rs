@@ -48,6 +48,7 @@ mod saved_settings;
 mod secrets;
 mod shipped;
 mod translations;
+mod units;
 
 // Links every installed plugin's registrations (record migrations among them) into the
 // `pulsar` CLI, which loads no plugin libraries. The editor loads them instead.
@@ -303,7 +304,8 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
     }
     // `build_game` below builds in release, so a build made to list the
     // project's natives is reused.
-    let content = cook_content(&project, options, &mut report, true, &|| false)?;
+    let units = units::open();
+    let content = cook_content(&project, options, &mut report, true, &units, &|| false)?;
 
     // 3. Write.
     let content_dir = options.out.join(CONTENT_DIR_NAME);
@@ -326,6 +328,7 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
             &content_dir,
             &content,
             options.profile,
+            &units,
             &mut |_| {},
             &|| false,
         )?;
@@ -383,6 +386,7 @@ fn write_pack(
     content_dir: &Path,
     content: &Content,
     profile: BuildProfile,
+    units: &pulsar_nebula::Live<'_>,
     on_event: &mut dyn FnMut(&PackEvent),
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<PackReport, PackageError> {
@@ -394,15 +398,10 @@ fn write_pack(
         on_event(&event);
     };
     let written = if pulsar_nebula::cluster_available() {
-        pack_job::on_cluster(
-            content_dir,
-            content,
-            key,
-            profile == BuildProfile::Shipping,
-            cancelled,
-        )
+        pack_job::on_cluster(content_dir, content, key, settings, cancelled)
     } else {
         pack_job::here(
+            units,
             content_dir,
             content,
             key,
@@ -458,7 +457,8 @@ pub fn pack_content(
     let mut report = PackageReport::default();
     tracing::info!(target: "pack", "Cooking {}", project.display());
     let release = profile == BuildProfile::Shipping;
-    let content = cook_content(&project, &options, &mut report, release, cancelled)?;
+    let units = units::open();
+    let content = cook_content(&project, &options, &mut report, release, &units, cancelled)?;
     for warning in &report.warnings {
         tracing::warn!(target: "pack", "{warning}");
     }
@@ -475,6 +475,7 @@ pub fn pack_content(
         content_dir,
         &content,
         profile,
+        &units,
         on_event,
         cancelled,
     )?;
@@ -589,29 +590,6 @@ fn log_pack_report(pack: &PackReport) {
         pack.reused,
         if pack.rewritten { ", rewritten whole" } else { "" }
     );
-}
-
-/// Put a pak set made elsewhere in place of what `content_dir` holds, the
-/// table of contents last.
-// std::fs allowed: see the module's entry in architecture/std-fs-allowed.txt
-#[expect(clippy::disallowed_methods)]
-fn write_pak_files(content_dir: &Path, files: &[(String, Vec<u8>)]) -> std::io::Result<()> {
-    // The names come from another machine: each must stay in the folder.
-    let plain = |name: &str| {
-        let mut parts = Path::new(name).components();
-        matches!(parts.next(), Some(std::path::Component::Normal(part)) if part == name)
-            && parts.next().is_none()
-    };
-    if !files.iter().all(|(name, _)| plain(name)) {
-        return Err(std::io::Error::other("the pak set names a file outside it"));
-    }
-    reset_output_dir(content_dir)?;
-    let mut files: Vec<_> = files.iter().collect();
-    files.sort_by_key(|(name, _)| name == pulsar_content::TOC_FILE_NAME);
-    for (name, bytes) in files {
-        std::fs::write(content_dir.join(name), bytes)?;
-    }
-    Ok(())
 }
 
 // std::fs allowed: the packaged game's output folder is the user's chosen real machine path,
@@ -730,7 +708,7 @@ fn build_program(
     command
         .arg("build")
         // With a cluster configured, the game compiles on it.
-        .envs(pulsar_nebula::cargo_env())
+        .envs(pulsar_nebula::cargo_env().map_err(PackageError::Build)?)
         .args(release.then_some("--release"))
         .args(preparation.cargo_args())
         .args(paths_args)

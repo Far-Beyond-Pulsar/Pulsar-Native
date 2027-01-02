@@ -36,40 +36,7 @@ use crate::inspect::{
     MAX_ITEMS,
 };
 
-/// Without `method`: list what can be called. With it: call it.
-#[derive(Serialize, Deserialize, Debug, Clone, Default)]
-#[serde(deny_unknown_fields)]
-pub struct Call {
-    /// The object's id or name.
-    pub object: String,
-    /// A component class of the object.
-    #[serde(default)]
-    pub component: Option<String>,
-    /// Which of the object's components of that class, from 0.
-    #[serde(default)]
-    pub index: Option<u32>,
-    #[serde(default)]
-    pub method: Option<String>,
-    /// In the order of the method's parameters.
-    #[serde(default)]
-    pub args: Vec<Json>,
-}
-
-impl Call {
-    /// What is wrong with it whatever the game holds.
-    pub fn check(&self) -> Result<(), String> {
-        if self.method.is_some() && self.component.is_none() {
-            return Err("`method` needs the `component` it belongs to".into());
-        }
-        if self.index.is_some() && self.component.is_none() {
-            return Err("`index` counts the components of the class `component` names".into());
-        }
-        if self.method.is_none() && !self.args.is_empty() {
-            return Err("`args` are for a `method`, which is not given".into());
-        }
-        Ok(())
-    }
-}
+pub use pulsar_game_link::query::Call;
 
 /// One component of the object, as a script addresses it.
 struct Part<'w> {

@@ -125,21 +125,30 @@ pub fn render_plugin_item(
         )
 }
 
-/// The images plugins registered, decoded once each (keyed by the bytes'
-/// address: a `PluginIcon`'s bytes are `'static`).
-fn icon_image(icon: &'static pulsar_plugins::PluginIcon) -> std::sync::Arc<Image> {
+/// A plugin's compiled-in image, decoded once each (keyed by the bytes'
+/// address: a `PluginIcon`'s or README image's bytes are `'static`).
+pub(crate) fn plugin_image(
+    format: pulsar_plugins::IconFormat,
+    bytes: &'static [u8],
+) -> std::sync::Arc<Image> {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, OnceLock};
     static IMAGES: OnceLock<Mutex<HashMap<usize, Arc<Image>>>> = OnceLock::new();
-    let format = ui_common::image_format(icon.format);
+    let format = ui_common::image_format(format);
     let mut images = IMAGES
         .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(|poison| poison.into_inner());
     images
-        .entry(icon.bytes.as_ptr() as usize)
-        .or_insert_with(|| Arc::new(Image::from_bytes(format, icon.bytes.to_vec())))
+        .entry(bytes.as_ptr() as usize)
+        .or_insert_with(|| Arc::new(Image::from_bytes(format, bytes.to_vec())))
         .clone()
+}
+
+/// The images plugins registered, decoded once each (keyed by the bytes'
+/// address: a `PluginIcon`'s bytes are `'static`).
+fn icon_image(icon: &'static pulsar_plugins::PluginIcon) -> std::sync::Arc<Image> {
+    plugin_image(icon.format, icon.bytes)
 }
 
 /// An entry's icon in a `size` px square: the image its plugin registered

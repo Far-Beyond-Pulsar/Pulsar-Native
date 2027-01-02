@@ -124,7 +124,7 @@ pub struct PieControl {
 /// game's thread between two frames.
 #[derive(Clone, Debug)]
 pub struct PlayInspect {
-    pub query: pulsar_game::inspect::Inspect,
+    pub query: pulsar_game_link::query::Inspect,
     /// How long to wait for the query's condition to hold.
     pub wait: Duration,
     /// Set by the caller when it stops waiting.
@@ -137,7 +137,7 @@ pub struct PlayInspect {
 /// frames.
 #[derive(Clone, Debug)]
 pub struct PlayCall {
-    pub call: pulsar_game::play_call::Call,
+    pub call: pulsar_game_link::query::Call,
     /// Set by whoever takes the call first: the game, which then runs it, or
     /// the caller giving up, after which it never runs.
     pub taken: Arc<AtomicBool>,
@@ -253,7 +253,7 @@ pub struct PieStartRequest {
     pub scripts_only: bool,
     /// What an in-editor game would read while it is built, read ahead by the
     /// build task. Empty for a game library, which reads its own.
-    pub content: pulsar_game::play_content::PlayContent,
+    pub content: crate::play_game::PlayContent,
     /// `library` made ready to load by the build task. `None` when loading
     /// the same build again, which copies it where it is.
     pub library_copy: Option<std::sync::Arc<engine_backend::services::PieLibraryCopy>>,

@@ -21,6 +21,7 @@ members = [
     "crates/external/nebula/crates/nebula-net",
     "crates/external/nebula/crates/nebula-client",
     # The cluster's own programs: what `pulsar_nebula`'s cluster test starts in process.
+    "crates/external/nebula/crates/nebula-web",
     "crates/external/nebula/crates/nebula-coordinator",
     "crates/external/nebula/crates/nebula-agent",
     "crates/external/nebula/crates/nebula-rustc",
@@ -75,6 +76,7 @@ members = [
     # The TypeScript subset compiler (oxc parser, lowering to script modules): the plugin's own crate.
     "plugins/vendor/typescript/compiler",
     # Rust (`pulsar.rust`): rust-analyzer as a language plugin, enabled by default.
+    "plugins/vendor/json",
     "plugins/vendor/rust",
     "crates/core/*",
     "crates/editor/*",
@@ -1177,6 +1179,7 @@ pulsar_script_math = { path = "crates/core/pulsar_script_math" }
 pulsar_script_codegen = { path = "crates/core/pulsar_script_codegen" }
 pulsar_script_ts = { path = "plugins/vendor/typescript/compiler" }
 plugin_typescript = { path = "plugins/vendor/typescript" }
+json_plugin = { path = "plugins/vendor/json" }
 rust_plugin = { path = "plugins/vendor/rust" }
 trait_editor_plugin = { path = "plugins/vendor/trait_editor" }
 mocap_plugin = { path = "plugins/vendor/mocap" }
@@ -1235,6 +1238,7 @@ nebula-proto = { path = "crates/external/nebula/crates/nebula-proto" }
 nebula-net = { path = "crates/external/nebula/crates/nebula-net" }
 nebula-client = { path = "crates/external/nebula/crates/nebula-client" }
 nebula-coordinator = { path = "crates/external/nebula/crates/nebula-coordinator" }
+nebula-web = { path = "crates/external/nebula/crates/nebula-web" }
 nebula-agent = { path = "crates/external/nebula/crates/nebula-agent" }
 nebula-rustc = { path = "crates/external/nebula/crates/nebula-rustc" }
 # What the Nebula swarm crates take from their workspace.

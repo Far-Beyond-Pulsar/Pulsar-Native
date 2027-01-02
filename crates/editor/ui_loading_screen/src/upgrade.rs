@@ -17,15 +17,15 @@ use crate::LoadingScreen;
 
 type OnComplete = Arc<dyn Fn(PathBuf, &mut gpui::App) + Send + Sync>;
 
-/// Open the loading screen for the project at `path`, after the engine version
-/// check. With `skip_notice` (scripted runs) the backup is made without asking,
-/// and a backup that fails quits.
+/// The engine version check, then the loading screen ([`crate::open_checked`]
+/// comes first). With `skip_notice` (scripted runs) the backup is made without
+/// asking, and a backup that fails quits.
 ///
 /// The window opens only once the project's version has been read. The
 /// returned task ends then: closing the app's last window quits it, so a caller
 /// that closes its own window does it after the task, and any other detaches it.
 #[must_use]
-pub fn open_checked(
+pub(crate) fn check_version(
     path: PathBuf,
     on_complete: OnComplete,
     skip_notice: bool,

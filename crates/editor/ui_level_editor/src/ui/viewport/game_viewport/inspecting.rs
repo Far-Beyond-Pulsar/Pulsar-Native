@@ -6,7 +6,7 @@
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
-use pulsar_game::inspect::{Inspect, Request};
+use pulsar_game_link::query::{Inspect, Request};
 use serde_json::{json, Value};
 
 use super::game_thread::Stage;
@@ -203,7 +203,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use pulsar_game::inspect::{Condition, Op};
+    use pulsar_game_link::query::{Condition, Op};
 
     use super::*;
 
