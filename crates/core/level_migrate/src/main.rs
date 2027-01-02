@@ -19,6 +19,11 @@
 //! that backup already exists, so re-running this on an already-migrated
 //! file never overwrites the one true original with a "fixed" copy).
 
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a command line tool: what it prints is its interface"
+)]
 #![cfg_attr(test, expect(clippy::disallowed_methods))]
 
 // Force every crate that defines `#[register_world_component]` classes into

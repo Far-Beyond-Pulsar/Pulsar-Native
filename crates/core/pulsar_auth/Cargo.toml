@@ -14,6 +14,7 @@ serde_json.workspace = true
 directories.workspace = true
 reqwest = { workspace = true, features = ["blocking", "json", "form", "rustls-no-provider"] }
 keyring = { workspace = true }
+tracing.workspace = true
 dotenvy = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]

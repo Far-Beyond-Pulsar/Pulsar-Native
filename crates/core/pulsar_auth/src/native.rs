@@ -187,20 +187,15 @@ pub fn store_access_token(access_token: &str) -> Result<()> {
                 .set_password(access_token)
                 .context("Failed to store GitHub token in keyring")
         });
-    // This crate has no logging dependency, so warnings go to stderr.
     match keyring_result {
         Ok(()) => {
             if let Err(e) = clear_token_cache() {
-                eprintln!(
-                    "[pulsar_auth] warning: could not remove the stale token cache file: {e:#}"
-                );
+                tracing::warn!("could not remove the stale token cache file: {e:#}");
             }
             Ok(())
         }
         Err(e) => {
-            eprintln!(
-                "[pulsar_auth] warning: {e:#}; caching the GitHub token in a private file instead"
-            );
+            tracing::warn!("{e:#}; caching the GitHub token in a private file instead");
             save_token_to_cache(access_token).context("Failed to cache GitHub token on disk")
         }
     }
