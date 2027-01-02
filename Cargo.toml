@@ -1110,7 +1110,6 @@ windows = {version = "0.62.2", default-features = false}
 open = "5.3.5"
 quote = "1.0"
 rust-embed = { version = "8", features = ["interpolate-folder-path", "include-exclude"] }
-crossbeam-channel = "0.5"
 # `https` is optional since 0.21: without it no `https://` remote can be reached
 # ("there is no TLS stream available"), so fetch and push in the Git panel fail.
 git2 = { version = "0.22", features = ["https"] }
