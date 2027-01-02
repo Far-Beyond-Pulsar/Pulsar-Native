@@ -12,6 +12,8 @@ pulsar_plugins = { workspace = true }
 # The hub a plugin told of a crossing publishes on.
 pulsar_events = { workspace = true }
 pulsar_scenedb = { workspace = true }
+# The types it re-exports, and the ground that is on its way.
+pulsar_places = { workspace = true }
 glam = { workspace = true }
 
 [lints]

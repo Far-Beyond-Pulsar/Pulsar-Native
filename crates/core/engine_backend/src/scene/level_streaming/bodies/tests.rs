@@ -1,10 +1,12 @@
 use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use glam::{DMat4, DVec3};
 use pulsar_scene::format::{SceneFile, SceneObject};
+use pulsar_solids::{Region, SolidSource};
 use serde_json::Value;
 
 use super::super::grid::LevelGrid;

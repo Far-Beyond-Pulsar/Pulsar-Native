@@ -58,21 +58,23 @@
 //! Solid things that physics moves are another contract: [`loose`]. A world
 //! that has only part of its level says where it lacks something: [`absent`].
 
-use std::collections::VecDeque;
 use std::sync::Arc;
 
-use glam::{DQuat, DVec2, DVec3, Vec3};
+use glam::{DVec3, Vec3};
 use pulsar_scenedb::{Entity, World};
 
 pub mod absent;
-mod legs;
+mod coming;
 pub mod loose;
 pub mod map;
 mod passage;
 pub mod round;
 
-pub use legs::{Leg, legs};
-pub use passage::{Crossing, CrossingRegistration, crossed, entered};
+pub use passage::{Crossing, CrossingRegistration, crossed};
+pub use pulsar_places::{
+    ChangeLog, Everything, Leg, Opening, Passage, PassagesRegistration, Placement, Region, entered,
+    legs, passages,
+};
 
 /// The surface of what does not say what it is made of.
 pub const UNNAMED: &str = "";
@@ -247,93 +249,6 @@ impl SolidColumns {
             open.extend(between.filter(|[low, high]| low < high));
             visit(&open);
         });
-    }
-}
-
-/// A box, in the world's frame or a source's own ([`SolidSource::frame`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Region {
-    pub min: DVec3,
-    pub max: DVec3,
-}
-
-impl Region {
-    pub const EVERYWHERE: Self = Self {
-        min: DVec3::NEG_INFINITY,
-        max: DVec3::INFINITY,
-    };
-
-    /// Whether they share a point.
-    pub fn meets(&self, other: &Self) -> bool {
-        self.min.cmple(other.max).all() && other.min.cmple(self.max).all()
-    }
-
-    /// Whether all of `other` is in this one.
-    pub fn holds(&self, other: &Self) -> bool {
-        self.min.cmple(other.min).all() && other.max.cmple(self.max).all()
-    }
-
-    /// The box around `centre`, `half` each way.
-    pub fn around(centre: DVec3, half: DVec3) -> Self {
-        Self {
-            min: centre - half,
-            max: centre + half,
-        }
-    }
-}
-
-/// Where something is in the world, and how it is turned.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Placement {
-    pub position: DVec3,
-    /// Of unit length.
-    pub rotation: DQuat,
-}
-
-impl Placement {
-    pub const IDENTITY: Self = Self {
-        position: DVec3::ZERO,
-        rotation: DQuat::IDENTITY,
-    };
-
-    /// A place in its frame, in the world.
-    pub fn to_world(&self, local: DVec3) -> DVec3 {
-        self.position + self.rotation * local
-    }
-
-    /// A place in the world, in its frame.
-    pub fn to_local(&self, world: DVec3) -> DVec3 {
-        self.rotation.inverse() * (world - self.position)
-    }
-
-    /// A placement in its frame, in the world.
-    pub fn then(&self, local: &Self) -> Self {
-        Self {
-            position: self.to_world(local.position),
-            rotation: (self.rotation * local.rotation).normalize(),
-        }
-    }
-
-    /// A placement in the world, in its frame.
-    pub fn sees(&self, world: &Self) -> Self {
-        Self {
-            position: self.to_local(world.position),
-            rotation: (self.rotation.inverse() * world.rotation).normalize(),
-        }
-    }
-
-    /// The box in its frame around a box in the world (everywhere, around one
-    /// without an end).
-    pub fn around(&self, world: &Region) -> Region {
-        let half = (world.max - world.min) * 0.5;
-        if !half.is_finite() {
-            return Region::EVERYWHERE;
-        }
-        let back = self.rotation.inverse();
-        let reach = (back * DVec3::X * half.x).abs()
-            + (back * DVec3::Y * half.y).abs()
-            + (back * DVec3::Z * half.z).abs();
-        Region::around(self.to_local(world.min + half), reach)
     }
 }
 
@@ -620,63 +535,6 @@ pub struct Surface {
     pub triangles: Vec<[u32; 3]>,
 }
 
-/// What a [`ChangeLog`] keeps: something that changed.
-pub trait Everything: Copy {
-    /// All of it.
-    const EVERYTHING: Self;
-}
-
-impl Everything for Region {
-    const EVERYTHING: Self = Self::EVERYWHERE;
-}
-
-/// The last changes of a source, for its [`SolidSource::changes`],
-/// [`SolidSource::block_changes`] or [`loose::LooseSource::changes`].
-#[derive(Debug)]
-pub struct ChangeLog<T = Region> {
-    /// How many changes there have been.
-    count: u64,
-    recent: VecDeque<T>,
-}
-
-impl<T> Default for ChangeLog<T> {
-    fn default() -> Self {
-        Self {
-            count: 0,
-            recent: VecDeque::new(),
-        }
-    }
-}
-
-impl<T: Everything> ChangeLog<T> {
-    /// Changes kept. A reader that falls further behind reads everything
-    /// again.
-    pub const KEPT: usize = 1024;
-
-    pub fn push(&mut self, change: T) {
-        if self.recent.len() == Self::KEPT {
-            self.recent.pop_front();
-        }
-        self.recent.push_back(change);
-        self.count += 1;
-    }
-
-    /// [`SolidSource::changes`]. Cursors are one past the change count, so 0
-    /// means never read.
-    pub fn since(&self, cursor: u64, out: &mut Vec<T>) -> u64 {
-        let missed = cursor
-            .checked_sub(1)
-            .and_then(|seen| self.count.checked_sub(seen));
-        match missed {
-            Some(missed) if missed <= self.recent.len() as u64 => {
-                out.extend(self.recent.iter().skip(self.recent.len() - missed as usize));
-            }
-            _ => out.push(T::EVERYTHING),
-        }
-        self.count + 1
-    }
-}
-
 /// A source in a scene.
 #[derive(Clone)]
 pub struct PlacedSource {
@@ -751,60 +609,6 @@ pub fn raycast(world: &World, ray: &Ray) -> Option<Met> {
         Some(met)
     });
     met.min_by(|a, b| a.distance.total_cmp(&b.distance))
-}
-
-/// One side of a passage: a rectangle to go in at.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Opening {
-    pub centre: DVec3,
-    /// How it is turned: +X is to the right of who looks at it, +Y up, and +Z
-    /// comes out of it towards them.
-    pub turn: DQuat,
-    /// Metres from the centre to its right and upper side.
-    pub half: DVec2,
-}
-
-/// An opening that leads to another place: what goes in at `entry` comes out
-/// of `exit`. One that leads both ways is two.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Passage {
-    pub entry: Opening,
-    pub exit: Opening,
-}
-
-/// A plugin's passages.
-pub struct PassagesRegistration {
-    /// The package that submitted it (`pulsar_plugins::origin!()`): skipped
-    /// while that package's plugin is disabled.
-    pub origin: &'static str,
-    /// Stable id within the plugin.
-    pub name: &'static str,
-    /// Adds the scene's passages as they are now, in the same order each
-    /// time. Asked every frame.
-    pub passages: fn(&World, &mut Vec<Passage>),
-}
-
-impl pulsar_plugins::Contribution for PassagesRegistration {
-    const CATEGORY: &'static str = "scene.passages";
-
-    fn origin(&self) -> &'static str {
-        self.origin
-    }
-
-    fn id(&self) -> String {
-        self.name.to_string()
-    }
-}
-
-pulsar_plugins::registration!(PassagesRegistration);
-
-/// Every passage in the scene.
-pub fn passages(world: &World) -> Vec<Passage> {
-    let mut all = Vec::new();
-    for registration in pulsar_plugins::registered::<PassagesRegistration>() {
-        (registration.passages)(world, &mut all);
-    }
-    all
 }
 
 #[cfg(test)]
@@ -903,33 +707,6 @@ mod tests {
     }
 
     #[test]
-    fn a_placement_goes_both_ways_and_its_boxes_hold_the_worlds() {
-        let at = Placement {
-            position: DVec3::new(1.0e7, -300.0, 20.0),
-            rotation: DQuat::from_euler(glam::EulerRot::XYZ, 0.4, 1.3, -0.8),
-        };
-        let p = DVec3::new(1.0e7 + 12.0, 5.0, -80.0);
-        assert!(at.to_world(at.to_local(p)).distance(p) < 1.0e-8);
-        let there = Placement {
-            position: p,
-            rotation: DQuat::from_rotation_y(0.3),
-        };
-        let back = at.then(&at.sees(&there));
-        assert!(back.position.distance(p) < 1.0e-8);
-        assert!(back.rotation.angle_between(there.rotation) < 1.0e-6);
-
-        let region = Region::around(p, DVec3::new(1.0, 2.0, 3.0));
-        let seen = at.around(&region);
-        for corner in 0..8 {
-            let side = |axis: usize| f64::from((corner >> axis & 1) * 2 - 1);
-            let corner = p + DVec3::new(side(0), 2.0 * side(1), 3.0 * side(2));
-            let corner = Region::around(at.to_local(corner), DVec3::splat(-1.0e-6));
-            assert!(seen.holds(&corner), "{seen:?} {corner:?}");
-        }
-        assert_eq!(at.around(&Region::EVERYWHERE), Region::EVERYWHERE);
-    }
-
-    #[test]
     fn a_turned_mover_is_within_its_bounds() {
         let turn = glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_4);
         let door = Mover {
@@ -940,26 +717,5 @@ mod tests {
         let bounds = door.bounds();
         assert!((bounds.max.x - 100.0 - 0.52 / 2f64.sqrt()).abs() < 1e-5);
         assert_eq!((bounds.min.y, bounds.max.y), (0.0, 2.0));
-    }
-
-    #[test]
-    fn a_reader_gets_each_change_once() {
-        let region = |x: f64| Region::around(DVec3::new(x, 0.0, 0.0), DVec3::ONE);
-        let mut log = ChangeLog::<Region>::default();
-        let mut out = Vec::new();
-        let cursor = log.since(0, &mut out);
-        assert_eq!(std::mem::take(&mut out), [Region::EVERYWHERE]);
-        log.push(region(1.0));
-        log.push(region(2.0));
-        let cursor = log.since(cursor, &mut out);
-        assert_eq!(std::mem::take(&mut out), [region(1.0), region(2.0)]);
-        assert_eq!(log.since(cursor, &mut out), cursor);
-        assert!(out.is_empty());
-        // Too far behind: everything.
-        for x in 0..=ChangeLog::<Region>::KEPT {
-            log.push(region(x as f64));
-        }
-        log.since(cursor, &mut out);
-        assert_eq!(out, [Region::EVERYWHERE]);
     }
 }

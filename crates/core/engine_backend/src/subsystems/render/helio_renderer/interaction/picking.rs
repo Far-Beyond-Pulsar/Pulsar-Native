@@ -162,7 +162,7 @@ impl SceneInteraction {
         if direction == Vec3::ZERO {
             return PickQuery::default();
         }
-        let candidates = pulsar_solids::legs(&pulsar_solids::passages(world), origin, direction)
+        let candidates = pulsar_places::legs(&pulsar_places::passages(world), origin, direction)
             .iter()
             .flat_map(|leg| {
                 let hit = self.straight_candidates(world, leg);
@@ -174,7 +174,7 @@ impl SceneInteraction {
 
     /// The view that positions beside `leg` are taken from: its own start, so
     /// they stay exact beyond an opening that leads far away.
-    fn view_of(&self, leg: &pulsar_solids::Leg) -> View {
+    fn view_of(&self, leg: &pulsar_places::Leg) -> View {
         if leg.start == 0.0 {
             return self.view;
         }
@@ -186,7 +186,7 @@ impl SceneInteraction {
 
     /// The objects the endless ray along `leg` may hit, by their distance
     /// along it.
-    fn straight_candidates(&self, world: &World, leg: &pulsar_solids::Leg) -> Vec<Candidate> {
+    fn straight_candidates(&self, world: &World, leg: &pulsar_places::Leg) -> Vec<Candidate> {
         let view = self.view_of(leg);
         let ray = Cast::new(view, leg.origin, leg.direction);
         let selected = world.selected_entity();
@@ -315,7 +315,7 @@ impl SceneInteraction {
         }
         let entity = world.entity_for(id)?;
         let transform = world_transform_of(world, entity)?;
-        pulsar_solids::legs(&pulsar_solids::passages(world), origin, direction)
+        pulsar_places::legs(&pulsar_places::passages(world), origin, direction)
             .iter()
             .find_map(|leg| {
                 let view = self.view_of(leg);
