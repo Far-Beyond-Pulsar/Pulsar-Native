@@ -36,6 +36,7 @@ static SPEC: LanguageServerSpec = LanguageServerSpec {
     commands: &[],
     prepare_workspace: None,
     installer: None,
+    releases: None,
 };
 
 /// Not in the registry: the tests hand it to the service themselves.

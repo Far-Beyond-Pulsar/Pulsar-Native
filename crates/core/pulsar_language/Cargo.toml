@@ -14,11 +14,19 @@ pulsar-config = { workspace = true }
 # The bytecode a script compiler produces and the natives it checks against.
 pulsar_script_vm = { workspace = true }
 engine_fs = { workspace = true }
+editor_task_queue = { workspace = true }
+# Servers downloaded from GitHub releases, and the folder they go to.
+pulsar_download = { workspace = true }
+pulsar_install_layout = { workspace = true }
+chrono = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 toml = { workspace = true }
 anyhow = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

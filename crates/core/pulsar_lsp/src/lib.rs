@@ -38,7 +38,8 @@ pub use error::{EditError, FileAction, LspError};
 pub use path_utils::{path_key, path_to_uri, uri_key, uri_to_path};
 pub use server::{location_target, LanguageServer};
 pub use service::{
-    active_servers, compiler_diagnostics, LanguageServers, LanguageServersEvent, COMPILER_SOURCE,
+    active_servers, compiler_diagnostics, LanguageServers, LanguageServersEvent, ReleaseView,
+    COMPILER_SOURCE,
 };
 pub use session::{ServerEvent, ServerStatus, StopReason};
 

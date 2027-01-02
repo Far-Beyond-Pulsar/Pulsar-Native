@@ -5,12 +5,14 @@ use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use engine_fs::FsProvider as _;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::managed::{Download, ReleaseSource, Store};
 use crate::spec::{
     LanguageServerSpec, LocateContext, LocateError, ReadinessRule, RootStrategy, ServerCommand,
     ServerContext, ServerHooks,
@@ -37,6 +39,11 @@ pub struct ServerFile {
     initialization_options: Value,
     #[serde(default)]
     languages: BTreeMap<String, LanguageFile>,
+    /// Where Pulsar downloads the server from.
+    #[serde(default)]
+    download: Option<Download>,
+    #[serde(skip)]
+    source: OnceLock<ReleaseSource>,
     /// What this version does not know, such as a newer plugin's keys.
     #[serde(flatten)]
     unknown: BTreeMap<String, toml::Value>,
@@ -213,6 +220,7 @@ macro_rules! server_file {
             |ctx| FILE.find(ctx),
             |ctx| FILE.locate(ctx),
             |_| FILE.initialization_options(),
+            || FILE.release_source(),
         )
     }};
 }
@@ -234,7 +242,13 @@ impl ServerFile {
     /// Unknown keys are only a warning, so that a typo or a newer plugin does
     /// not keep the editor from starting.
     pub fn parse(source: &str) -> Result<Self, toml::de::Error> {
+        use serde::de::Error as _;
         let file: Self = toml::from_str(source)?;
+        if let Some(download) = &file.download {
+            file.source_of(download)
+                .check()
+                .map_err(toml::de::Error::custom)?;
+        }
         let unknown = file.unknown_keys();
         if !unknown.is_empty() {
             tracing::warn!(server = %file.name, keys = %unknown.join(", "),
@@ -248,7 +262,16 @@ impl ServerFile {
             let keys = language.unknown.keys();
             keys.map(move |key| format!("languages.{id}.{key}"))
         });
-        self.unknown.keys().cloned().chain(languages).collect()
+        let download = self.download.iter().flat_map(|download| {
+            let keys = download.unknown.keys();
+            keys.map(|key| format!("download.{key}"))
+        });
+        self.unknown
+            .keys()
+            .cloned()
+            .chain(languages)
+            .chain(download)
+            .collect()
     }
 
     pub fn register_grammars(
@@ -259,11 +282,28 @@ impl ServerFile {
         register_grammars(&self.languages, builder, files);
     }
 
+    fn source_of(&self, download: &Download) -> ReleaseSource {
+        ReleaseSource {
+            name: self.name.clone(),
+            program: self.program.clone(),
+            env: self.env.clone(),
+            download: download.clone(),
+        }
+    }
+
+    /// Where the server is released. Only called for a file with
+    /// `[download]` ([`ServerFile::describe`] offers it only then).
+    pub fn release_source(&'static self) -> &'static ReleaseSource {
+        self.source
+            .get_or_init(|| self.source_of(&self.download.clone().unwrap_or_default()))
+    }
+
     pub fn describe(
         &'static self,
         find: fn(&LocateContext) -> Option<ServerCommand>,
         locate: fn(&LocateContext) -> Result<ServerCommand, LocateError>,
         initialization_options: fn(&ServerContext) -> Value,
+        releases: fn() -> &'static ReleaseSource,
     ) -> DescribedServer {
         let label = self.label.as_deref().unwrap_or(&self.name);
         let description = &self.description;
@@ -299,6 +339,7 @@ impl ServerFile {
                 commands: &[],
                 prepare_workspace: None,
                 installer: None,
+                releases: self.download.is_some().then_some(releases),
             },
         }
     }
@@ -308,10 +349,11 @@ impl ServerFile {
             usable(path).then(|| path.clone())?
         } else {
             let name = format!("{}{}", self.program, env::consts::EXE_SUFFIX);
-            search_dirs()
-                .into_iter()
-                .map(|dir| dir.join(&name))
-                .find(|candidate| usable(candidate))?
+            let downloaded = || {
+                let source = self.source_of(self.download.as_ref()?);
+                Some(Store::user().installed(&source)?.program)
+            };
+            program_in_order(&name, search_dirs(), downloaded, crate::managed::deps_dir())?
         };
         let mut command = ServerCommand::new(path);
         command.args = self.args.iter().map(OsString::from).collect();
@@ -335,8 +377,13 @@ impl ServerFile {
                 path.display()
             )));
         }
+        let how = if self.download.is_some() {
+            "Download it from the language server menu"
+        } else {
+            "Install it"
+        };
         Err(LocateError::missing(format!(
-            "{} was not found. Install it, put it on PATH, or set its path in Settings.",
+            "{} was not found. {how}, put it on PATH, or set its path in Settings.",
             self.name
         )))
     }
@@ -381,18 +428,27 @@ fn usable(path: &Path) -> bool {
         .is_ok_and(|access| access.executable)
 }
 
+/// `name` in the first of `dirs`, else the downloaded one, else the copy in
+/// `deps`, which is last so that an old one there never beats a download.
+fn program_in_order(
+    name: &str,
+    dirs: Vec<PathBuf>,
+    downloaded: impl FnOnce() -> Option<PathBuf>,
+    deps: Option<PathBuf>,
+) -> Option<PathBuf> {
+    let in_dir = |dir: PathBuf| Some(dir.join(name)).filter(|candidate| usable(candidate));
+    dirs.into_iter()
+        .find_map(in_dir)
+        .or_else(|| downloaded().filter(|program| usable(program)))
+        .or_else(|| deps.filter(|dir| dir.is_absolute()).and_then(in_dir))
+}
+
 fn search_dirs() -> Vec<PathBuf> {
     let cargo = env::var_os("CARGO_HOME")
         .map(PathBuf::from)
         .or_else(|| Some(env::home_dir()?.join(".cargo")));
-    let exe = env::current_exe().ok();
     env::split_paths(&env::var_os("PATH").unwrap_or_default())
         .chain(cargo.map(|dir| dir.join("bin")))
-        .chain(
-            exe.as_deref()
-                .and_then(Path::parent)
-                .map(|dir| dir.join("deps")),
-        )
         // A relative folder would be the project's when the server starts.
         .filter(|dir| dir.is_absolute())
         .collect()
@@ -448,6 +504,38 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_in_deps_comes_after_the_download() {
+        let exe = std::env::current_exe().unwrap();
+        let name = exe.file_name().unwrap().to_str().unwrap();
+        let dir = exe.parent().unwrap().to_path_buf();
+        let downloaded = PathBuf::from(&exe);
+        let none = || None;
+        assert_eq!(
+            program_in_order(name, vec![], none, Some(dir.clone())),
+            Some(exe.clone())
+        );
+        assert_eq!(
+            program_in_order("no-such-file", vec![dir], || Some(downloaded.clone()), None),
+            Some(downloaded)
+        );
+        assert_eq!(program_in_order(name, vec![], none, None), None);
+    }
+
+    #[test]
+    fn only_a_file_with_download_says_where_it_is_released() {
+        let plain = crate::server_file!("../tests/fixtures/full.toml");
+        assert!(plain.spec.releases.is_none());
+        let server = crate::server_file!("../tests/fixtures/download.toml");
+        let source = (server.spec.releases.expect("a release source"))();
+        assert_eq!(source.name, "demo-server");
+        assert_eq!(source.download.github, "owner/repo");
+        assert_eq!(source.download.asset_for["windows"], "demo-{target}.zip");
+        let bad = "name = \"x\"\nprogram = \"x\"\n[download]\ngithub = \"x\"\nasset = \"x\"\n";
+        let error = ServerFile::parse(bad).unwrap_err().to_string();
+        assert!(error.contains("download.github"), "{error}");
+    }
+
+    #[test]
     fn a_mistake_names_the_field() {
         for (source, field) in [
             ("name = \"x\"\nprogram = 3\n", "program"),
@@ -471,10 +559,11 @@ mod tests {
     fn unknown_keys_are_ignored_and_named() {
         let file = ServerFile::parse(
             "name = \"x\"\nprogram = \"x\"\nasset = { windows = \"x.zip\" }\n\
+             [download]\ngithub = \"o/r\"\nasset = \"x.zip\"\nmirror = \"y\"\n\
              [languages.json]\nlabel = \"JSON\"\nextensions = [\"json\"]\nmystery = true\n",
         )
         .unwrap();
-        assert_eq!(file.unknown_keys(), ["asset", "languages.json.mystery"]);
+        assert_eq!(file.unknown_keys(), ["asset", "languages.json.mystery", "download.mirror"]);
         assert_eq!(file.languages["json"].extensions, ["json"]);
     }
 

@@ -1,16 +1,18 @@
 //! The footer's one language server entry, "LSP Servers": the aggregate
 //! state and progress of every server; a click lists each server (name, root,
 //! state) and each opens a submenu of its actions (restart, stop, open log,
-//! trace, the plugin's settings, and for a missing server its install). It is
-//! a function of what `LanguageServers` knows: nothing here names a server.
+//! trace, the plugin's settings, for a missing server its install, and for a
+//! released one its downloads). It is a function of what `LanguageServers`
+//! knows: nothing here names a server.
 
 use engine_state::plugin_settings;
 use engine_state::settings::GlobalSettings;
 use engine_state::{global_config, ConfigValue};
 use gpui::UpdateGlobal as _;
 use gpui::{prelude::*, px, AnyElement, App, Context, Corner, Hsla, IntoElement};
+use pulsar_language::managed::Offer;
 use pulsar_language::TraceLevel;
-use pulsar_lsp::{LanguageServer, LanguageServers, ServerId, ServerStatus};
+use pulsar_lsp::{LanguageServer, LanguageServers, ReleaseView, ServerId, ServerStatus};
 use rust_i18n::t;
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -36,6 +38,8 @@ pub(super) struct ServerEntry {
     /// The server's managed install, when it has one: what the footer offers
     /// while the server is missing (the person approves it by choosing it).
     pub install: Option<InstallOffer>,
+    /// What is known of the server's releases, for a server Pulsar downloads.
+    pub release: Option<ReleaseView>,
     /// The plugin settings group and page of this server.
     pub origin: &'static str,
     pub group: &'static str,
@@ -98,6 +102,7 @@ pub(super) fn entries(servers: &LanguageServers, cx: &App) -> Vec<ServerEntry> {
                 detail: server.detail().to_string(),
                 trace: server.settings().trace,
                 install: InstallOffer::of(server),
+                release: servers.release_view(server),
                 origin: server.language().origin,
                 group: server.spec().id,
             }
@@ -213,6 +218,15 @@ pub(super) enum Action {
     SetPath,
     /// Leave an approval step without doing anything.
     Dismiss,
+    /// Download the release the approval step described (`name`'s).
+    Download {
+        name: String,
+        offer: Offer,
+    },
+    /// Delete the downloaded versions of `name` no server is running.
+    RemoveDownloads {
+        name: String,
+    },
 }
 
 /// One line of a server's submenu.
@@ -267,6 +281,106 @@ fn wrapped_labels(text: &str) -> impl Iterator<Item = MenuLine> {
         .map(MenuLine::Label)
 }
 
+/// An address or a folder, which has no spaces to wrap at, cut into lines that
+/// fit: after a separator where there is one.
+fn address_labels(address: &str) -> impl Iterator<Item = MenuLine> {
+    let mut lines = vec![String::new()];
+    for part in address.split_inclusive(['/', '\\']) {
+        let line = lines.last_mut().expect("never empty");
+        if !line.is_empty() && line.chars().count() + part.chars().count() > WRAP_COLUMNS {
+            lines.push(String::new());
+        }
+        for c in part.chars() {
+            if lines.last().expect("never empty").chars().count() == WRAP_COLUMNS {
+                lines.push(String::new());
+            }
+            lines.last_mut().expect("never empty").push(c);
+        }
+    }
+    lines.into_iter().map(MenuLine::Label)
+}
+
+/// What the person reads before they approve a download.
+fn download_lines(release: &ReleaseView, offer: &Offer) -> Vec<MenuLine> {
+    let mut lines: Vec<MenuLine> = wrapped_labels(&format!(
+        "Downloads {} {}, released {}, {:.1} MB, from the GitHub repository {}:",
+        release.name,
+        offer.version,
+        offer.published,
+        offer.size as f64 / (1024.0 * 1024.0),
+        release.repository,
+    ))
+    .collect();
+    lines.extend(address_labels(&offer.url));
+    lines.push(MenuLine::Label("into".to_string()));
+    lines.extend(address_labels(&release.folder.display().to_string()));
+    lines.extend(wrapped_labels(
+        "It is checked against the checksum GitHub publishes, not one shipped with Pulsar, and the program is then run.",
+    ));
+    lines
+}
+
+/// The lines about a server's releases, the same whatever the server's state.
+fn release_lines(release: &ReleaseView, missing: bool) -> Vec<MenuLine> {
+    let item = |label: &str, action| MenuLine::Item {
+        label: label.to_string(),
+        action,
+        checked: None,
+    };
+    let mut lines = Vec::new();
+    if let Some(failure) = &release.failure {
+        lines.extend(wrapped_labels(failure));
+    }
+    if let Some(progress) = &release.downloading {
+        lines.extend(wrapped_labels(progress));
+        return lines;
+    }
+    if let Some(offer) = &release.offer {
+        let verb = if release.update {
+            "Update to"
+        } else {
+            "Download"
+        };
+        let mut approval = vec![MenuLine::Label(format!("{verb}?"))];
+        approval.extend(download_lines(release, offer));
+        approval.push(MenuLine::Separator);
+        approval.push(item(
+            "Download and install",
+            Action::Download {
+                name: release.name.clone(),
+                offer: offer.clone(),
+            },
+        ));
+        approval.push(item("Cancel", Action::Dismiss));
+        lines.push(MenuLine::Submenu {
+            label: format!("{verb} {} {}...", release.name, offer.version),
+            lines: approval,
+        });
+    } else if missing && release.checking {
+        lines.push(MenuLine::Label("Looking for a download...".to_string()));
+    } else if missing {
+        if let Some(reason) = &release.reason {
+            lines.extend(wrapped_labels(reason));
+        }
+    }
+    if release.removable {
+        lines.push(MenuLine::Submenu {
+            label: "Remove downloaded versions...".to_string(),
+            lines: vec![
+                MenuLine::Label("Remove?".to_string()),
+                item(
+                    "Remove",
+                    Action::RemoveDownloads {
+                        name: release.name.clone(),
+                    },
+                ),
+                item("Cancel", Action::Dismiss),
+            ],
+        });
+    }
+    lines
+}
+
 /// The submenu of one server, from its state alone: a generic function of
 /// what `LanguageServers` knows, so any plugin's server gets the same one.
 pub(super) fn server_menu_lines(entry: &ServerEntry) -> Vec<MenuLine> {
@@ -280,7 +394,11 @@ pub(super) fn server_menu_lines(entry: &ServerEntry) -> Vec<MenuLine> {
     lines.extend(wrapped_labels(&detail));
     lines.extend(wrapped_labels(&entry.id.root.display().to_string()));
     lines.push(MenuLine::Separator);
-    if matches!(entry.status, ServerStatus::Missing(_)) {
+    let missing = matches!(entry.status, ServerStatus::Missing(_));
+    if let Some(release) = &entry.release {
+        lines.extend(release_lines(release, missing));
+    }
+    if missing {
         // Say what to do about it: install (when the spec offers one), set a
         // path, or look again.
         if let Some(offer) = &entry.install {
@@ -388,6 +506,12 @@ fn perform(
         }
         Action::SetTrace(level) => set_trace(entry.origin, entry.group, *level),
         Action::Dismiss => {}
+        Action::Download { name, offer } => {
+            servers.update(cx, |servers, cx| servers.download(name, offer.clone(), cx))
+        }
+        Action::RemoveDownloads { name } => {
+            servers.update(cx, |servers, cx| servers.remove_downloads(name, cx))
+        }
         Action::SetPath => {
             let (servers, origin, group) = (servers.clone(), entry.origin, entry.group);
             let picked = cx.prompt_for_paths(gpui::PathPromptOptions {
@@ -551,6 +675,7 @@ mod tests {
             detail: "Installing rust-analyzer...".into(),
             trace: TraceLevel::Off,
             install: None,
+            release: None,
             origin: "engine:pulsar_lsp",
             group: "rust-analyzer",
         }
@@ -766,6 +891,115 @@ mod tests {
             ServerStatus::Missing("m".into()),
         )));
         assert!(!bare.contains(&Action::Install) && bare.contains(&Action::SetPath));
+    }
+
+    fn released() -> ReleaseView {
+        ReleaseView {
+            name: "demo".into(),
+            repository: "owner/repo".into(),
+            folder: PathBuf::from("/tools/demo"),
+            checking: false,
+            downloading: None,
+            offer: Some(Offer {
+                version: "0.6.0".into(),
+                tag: "v0.6.0".into(),
+                asset: "demo.gz".into(),
+                url: "https://github.com/owner/repo/releases/download/v0.6.0/demo.gz".into(),
+                size: 2 * 1024 * 1024,
+                sha256: "0".repeat(64),
+                published: "2026-12-24".into(),
+            }),
+            update: false,
+            reason: None,
+            failure: None,
+            removable: false,
+        }
+    }
+
+    fn submenus(lines: &[MenuLine]) -> Vec<(&str, &[MenuLine])> {
+        lines
+            .iter()
+            .filter_map(|line| match line {
+                MenuLine::Submenu { label, lines } => Some((label.as_str(), lines.as_slice())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn said(lines: &[MenuLine]) -> String {
+        lines
+            .iter()
+            .filter_map(|line| match line {
+                MenuLine::Label(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn a_release_is_offered_in_every_state_behind_an_approval() {
+        for status in [
+            ServerStatus::Ready,
+            ServerStatus::Stopped,
+            ServerStatus::Error("boom".into()),
+            ServerStatus::Missing("not there".into()),
+        ] {
+            let mut entry = named("demo", status);
+            entry.release = Some(released());
+            let lines = server_menu_lines(&entry);
+            assert!(!actions(&lines)
+                .iter()
+                .any(|action| matches!(action, Action::Download { .. })));
+            let menus = submenus(&lines);
+            assert_eq!(menus[0].0, "Download demo 0.6.0...");
+            assert!(actions(menus[0].1)
+                .iter()
+                .any(|action| matches!(action, Action::Download { .. })));
+            let approval = said(menus[0].1);
+            for part in [
+                "2026-12-24",
+                "2.0 MB",
+                "owner/repo",
+                "checksum GitHub publishes",
+            ] {
+                assert!(approval.contains(part), "{part}: {approval}");
+            }
+            assert!(menus[0].1.iter().all(|line| !matches!(
+                line,
+                MenuLine::Label(text) if text.chars().count() > WRAP_COLUMNS
+            )));
+        }
+    }
+
+    #[test]
+    fn looking_downloading_updating_and_removing_are_said() {
+        let mut entry = named("demo", ServerStatus::Missing("not there".into()));
+        entry.release = Some(ReleaseView {
+            offer: None,
+            checking: true,
+            ..released()
+        });
+        assert!(said(&server_menu_lines(&entry)).contains("Looking for a download..."));
+
+        entry.release = Some(ReleaseView {
+            downloading: Some("Downloading demo 0.6.0... 40%".into()),
+            ..released()
+        });
+        let lines = server_menu_lines(&entry);
+        assert!(said(&lines).contains("40%"));
+        assert!(submenus(&lines).is_empty(), "one download at a time");
+
+        entry.status = ServerStatus::Ready;
+        entry.release = Some(ReleaseView {
+            update: true,
+            removable: true,
+            ..released()
+        });
+        let lines = server_menu_lines(&entry);
+        let menus = submenus(&lines);
+        assert_eq!(menus[0].0, "Update to demo 0.6.0...");
+        assert_eq!(menus[1].0, "Remove downloaded versions...");
     }
 
     #[test]

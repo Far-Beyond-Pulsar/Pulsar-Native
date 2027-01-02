@@ -74,7 +74,9 @@ impl LanguageServers {
                 .into_iter()
                 .filter(|(lang, _)| !lang.class_markers.is_empty())
                 .map(|(lang, base)| (lang.id, configured(lang, base)))
-                .filter(|(_, (spec, settings))| settings.enabled && spec.installer.is_some())
+                .filter(|(_, (spec, settings))| {
+                    settings.enabled && (spec.installer.is_some() || spec.releases.is_some())
+                })
                 .collect(),
             found: Vec::new(),
         })

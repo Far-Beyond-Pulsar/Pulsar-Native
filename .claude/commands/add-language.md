@@ -67,7 +67,7 @@ In `compiler/`: parse, type-check against the script types and `natives`, and lo
 
 ## Step 5: the server (optional)
 
-`LanguageServerSpec` as a `static` (`server.rs`): `find`/`locate` (setting, project-local, `PATH`, an approved managed install; a missing server is `LocateError::missing` with what to do), `roots`, `initialization_options`/`configuration`, hooks (`readiness`, `progress`), `prepare_workspace`. The host runs the process; the standard settings group (`enabled`, `path`, `args`, `initialization_options`, `trace`, `start`) is derived from the registration.
+`LanguageServerSpec` as a `static` (`server.rs`): `find`/`locate` (setting, project-local, `PATH`, an approved managed install; a missing server is `LocateError::missing` with what to do), `releases` (`None`, or set by a `[download]` table in the server's TOML file, so that the host downloads it), `roots`, `initialization_options`/`configuration`, hooks (`readiness`, `progress`), `prepare_workspace`. The host runs the process; the standard settings group (`enabled`, `path`, `args`, `initialization_options`, `trace`, `start`) is derived from the registration.
 
 ## Step 6: wire and test
 

@@ -52,6 +52,7 @@ static SPEC: LanguageServerSpec = LanguageServerSpec {
     commands: &[],
     prepare_workspace: None,
     installer: Some(&INSTALLER),
+    releases: None,
 };
 
 const LANGUAGE: Language = Language {

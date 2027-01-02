@@ -25,6 +25,7 @@ pub mod config_schema;
 pub mod describe;
 pub mod grammar;
 pub mod lsp_edits;
+pub mod managed;
 pub mod native;
 pub mod registry;
 pub mod script;
@@ -38,6 +39,7 @@ use std::sync::Arc;
 pub use alternative::ServerAlternative;
 pub use describe::{DescribedServer, LanguagesFile, ServerFile};
 pub use grammar::Grammar;
+pub use managed::ReleaseSource;
 pub use native::{NativeLanguage, NativeRoot, NativeSources};
 pub use registry::LanguageRegistry;
 pub use script::{
@@ -91,6 +93,8 @@ pub struct Language {
 
 impl pulsar_plugins::Contribution for Language {
     const CATEGORY: &'static str = "language";
+    /// 2: the server spec it points at says where the server is released.
+    const VERSION: u32 = 2;
 
     fn origin(&self) -> &'static str {
         self.origin

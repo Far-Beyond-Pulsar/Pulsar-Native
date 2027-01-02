@@ -640,6 +640,7 @@ fn opt_out_spec() -> &'static LanguageServerSpec {
         commands: &[],
         prepare_workspace: None,
         installer: None,
+        releases: None,
     }))
 }
 

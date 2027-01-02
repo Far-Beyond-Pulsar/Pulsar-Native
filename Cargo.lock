@@ -15305,8 +15305,15 @@ dependencies = [
 name = "pulsar_download"
 version = "0.1.0"
 dependencies = [
+ "engine_fs",
+ "flate2",
+ "serde",
+ "serde_json",
  "sha2",
+ "tar",
+ "tempfile",
  "ureq",
+ "zip",
 ]
 
 [[package]]
@@ -15575,13 +15582,18 @@ name = "pulsar_language"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chrono",
+ "editor_task_queue",
  "engine_fs",
  "pulsar-config",
+ "pulsar_download",
+ "pulsar_install_layout",
  "pulsar_plugins",
  "pulsar_script_vm",
  "pulsar_settings",
  "serde",
  "serde_json",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
 ]
@@ -15628,6 +15640,7 @@ dependencies = [
  "globset",
  "gpui-ce",
  "parking_lot",
+ "pulsar_download",
  "pulsar_language",
  "pulsar_plugins",
  "pulsar_settings",
@@ -18246,7 +18259,6 @@ version = "0.1.1"
 dependencies = [
  "anyhow",
  "engine_fs",
- "flate2",
  "plugin_editor_api",
  "pulsar-config",
  "pulsar_download",
@@ -18257,13 +18269,10 @@ dependencies = [
  "pulsar_settings",
  "rust-i18n",
  "serde_json",
- "sha2",
  "smol",
- "tar",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
- "zip",
 ]
 
 [[package]]

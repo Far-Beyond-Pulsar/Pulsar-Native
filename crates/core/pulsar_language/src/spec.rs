@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::managed::ReleaseSource;
 use crate::settings::ServerSettings;
 
 /// How to launch a located server.
@@ -40,8 +41,10 @@ impl ServerCommand {
 }
 
 /// What [`LanguageServerSpec::locate`] is given. `locate` runs on the
-/// server's own thread: it may block, probe, install or download, and reports
-/// what it is doing through [`LocateContext::report`].
+/// server's own thread: it may block and probe, and reports what it is doing
+/// through [`LocateContext::report`]. It installs and downloads nothing: that
+/// waits for the person ([`ServerInstaller`],
+/// [`LanguageServerSpec::releases`]).
 pub struct LocateContext<'a> {
     pub project_root: &'a Path,
     /// The person's `path` setting for this server, if any: it is used or the
@@ -63,7 +66,7 @@ impl<'a> LocateContext<'a> {
         }
     }
 
-    /// Tell the footer what location is doing ("Installing rust-analyzer...").
+    /// Tell the footer what location is doing ("Looking for rust-analyzer...").
     pub fn report(&self, text: &str) {
         (self.progress)(text);
     }
@@ -139,7 +142,8 @@ pub struct ServerInstaller {
     pub describe: fn() -> String,
     /// Do it. The download is verified against the digest pinned in the plugin
     /// before anything is unpacked; a mismatch is an error and leaves nothing
-    /// behind.
+    /// behind. (A server released on GitHub needs no installer: see
+    /// [`LanguageServerSpec::releases`], which checks GitHub's own digest.)
     pub install: fn(&InstallContext) -> Result<(), LocateError>,
 }
 
@@ -348,8 +352,8 @@ pub struct LanguageServerSpec {
     /// Find the executable without installing anything (the loading screen's
     /// check, and the first half of `locate`). `None`: not found.
     pub find: fn(&LocateContext) -> Option<ServerCommand>,
-    /// Find, or obtain, the executable. Called on the server's thread; it may
-    /// install or download, reporting through the context.
+    /// Find the executable, or say why not. Called on the server's thread,
+    /// reporting through the context. It installs and downloads nothing.
     pub locate: fn(&LocateContext) -> Result<ServerCommand, LocateError>,
     pub roots: RootStrategy,
     /// The `initializationOptions` value (also the base of the answer to
@@ -372,6 +376,10 @@ pub struct LanguageServerSpec {
     /// A managed install, offered (never run unasked) when `locate` reports
     /// the server missing.
     pub installer: Option<&'static ServerInstaller>,
+    /// Where this server is released; `None`: Pulsar does not download it.
+    /// The host does the checking, offering and installing
+    /// ([`managed`](crate::managed)), once the person has approved.
+    pub releases: Option<fn() -> &'static ReleaseSource>,
 }
 
 impl LanguageServerSpec {

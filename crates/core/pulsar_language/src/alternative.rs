@@ -34,6 +34,8 @@ pub struct ServerAlternative {
 
 impl pulsar_plugins::Contribution for ServerAlternative {
     const CATEGORY: &'static str = "language server alternative";
+    /// 2: the spec it points at says where the server is released.
+    const VERSION: u32 = 2;
 
     fn origin(&self) -> &'static str {
         self.origin
