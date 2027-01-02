@@ -431,7 +431,7 @@ fn levels_have_one_holder_that_moves_and_frames_reach_it() {
     });
 
     // The holder closes it: the other takes over.
-    let stale = c_role.port.clone();
+    let stale = c_role.port;
     drop(b_lease);
     let c_role = role(&c_lease, |r| r.authority == r.me);
     assert!(c_role.generation > b_role.generation);
