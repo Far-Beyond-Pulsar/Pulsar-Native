@@ -194,6 +194,7 @@ impl Render for BuildDashboard {
             Some((build, output)) => v_flex()
                 .size_full()
                 .child(header(build, cx))
+                .children(warnings(build, cx))
                 .child(
                     div().flex_1().min_h_0().w_full().child(
                         h_resizable("build-dashboard-split")
@@ -302,6 +303,15 @@ impl BuildDashboard {
             ))
             .into_any_element()
     }
+}
+
+/// What the build warns of, above its output.
+fn warnings(build: &BuildSession, cx: &App) -> Vec<gpui::Div> {
+    let warnings = build.warnings.lock();
+    warnings
+        .values()
+        .map(|text| chrome::message(chrome::Severity::Warning, text.clone(), cx))
+        .collect()
 }
 
 fn header(build: &BuildSession, cx: &App) -> impl IntoElement {

@@ -4271,6 +4271,7 @@ dependencies = [
  "parking_lot",
  "pulsar-config",
  "pulsar_auth",
+ "pulsar_nebula",
  "pulsar_plugins",
  "pulsar_settings",
  "rust-discord-activity",
@@ -11564,6 +11565,7 @@ dependencies = [
  "clap",
  "nebula-net",
  "nebula-proto",
+ "nebula-web",
  "openraft",
  "serde",
  "thiserror 2.0.27",
@@ -11680,6 +11682,7 @@ dependencies = [
  "nebula-net",
  "nebula-proto",
  "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -11708,6 +11711,18 @@ dependencies = [
  "serde",
  "serde_json",
  "wgpu",
+]
+
+[[package]]
+name = "nebula-web"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "nebula-client",
+ "nebula-proto",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -15232,11 +15247,16 @@ dependencies = [
  "engine_fs",
  "helio_textures",
  "image",
+ "nebula-agent",
+ "nebula-coordinator",
+ "nebula-net",
  "nebula-proto",
  "pulsar_content",
  "pulsar_nebula",
+ "rayon",
  "serde",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -22870,12 +22890,14 @@ dependencies = [
  "gpui-ce",
  "image",
  "inventory",
+ "parking_lot",
  "profiling_store",
  "pulsar_nebula",
  "pulsar_plugins",
  "pulsar_settings",
  "rust-i18n",
  "serde_json",
+ "sysinfo 0.39.6",
  "tempfile",
  "tracing",
  "ui",
