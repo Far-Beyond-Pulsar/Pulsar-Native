@@ -28,6 +28,14 @@ class PackSymbols(unittest.TestCase):
         (folder / "pulsar_engine.pdb").write_bytes(b"pdb")
         (folder / "builds.txt").write_text("commit abc\n")
 
+    def unix_package(self, platform, ending, symbol):
+        (self.root / "assets" / f"pulsar_engine-{platform}.{ending}").write_bytes(b"package")
+        folder = self.root / "symbols" / f"symbols-engine-{platform}"
+        folder.mkdir(parents=True)
+        if symbol:
+            (folder / symbol).write_bytes(b"symbols")
+        (folder / "builds.txt").write_text("commit abc\n")
+
     def pack(self):
         return subprocess.run(
             ["bash", str(SCRIPT), "symbols", "assets"], cwd=self.root, capture_output=True, text=True
@@ -43,6 +51,23 @@ class PackSymbols(unittest.TestCase):
             with zipfile.ZipFile(self.root / "assets" / asset) as files:
                 self.assertEqual(sorted(files.namelist()), ["builds.txt", "pulsar_engine.pdb"])
             self.assertIn(asset, (self.root / "assets" / f"{asset}.sha256").read_text())
+
+    def test_linux_and_mac_symbols_are_assets_too(self):
+        self.unix_package("linux-x86_64", "tar.gz", "pulsar_engine.debug")
+        self.unix_package("linux-arm64", "tar.gz", "pulsar_engine.debug")
+        self.unix_package("macos-arm64", "app.zip", "pulsar_engine")
+        run = self.pack()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        for name in ("gnu-x64", "gnu-arm64", "darwin-arm64"):
+            asset = self.root / "assets" / f"pulsar-symbols-{name}.zip"
+            with zipfile.ZipFile(asset) as files:
+                self.assertIn("builds.txt", files.namelist())
+
+    def test_a_stripped_package_without_its_symbols_fails(self):
+        self.unix_package("linux-x86_64", "tar.gz", None)
+        run = self.pack()
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("linux-x86_64 package has no debug symbols", run.stderr)
 
     def test_a_package_without_its_symbols_fails(self):
         self.package("x86_64")

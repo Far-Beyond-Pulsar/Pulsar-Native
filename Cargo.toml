@@ -1386,6 +1386,13 @@ sdk-files = [
     "assets/images/logo_sqrkl_mac.png",
     "assets/meshes/primitives",
 ]
+# Files inside a package that a game does not build: the SDK leaves them out,
+# and `just arch` fails when a game's code embeds one.
+sdk-left-out = [
+    # The fonts of other scripts, which only the editor embeds. Packaging copies
+    # those of a game's languages from the editor (`pulsar_localization`).
+    "plugins/vendor/ui_editor/fonts",
+]
 
 [workspace.metadata.typos]
 # Translations, data, vendored code and the submodules (each repository checks its own).

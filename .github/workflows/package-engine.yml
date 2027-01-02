@@ -3,7 +3,9 @@ name: Package engine
 # Builds and packages the editor for every platform: one archive each, with the libraries beside the
 # executable (scripts/package-release.sh). The release calls this; run it by hand to try the packages
 # without releasing. Each platform's archive is uploaded as the artifact `release-engine-<platform>`, and
-# the Windows debug symbols of what it holds as `symbols-engine-<platform>`, which a nightly adds to its archive.
+# the debug symbols of what it holds as `symbols-engine-<platform>`, which a nightly adds to its release.
+# The Windows arm64 package is `untested-engine-windows-arm64` until an arm64 machine has opened a project
+# with it.
 
 on:
   # Also called by the Nightly repository, with the commit to build.
@@ -141,7 +143,7 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-        run: ${{ matrix.container }} scripts/package-release.sh --target "${{ matrix.target }}" --platform "${{ matrix.platform }}" --out release-artifacts
+        run: ${{ matrix.container }} scripts/package-release.sh --target "${{ matrix.target }}" --platform "${{ matrix.platform }}" --out release-artifacts --symbols symbols
 
       # Not in the container, which has no graphics driver the editor can use.
       - name: Install a display and a software graphics driver
@@ -198,9 +200,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      # A package that this machine cannot start is not a release one yet (`smoke-windows-arm64`).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: release-engine-${{ matrix.platform }}
+          name: ${{ matrix.smoke && 'release' || 'untested' }}-engine-${{ matrix.platform }}
           path: release-artifacts/
           if-no-files-found: error
 
@@ -217,8 +220,8 @@ jobs:
           # Which build each is, as a crash report names it. Fails if they are not those of what ships.
           python .github/scripts/symbol_builds.py symbols release-artifacts "$(git rev-parse HEAD)"
 
+      # On Linux and macOS package-release.sh filled the folder: those packages are stripped.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: runner.os == 'Windows'
         with:
           name: symbols-engine-${{ matrix.platform }}
           path: symbols/
@@ -238,6 +241,60 @@ jobs:
           - { platform: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, smoke: true, container: "" }
           - { platform: windows-arm64, os: windows-latest, target: aarch64-pc-windows-msvc, smoke: false, container: "" }
     steps: *package_steps
+
+  # The arm64 package is built on an x86_64 machine, which cannot run it. An arm64 machine opens a project
+  # with it, and only then is it uploaded as a release package.
+  smoke-windows-arm64:
+    name: windows-arm64 smoke test
+    if: inputs.build_windows && !cancelled()
+    needs: package-windows
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    steps:
+      # For scripts/smoke-release.sh and the project it opens.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Far-Beyond-Pulsar/Pulsar-Native
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            assets/examples/voxel_blocks
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: untested-engine-windows-arm64
+          path: release-artifacts
+
+      - name: Check that the packaged editor opens a project
+        shell: bash
+        env:
+          PULSAR_FAILURE_DIR: ${{ github.workspace }}/smoke-failure
+          PULSAR_MEASURE_DIR: ${{ github.workspace }}/measurements
+        run: scripts/smoke-release.sh release-artifacts/pulsar_engine-windows-arm64.zip
+
+      - name: Keep the measurements
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: measure-engine-windows-arm64
+          path: measurements/
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Keep what the failed editor wrote
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: smoke-failure-windows-arm64
+          path: smoke-failure/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-engine-windows-arm64
+          path: release-artifacts/
+          if-no-files-found: error
 
   package-macos:
     name: macos-arm64

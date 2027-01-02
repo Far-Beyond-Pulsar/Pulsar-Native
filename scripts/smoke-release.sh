@@ -29,6 +29,13 @@ largest_mb=${PULSAR_MAX_ARCHIVE_MB:-350}
 if [ "$archive_bytes" -gt $((largest_mb * 1000000)) ]; then
   echo "the package is $((archive_bytes / 1000000)) MB, over the limit of $largest_mb MB: find what grew," \
     "or raise PULSAR_MAX_ARCHIVE_MB in scripts/smoke-release.sh" >&2
+  # The largest files it holds, by their unpacked size.
+  {
+    case "$archive" in
+      *.tar.gz) tar -tvzf "$archive" | awk '{ print $3, $NF }' ;;
+      *.zip) command -v unzip > /dev/null && unzip -l "$archive" | awk 'NF >= 4 && $1 ~ /^[0-9]+$/ { print $1, $NF }' ;;
+    esac | sort -rn | head -20 >&2
+  } || true
   exit 1
 fi
 dir=$(mktemp -d)

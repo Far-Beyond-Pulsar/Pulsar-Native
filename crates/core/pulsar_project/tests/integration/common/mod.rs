@@ -78,6 +78,7 @@ impl Engine {
                 r#"[workspace]
 resolver = "2"
 metadata.pulsar.sdk-files = ["shared/embedded.txt", "shared/models"]
+metadata.pulsar.sdk-left-out = ["crates/pulsar_game/editor_fonts"]
 members = ["crates/*", "plugins/lights", "plugins/lights/component", "plugins/lights/editor", "plugins/tool", "plugins/weight", "plugins/sparkle"]
 # A workspace of its own (as the renderer submodule is): its crates inherit
 # from it, not from this one. A test may write the engine's own manifest, which
@@ -165,6 +166,11 @@ not_in_the_game = {{ opt-level = 3 }}
         write(&r.join("crates/pulsar_game/target/junk.bin"), "junk");
         write(&r.join("crates/pulsar_game/.git/HEAD"), "ref");
         write(&r.join("crates/pulsar_game/shaders/sky.wgsl"), "// data");
+        // Not mirrored either: what no build reads, and what `sdk-left-out` names.
+        write(&r.join("crates/pulsar_game/regression/sky.png"), "picture");
+        write(&r.join("crates/pulsar_game/docs/sky.md"), "# Sky");
+        write(&r.join("crates/pulsar_game/docs/images/sky.png"), "picture");
+        write(&r.join("crates/pulsar_game/editor_fonts/ja.ttf"), "font");
 
         stub(
             r,

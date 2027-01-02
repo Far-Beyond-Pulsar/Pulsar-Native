@@ -415,6 +415,27 @@ jobs:
           name: symbols-engine-windows-arm64
           path: symbols/symbols-engine-windows-arm64
 
+      - name: Download the Linux x86_64 debug symbols
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: symbols-engine-linux-x86_64
+          path: symbols/symbols-engine-linux-x86_64
+
+      - name: Download the Linux arm64 debug symbols
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: symbols-engine-linux-arm64
+          path: symbols/symbols-engine-linux-arm64
+
+      - name: Download the macOS debug symbols
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: symbols-engine-macos-arm64
+          path: symbols/symbols-engine-macos-arm64
+
       - name: Pack the debug symbols
         run: scripts/pack-symbols.sh symbols all-artifacts
 
