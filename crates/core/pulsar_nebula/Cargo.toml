@@ -18,7 +18,7 @@ bake = [
 ]
 # Run builder jobs on a Nebula cluster (`cluster`). The only feature that links
 # networking code.
-cluster = ["dep:nebula-client", "dep:tokio"]
+cluster = ["dep:futures-util", "dep:nebula-client", "dep:tokio"]
 # `DirStore`: keep outputs in a directory, through the engine's file system.
 disk = []
 # `record::Recorder`: write what builds do to a `.pprec` recording.
@@ -30,6 +30,7 @@ engine_fs = { workspace = true }
 nebula = { workspace = true, optional = true }
 nebula-client = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["rt", "time"], optional = true }
+futures-util = { workspace = true, features = ["alloc"], optional = true }
 inventory = { workspace = true }
 nebula-proto = { workspace = true }
 parking_lot = { workspace = true }

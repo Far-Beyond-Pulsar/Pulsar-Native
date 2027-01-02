@@ -9,6 +9,8 @@
 //!
 //! [`run`] is how the engine runs a build: on the cluster that
 //! [`cluster_config`] names (feature `cluster`), else in [`local`]'s lanes.
+//! What of it may go to the cluster is the [`BuildPolicy`] that [`set_policy`]
+//! put in place.
 //!
 //! The crate knows no object kind. A plugin that owns a kind of work
 //! registers a [`Builder`] for it, and [`Build::builder_job`] runs one on
@@ -28,6 +30,8 @@ mod config;
 mod job;
 mod local;
 mod machines;
+mod named;
+mod policy;
 #[cfg(feature = "record")]
 pub mod record;
 pub mod share;
@@ -35,12 +39,17 @@ mod store;
 
 pub use build::{Build, BuilderJob, Input, JobContext, Status};
 pub use builder::{BUILDER_ABI, BuildFn, Builder, Resources, ResultStore, describe, installed};
-pub use config::{ClusterConfig, cargo_env, cluster_available, cluster_config, set_cluster_source};
+pub use config::{
+    ClusterConfig, Compiles, cargo_env, cluster_available, cluster_config, compiles,
+    set_cluster_source,
+};
 /// For [`Builder`] registrations.
 pub use inventory;
 pub use job::{call, decode, encode, run_job};
-pub use local::{Lanes, Live, Local, Observer, Report, local};
+pub use local::{Lanes, Live, Local, Observer, Ran, Report, local};
 pub use machines::machine_name;
+pub use named::{Work, WorkGuard, name_builds, work};
+pub use policy::{BuildPolicy, Fallback, Place, PolicyGuard, StepPlace, policy, set_policy};
 #[cfg(feature = "disk")]
 pub use store::DirStore;
 pub use store::{ByteStore, NamedOutput};
@@ -51,7 +60,8 @@ pub use nebula as bakers;
 pub use nebula_proto as proto;
 
 /// Run `build` and wait for it: on the configured cluster when there is one and
-/// it can run it, else on this machine. Closure jobs always run here.
+/// it can run it, else on this machine, as the [`policy`] says. Closure jobs
+/// always run here.
 ///
 /// It blocks the calling thread.
 pub fn run(build: Build<'_>) -> Report {
@@ -73,8 +83,12 @@ pub fn run_here(
 
 fn run_own(build: Build<'_>) -> Report {
     #[cfg(feature = "cluster")]
-    if let Some(config) = cluster_config() {
-        return cluster::run(local(), &config, build);
+    {
+        let (config, policy) = (cluster_config(), policy());
+        // A build that must not fall back fails without a cluster too.
+        if config.is_some() || policy.fallback == Fallback::Fail {
+            return cluster::run(local(), config.as_ref(), policy, build);
+        }
     }
     #[cfg(not(feature = "cluster"))]
     if cluster_config().is_some() && !build.builders().is_empty() {

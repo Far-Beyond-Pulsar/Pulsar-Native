@@ -8,7 +8,14 @@ fn plugin(id: &str, requires: &[&str], by_default: bool) -> PluginDescriptor {
         name: id.into(),
         description: String::new(),
         icon: None,
-        links: Vec::new(),
+        readme: None,
+        version: None,
+        authors: None,
+        license: None,
+        homepage: None,
+        documentation: None,
+        repository: None,
+        issues: None,
         enabled_by_default: by_default,
         provides: vec![ProvidedContract {
             id: format!("{id}.rows"),
@@ -442,6 +449,7 @@ inventory::submit! {
         descriptor: "id = \"p.library\"\nname = \"Library\"\nroot = \"probe_library_plugin\"\n",
         root: "probe_library_plugin",
         build: Some(probe_build),
+        cargo: InstalledCargo::EMPTY,
     }
 }
 

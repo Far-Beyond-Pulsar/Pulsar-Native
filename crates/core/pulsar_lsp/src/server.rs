@@ -32,11 +32,12 @@ use process::run_server;
 
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures::{select_biased, FutureExt as _};
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Task};
+use parking_lot::Mutex;
 use serde_json::{json, Value};
 
 use engine_fs::watchers::{watch_file_boxed, watch_folder_boxed, WatchFile, WatchFolder};
@@ -267,7 +268,7 @@ impl LanguageServer {
     }
 
     pub fn open_document_count(&self) -> usize {
-        self.documents.lock().map(|docs| docs.len()).unwrap_or(0)
+        self.documents.lock().len()
     }
 
     pub fn last_activity(&self) -> Instant {
@@ -298,9 +299,7 @@ impl LanguageServer {
     }
 
     fn on_process_gone(&mut self, cx: &mut Context<Self>) {
-        if let Ok(mut documents) = self.documents.lock() {
-            documents.forget_all();
-        }
+        self.documents.lock().forget_all();
         self.triggers.clear();
         self.capabilities = Value::Null;
         let id = self.id.clone();
@@ -462,7 +461,7 @@ impl LanguageServer {
         if let Some(service) = self.service.take() {
             service.request_stop();
         }
-        if let Some(mut child) = self.child.lock().ok().and_then(|mut slot| slot.take()) {
+        if let Some(mut child) = self.child.lock().take() {
             let _ = child.kill();
             let _ = child.wait();
         }

@@ -8,8 +8,9 @@
 //! test's own assertions. No process, no Node, no network.
 
 use std::io::{BufReader, Write};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
+use parking_lot::Mutex;
 use serde_json::{json, Value};
 
 use crate::protocol::read_message;
@@ -24,10 +25,9 @@ impl Reply {
     /// Send any message to the client.
     pub fn send(&self, message: Value) {
         let body = message.to_string();
-        if let Ok(mut writer) = self.writer.lock() {
-            let _ = write!(writer, "Content-Length: {}\r\n\r\n{body}", body.len());
-            let _ = writer.flush();
-        }
+        let mut writer = self.writer.lock();
+        let _ = write!(writer, "Content-Length: {}\r\n\r\n{body}", body.len());
+        let _ = writer.flush();
     }
 
     /// Answer the request `id` with `result`.
