@@ -1215,9 +1215,9 @@ ignore = "0.4"
 indexmap = "2"
 keyring = "4"
 live_edit_link = { path = "crates/core/live_edit_link" }
-mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
-mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
-mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
+mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "31da58a1a5be3b3e7b7e9a13a8a009a153f712ee" }
+mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "31da58a1a5be3b3e7b7e9a13a8a009a153f712ee" }
+mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "31da58a1a5be3b3e7b7e9a13a8a009a153f712ee" }
 naga = "31"
 object = { version = "0.39", default-features = false }
 openxr = "0.23"
@@ -1282,8 +1282,8 @@ lz4_flex = { version = "0.11", default-features = false }
 meshopt = "=0.7.0"
 microfont = "3.7.8"
 miniz_oxide = "0.8"
-mockaco-diff = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
-mockaco-renderer = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
+mockaco-diff = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "31da58a1a5be3b3e7b7e9a13a8a009a153f712ee" }
+mockaco-renderer = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "31da58a1a5be3b3e7b7e9a13a8a009a153f712ee" }
 nalgebra = { version = "0.35", default-features = false }
 nokhwa = { version = "0.10", default-features = false }
 npcs_api = { path = "plugins/vendor/npcs/api" }

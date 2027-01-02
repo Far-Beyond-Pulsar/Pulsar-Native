@@ -11200,7 +11200,7 @@ dependencies = [
 [[package]]
 name = "mockaco-core"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=31da58a1a5be3b3e7b7e9a13a8a009a153f712ee#31da58a1a5be3b3e7b7e9a13a8a009a153f712ee"
 dependencies = [
  "regex",
  "ropey 1.6.1",
@@ -11209,7 +11209,7 @@ dependencies = [
 [[package]]
 name = "mockaco-diff"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=31da58a1a5be3b3e7b7e9a13a8a009a153f712ee#31da58a1a5be3b3e7b7e9a13a8a009a153f712ee"
 dependencies = [
  "mockaco-core",
  "similar 3.3.0",
@@ -11218,7 +11218,7 @@ dependencies = [
 [[package]]
 name = "mockaco-gpui"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=31da58a1a5be3b3e7b7e9a13a8a009a153f712ee#31da58a1a5be3b3e7b7e9a13a8a009a153f712ee"
 dependencies = [
  "gpui-ce",
  "mockaco-core",
@@ -11230,7 +11230,7 @@ dependencies = [
 [[package]]
 name = "mockaco-language"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=31da58a1a5be3b3e7b7e9a13a8a009a153f712ee#31da58a1a5be3b3e7b7e9a13a8a009a153f712ee"
 dependencies = [
  "mockaco-core",
  "streaming-iterator",
@@ -11241,7 +11241,7 @@ dependencies = [
 [[package]]
 name = "mockaco-renderer"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=31da58a1a5be3b3e7b7e9a13a8a009a153f712ee#31da58a1a5be3b3e7b7e9a13a8a009a153f712ee"
 dependencies = [
  "mockaco-core",
 ]
@@ -21598,14 +21598,12 @@ dependencies = [
 
 [[package]]
 name = "tree-sitter"
-version = "0.25.10"
+version = "0.27.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "78f873475d258561b06f1c595d93308a7ed124d9977cb26b148c2084a4a3cc87"
+checksum = "8221f172d73e6d0f86fda99359d832340b3d96fa9e7a16893dd3dba485621efc"
 dependencies = [
  "cc",
  "regex",
- "regex-syntax",
- "serde_json",
  "streaming-iterator",
  "tree-sitter-language",
 ]
@@ -21797,9 +21795,9 @@ dependencies = [
 
 [[package]]
 name = "tree-sitter-proto"
-version = "0.4.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e410ccb5fa3cbd6bf7b8e512ecf7ad9d5254395b822bfe9f751b50fa978f31c"
+checksum = "968b11baece8316bb26363c0c2c54900c35b71d4e85e5617dda2687bc4368c2d"
 dependencies = [
  "cc",
  "tree-sitter-language",

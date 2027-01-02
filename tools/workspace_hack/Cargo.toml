@@ -572,7 +572,7 @@ tracing-core = { version = "=0.1.37", default-features = false, features = ["def
 tracing-log = { version = "=0.2.0", default-features = false, features = ["log-tracer", "std"] }
 tracing-serde = { version = "=0.2.1", default-features = false, features = [] }
 tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["alloc", "ansi", "default", "env-filter", "fmt", "json", "matchers", "nu-ansi-term", "once_cell", "registry", "serde", "serde_json", "sharded-slab", "smallvec", "std", "thread_local", "tracing", "tracing-log", "tracing-serde"] }
-tree-sitter = { version = "=0.25.10", default-features = false, features = ["default", "std"] }
+tree-sitter = { version = "=0.27.3", default-features = false, features = ["default", "std"] }
 tree-sitter-bash = { version = "=0.25.1", default-features = false, features = [] }
 tree-sitter-c = { version = "=0.24.2", default-features = false, features = [] }
 tree-sitter-c-sharp = { version = "=0.23.5", default-features = false, features = [] }
@@ -592,7 +592,7 @@ tree-sitter-json = { version = "=0.24.8", default-features = false, features = [
 tree-sitter-language = { version = "=0.1.9", default-features = false, features = [] }
 tree-sitter-make = { version = "=1.1.1", default-features = false, features = [] }
 tree-sitter-md = { git = "https://github.com/tree-sitter-grammars/tree-sitter-markdown", tag = "v0.5.3", default-features = false, features = [] }
-tree-sitter-proto = { version = "=0.4.0", default-features = false, features = [] }
+tree-sitter-proto = { version = "=0.6.1", default-features = false, features = [] }
 tree-sitter-python = { version = "=0.25.0", default-features = false, features = [] }
 tree-sitter-ruby = { version = "=0.23.1", default-features = false, features = [] }
 tree-sitter-rust = { version = "=0.24.2", default-features = false, features = [] }
@@ -1643,7 +1643,7 @@ tracing-core = { version = "=0.1.37", default-features = false, features = ["def
 tracing-log = { version = "=0.2.0", default-features = false, features = ["log-tracer", "std"] }
 tracing-serde = { version = "=0.2.1", default-features = false, features = [] }
 tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["alloc", "ansi", "default", "env-filter", "fmt", "json", "matchers", "nu-ansi-term", "once_cell", "registry", "serde", "serde_json", "sharded-slab", "smallvec", "std", "thread_local", "tracing", "tracing-log", "tracing-serde"] }
-tree-sitter = { version = "=0.25.10", default-features = false, features = ["default", "std"] }
+tree-sitter = { version = "=0.27.3", default-features = false, features = ["default", "std"] }
 tree-sitter-bash = { version = "=0.25.1", default-features = false, features = [] }
 tree-sitter-c = { version = "=0.24.2", default-features = false, features = [] }
 tree-sitter-c-sharp = { version = "=0.23.5", default-features = false, features = [] }
@@ -1663,7 +1663,7 @@ tree-sitter-json = { version = "=0.24.8", default-features = false, features = [
 tree-sitter-language = { version = "=0.1.9", default-features = false, features = [] }
 tree-sitter-make = { version = "=1.1.1", default-features = false, features = [] }
 tree-sitter-md = { git = "https://github.com/tree-sitter-grammars/tree-sitter-markdown", tag = "v0.5.3", default-features = false, features = [] }
-tree-sitter-proto = { version = "=0.4.0", default-features = false, features = [] }
+tree-sitter-proto = { version = "=0.6.1", default-features = false, features = [] }
 tree-sitter-python = { version = "=0.25.0", default-features = false, features = [] }
 tree-sitter-ruby = { version = "=0.23.1", default-features = false, features = [] }
 tree-sitter-rust = { version = "=0.24.2", default-features = false, features = [] }
