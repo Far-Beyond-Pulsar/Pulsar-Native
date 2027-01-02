@@ -45,6 +45,7 @@ impl TypeBinding {
     /// # Safety
     /// `ptr` must point to a live, aligned value of the bound Rust type.
     pub unsafe fn load(&self, ptr: *const u8) -> Value {
+        // SAFETY: the caller's contract is the binding's.
         unsafe { (self.load)(ptr) }
     }
 
@@ -54,6 +55,7 @@ impl TypeBinding {
     /// `ptr` must point to a live, aligned, uniquely borrowed value of the
     /// bound Rust type.
     pub unsafe fn store(&self, ptr: *mut u8, value: &Value) -> Result<(), String> {
+        // SAFETY: the caller's contract is the binding's.
         unsafe { (self.store)(ptr, value) }
     }
 

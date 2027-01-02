@@ -79,6 +79,8 @@ macro_rules! importer {
             $crate::library::Importer {
                 category: <$ty as $crate::Contribution>::CATEGORY,
                 fingerprint: $crate::library::fingerprint::<$ty>,
+                // SAFETY: `Importer::import`'s contract (a value of `$ty`'s
+                // layout that lives for the process) is `add_foreign`'s.
                 import: |builder, value| unsafe { $crate::add_foreign::<$ty>(builder, value) },
             }
         }

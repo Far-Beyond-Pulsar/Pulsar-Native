@@ -469,7 +469,9 @@ fn a_library_export_imports_by_category_and_layout() {
 
     // A registration built against another layout, and one of a category
     // this engine does not have, are refused by name.
+    // SAFETY: `exported`'s arrays are leaked and hold the one plugin, p.library.
     let plugin = unsafe { *exported.plugins };
+    // SAFETY: as above; the plugin has a registration.
     let entry = unsafe { *plugin.entries };
     let wrong = [
         library::FfiEntry {
@@ -505,18 +507,20 @@ fn a_library_export_imports_by_category_and_layout() {
         abi: 99,
         ..exported
     };
+    // SAFETY: as above; another `abi` is refused before anything is read.
     assert!(unsafe { library::import(&other) }.is_err());
 }
 
 #[test]
 fn a_library_built_against_another_engine_is_refused_before_anything_is_added() {
     let exported = library::exported();
-    // SAFETY: this copy's own export, which lives for the process.
     assert_eq!(
+        // SAFETY: this copy's own export, which lives for the process.
         unsafe { library::refusals(&exported, "p.library") },
         Ok(Vec::new())
     );
     // Another plugin than the one asked for is refused.
+    // SAFETY: as above.
     let other_id = unsafe { library::refusals(&exported, "p.wanted") }.unwrap();
     assert!(other_id[0].contains("p.library"), "{other_id:?}");
     // Another export layout refuses the whole library.
@@ -528,9 +532,12 @@ fn a_library_built_against_another_engine_is_refused_before_anything_is_added() 
     let error = unsafe { library::refusals(&other, "p.library") }.unwrap_err();
     assert!(error.contains("another engine version"), "{error}");
     // So does a registration of another layout.
+    // SAFETY: `exported`'s arrays are leaked and hold the one plugin, p.library.
     let plugin = unsafe { *exported.plugins };
     let wrong = [library::FfiEntry {
+        // SAFETY: as above; the plugin has a registration.
         fingerprint: unsafe { *plugin.entries }.fingerprint ^ 1,
+        // SAFETY: as above.
         ..unsafe { *plugin.entries }
     }];
     let forged_plugin = [library::FfiPlugin {
