@@ -7,7 +7,10 @@ mod handlers;
 mod license_window;
 pub mod model;
 pub mod packages;
+mod readme;
 mod screen;
+
+pub use readme::{prepare_readme, ReadmePart};
 
 pub use screen::PluginManagerWindow;
 

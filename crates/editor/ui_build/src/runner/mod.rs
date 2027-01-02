@@ -573,7 +573,7 @@ fn submit_build_task(
     let root = project_root.to_path_buf();
     let step_title = Arc::clone(step_title);
     let progress = progress.clone();
-    let task_title = name.to_string();
+    let (name, task_title) = (name.to_string(), name.to_string());
     editor_task_queue::global().submit(
         editor_task_queue::TaskDescription::new(
             t!("Build.Task.Title", name = task_title).to_string(),
@@ -581,6 +581,7 @@ fn submit_build_task(
             editor_task_queue::TaskDuration::Long,
         ),
         move |task| {
+            let _named = pulsar_nebula::name_builds(name);
             let _ = log.set(task.span());
             task.report_progress(0.0, t!("Build.Task.Starting"));
             // A build reads what is saved, also what is still being written.

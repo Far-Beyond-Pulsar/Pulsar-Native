@@ -3,9 +3,94 @@ use super::watched_files::WatchedFiles;
 use super::*;
 mod watch_tests;
 use crate::protocol::fake::*;
-use crate::protocol::{Handler, RequestOutcome, METHOD_NOT_FOUND};
+use crate::protocol::{Handler, RequestOutcome, Response, METHOD_NOT_FOUND};
+use crate::LspError;
 use pulsar_language::spec::{section_of, LocateError, RootStrategy, ServerHooks};
 use pulsar_language::LanguageRegistry;
+
+static CLIENT_LANGUAGE: pulsar_language::Language = pulsar_language::Language {
+    origin: pulsar_plugins::engine_origin!(),
+    id: "client-test",
+    display_name: "Client test",
+    file_extensions: &["ct"],
+    language_ids: &[],
+    highlight_id: "",
+    class_markers: &[],
+    config_files: &[],
+    compiler: None,
+    server: None,
+};
+
+fn client_server(cx: &mut gpui::TestAppContext) -> Entity<LanguageServer> {
+    let diagnostics = cx.new(|_| DiagnosticsStore::new());
+    cx.new(|_| {
+        LanguageServer::new(
+            &CLIENT_LANGUAGE,
+            spec(),
+            "/p".into(),
+            "/p".into(),
+            ServerSettings::default(),
+            diagnostics,
+        )
+    })
+}
+
+#[gpui::test]
+fn client_methods_refuse_while_the_server_is_not_running(cx: &mut gpui::TestAppContext) {
+    let server = client_server(cx);
+    let error = server
+        .read_with(cx, |server, _| {
+            server.did_open_file(Path::new("/p/a.ct"), "x", "ct")
+        })
+        .unwrap_err();
+    assert!(
+        matches!(error, LspError::NotRunning { ref server } if server == "Fake"),
+        "{error:?}"
+    );
+    let error = server
+        .read_with(cx, |server, _| {
+            server.send_request_async("textDocument/hover", json!({}))
+        })
+        .unwrap_err();
+    assert!(
+        matches!(error, LspError::NotRunning { ref server } if server == "Fake"),
+        "{error:?}"
+    );
+}
+
+#[gpui::test]
+fn incremental_changes_explain_when_full_text_or_a_document_is_needed(
+    cx: &mut gpui::TestAppContext,
+) {
+    let server = client_server(cx);
+    server.update(cx, |server, _| {
+        server.session.starting();
+    });
+    let error = server
+        .read_with(cx, |server, _| {
+            server.did_change_file_incremental(Path::new("/p/a.ct"), 1, vec![])
+        })
+        .unwrap_err();
+    assert!(
+        matches!(error, LspError::FullTextOnly { ref server } if server == "Fake"),
+        "{error:?}"
+    );
+    server.update(cx, |server, _| {
+        server.capabilities = json!({ "textDocumentSync": 2 });
+    });
+    let error = server
+        .read_with(cx, |server, _| {
+            server.did_change_file_incremental(Path::new("/p/a.ct"), 1, vec![])
+        })
+        .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            LspError::DocumentNotAnnounced { ref path } if path == Path::new("/p/a.ct")
+        ),
+        "{error:?}"
+    );
+}
 
 fn spec() -> &'static LanguageServerSpec {
     Box::leak(Box::new(LanguageServerSpec {
@@ -312,7 +397,7 @@ fn a_scripted_server_handshakes_is_answered_and_forwards_what_the_ui_needs() {
         panic!("expected the edit request");
     };
     wire.connection
-        .respond(&id, Ok(json!({ "applied": true })))
+        .respond(&id, Response::Result(json!({ "applied": true })))
         .unwrap();
     let reply = read_message(&mut wire.from_client).unwrap().unwrap();
     assert_eq!(reply["id"], "edit-1");
