@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use engine_fs::virtual_fs;
 
 use super::{apply_text_edits, BufferEdits, FileChange, LspTextEdit, WorkspaceEdit};
+use crate::error::{EditError, FileAction};
 use crate::path_utils::path_key;
+use crate::{LspError, Result};
 
 /// One step to commit. Paths are the names the files have once the steps
 /// before it are done.
@@ -43,7 +45,7 @@ pub(super) fn plan<C>(
     edit: &WorkspaceEdit,
     buffers: Option<&dyn BufferEdits<C>>,
     cx: &mut C,
-) -> Result<Vec<Step>, String> {
+) -> Result<Vec<Step>> {
     let mut planner = Planner {
         buffers,
         cx,
@@ -110,10 +112,9 @@ struct Planner<'a, C> {
 }
 
 impl<C> Planner<'_, C> {
-    fn edit(&mut self, path: &Path, edits: &[LspTextEdit]) -> Result<(), String> {
+    fn edit(&mut self, path: &Path, edits: &[LspTextEdit]) -> Result<()> {
         let staged = self.staged(path)?;
-        let text = apply_text_edits(&staged.text, edits)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let text = apply_text_edits(&staged.text, edits)?;
         self.texts.insert(
             file_key(path),
             Staged {
@@ -134,27 +135,25 @@ impl<C> Planner<'_, C> {
         Ok(())
     }
 
-    fn create(
-        &mut self,
-        path: &Path,
-        overwrite: bool,
-        ignore_if_exists: bool,
-    ) -> Result<(), String> {
+    fn create(&mut self, path: &Path, overwrite: bool, ignore_if_exists: bool) -> Result<()> {
         if self.exists(path) {
             if !overwrite {
                 return if ignore_if_exists {
                     Ok(())
                 } else {
-                    Err(format!("{} already exists", path.display()))
+                    Err(EditError::AlreadyExists {
+                        path: path.to_path_buf(),
+                    }
+                    .into())
                 };
             }
             // Emptying the file on disk would leave the editor showing, and
             // later saving, the old text.
             if self.open_text(path).is_some() {
-                return Err(format!(
-                    "{} is open in an editor and would be emptied",
-                    path.display()
-                ));
+                return Err(EditError::OpenWouldBeEmptied {
+                    path: path.to_path_buf(),
+                }
+                .into());
             }
         }
         self.texts.insert(
@@ -177,36 +176,39 @@ impl<C> Planner<'_, C> {
         to: &Path,
         overwrite: bool,
         ignore_if_exists: bool,
-    ) -> Result<(), String> {
+    ) -> Result<()> {
         // Another spelling of the file's own name is not a file in the way.
         let replace = !self.same_file(from, to) && self.exists(to);
         if replace && !overwrite {
             return if ignore_if_exists {
                 Ok(())
             } else {
-                Err(format!("{} already exists", to.display()))
+                Err(EditError::AlreadyExists {
+                    path: to.to_path_buf(),
+                }
+                .into())
             };
         }
         if !self.exists(from) {
-            return Err(format!("{} does not exist", from.display()));
+            return Err(EditError::DoesNotExist {
+                path: from.to_path_buf(),
+            }
+            .into());
         }
         if from == to {
             return Ok(());
         }
         let (from_key, to_key) = (file_key(from), file_key(to));
         if from_key != to_key && (is_within(&to_key, &from_key) || is_within(&from_key, &to_key)) {
-            return Err(format!(
-                "{} cannot move to {}: one is inside the other",
-                from.display(),
-                to.display()
-            ));
+            return Err(EditError::NestedMove {
+                from: from.to_path_buf(),
+                to: to.to_path_buf(),
+            }
+            .into());
         }
         if replace {
             if let Some(unsaved) = self.unsaved(to) {
-                return Err(format!(
-                    "{} has unsaved changes in an editor and would be replaced",
-                    unsaved.display()
-                ));
+                return Err(EditError::UnsavedChanges { path: unsaved }.into());
             }
             self.forget(to);
         }
@@ -230,12 +232,15 @@ impl<C> Planner<'_, C> {
         Ok(())
     }
 
-    fn delete(&mut self, path: &Path, ignore_if_not_exists: bool) -> Result<(), String> {
+    fn delete(&mut self, path: &Path, ignore_if_not_exists: bool) -> Result<()> {
         if !self.exists(path) {
             return if ignore_if_not_exists {
                 Ok(())
             } else {
-                Err(format!("{} does not exist", path.display()))
+                Err(EditError::DoesNotExist {
+                    path: path.to_path_buf(),
+                }
+                .into())
             };
         }
         self.forget(path);
@@ -323,7 +328,7 @@ impl<C> Planner<'_, C> {
     }
 
     /// The text of `path` that the next edit applies to.
-    fn staged(&mut self, path: &Path) -> Result<Staged, String> {
+    fn staged(&mut self, path: &Path) -> Result<Staged> {
         if let Some(staged) = self.texts.get(&file_key(path)) {
             return Ok(staged.clone());
         }
@@ -333,12 +338,13 @@ impl<C> Planner<'_, C> {
                 in_buffer: true,
             });
         }
-        let origin = self
-            .trace(path)
-            .origin
-            .ok_or_else(|| format!("{} is deleted or moved by this edit", path.display()))?;
+        let origin = self.trace(path).origin.ok_or_else(|| {
+            LspError::from(EditError::DeletedOrMoved {
+                path: path.to_path_buf(),
+            })
+        })?;
         let text = virtual_fs::read_to_string(&origin)
-            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+            .map_err(|source| LspError::file(FileAction::Read, path, source))?;
         Ok(Staged {
             text,
             in_buffer: false,

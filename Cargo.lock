@@ -15591,11 +15591,13 @@ dependencies = [
  "futures",
  "globset",
  "gpui-ce",
+ "parking_lot",
  "pulsar_language",
  "pulsar_plugins",
  "pulsar_settings",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.27",
  "tracing",
  "ui",
 ]
