@@ -1318,12 +1318,13 @@
     ]
   },
   "RagdollComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "ragdoll: bool",
       "blend_weight: f32",
       "full_body: bool",
-      "get_up_seconds: f32"
+      "get_up_seconds: f32",
+      "pose: Option<Vec<SavedBone>>"
     ]
   },
   "RayFogComponent": {
