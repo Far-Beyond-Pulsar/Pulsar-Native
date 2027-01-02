@@ -439,7 +439,6 @@ impl TableDelegate for LogTableDelegate {
         h_flex()
             .id(("row", row_ix))
             .cursor_pointer()
-            .hover(|s| s.bg(theme.accent.opacity(0.08)))
             .bg(base_bg)
             .border_b_1()
             .border_color(theme.border.opacity(0.25))

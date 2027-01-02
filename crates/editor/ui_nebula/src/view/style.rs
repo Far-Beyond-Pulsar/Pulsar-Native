@@ -31,13 +31,14 @@ pub fn series_of(title: &str) -> Hsla {
     rgb(SERIES[hash as usize % SERIES.len()]).into()
 }
 
-/// The colours of a load, from idle to full, and the share each stands for.
+/// The colours of a load, from idle to full, and the share each stands for. It
+/// ends in orange, as red is a failure.
 const HEAT: [(f32, u32); 5] = [
     (0.0, 0x1f28de),
     (0.25, 0x67e8f0),
     (0.5, 0x70e650),
     (0.75, 0xf0e45a),
-    (1.0, 0xe0392b),
+    (1.0, 0xf97316),
 ];
 
 /// The colour of a load between 0 (idle) and 1 (full). Numbers on it are drawn
@@ -59,6 +60,17 @@ pub fn unit_of(title: &str) -> &str {
         .map(|(_, unit)| unit)
         .or_else(|| title.strip_prefix("rustc "));
     named.filter(|unit| !unit.is_empty()).unwrap_or(title)
+}
+
+/// [`unit_of`] without the version of a crate, for a bar, which has little
+/// room: "serde" of "Crate: serde 1.0.230".
+#[cfg(any(feature = "cluster", test))]
+pub fn short_unit_of(title: &str) -> &str {
+    let unit = unit_of(title);
+    match unit.rsplit_once(' ') {
+        Some((name, version)) if version.starts_with(|c: char| c.is_ascii_digit()) => name,
+        _ => unit,
+    }
 }
 
 /// The relative luminance of an opaque colour, as contrast is judged.
@@ -200,11 +212,13 @@ pub fn local_x(at: Point<Pixels>, bounds: Bounds<Pixels>) -> f32 {
 mod tests {
     #[test]
     fn a_bar_says_the_unit_and_not_its_kind() {
-        use super::unit_of;
+        use super::{short_unit_of, unit_of};
         assert_eq!(unit_of("rustc serde_json"), "serde_json");
         assert_eq!(unit_of("Texture: brick"), "brick");
         assert_eq!(unit_of("cargo build"), "cargo build");
         assert_eq!(unit_of("rustc "), "rustc ");
+        assert_eq!(short_unit_of("Crate: serde 1.0.230"), "serde");
+        assert_eq!(short_unit_of("Texture: brick wall"), "brick wall");
     }
 
     // Not `super::*`: GPUI's `test` macro would replace `#[test]`.
