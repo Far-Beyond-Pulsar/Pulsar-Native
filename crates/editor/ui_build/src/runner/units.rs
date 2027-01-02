@@ -55,13 +55,11 @@ fn compilers_words(why: &str) -> String {
         return why.to_owned();
     };
     // The quote can be cut short, and is then no JSON.
-    let quoted = why[at..]
-        .split_once("\"message\":")
-        .and_then(|(_, rest)| {
-            serde_json::Deserializer::from_str(rest)
-                .into_iter::<String>()
-                .next()
-        });
+    let quoted = why[at..].split_once("\"message\":").and_then(|(_, rest)| {
+        serde_json::Deserializer::from_str(rest)
+            .into_iter::<String>()
+            .next()
+    });
     match quoted {
         Some(Ok(message)) => format!("{}{message}", &why[..at]),
         _ => why.to_owned(),
@@ -302,7 +300,7 @@ impl<'a> Units<'a> {
             };
             let script_runs =
                 self.packages.scripts.contains(&package) && !self.scripted.contains(&package);
-            if script_runs && !name.starts_with("build_script_") {
+            if code == "probe" || script_runs && !name.starts_with("build_script_") {
                 let mut log = vec![
                     "The build script compiles this to learn what the compiler can do. It may fail."
                         .to_owned(),
@@ -327,6 +325,9 @@ impl<'a> Units<'a> {
                     ran(Some(machine.unwrap_or("an agent")), Vec::new(), outcome),
                 );
             } else {
+                if line["exit"].as_i64().is_some_and(|exit| exit != 0) {
+                    self.failed.insert(name.to_owned());
+                }
                 self.stayed(&package, name, start, end, code, why.to_owned());
             }
         }
