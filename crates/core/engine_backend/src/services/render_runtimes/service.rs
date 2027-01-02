@@ -193,6 +193,10 @@ impl RenderRuntimes {
     /// Each built renderer's name and render graph. Waits for a renderer that
     /// is drawing, so not for the UI thread.
     pub fn graph_timelines(&self) -> Vec<(String, helio_core::GraphTimelineData)> {
+        #[expect(
+            clippy::needless_collect,
+            reason = "the list's lock must end before a renderer's is taken"
+        )]
         let renderers: Vec<_> = self
             .runtimes
             .lock()
