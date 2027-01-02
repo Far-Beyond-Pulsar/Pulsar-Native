@@ -1,14 +1,17 @@
 //! A server watches only its own root's language configuration files.
 
 use super::Msg;
+use crate::error::FileAction;
+use crate::{LspError, Result};
 use engine_fs::virtual_fs as vfs;
 use engine_fs::watchers::{watch_file_boxed, FileWatch, WatchFile};
+use parking_lot::{Mutex, MutexGuard};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hasher};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
 /// The contents of one launch's watched files as the server knows them.
 #[derive(Clone)]
@@ -42,7 +45,7 @@ impl Baseline {
     }
 
     fn files(&self) -> MutexGuard<'_, HashMap<PathBuf, Watched>> {
-        self.0.files.lock().unwrap_or_else(PoisonError::into_inner)
+        self.0.files.lock()
     }
 
     /// Run the engine's own workspace preparation on a live server: what it
@@ -117,7 +120,7 @@ fn observe(
                 }
             }
             Err(error) => {
-                tracing::warn!(file = %path.display(), %error, "Cannot read server configuration")
+                tracing::warn!(file = %path.display(), error = %error.chain(), "Cannot read server configuration")
             }
         }
     }
@@ -125,7 +128,7 @@ fn observe(
 
 /// Compare bytes, including same-length replacements. Both reads run on
 /// workers. A missing file differs from an empty one.
-fn fingerprint(path: &Path) -> anyhow::Result<Option<u64>> {
+fn fingerprint(path: &Path) -> Result<Option<u64>> {
     let mut file = match vfs::open_read(path) {
         Ok(file) => file,
         Err(error)
@@ -135,12 +138,16 @@ fn fingerprint(path: &Path) -> anyhow::Result<Option<u64>> {
         {
             return Ok(None)
         }
-        Err(error) => return Err(error),
+        Err(error) => {
+            return Err(LspError::file(FileAction::Read, path, error));
+        }
     };
     let mut hash = DefaultHasher::new();
     let mut block = [0; 8192];
     loop {
-        let n = file.read(&mut block)?;
+        let n = file
+            .read(&mut block)
+            .map_err(|source| LspError::file(FileAction::Read, path, source))?;
         if n == 0 {
             return Ok(Some(hash.finish()));
         }
@@ -241,7 +248,7 @@ mod tests {
     fn files_are_watched_through_the_watcher_the_server_was_given() {
         static ASKED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
         fn host(path: PathBuf, callback: Box<dyn Fn() + Send + Sync>) -> FileWatch {
-            ASKED.lock().unwrap().push(path.clone());
+            ASKED.lock().push(path.clone());
             watch_file_boxed(path, callback)
         }
         let (tx, _rx) = flume::unbounded();
@@ -252,6 +259,6 @@ mod tests {
             &Baseline::new(host),
         );
         assert_eq!(watches.len(), 1);
-        assert!(ASKED.lock().unwrap()[0].ends_with("a.toml"));
+        assert!(ASKED.lock()[0].ends_with("a.toml"));
     }
 }

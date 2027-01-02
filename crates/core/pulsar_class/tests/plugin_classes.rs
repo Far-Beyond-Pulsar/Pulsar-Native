@@ -11,7 +11,7 @@ use std::sync::Arc;
 use engine_fs::virtual_fs::{
     EmbeddedFile, FileProvider, FolderSource, InGame, MemoryFolder, PluginFolder,
 };
-use pulsar_class::{find_class_dirs, project_root_of_class_dir};
+use pulsar_class::{find_class_dirs, project_root_of_class_dir, PrefabAsset, RepairOutcome};
 
 // A fixture plugin whose root is this test crate, so `origin!()` here is its
 // origin.
@@ -30,6 +30,12 @@ const FILES: &[EmbeddedFile] = &[
     EmbeddedFile {
         path: "classes/PluginClass.class/graph_save.json",
         bytes: b"{}",
+    },
+    EmbeddedFile {
+        path: "classes/PluginClass.class/prefab.json",
+        bytes: br#"{"prefab_version": 1, "name": "PluginClass", "components": [
+            {"slot_id": "6f1c1a52-1d7e-4d7e-9c55-2b7c1f0d7a10", "class_name": "OldRecord", "data": {}}
+        ]}"#,
     },
     EmbeddedFile {
         path: "examples/basic/Example.class/graph_save.json",
@@ -73,4 +79,37 @@ fn scan_excludes_plugin_example_classes_but_keeps_plugin_content() {
         project_root_of_class_dir(&in_plugin("classes/PluginClass.class")).as_deref(),
         Some(root.path())
     );
+}
+
+// A plugin's prefab can be older than a class that another plugin has changed.
+pulsar_plugins::inventory::submit! {
+    pulsar_class::records::RecordMigrationRegistration {
+        origin: pulsar_plugins::origin!(),
+        name: "test.old_record",
+        description: "renamed OldRecord",
+        entries: Some(|entries| {
+            let mut changed = false;
+            for entry in entries.iter_mut().filter(|e| e["class_name"] == "OldRecord") {
+                entry["class_name"] = "NewRecord".into();
+                changed = true;
+            }
+            changed
+        }),
+        from_props: None,
+        stale_props: &[],
+        retired_fields: &[],
+    }
+}
+
+#[test]
+fn a_plugins_old_prefab_is_migrated_and_never_written() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(root.path().join("src/classes")).unwrap();
+    find_class_dirs(root.path());
+    let class = root
+        .path()
+        .join("plugins/Class fixture/classes/PluginClass.class");
+    let (prefab, outcome) = PrefabAsset::load_and_repair(&class).unwrap();
+    assert_eq!(prefab.components[0].class_name, "NewRecord");
+    assert_eq!(outcome, RepairOutcome::InPlugin);
 }

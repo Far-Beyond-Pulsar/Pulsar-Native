@@ -9,13 +9,16 @@ use gpui::*;
 use pulsar_project::external::State;
 use ui::{
     button::{Button, ButtonVariants as _},
-    h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt,
+    h_flex,
+    text::TextView,
+    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt,
 };
 use ui_common::tokens;
 
-use super::plugin_card::render_plugin_icon;
+use super::plugin_card::{plugin_image, render_plugin_icon};
 use crate::license_window::{megabytes, LicenseWindow, VendorFiles};
 use crate::model::{Entry, EntryKind, Extensions, Group, RowState};
+use crate::readme::ReadmePart;
 use crate::screen::PluginManagerWindow;
 use ui_common::PulsarWindowExt as _;
 
@@ -29,6 +32,7 @@ pub enum DetailRow {
     Description,
     Links,
     Problems,
+    Readme,
     External,
     Requires,
     Provides,
@@ -48,6 +52,9 @@ pub fn detail_rows(entry: &Entry) -> Vec<DetailRow> {
     }
     if !entry.problems.is_empty() {
         rows.push(DetailRow::Problems);
+    }
+    if entry.readme.is_some() {
+        rows.push(DetailRow::Readme);
     }
     if !entry.external.is_empty() {
         rows.push(DetailRow::External);
@@ -71,6 +78,7 @@ pub fn render_detail_row(
     entry: &Entry,
     model: &Extensions,
     row: DetailRow,
+    window: &mut Window,
     cx: &mut Context<PluginManagerWindow>,
 ) -> AnyElement {
     let body = match row {
@@ -108,6 +116,41 @@ pub fn render_detail_row(
             )
             .into_any_element()
         }
+        DetailRow::Readme => match entry.readme {
+            Some(readme) => {
+                let repository = entry
+                    .links
+                    .iter()
+                    .find(|link| link.label == "Repository")
+                    .map(|link| link.url.as_str());
+                let parts = crate::readme::prepare_readme(readme.text, readme.images, repository);
+                let children: Vec<AnyElement> = parts
+                    .into_iter()
+                    .enumerate()
+                    .map(|(ix, part)| match part {
+                        ReadmePart::Text(text) => TextView::markdown(
+                            SharedString::from(format!("plugin-readme-{}-{ix}", entry.id)),
+                            text,
+                            window,
+                            cx,
+                        )
+                        .selectable()
+                        .into_any_element(),
+                        ReadmePart::Image { format, bytes } => img(plugin_image(format, bytes))
+                            .max_w_full()
+                            .object_fit(ObjectFit::Contain)
+                            .into_any_element(),
+                    })
+                    .collect();
+                section(
+                    "README",
+                    v_flex().gap_3().children(children).into_any_element(),
+                    cx,
+                )
+                .into_any_element()
+            }
+            None => div().into_any_element(),
+        },
         DetailRow::External => render_external(entry, cx),
         DetailRow::Requires => {
             let body = render_requirements(entry, cx);

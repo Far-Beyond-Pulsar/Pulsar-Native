@@ -7,22 +7,25 @@ use quote::quote;
 use syn::parse_macro_input;
 use syn::LitStr;
 
+use crate::plugin_files::Descriptor;
+
 #[expect(clippy::disallowed_methods)]
+pub(crate) fn read_text(path: &Path) -> Result<String, std::io::Error> {
+    std::fs::read_to_string(path)
+}
+
+#[expect(clippy::disallowed_methods)]
+pub(crate) fn read_bytes(path: &Path) -> Result<Vec<u8>, std::io::Error> {
+    std::fs::read(path)
+}
+
 pub(crate) fn expand(input: TokenStream) -> TokenStream {
     let path = parse_macro_input!(input as LitStr);
-    let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set");
-    let descriptor = Path::new(&manifest).join(path.value());
-    let source = std::fs::read_to_string(&descriptor)
-        .unwrap_or_else(|error| panic!("cannot read `{}`: {error}", descriptor.display()));
-    let table: toml::Table = toml::from_str(&source)
-        .unwrap_or_else(|error| panic!("cannot parse `{}`: {error}", descriptor.display()));
-    let Some(value) = table.get("icon") else {
+    let descriptor = Descriptor::read(&path);
+    let Some(icon) = descriptor.string("icon") else {
         return quote! { ::core::option::Option::None }.into();
     };
-    let icon = value
-        .as_str()
-        .unwrap_or_else(|| panic!("`icon` in `{}` is not a string", descriptor.display()));
-    let extension = Path::new(icon)
+    let extension = Path::new(&icon)
         .extension()
         .and_then(|extension| extension.to_str())
         .map(str::to_ascii_lowercase);
@@ -35,10 +38,7 @@ pub(crate) fn expand(input: TokenStream) -> TokenStream {
             "plugin icon `{icon}` has an unknown extension (expected .png, .jpg, .jpeg, .webp or .svg)"
         ),
     };
-    let file = descriptor
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join(icon);
+    let file = descriptor.beside(&icon);
     let file = LitStr::new(&file.to_string_lossy(), path.span());
     quote! {
         ::core::option::Option::Some((#format, include_bytes!(#file)))

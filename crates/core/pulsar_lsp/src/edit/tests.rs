@@ -1,6 +1,7 @@
 //! What a workspace edit does to the disk and to the open buffers.
 
 use super::*;
+use crate::error::{EditError, FileAction, LspError};
 use serde_json::json;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -40,12 +41,35 @@ fn inserts_at_one_position_keep_their_order_and_overlaps_are_refused() {
     )
     .unwrap();
     assert_eq!(result, "a12b");
-    assert!(apply_text_edits(
+    let error = apply_text_edits(
         "abcd",
-        &[edit((0, 0), (0, 3), ""), edit((0, 2), (0, 4), "")]
+        &[edit((0, 0), (0, 3), ""), edit((0, 2), (0, 4), "")],
     )
-    .is_err());
-    assert!(apply_text_edits("abc", &[edit((5, 0), (5, 1), "")]).is_err());
+    .unwrap_err();
+    assert!(
+        matches!(error, LspError::Edit(EditError::Overlap)),
+        "{error:?}"
+    );
+    let error = apply_text_edits("abc", &[edit((5, 0), (5, 1), "")]).unwrap_err();
+    assert!(
+        matches!(error, LspError::Edit(EditError::LineOutOfRange { line: 5 })),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn a_reversed_edit_range_is_refused() {
+    let error = apply_text_edits("abc", &[edit((0, 2), (0, 1), "x")]).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            LspError::Edit(EditError::ReversedRange {
+                start: (0, 2),
+                end: (0, 1)
+            })
+        ),
+        "{error:?}"
+    );
 }
 
 #[test]
@@ -85,10 +109,50 @@ fn a_workspace_edit_parses_changes_and_document_changes_with_resource_operations
         }
     ));
     assert_eq!(rich.files().len(), 3);
-    assert!(WorkspaceEdit::from_value(
-        &json!({ "documentChanges": [{ "kind": "explode", "uri": "x" }] })
+    let error = WorkspaceEdit::from_value(
+        &json!({ "documentChanges": [{ "kind": "explode", "uri": "x" }] }),
     )
-    .is_err());
+    .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            LspError::Edit(EditError::UnknownOperation { ref operation }) if operation == "explode"
+        ),
+        "{error:?}"
+    );
+    let error = WorkspaceEdit::from_value(&json!({ "documentChanges": [{ "kind": "create" }] }))
+        .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            LspError::Edit(EditError::MissingField { field: "uri" })
+        ),
+        "{error:?}"
+    );
+    let error =
+        WorkspaceEdit::from_value(&json!({ "documentChanges": [{ "edits": [] }] })).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            LspError::Edit(EditError::MissingField {
+                field: "textDocument.uri"
+            })
+        ),
+        "{error:?}"
+    );
+    let error =
+        WorkspaceEdit::from_value(&json!({ "changes": { "file:///p/a.rs": {} } })).unwrap_err();
+    assert!(
+        matches!(error, LspError::Edit(EditError::EditsNotList)),
+        "{error:?}"
+    );
+    let error =
+        WorkspaceEdit::from_value(&json!({ "changes": { "file:///p/a.rs": [{ "range": {} }] } }))
+            .unwrap_err();
+    assert!(
+        matches!(error, LspError::Edit(EditError::MalformedEdit { .. })),
+        "{error:?}"
+    );
 }
 
 /// What the editor was told happened on disk.
@@ -151,7 +215,7 @@ impl BufferEdits<()> for FakeBuffers {
     fn apply(&self, path: &Path, edits: &[LspTextEdit], _: &mut ()) -> Result<(), String> {
         let key = path_key(path);
         let text = self.open.borrow().get(&key).cloned().ok_or("not open")?;
-        let updated = apply_text_edits(&text, edits)?;
+        let updated = apply_text_edits(&text, edits).map_err(|e| e.to_string())?;
         self.open.borrow_mut().insert(key, updated);
         self.applied
             .borrow_mut()
@@ -259,9 +323,61 @@ fn a_bad_edit_refuses_the_whole_change_before_anything_is_written() {
             },
         ],
     };
-    assert!(apply_workspace_edit::<()>(&workspace, None, &mut ()).is_err());
+    let error = apply_workspace_edit::<()>(&workspace, None, &mut ()).unwrap_err();
+    assert!(
+        matches!(error, LspError::Edit(EditError::LineOutOfRange { line: 9 })),
+        "{error:?}"
+    );
     assert_eq!(std::fs::read_to_string(&good).unwrap(), "abc\n");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_missing_file_is_a_file_read_error() {
+    let dir = temp("missing_file");
+    let missing = dir.join("missing.rs");
+    let workspace = WorkspaceEdit {
+        changes: vec![change(&missing, &[edit((0, 0), (0, 0), "x")])],
+    };
+    let error = apply_workspace_edit::<()>(&workspace, None, &mut ()).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            LspError::File {
+                action: FileAction::Read,
+                ref path,
+                ..
+            } if path == &missing
+        ),
+        "{error:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_buffer_error_from_the_editor_names_the_file() {
+    struct Refusing;
+    impl BufferEdits<()> for Refusing {
+        fn text(&self, _: &Path, _: &mut ()) -> Option<String> {
+            Some("abc".to_string())
+        }
+        fn apply(&self, _: &Path, _: &[LspTextEdit], _: &mut ()) -> Result<(), String> {
+            Err("the editor refused".to_string())
+        }
+    }
+    let path = PathBuf::from("/p/a.rs");
+    let workspace = WorkspaceEdit {
+        changes: vec![change(&path, &[edit((0, 0), (0, 0), "x")])],
+    };
+    let error = apply_workspace_edit(&workspace, Some(&Refusing), &mut ()).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            LspError::Edit(EditError::Buffer { ref path, ref message })
+                if path == &PathBuf::from("/p/a.rs") && message == "the editor refused"
+        ),
+        "{error:?}"
+    );
 }
 
 #[test]
@@ -351,7 +467,7 @@ fn tree(files: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 
 /// Why `changes` is refused; nothing on disk or in a buffer may have changed.
-fn refusal(changes: Vec<FileChange>, dir: &Path, buffers: &FakeBuffers) -> String {
+fn refusal(changes: Vec<FileChange>, dir: &Path, buffers: &FakeBuffers) -> LspError {
     let before = (files_in(dir), buffers.open.borrow().clone());
     let error =
         apply_workspace_edit(&WorkspaceEdit { changes }, Some(buffers), &mut ()).unwrap_err();
@@ -464,9 +580,21 @@ fn a_rename_does_not_replace_unsaved_changes() {
 
     let buffers = FakeBuffers::with(&[(&to, "typed\n"), (&inside, "typed\n")]);
     let error = refusal(vec![rename(&from, &to, true)], &dir, &buffers);
-    assert!(error.contains("unsaved changes"), "{error}");
+    assert!(
+        matches!(
+            error,
+            LspError::Edit(EditError::UnsavedChanges { ref path }) if path == &to
+        ),
+        "{error:?}"
+    );
     let error = refusal(vec![rename(&from, &folder, true)], &dir, &buffers);
-    assert!(error.contains("in.rs has unsaved changes"), "{error}");
+    assert!(
+        matches!(
+            error,
+            LspError::Edit(EditError::UnsavedChanges { ref path }) if path == &inside
+        ),
+        "{error:?}"
+    );
 
     // A buffer that is saved, but not after an edit of the same plan.
     let buffers = FakeBuffers::with(&[(&to, "to\n")]);
@@ -475,7 +603,13 @@ fn a_rename_does_not_replace_unsaved_changes() {
         rename(&from, &to, true),
     ];
     let error = refusal(edited, &dir, &buffers);
-    assert!(error.contains("unsaved changes"), "{error}");
+    assert!(
+        matches!(
+            error,
+            LspError::Edit(EditError::UnsavedChanges { ref path }) if path == &to
+        ),
+        "{error:?}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -487,7 +621,13 @@ fn a_rename_onto_a_saved_open_file_closes_that_one_first() {
     std::fs::write(&to, "to\n").unwrap();
     let buffers = FakeBuffers::with(&[(&from, "typed\n"), (&to, "to\n")]);
     let error = refusal(vec![rename(&from, &to, false)], &dir, &buffers);
-    assert!(error.contains("already exists"), "{error}");
+    assert!(
+        matches!(
+            error,
+            LspError::Edit(EditError::AlreadyExists { ref path }) if path == &to
+        ),
+        "{error:?}"
+    );
     apply(
         vec![
             rename(&from, &to, true),
@@ -538,16 +678,54 @@ fn a_name_is_free_once_its_file_moved_away() {
             rename(&old, &new, false),
         ]
     };
-    for (next, reason) in [
-        (change(&old, &[]), "deleted or moved"),
-        (rename(&old, &dir.join("other.rs"), false), "does not exist"),
-        (delete(&old), "does not exist"),
-    ] {
-        let mut changes = start();
-        changes.push(next);
-        let error = refusal(changes, &dir, &buffers);
-        assert!(error.contains(reason), "{error}");
-    }
+    let moved = refusal(
+        {
+            let mut changes = start();
+            changes.push(change(&old, &[]));
+            changes
+        },
+        &dir,
+        &buffers,
+    );
+    assert!(
+        matches!(
+            moved,
+            LspError::Edit(EditError::DeletedOrMoved { ref path }) if path == &old
+        ),
+        "{moved:?}"
+    );
+    let absent = refusal(
+        {
+            let mut changes = start();
+            changes.push(rename(&old, &dir.join("other.rs"), false));
+            changes
+        },
+        &dir,
+        &buffers,
+    );
+    assert!(
+        matches!(
+            absent,
+            LspError::Edit(EditError::DoesNotExist { ref path }) if path == &old
+        ),
+        "{absent:?}"
+    );
+    let absent = refusal(
+        {
+            let mut changes = start();
+            changes.push(delete(&old));
+            changes
+        },
+        &dir,
+        &buffers,
+    );
+    assert!(
+        matches!(
+            absent,
+            LspError::Edit(EditError::DoesNotExist { ref path }) if path == &old
+        ),
+        "{absent:?}"
+    );
     let mut changes = start();
     changes.push(create(&old, false));
     changes.push(change(&old, &[edit((0, 0), (0, 0), "new\n")]));
@@ -571,7 +749,10 @@ fn a_second_edit_of_an_open_buffer_is_checked_against_the_first_ones_result() {
         &dir,
         &buffers,
     );
-    assert!(error.contains("past the end"), "{error}");
+    assert!(
+        matches!(error, LspError::Edit(EditError::LineOutOfRange { line: 5 })),
+        "{error:?}"
+    );
     let applied = apply(
         vec![shorten(), change(&file, &[edit((0, 0), (0, 1), "five")])],
         &buffers,
@@ -590,13 +771,25 @@ fn a_create_does_not_empty_an_open_file() {
     let buffers = FakeBuffers::with(&[(&open, "open\n")]);
     let moved = dir.join("moved.rs");
     let error = refusal(vec![create(&open, true)], &dir, &buffers);
-    assert!(error.contains("open in an editor"), "{error}");
+    assert!(
+        matches!(
+            error,
+            LspError::Edit(EditError::OpenWouldBeEmptied { ref path }) if path == &open
+        ),
+        "{error:?}"
+    );
     let error = refusal(
         vec![rename(&open, &moved, false), create(&moved, true)],
         &dir,
         &buffers,
     );
-    assert!(error.contains("open in an editor"), "{error}");
+    assert!(
+        matches!(
+            error,
+            LspError::Edit(EditError::OpenWouldBeEmptied { ref path }) if path == &moved
+        ),
+        "{error:?}"
+    );
     apply(vec![create(&closed, true)], &buffers);
     assert_eq!(
         files_in(&dir),
@@ -618,7 +811,14 @@ fn the_editor_is_told_of_deleted_files_and_folders() {
         &dir,
         &buffers,
     );
-    assert!(error.contains("deleted or moved"), "{error}");
+    assert!(
+        matches!(
+            error,
+            LspError::Edit(EditError::DeletedOrMoved { ref path })
+                if path == &folder.join("b.rs")
+        ),
+        "{error:?}"
+    );
     apply(vec![delete(&file), delete(&folder)], &buffers);
     assert!(files_in(&dir).is_empty());
     assert!(buffers.texts().is_empty());
@@ -641,7 +841,15 @@ fn a_folder_does_not_move_into_itself_or_over_its_parent() {
         rename(&inner, &outer, true),
     ] {
         let error = refusal(vec![change], &dir, &buffers);
-        assert!(error.contains("inside the other"), "{error}");
+        assert!(
+            matches!(
+                error,
+                LspError::Edit(EditError::NestedMove { ref from, ref to })
+                    if (from == &outer && to == &inner.join("deeper"))
+                        || (from == &inner && to == &outer)
+            ),
+            "{error:?}"
+        );
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
