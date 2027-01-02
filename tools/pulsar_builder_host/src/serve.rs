@@ -27,7 +27,21 @@ pub fn claim_stdout() -> io::Result<Box<dyn Write + Send>> {
         };
         Ok(Box::new(replies))
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsHandle;
+        // A handle of the host's own to the pipe, which outlives the
+        // descriptor that the next line closes.
+        let replies = std::fs::File::from(io::stdout().as_handle().try_clone_to_owned()?);
+        // SAFETY: duplicating the process's own standard descriptors. In a
+        // console program this also moves the standard output handle, which
+        // Rust's printing reads.
+        if unsafe { libc::dup2(2, 1) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Box::new(replies))
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         Ok(Box::new(io::stdout()))
     }
