@@ -1,6 +1,7 @@
 //! A flight's answer as lines a log can be read by.
 
 use serde_json::Value;
+use std::fmt::Write as _;
 
 /// A flight's answer as lines of one number each, after its name and leg.
 pub fn lines(name: &str, answer: &Value) -> Vec<String> {
@@ -91,9 +92,9 @@ fn spike_lines(name: &str, spikes: &Value, lines: &mut Vec<String>) {
             "compiling",
             "picture",
         ] {
-            line += &format!(" {key} {}", frame[key]);
+            let _ = write!(line, " {key} {}", frame[key]);
         }
-        line += &format!(" | passes {}", named(&frame["gpu_passes"], "ms", 3));
+        let _ = write!(line, " | passes {}", named(&frame["gpu_passes"], "ms", 3));
         let scopes: Vec<Value> = frame["threads"]
             .as_array()
             .into_iter()
@@ -115,7 +116,11 @@ fn spike_lines(name: &str, spikes: &Value, lines: &mut Vec<String>) {
                     })
             })
             .collect();
-        line += &format!(" | scopes {}", named(&Value::Array(scopes), "self_ms", 4));
+        let _ = write!(
+            line,
+            " | scopes {}",
+            named(&Value::Array(scopes), "self_ms", 4)
+        );
         lines.push(line);
     }
 }

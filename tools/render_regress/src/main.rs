@@ -33,6 +33,7 @@ mod suite;
 
 use clap::{Args, Parser, Subcommand};
 use engine_fs::virtual_fs;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -195,7 +196,7 @@ fn describe(repo: &Path, cases: &[manifest::Found]) -> String {
     plugins.dedup();
     for plugin in plugins {
         let name = plugin.strip_prefix(repo).unwrap_or(plugin);
-        s.push_str(&format!("; {} {}", run::slash(name), commit(plugin)));
+        let _ = write!(s, "; {} {}", run::slash(name), commit(plugin));
     }
     let off: Vec<String> = git(repo, &["submodule", "status", "--recursive"])
         .lines()
@@ -204,7 +205,7 @@ fn describe(repo: &Path, cases: &[manifest::Found]) -> String {
         .map(|path| format!("{path} {}", commit(&repo.join(path))))
         .collect();
     if !off.is_empty() {
-        s.push_str(&format!(". Submodules off their pins: {}", off.join(", ")));
+        let _ = write!(s, ". Submodules off their pins: {}", off.join(", "));
     }
     s
 }
@@ -345,7 +346,7 @@ fn build_command(cases: &[manifest::Found]) -> Result<String> {
         implementation.join(" "),
     );
     for (package, targets) in packages {
-        s.push_str(&format!(" -p {package} {}", targets.join(" ")));
+        let _ = write!(s, " -p {package} {}", targets.join(" "));
     }
     Ok(s)
 }

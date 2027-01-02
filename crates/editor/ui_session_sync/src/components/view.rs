@@ -4,6 +4,7 @@
 use engine_fs::sync_plan::Choice;
 use gpui::prelude::*;
 use gpui::*;
+use std::fmt::Write as _;
 use ui::{
     button::{Button, ButtonVariants as _},
     h_flex,
@@ -273,11 +274,12 @@ impl JoinScreen {
             )
         };
         if recency.undated > 0 {
-            fact.push_str(&format!(
+            let _ = write!(
+                fact,
                 " {} {} no order in time, such as a deletion: pick a side.",
                 format::count(recency.undated as usize),
                 if recency.undated == 1 { "has" } else { "have" }
-            ));
+            );
         }
         let tab = |id: &'static str, label: String, tab: Tab| {
             let button = Button::new(id)

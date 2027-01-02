@@ -2,6 +2,7 @@
 //! the component instances attached to it.
 
 use gpui::{prelude::*, *};
+use std::fmt::Write as _;
 use ui::{
     button::{Button, ButtonVariants as _},
     h_flex, v_flex, ActiveTheme, Icon, IconName, Sizable as _,
@@ -117,7 +118,7 @@ impl SceneInspectorView {
                 detail.row
             );
             if let Some(id) = &detail.stable_id {
-                text.push_str(&format!("\nstable id {id}"));
+                let _ = write!(text, "\nstable id {id}");
             }
             text
         };

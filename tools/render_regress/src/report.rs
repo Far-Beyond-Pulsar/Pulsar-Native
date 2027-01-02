@@ -3,6 +3,7 @@
 
 use crate::expect::{Check, Verdict};
 use crate::suite::Outcome;
+use std::fmt::Write as _;
 
 fn number(v: f64) -> String {
     if !v.is_finite() {
@@ -38,25 +39,29 @@ pub fn markdown(title: &str, build: &str, outcomes: &[Outcome]) -> String {
     );
     s.push_str("| case | verdict | wall s |\n|---|---|---|\n");
     for o in outcomes {
-        s.push_str(&format!(
-            "| {} | {} | {:.0} |\n",
+        let _ = writeln!(
+            s,
+            "| {} | {} | {:.0} |",
             o.name,
             if o.failed() { "FAIL" } else { "pass" },
             o.seconds
-        ));
+        );
     }
     for o in outcomes {
-        s.push_str(&format!(
+        let _ = write!(
+            s,
             "\n## {} — {}\n\n{}\n\n",
             o.name,
             if o.failed() { "FAIL" } else { "pass" },
             o.guards.trim()
-        ));
+        );
         if o.code != Some(0) {
-            s.push_str(&format!(
-                "The run did not finish: exit code {} (127: not started; 124 or none: past its time limit).\n\n",
+            let _ = write!(
+                s,
+                "The run did not finish: exit code {} (127: not started; 124 or none: past its \
+                 time limit).\n\n",
                 o.code.map_or("none".into(), |c| c.to_string())
-            ));
+            );
         }
         if !o.rows.is_empty() {
             s.push_str("| value | measured | reference | noise | tolerance | verdict |\n|---|---|---|---|---|---|\n");
@@ -83,14 +88,15 @@ pub fn markdown(title: &str, build: &str, outcomes: &[Outcome]) -> String {
                 Verdict::Report => "report",
                 Verdict::Above => "report, **above its band**",
             };
-            s.push_str(&format!(
-                "| {} | {} | {reference} | {noise} | {tolerance} | {verdict} |\n",
+            let _ = writeln!(
+                s,
+                "| {} | {} | {reference} | {noise} | {tolerance} | {verdict} |",
                 r.name,
                 number(r.measured)
-            ));
+            );
         }
         for note in &o.notes {
-            s.push_str(&format!("\n- {note}"));
+            let _ = write!(s, "\n- {note}");
         }
         s.push('\n');
     }
