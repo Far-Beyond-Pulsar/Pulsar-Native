@@ -397,9 +397,6 @@ pub fn follow_compiles<T>(
         "NEBULA_RUSTC_REPORT".to_owned(),
         told.path().to_string_lossy().into_owned(),
     ));
-    if let Some(jobs) = pulsar_nebula::compiles_at_once() {
-        env.push(("CARGO_BUILD_JOBS".to_owned(), jobs.to_string()));
-    }
     let live = pulsar_nebula::local().open(BuildId::new());
     let mut result = None;
     live.run(JobSpec::new(title, "compile.cargo", LaneKind::Cpu), |_| {
