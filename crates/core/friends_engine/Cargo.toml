@@ -19,5 +19,9 @@ tokio = { workspace = true, features = ["rt", "sync", "macros", "time"] }
 async-tungstenite = { workspace = true, features = ["tokio-runtime", "tokio-rustls-native-certs"] }
 futures = { workspace = true }
 
+[dev-dependencies]
+rustls = { workspace = true, features = ["aws_lc_rs", "std"] }
+wiremock = { workspace = true }
+
 [lints]
 workspace = true

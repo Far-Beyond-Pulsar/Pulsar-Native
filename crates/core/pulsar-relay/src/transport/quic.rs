@@ -603,7 +603,7 @@ mod tests {
         config.quic_bind = "127.0.0.1:0".parse().unwrap();
 
         let server = Arc::new(QuicServer::new(Arc::new(config)).await.unwrap());
-        let (_tx, rx) = mpsc::channel(1);
+        let (tx, rx) = mpsc::channel(1);
 
         let server_clone = server.clone();
         let handle = tokio::spawn(async move { server_clone.run(rx).await });
@@ -611,12 +611,14 @@ mod tests {
         // Give it a moment to start
         tokio::time::sleep(Duration::from_millis(100)).await;
 
+        assert!(!handle.is_finished(), "runs until told to stop");
+
         // Trigger shutdown
-        drop(_tx);
+        drop(tx);
 
         // Wait for completion
         let result = tokio::time::timeout(Duration::from_secs(5), handle).await;
-        assert!(result.is_ok());
+        result.expect("stops").expect("no panic").expect("no error");
     }
 }
 

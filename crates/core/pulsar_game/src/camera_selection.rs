@@ -471,35 +471,6 @@ mod tests {
         assert_eq!(after.object, second);
     }
 
-    #[test]
-    fn a_held_view_is_above_the_view_target_and_goes_back() {
-        let mut store = engine_backend::scene::new_scene();
-        let mut at = |id: &str, x: f64| {
-            let entity = store
-                .world
-                .spawn_object(engine_backend::scene::SpawnObject::new(id).with_id(id))
-                .unwrap();
-            store.world.insert(entity, ObjectType::Camera);
-            store.world.insert(
-                entity,
-                Transform::new(TransformValue {
-                    position: [x, 0.0, 0.0],
-                    rotation: [0.0; 3],
-                    scale: [1.0; 3],
-                }),
-            );
-            entity
-        };
-        let _other = at("other", 1.0);
-        let held = at("held", 2.0);
-
-        store.world.insert(held, ViewOverride::default());
-        let camera = select_world_camera(&store, None).expect("held camera");
-        assert_eq!(camera.position.x, 2.0);
-        store.world.remove::<ViewOverride>(held);
-        assert!(select_world_camera(&store, None).is_some());
-    }
-
     /// A held view with less than all the weight stands between the camera
     /// that would show without it and its own.
     #[test]

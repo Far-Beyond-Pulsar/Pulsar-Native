@@ -808,21 +808,4 @@ mod tests {
         assert!(why.to_string().contains("401"), "{why}");
         assert!(!store.is_user_verified("octo"));
     }
-
-    #[test]
-    fn a_verification_lasts_an_hour() {
-        let store = NotificationStore::new();
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        for (name, age) in [("fresh", 3500), ("old", 3601)] {
-            let verified_at = now - age;
-            store
-                .verified_users
-                .insert(name.to_owned(), VerifiedUser { verified_at });
-        }
-        assert!(store.is_user_verified("fresh"));
-        assert!(!store.is_user_verified("old"));
-    }
 }

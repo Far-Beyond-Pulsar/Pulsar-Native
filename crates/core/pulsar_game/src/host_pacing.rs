@@ -223,10 +223,7 @@ mod tests {
         assert_eq!(frame_budget(hz(120), hz(60), false), hz(120));
         assert_eq!(frame_budget(hz(30), None, true), hz(30));
         assert_eq!(frame_budget(None, None, true), None);
-    }
-
-    #[test]
-    fn vsync_keeps_the_budget_at_the_display_under_a_higher_cap() {
+        // With vsync a cap above the display does not raise the budget.
         assert_eq!(frame_budget(hz(500), hz(60), true), hz(60));
     }
 

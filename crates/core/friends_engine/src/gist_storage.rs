@@ -4,6 +4,7 @@ use std::sync::RwLock;
 
 const GIST_FILENAME: &str = "engine_friends.json";
 const GIST_DESCRIPTION: &str = "Pulsar Engine - Friends List";
+const GITHUB_API: &str = "https://api.github.com";
 
 static CACHED_OWN_GIST: RwLock<Option<(String, String)>> = RwLock::new(None);
 
@@ -72,13 +73,30 @@ struct PublicGistEntry {
 
 // ── Auth helpers ────────────────────────────────────────────────────────────
 
-fn github_token() -> Result<String, FriendsError> {
+/// Where GitHub is. A test stands a local server in for it (see `tests`).
+fn github_api() -> String {
+    #[cfg(test)]
+    if let Some(stand_in) = crate::tests::stand_in() {
+        return stand_in.api;
+    }
+    GITHUB_API.to_owned()
+}
+
+pub(crate) fn github_token() -> Result<String, FriendsError> {
+    #[cfg(test)]
+    if let Some(stand_in) = crate::tests::stand_in() {
+        return Ok(stand_in.token);
+    }
     pulsar_auth::load_access_token()
         .map_err(|_| FriendsError::NotAuthenticated)?
         .ok_or(FriendsError::NotAuthenticated)
 }
 
 pub fn github_username() -> Result<String, FriendsError> {
+    #[cfg(test)]
+    if let Some(stand_in) = crate::tests::stand_in() {
+        return Ok(stand_in.login);
+    }
     if let Some(ec) = engine_state::EngineContext::global() {
         if let Some(profile) = ec.auth_profile() {
             return Ok(profile.login);
@@ -94,7 +112,7 @@ pub fn github_username() -> Result<String, FriendsError> {
 fn fetch_username(token: &str) -> Result<String, FriendsError> {
     let client = blocking_client()?;
     let resp = client
-        .get("https://api.github.com/user")
+        .get(format!("{}/user", github_api()))
         .header("Authorization", format!("Bearer {}", token))
         .header("User-Agent", "Pulsar-Engine")
         .send()
@@ -143,7 +161,7 @@ fn find_pulsar_gist(token: &str, username: &str) -> Result<Option<String>, Frien
 
     let client = blocking_client()?;
     let resp = client
-        .get(format!("https://api.github.com/users/{}/gists", username))
+        .get(format!("{}/users/{}/gists", github_api(), username))
         .header("Authorization", format!("Bearer {}", token))
         .header("User-Agent", "Pulsar-Engine")
         .send()
@@ -179,7 +197,7 @@ fn find_pulsar_gist(token: &str, username: &str) -> Result<Option<String>, Frien
 fn fetch_gist_content(token: &str, gist_id: &str) -> Result<GistContent, FriendsError> {
     let client = blocking_client()?;
     let resp = client
-        .get(format!("https://api.github.com/gists/{}", gist_id))
+        .get(format!("{}/gists/{}", github_api(), gist_id))
         .header("Authorization", format!("Bearer {}", token))
         .header("User-Agent", "Pulsar-Engine")
         .send()
@@ -220,7 +238,7 @@ fn write_gist_content(
 
     if let Some(id) = gist_id {
         let resp = client
-            .patch(format!("https://api.github.com/gists/{}", id))
+            .patch(format!("{}/gists/{}", github_api(), id))
             .json(&serde_json::json!({ "files": files }))
             .header("Authorization", format!("Bearer {}", token))
             .header("User-Agent", "Pulsar-Engine")
@@ -231,7 +249,7 @@ fn write_gist_content(
         }
     } else {
         let resp = client
-            .post("https://api.github.com/gists")
+            .post(format!("{}/gists", github_api()))
             .json(&GistRequest {
                 description: GIST_DESCRIPTION.to_string(),
                 public: true,
@@ -411,7 +429,7 @@ pub fn search_inbound_requests(username: &str) -> Vec<String> {
         Err(_) => return Vec::new(),
     };
     let resp = match client
-        .get("https://api.github.com/gists/public?per_page=100")
+        .get(format!("{}/gists/public?per_page=100", github_api()))
         .header("Authorization", format!("Bearer {}", token))
         .header("User-Agent", "Pulsar-Engine")
         .send()

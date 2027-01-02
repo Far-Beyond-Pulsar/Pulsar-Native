@@ -537,16 +537,40 @@ mod tests {
     use super::*;
     use std::io::Write as _;
     use std::net::TcpListener;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    /// Serves `body` once per connection on a loopback port, slowly when
-    /// `slow` (so a cancel can land mid-download).
-    fn serve(body: Vec<u8>, slow: bool) -> String {
-        serve_cutting(body, slow, 0)
+    /// A local web server. Its runtime answers while the test thread
+    /// downloads.
+    struct Server {
+        runtime: tokio::runtime::Runtime,
+        server: MockServer,
     }
 
-    /// [`serve`], dropping the first `cuts` connections half way through.
-    fn serve_cutting(body: Vec<u8>, slow: bool, cuts: usize) -> String {
-        let mut left_to_cut = cuts;
+    impl Server {
+        fn start() -> Self {
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            let server = runtime.block_on(MockServer::start());
+            Self { runtime, server }
+        }
+
+        /// Answer `at` with `body`, which must be asked for `times` times.
+        fn serves(&self, at: &str, body: &[u8], times: u64) -> &'static str {
+            self.runtime.block_on(
+                Mock::given(method("GET"))
+                    .and(path(at))
+                    .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
+                    .up_to_n_times(times)
+                    .expect(times)
+                    .mount(&self.server),
+            );
+            leak(format!("{}{at}", self.server.uri()))
+        }
+    }
+
+    /// Serves `body` a piece at a time, so that a cancel can land
+    /// mid-download. By hand: wiremock sends a body all at once.
+    fn serve_slowly(body: Vec<u8>) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/pack.bin", listener.local_addr().unwrap());
         editor_task_queue::spawn_named(
@@ -556,41 +580,21 @@ mod tests {
             )
             .owner("ui_level_editor"),
             move || {
-                for stream in listener.incoming() {
-                    let Ok(mut stream) = stream else { continue };
-                    let body = body.clone();
-                    let cut = left_to_cut > 0;
-                    left_to_cut = left_to_cut.saturating_sub(1);
-                    editor_task_queue::spawn_named(
-                        editor_task_queue::ThreadSpec::new(
-                            "ui level editor: serve",
-                            editor_task_queue::ThreadRole::Io,
-                        )
-                        .owner("ui_level_editor"),
-                        move || {
-                            let mut request = [0u8; 1024];
-                            let _ = stream.read(&mut request);
-                            let head = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                        body.len()
-                    );
-                            let _ = stream.write_all(head.as_bytes());
-                            // The length above promised all of it.
-                            let sent = if cut {
-                                &body[..body.len() / 2]
-                            } else {
-                                &body[..]
-                            };
-                            for chunk in sent.chunks(64 << 10) {
-                                if stream.write_all(chunk).is_err() {
-                                    return;
-                                }
-                                if slow {
-                                    std::thread::sleep(std::time::Duration::from_millis(50));
-                                }
-                            }
-                        },
-                    );
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                let mut request = [0u8; 1024];
+                let _ = stream.read(&mut request);
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(head.as_bytes());
+                for chunk in body.chunks(64 << 10) {
+                    if stream.write_all(chunk).is_err() {
+                        return;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
                 }
             },
         );
@@ -629,7 +633,8 @@ mod tests {
     #[test]
     fn a_verified_archive_is_installed_under_the_destination() {
         let body = vec![7u8; 300_000];
-        let url = leak(serve(body.clone(), false));
+        let server = Server::start();
+        let url = server.serves("/pack.bin", &body, 1);
         let pack = pack(url, leak(sha256_hex(&body)), 1 << 20);
         let root = tempfile::tempdir().unwrap();
         let job = InstallJob::new();
@@ -642,10 +647,13 @@ mod tests {
     #[test]
     fn a_pack_of_several_files_is_handed_over_in_order() {
         let bodies = [vec![1u8; 100_000], vec![2u8; 50_000]];
-        let files: Vec<PinnedFile> = bodies
+        let server = Server::start();
+        // Installed, over the limit, and wrong: each asks for both.
+        let files: Vec<PinnedFile> = ["/one.bin", "/two.bin"]
             .iter()
-            .map(|body| PinnedFile {
-                url: leak(serve(body.clone(), false)),
+            .zip(&bodies)
+            .map(|(at, body)| PinnedFile {
+                url: server.serves(at, body, 3),
                 sha256: leak(sha256_hex(body)),
             })
             .collect();
@@ -677,7 +685,8 @@ mod tests {
 
     #[test]
     fn a_checksum_mismatch_installs_nothing_and_is_reported() {
-        let url = leak(serve(vec![1u8; 1000], false));
+        let server = Server::start();
+        let url = server.serves("/pack.bin", &[1u8; 1000], 1);
         let pack = pack(url, "00", 1 << 20);
         let root = tempfile::tempdir().unwrap();
         let job = InstallJob::new();
@@ -703,9 +712,12 @@ mod tests {
     }
 
     #[test]
-    fn a_download_cut_off_part_way_installs_nothing_and_can_be_tried_again() {
+    fn a_download_that_arrives_short_installs_nothing_and_can_be_tried_again() {
         let body = vec![5u8; 300_000];
-        let url = leak(serve_cutting(body.clone(), false, 1));
+        let server = Server::start();
+        // The first answer is half the file, the next all of it.
+        let url = server.serves("/pack.bin", &body[..body.len() / 2], 1);
+        server.serves("/pack.bin", &body, 1);
         let pack = pack(url, leak(sha256_hex(&body)), 1 << 20);
         let root = tempfile::tempdir().unwrap();
 
@@ -722,7 +734,8 @@ mod tests {
 
     #[test]
     fn a_download_over_the_limit_is_refused() {
-        let url = leak(serve(vec![1u8; 100_000], false));
+        let server = Server::start();
+        let url = server.serves("/pack.bin", &[1u8; 100_000], 1);
         let pack = pack(url, "00", 1000);
         let root = tempfile::tempdir().unwrap();
         let job = InstallJob::new();
@@ -733,7 +746,7 @@ mod tests {
     #[test]
     fn cancelling_mid_download_stops_it_and_writes_nothing() {
         let body = vec![3u8; 2 << 20];
-        let url = leak(serve(body.clone(), true));
+        let url = leak(serve_slowly(body.clone()));
         let pack = pack(url, leak(sha256_hex(&body)), 4 << 20);
         let root = tempfile::tempdir().unwrap();
         let job = Arc::new(InstallJob::new());

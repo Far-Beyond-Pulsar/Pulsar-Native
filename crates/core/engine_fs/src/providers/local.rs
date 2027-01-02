@@ -1259,6 +1259,32 @@ mod tests {
     }
 
     #[test]
+    fn flushing_a_file_fails_when_there_is_none_to_flush() {
+        let temp = tempfile::tempdir().expect("create temp directory");
+        let provider = LocalFsProvider::new();
+        let file = temp.path().join("staged");
+
+        assert!(provider.sync_file(&file).is_err());
+        assert!(!file.exists());
+        std::fs::write(&file, b"x").expect("write a file");
+        provider.sync_file(&file).expect("flush it");
+        assert_eq!(std::fs::read(&file).expect("read it"), b"x");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn flushing_a_folder_says_when_it_could_not() {
+        let temp = tempfile::tempdir().expect("create temp directory");
+        let provider = LocalFsProvider::new();
+
+        let error = provider
+            .sync_folder(&temp.path().join("nothing"))
+            .expect_err("there is no such folder");
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+        provider.sync_folder(temp.path()).expect("flush a folder");
+    }
+
+    #[test]
     fn atomic_write_replaces_existing_file_without_staging_artifacts() {
         let temp = tempfile::tempdir().expect("create temp directory");
         let provider =

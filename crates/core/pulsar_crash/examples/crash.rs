@@ -1,5 +1,8 @@
 //! Crash as asked and print what was caught: `crash read|overflow|abort`,
-//! and on Windows write a dump to a second argument. What `tests/caught.rs` runs, and a way to look at another system by hand.
+//! on Linux also `ill|fpe|trap`, a signal that is sent and not a fault,
+//! `unwatched` for a crash that nobody waits for, and on Windows write a dump
+//! to a second argument. What `tests/caught.rs` runs, and a way to look at
+//! another system by hand.
 
 #![allow(clippy::print_stdout, reason = "what it prints is what it is for")]
 #![cfg_attr(
@@ -11,7 +14,7 @@ fn main() {
     let how = std::env::args().nth(1).unwrap_or_default();
     println!("on: {}", pulsar_crash::system_name());
     let watch = pulsar_crash::watch().expect("this system is watched");
-    std::thread::spawn(move || {
+    let report = move || {
         let crash = watch.wait();
         println!("what: {}", crash.what);
         println!("thread: {}", crash.thread.as_deref().unwrap_or("-"));
@@ -22,9 +25,12 @@ fn main() {
             println!("dump: {written:?}");
         }
         println!("told");
-    });
-    // The watcher has to be waiting.
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    };
+    if how != "unwatched" {
+        std::thread::spawn(report);
+        // The watcher has to be waiting.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
     let crashed = std::thread::Builder::new()
         .name("wheel".into())
         .spawn(move || outer(&how))
@@ -36,9 +42,15 @@ fn main() {
 #[inline(never)]
 fn outer(how: &str) {
     match how {
-        "read" => println!("{}", read(std::hint::black_box(16))),
+        "read" | "unwatched" => println!("{}", read(std::hint::black_box(16))),
         "overflow" => println!("{}", overflow(std::hint::black_box(1))),
         "abort" => std::process::abort(),
+        #[cfg(target_os = "linux")]
+        "ill" => send(libc::SIGILL),
+        #[cfg(target_os = "linux")]
+        "fpe" => send(libc::SIGFPE),
+        #[cfg(target_os = "linux")]
+        "trap" => send(libc::SIGTRAP),
         other => println!("not a way to crash: {other}"),
     }
 }
@@ -56,4 +68,11 @@ fn overflow(depth: u64) -> u64 {
         return 0;
     }
     overflow(depth + 1) + room[1]
+}
+
+#[cfg(target_os = "linux")]
+#[inline(never)]
+fn send(signal: i32) {
+    // SAFETY: sends this thread a signal, which is the point.
+    unsafe { libc::raise(signal) };
 }

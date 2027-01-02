@@ -372,3 +372,31 @@ delegate_noop!(State: ignore wl_pointer::WlPointer);
 delegate_noop!(State: ignore ZwpLockedPointerV1);
 delegate_noop!(State: ZwpPointerConstraintsV1);
 delegate_noop!(State: ZwpRelativePointerManagerV1);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_keys_the_camera_reads_are_named_by_their_evdev_codes() {
+        use Keycode as K;
+        // `KEY_*` of `linux/input-event-codes.h`.
+        let camera = [
+            (17, K::W),
+            (30, K::A),
+            (31, K::S),
+            (32, K::D),
+            (16, K::Q),
+            (18, K::E),
+            (57, K::Space),
+            (42, K::LShift),
+            (54, K::RShift),
+            (29, K::LControl),
+            (97, K::RControl),
+        ];
+        for (code, key) in camera {
+            assert_eq!(evdev_to_keycode(code), Some(key), "{code}");
+        }
+        assert_eq!(evdev_to_keycode(1), None, "Escape");
+    }
+}

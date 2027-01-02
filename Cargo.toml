@@ -1344,6 +1344,8 @@ doc_lazy_continuation = "allow"
 doc_overindented_list_items = "allow"
 # Common in tests, and rarely clearer the other way.
 field_reassign_with_default = "allow"
+# An `#[ignore]` says why.
+ignore_without_reason = "warn"
 # Fires on two `#[category(...)]` with the same colour, which is how our macro reads them.
 duplicated_attributes = "allow"
 # Sizes differ by a few hundred bytes in values held one at a time.

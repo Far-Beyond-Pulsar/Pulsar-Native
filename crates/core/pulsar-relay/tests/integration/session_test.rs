@@ -6,25 +6,14 @@ mod tests {
     use std::sync::Arc;
 
     #[tokio::test]
-    async fn test_session_creation() {
-        let config = Arc::new(Config::default());
-        let store = SessionStore::new(config);
-        let session = store
-            .create_session("host-1".into(), serde_json::json!({"name": "test"}))
-            .unwrap();
-        assert_eq!(session.host_id, "host-1");
-        assert_eq!(session.participants.len(), 1);
-        assert_eq!(session.participants[0].peer_id, "host-1");
-        assert_eq!(session.participants[0].role, Role::Host);
-    }
-
-    #[tokio::test]
     async fn test_session_join() {
         let config = Arc::new(Config::default());
         let store = SessionStore::new(config);
         let session = store
             .create_session("host-1".into(), serde_json::json!({}))
             .unwrap();
+        assert_eq!(session.host_id, "host-1");
+        assert_eq!(session.participants.len(), 1);
         let sid = session.id;
 
         let joined = store

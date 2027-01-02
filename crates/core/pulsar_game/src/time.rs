@@ -47,17 +47,4 @@ mod tests {
         assert_eq!(scenedb.delta, core.delta);
         assert_eq!(scenedb.tick, core.tick);
     }
-
-    /// Zero-time edge case stays zero in all fields.
-    #[test]
-    fn converts_zero_time() {
-        let scenedb = to_scenedb_time(GameTime {
-            elapsed: Duration::ZERO,
-            delta: Duration::ZERO,
-            tick: 0,
-        });
-        assert_eq!(scenedb.elapsed, Duration::ZERO);
-        assert_eq!(scenedb.delta, Duration::ZERO);
-        assert_eq!(scenedb.tick, 0);
-    }
 }

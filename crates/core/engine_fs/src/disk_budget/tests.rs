@@ -85,6 +85,19 @@ fn stale_temporaries_are_removed_and_fresh_or_other_files_kept() {
 }
 
 #[test]
+fn a_project_sweep_removes_what_a_killed_write_left_in_the_cache() {
+    let temp = tempfile::tempdir().unwrap();
+    let cache = temp.path().join(".pulsar/cache/derived");
+    let saves = temp.path().join(".pulsar/saves");
+    file(&cache.join(".abandoned.tmp"), 8, hours(2));
+    file(&cache.join(".writing.tmp"), 8, Duration::ZERO);
+    file(&saves.join(".slot.tmp"), 8, hours(2));
+    sweep_project(temp.path());
+    assert_eq!(names(&cache), [".writing.tmp"]);
+    assert_eq!(names(&saves), [".slot.tmp"]);
+}
+
+#[test]
 fn a_flood_of_lines_stays_within_three_segments() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("engine.log");

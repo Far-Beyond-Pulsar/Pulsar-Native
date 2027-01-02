@@ -119,14 +119,23 @@ fn interpret_poll_response(parsed: AccessTokenResponse) -> Result<DevicePollStat
 }
 
 pub fn wait_for_device_flow_token(client_id: &str, flow: &DeviceCodeResponse) -> Result<String> {
+    wait_for_token_at(GITHUB_ACCESS_TOKEN_URL, client_id, flow, std::thread::sleep)
+}
+
+fn wait_for_token_at(
+    url: &str,
+    client_id: &str,
+    flow: &DeviceCodeResponse,
+    mut sleep: impl FnMut(Duration),
+) -> Result<String> {
     let interval_secs = flow.interval.max(5);
     let timeout = Duration::from_secs(flow.expires_in.max(interval_secs));
     let started = Instant::now();
     let mut current_interval = interval_secs;
 
     while started.elapsed() < timeout {
-        std::thread::sleep(Duration::from_secs(current_interval));
-        match poll_device_flow(client_id, &flow.device_code)? {
+        sleep(Duration::from_secs(current_interval));
+        match poll_device_flow_at(url, client_id, &flow.device_code)? {
             DevicePollState::Authorized(token) => return Ok(token),
             DevicePollState::Pending => {}
             DevicePollState::SlowDown => {
@@ -547,6 +556,54 @@ mod tests {
             (profile.github_user_id, profile.login.as_str()),
             (42, "octo")
         );
+    }
+
+    /// Waits for a token while GitHub gives `answers` in turn; the seconds
+    /// waited before each question are returned beside the outcome.
+    fn wait_through(answers: &[serde_json::Value]) -> (Result<String>, Vec<u64>) {
+        let github = GitHub::start();
+        for answer in answers {
+            github.answers("/token", 200, answer.clone());
+        }
+        let flow = DeviceCodeResponse {
+            device_code: "dc".into(),
+            user_code: "ABCD-1234".into(),
+            verification_uri: "https://example.test/device".into(),
+            expires_in: 900,
+            interval: 1,
+        };
+        let mut waits = Vec::new();
+        let token = wait_for_token_at(&github.url("/token"), "me", &flow, |wait| {
+            waits.push(wait.as_secs())
+        });
+        (token, waits)
+    }
+
+    #[test]
+    fn waiting_slows_down_when_github_asks() {
+        let (token, waits) = wait_through(&[
+            serde_json::json!({ "error": "authorization_pending" }),
+            serde_json::json!({ "error": "slow_down" }),
+            serde_json::json!({ "access_token": "tok" }),
+        ]);
+        assert_eq!(token.unwrap(), "tok");
+        // Never faster than every 5 seconds, whatever the flow says.
+        assert_eq!(waits, [5, 5, 10]);
+    }
+
+    #[test]
+    fn waiting_ends_when_the_sign_in_is_denied_or_expired() {
+        for (code, message) in [
+            ("access_denied", "GitHub device flow denied"),
+            ("expired_token", "GitHub device code expired"),
+        ] {
+            let (token, waits) = wait_through(&[
+                serde_json::json!({ "error": "authorization_pending" }),
+                serde_json::json!({ "error": code }),
+            ]);
+            assert_eq!(token.unwrap_err().to_string(), message);
+            assert_eq!(waits, [5, 5]);
+        }
     }
 
     fn response(token: Option<&str>, error: Option<&str>) -> AccessTokenResponse {
