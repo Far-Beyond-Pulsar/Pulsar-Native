@@ -33,9 +33,18 @@ system packages (written for Ubuntu 24.04).
 | `just fmt-check` | check formatting in Pulsar-Native's own crates, excluding submodules |
 | `just fmt` | apply the same formatting changes |
 | `just style` | check the style baseline (`--report` for totals) |
+| `just spelling` | check spelling, as CI does (needs [typos](https://github.com/crate-ci/typos)) |
 
 Run `just --list` for the rest. CI also runs `scripts/fmt-check.sh` (rustfmt)
 and `todo_check` (TODOs need an issue reference).
+
+### Git hooks (optional)
+
+[hk](https://hk.jdx.dev) can run some of the gates from Git hooks (`hk.pkl`):
+`just fmt-check` before a commit that changes Rust, and `just arbitre` (when the
+push changes `.github/`) and `just spelling` before a push. With `hk`, `just`,
+`typos`, [arbitre](https://github.com/jdx/arbitre) and `shellcheck` installed,
+run `hk install` once in your clone.
 
 ### Checks on Windows
 
