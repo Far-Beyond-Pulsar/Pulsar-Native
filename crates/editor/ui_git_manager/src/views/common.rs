@@ -4,8 +4,8 @@ use crate::{
     CopyFullPath, CopyRelativePath, DiscardFileChanges, IgnoreExtension, IgnoreFile, IgnoreFolder,
     ListState, OpenInExplorer, models::*,
 };
-use chrono::{DateTime, Utc};
 use gpui::*;
+use jiff::Timestamp;
 use rust_i18n::t;
 use std::sync::Arc;
 use ui::{ActiveTheme as _, IconName, h_flex, menu::popup_menu::PopupMenu, scroll::Scrollbar};
@@ -99,9 +99,9 @@ pub(crate) fn avatar(
 }
 
 /// "3 hours ago", "Mar 4", "Mar 4, 2023".
-pub(crate) fn relative_time(time: DateTime<Utc>) -> String {
-    let now = Utc::now();
-    let seconds = (now - time).num_seconds();
+pub(crate) fn relative_time(time: Timestamp) -> String {
+    let now = Timestamp::now();
+    let seconds = now.duration_since(time).as_secs();
     if seconds < 0 {
         return t!("Time.JustNow").to_string();
     }
@@ -113,10 +113,10 @@ pub(crate) fn relative_time(time: DateTime<Utc>) -> String {
         _ if minutes < 60 => format!("{}m ago", minutes.max(1)),
         _ if hours < 24 => format!("{}h ago", hours),
         _ if days < 7 => format!("{}d ago", days),
-        _ if time.format("%Y").to_string() == now.format("%Y").to_string() => {
-            time.format("%b %-d").to_string()
+        _ if time.strftime("%Y").to_string() == now.strftime("%Y").to_string() => {
+            time.strftime("%b %-d").to_string()
         }
-        _ => time.format("%b %-d, %Y").to_string(),
+        _ => time.strftime("%b %-d, %Y").to_string(),
     }
 }
 

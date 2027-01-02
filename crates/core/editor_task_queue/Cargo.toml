@@ -5,7 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-chrono = { workspace = true }
+jiff = { workspace = true }
 futures = { workspace = true }
 # Helio's task-host seam: Helio-layer threads and jobs run as tasks here.
 helio-tasks = { workspace = true }

@@ -1784,7 +1784,6 @@ dependencies = [
  "anyhow",
  "blueprint_api",
  "blueprint_compiler",
- "chrono",
  "editor_task_queue",
  "engine_backend",
  "engine_fs",
@@ -1794,6 +1793,7 @@ dependencies = [
  "graphy-blueprint",
  "graphy-gpui",
  "graphy-render",
+ "jiff",
  "log",
  "parking_lot",
  "plugin_editor_api",
@@ -2236,7 +2236,6 @@ dependencies = [
  "iana-time-zone",
  "js-sys",
  "num-traits",
- "serde",
  "wasm-bindgen",
  "windows-link 0.2.1",
 ]
@@ -3655,15 +3654,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "directories"
-version = "6.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "16f5094c54661b38d03bd7e50df373292118db60b585c08a411c6d840017fe7d"
-dependencies = [
- "dirs-sys",
-]
-
-[[package]]
 name = "dirs"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3940,9 +3930,9 @@ dependencies = [
 name = "editor_task_queue"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "futures",
  "helio-tasks",
+ "jiff",
  "parking_lot",
  "pulsar_plugins",
  "rayon",
@@ -5260,10 +5250,10 @@ name = "friends_engine"
 version = "0.1.0"
 dependencies = [
  "async-tungstenite",
- "chrono",
  "editor_task_queue",
  "engine_state",
  "futures",
+ "jiff",
  "parking_lot",
  "pulsar_auth",
  "reqwest",
@@ -6166,7 +6156,7 @@ dependencies = [
 name = "graphy-blueprint"
 version = "0.1.0"
 dependencies = [
- "chrono",
+ "jiff",
  "serde",
  "serde_json",
  "uuid",
@@ -9412,10 +9402,14 @@ checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
 dependencies = [
  "jiff-core",
  "jiff-static",
+ "jiff-tzdb-platform",
+ "js-sys",
  "log",
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
+ "wasm-bindgen",
+ "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -9437,6 +9431,21 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.12",
+]
+
+[[package]]
+name = "jiff-tzdb"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "888d6a9739e031c3a0e4ee8626f186744a8dde82dd0d4904fe8a7cf748ddf40f"
+
+[[package]]
+name = "jiff-tzdb-platform"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e"
+dependencies = [
+ "jiff-tzdb",
 ]
 
 [[package]]
@@ -10661,7 +10670,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytemuck",
- "chrono",
  "editor_task_queue",
  "engine_fs",
  "engine_state",
@@ -10673,6 +10681,7 @@ dependencies = [
  "helio-mats",
  "helio_textures",
  "image",
+ "jiff",
  "materials_component",
  "naga",
  "plugin_editor_api",
@@ -14196,7 +14205,6 @@ dependencies = [
 name = "plugin_editor_api"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "engine_fs",
  "engine_state",
  "gamma",
@@ -14204,6 +14212,7 @@ dependencies = [
  "helio-core",
  "helio_dylib",
  "inventory",
+ "jiff",
  "parking_lot_core",
  "profiling_api",
  "pulsar_events",
@@ -14781,8 +14790,8 @@ dependencies = [
 name = "profiling_impl"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "crossbeam-queue",
+ "jiff",
  "libc",
  "memmap2",
  "parking_lot",
@@ -14796,7 +14805,6 @@ dependencies = [
 name = "profiling_impl_web"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "crossbeam-queue",
  "libc",
  "memmap2",
@@ -15015,13 +15023,13 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "bytes",
- "chrono",
  "clap",
  "colored",
  "config",
  "dashmap",
  "ed25519-dalek",
  "futures-util",
+ "jiff",
  "jsonwebtoken",
  "opentelemetry",
  "opentelemetry-otlp",
@@ -15253,7 +15261,6 @@ name = "pulsar_engine"
 version = "0.3.3"
 dependencies = [
  "anyhow",
- "chrono",
  "core-foundation-sys 0.8.7",
  "dhat",
  "dirs",
@@ -15265,6 +15272,7 @@ dependencies = [
  "futures",
  "gpui-ce",
  "helio_dylib",
+ "jiff",
  "linked_plugins",
  "plugin_editor_api",
  "plugin_manager",
@@ -15358,7 +15366,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bincode",
- "chrono",
  "dirs",
  "editor_task_queue",
  "engine_backend",
@@ -15372,6 +15379,7 @@ dependencies = [
  "helio-xr",
  "helio_component",
  "inventory",
+ "jiff",
  "level_files",
  "libloading 0.9.1",
  "ndk-context",
@@ -16014,8 +16022,8 @@ dependencies = [
 name = "pulsar_shell"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "editor_task_queue",
+ "jiff",
  "regex",
  "serde_json",
  "tempfile",
@@ -16041,10 +16049,10 @@ name = "pulsar_std"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
- "chrono",
  "crc32fast",
  "engine_fs",
  "getrandom 0.4.4",
+ "jiff",
  "parking_lot",
  "pulsar_macros",
  "pulsar_reflection",
@@ -16257,7 +16265,6 @@ dependencies = [
  "cfg_aliases",
  "cgl",
  "chacha20",
- "chrono",
  "cipher",
  "circular-buffer",
  "clipboard-rs",
@@ -16307,7 +16314,6 @@ dependencies = [
  "derive_more-impl 2.1.1",
  "device_query",
  "digest 0.11.3",
- "directories",
  "dirs",
  "dirs-sys",
  "dispatch",
@@ -16468,7 +16474,6 @@ dependencies = [
  "hyper",
  "hyper-rustls",
  "hyper-util",
- "iana-time-zone",
  "icu_collections",
  "icu_locale_core",
  "icu_normalizer",
@@ -16498,6 +16503,10 @@ dependencies = [
  "itertools 0.12.1",
  "itertools 0.14.0",
  "itoa",
+ "jiff",
+ "jiff-core",
+ "jiff-tzdb",
+ "jiff-tzdb-platform",
  "jobserver",
  "json5",
  "khronos-egl",
@@ -22011,7 +22020,6 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "bytemuck",
- "chrono",
  "collab",
  "dirs",
  "enum-iterator",
@@ -22025,6 +22033,7 @@ dependencies = [
  "image",
  "indoc",
  "itertools 0.14.0",
+ "jiff",
  "linkme",
  "markup5ever_rcdom",
  "mermaid-rs-renderer",
@@ -22107,11 +22116,11 @@ dependencies = [
 name = "ui_about"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "engine_fs",
  "engine_state",
  "gpui-ce",
  "image",
+ "jiff",
  "pulsar_plugins",
  "pulsar_project",
  "smallvec",
@@ -22393,7 +22402,6 @@ dependencies = [
  "asset_export",
  "asset_import",
  "asset_preparation",
- "chrono",
  "dirs",
  "editor_task_queue",
  "engine_fs",
@@ -22401,6 +22409,7 @@ dependencies = [
  "gpui-ce",
  "image",
  "inventory",
+ "jiff",
  "level_files",
  "notify",
  "parking_lot",
@@ -22488,7 +22497,6 @@ name = "ui_git_manager"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "chrono",
  "dirs",
  "editor_task_queue",
  "engine_fs",
@@ -22496,6 +22504,7 @@ dependencies = [
  "git2",
  "gpui-ce",
  "inventory",
+ "jiff",
  "keyring",
  "mockaco-gpui",
  "mockaco-language",
@@ -22577,7 +22586,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
- "chrono",
  "collab",
  "core-foundation-sys 0.8.7",
  "core-graphics2 0.6.1",
@@ -22596,6 +22604,7 @@ dependencies = [
  "image",
  "installed_plugins",
  "inventory",
+ "jiff",
  "level_files",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
@@ -22678,13 +22687,13 @@ dependencies = [
 name = "ui_loading_screen"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "dirs",
  "editor_task_queue",
  "engine_fs",
  "engine_state",
  "gpui-ce",
  "image",
+ "jiff",
  "package_manager",
  "plugin_editor_api",
  "plugin_manager",
@@ -22713,7 +22722,6 @@ name = "ui_log_viewer"
 version = "0.1.0"
 dependencies = [
  "backtrace",
- "chrono",
  "dashmap",
  "editor_task_queue",
  "engine_backend",
@@ -22723,6 +22731,7 @@ dependencies = [
  "gpui-ce",
  "helio_textures",
  "inventory",
+ "jiff",
  "parking_lot",
  "pulsar_mcp",
  "pulsar_plugins",
@@ -22888,11 +22897,11 @@ dependencies = [
 name = "ui_session_sync"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "editor_task_queue",
  "engine_fs",
  "gpui-ce",
  "image",
+ "jiff",
  "mockaco-gpui",
  "mockaco-language",
  "parking_lot",
@@ -22961,8 +22970,8 @@ dependencies = [
 name = "ui_types_common"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "inventory",
+ "jiff",
  "regex",
  "schemars",
  "serde",

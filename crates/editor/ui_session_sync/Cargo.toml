@@ -11,7 +11,7 @@ ui_common.workspace = true
 window_manager.workspace = true
 engine_fs = { workspace = true }
 editor_task_queue = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 parking_lot = { workspace = true }
 similar = { workspace = true }
 smol = { workspace = true }

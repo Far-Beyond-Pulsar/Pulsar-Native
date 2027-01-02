@@ -1129,7 +1129,7 @@ futures = "0.3"
 axum = { version = "0.8", features = ["ws", "macros"] }
 parking_lot = "0.12"
 syn = { version = "2.0", features = ["full", "extra-traits"] }
-chrono = { version = "0.4", features = ["serde"] }
+jiff = { version = "1", features = ["js"] }
 tempfile = "3.27.0"
 base64 = "0.23"
 linkme = "0.3"

@@ -212,7 +212,7 @@ fn begin_as(name: String, settings: CrashReports) {
         record_nothing();
         return;
     };
-    let now = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S");
+    let now = jiff::ZonedDateTime::now().strftime("%Y-%m-%d_%H-%M-%S");
     let run = Arc::new(Run {
         name,
         // Two copies may start in one second.
@@ -305,7 +305,7 @@ fn report(ending: &Ending) {
         0 => format!("crash_{}.txt", run.file),
         _ => format!("crash_{}_{}.txt", run.file, number + 1),
     };
-    let when = chrono::Local::now().format("%Y-%m-%d %H:%M:%S %:z");
+    let when = jiff::ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S %:z");
     let gpu = engine_fs::crash_reports::gpu();
     let program = pulsar_crash::program();
     let about = About {

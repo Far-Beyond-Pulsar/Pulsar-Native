@@ -37,7 +37,7 @@ tracing.workspace = true
 
 window_manager.workspace = true
 inventory.workspace = true
-chrono = { workspace = true }
+jiff = { workspace = true }
 rust-i18n.workspace = true
 sysinfo = { workspace = true, features = ["default"] }
 parking_lot = { workspace = true }

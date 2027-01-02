@@ -140,7 +140,7 @@ fn lookup(id: u64) -> Option<Arc<TaskLog>> {
 pub(crate) fn format_line(level: tracing::Level, target: &str, message: &str) -> String {
     format!(
         "{} {} {}: {}",
-        chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
+        jiff::ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S%.3f"),
         level,
         target,
         message

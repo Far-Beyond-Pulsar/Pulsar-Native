@@ -585,7 +585,7 @@ fn render_stashes(gm: &GitManager, cx: &mut Context<GitManager>) -> Option<AnyEl
     let rows = stashes.into_iter().map(|stash| {
         let id = stash.id.clone();
         let dropped = stash.clone();
-        let when = chrono::DateTime::from_timestamp(stash.timestamp, 0)
+        let when = jiff::Timestamp::from_second(stash.timestamp)
             .map(relative_time)
             .unwrap_or_default();
         h_flex()

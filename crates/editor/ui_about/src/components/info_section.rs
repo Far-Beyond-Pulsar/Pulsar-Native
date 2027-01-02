@@ -1,5 +1,3 @@
-use chrono::Datelike;
-
 use crate::credits::Credits;
 use gpui::*;
 use ui::v_flex;
@@ -59,7 +57,7 @@ pub fn render_description(theme: &ui::Theme) -> impl IntoElement {
 }
 
 pub fn render_copyright(theme: &ui::Theme) -> impl IntoElement {
-    let current_year = chrono::Local::now().year();
+    let current_year = jiff::ZonedDateTime::now().year();
     div()
         .text_sm()
         .text_color(theme.muted_foreground)

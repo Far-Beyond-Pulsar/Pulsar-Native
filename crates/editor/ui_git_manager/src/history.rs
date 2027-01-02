@@ -247,8 +247,8 @@ pub fn load_commit_page(
             author: author.name().unwrap_or("Unknown").to_string(),
             email: author.email().unwrap_or("").to_string(),
             summary: commit.summary().ok().flatten().unwrap_or("").to_string(),
-            timestamp: chrono::DateTime::from_timestamp(commit.time().seconds(), 0)
-                .unwrap_or_else(chrono::Utc::now),
+            timestamp: jiff::Timestamp::from_second(commit.time().seconds())
+                .unwrap_or_else(|_| jiff::Timestamp::now()),
             parents: parent_ids.iter().map(|p| p.to_string()).collect(),
             refs: refs.get(&oid).cloned().unwrap_or_default(),
             graph: row,
@@ -323,8 +323,8 @@ pub fn load_commit_detail(repo_path: &Path, hash: &str) -> Result<CommitDetail, 
         author: author.name().unwrap_or("Unknown").to_string(),
         email: author.email().unwrap_or("").to_string(),
         committer: committer.name().unwrap_or("Unknown").to_string(),
-        timestamp: chrono::DateTime::from_timestamp(commit.time().seconds(), 0)
-            .unwrap_or_else(chrono::Utc::now),
+        timestamp: jiff::Timestamp::from_second(commit.time().seconds())
+            .unwrap_or_else(|_| jiff::Timestamp::now()),
         message: commit.message().unwrap_or("").trim_end().to_string(),
         parents: commit.parent_ids().map(|p| p.to_string()).collect(),
         files,

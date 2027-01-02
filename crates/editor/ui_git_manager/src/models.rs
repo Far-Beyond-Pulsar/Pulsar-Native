@@ -1,6 +1,6 @@
 //! Git data models
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 /// Repository state snapshot (everything except the commit history, which is
 /// loaded in pages — see [`crate::history`]).
@@ -167,7 +167,7 @@ pub struct GraphCommit {
     pub author: String,
     pub email: String,
     pub summary: String,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub parents: Vec<String>,
     pub refs: Vec<RefLabel>,
     pub graph: GraphRow,
@@ -180,7 +180,7 @@ pub struct CommitDetail {
     pub author: String,
     pub email: String,
     pub committer: String,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub message: String,
     pub parents: Vec<String>,
     pub files: Vec<FileChange>,

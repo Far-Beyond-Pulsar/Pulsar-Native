@@ -74,9 +74,13 @@ pub fn cloud_join(base: &Path, component: &str) -> PathBuf {
 
 /// `2026-11-05 14:32` in local time.
 pub fn format_modified(time: std::time::SystemTime) -> String {
-    chrono::DateTime::<chrono::Local>::from(time)
-        .format("%Y-%m-%d %H:%M")
-        .to_string()
+    jiff::Timestamp::try_from(time)
+        .map(|time| {
+            time.to_zoned_datetime(jiff::tz::TimeZone::system())
+                .strftime("%Y-%m-%d %H:%M")
+                .to_string()
+        })
+        .unwrap_or_default()
 }
 
 /// What the Type column shows: the registered file type, else the extension.

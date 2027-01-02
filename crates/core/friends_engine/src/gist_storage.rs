@@ -211,7 +211,11 @@ fn write_gist_content(
     let mut data = content.to_string_pretty()?;
     // stamp updated_at
     let mut val: serde_json::Value = serde_json::from_str(&data).unwrap_or_default();
-    val["updated_at"] = serde_json::Value::String(chrono::Utc::now().to_rfc3339());
+    val["updated_at"] = serde_json::Value::String(
+        jiff::Timestamp::now()
+            .display_with_offset(jiff::tz::Offset::UTC)
+            .to_string(),
+    );
     data = serde_json::to_string_pretty(&val).map_err(|e| FriendsError::Api(e.to_string()))?;
 
     let client = blocking_client()?;

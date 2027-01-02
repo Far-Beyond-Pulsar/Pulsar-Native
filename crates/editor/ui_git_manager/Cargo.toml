@@ -21,7 +21,7 @@ engine_fs.workspace = true
 engine_state = { workspace = true }
 dirs = { workspace = true }
 pulsar_install_layout = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 # The `ssh` transport is optional: without it no `git@host:` or `ssh://` remote
 # can be reached, so fetch and push in the Git panel fail.
 git2 = { workspace = true, features = ["ssh"] }

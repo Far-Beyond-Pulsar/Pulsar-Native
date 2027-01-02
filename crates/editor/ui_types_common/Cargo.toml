@@ -10,7 +10,7 @@ serde.workspace = true
 serde_json.workspace = true
 schemars.workspace = true
 thiserror = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 
 # Registrations (`TextEditedType`).
 inventory = { workspace = true }

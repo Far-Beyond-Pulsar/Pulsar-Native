@@ -8,9 +8,9 @@
 //   Keep the returned guard alive for the program's duration.
 
 use crate::panic_log;
-use chrono::Local;
 use editor_task_queue::SURVIVED_PANIC;
 use engine_fs::disk_budget::CappedLog;
+use jiff::ZonedDateTime;
 use serde_json;
 use std::fs;
 use std::io::{self, Write};
@@ -39,14 +39,14 @@ pub struct LogGuard(tracing_appender::non_blocking::WorkerGuard);
 /// - Returns: LogGuard, which must be kept alive for file logging.
 pub fn init(verbose: bool) -> LogGuard {
     // --- Logging directory setup ---
-    let appdata_dir = pulsar_install_layout::user_data_dir()
-        .expect("Could not determine app data directory");
+    let appdata_dir =
+        pulsar_install_layout::user_data_dir().expect("Could not determine app data directory");
     let logs_dir = appdata_dir.join("logs");
     if let Err(e) = fs::create_dir_all(&logs_dir) {
         tracing::error!("[Engine] Failed to create logs directory: {e}");
     }
-    let now = Local::now();
-    let log_folder = logs_dir.join(format!("{}", now.format("%Y-%m-%d_%H-%M-%S")));
+    let now = ZonedDateTime::now();
+    let log_folder = logs_dir.join(format!("{}", now.strftime("%Y-%m-%d_%H-%M-%S")));
     if let Err(e) = fs::create_dir_all(&log_folder) {
         tracing::error!("[Engine] Failed to create log timestamp folder: {e}");
     }
@@ -77,7 +77,7 @@ pub fn init(verbose: bool) -> LogGuard {
     let guard = subscribe(engine_log_file, verbose);
 
     // Record the run, so a crash from here on is reported at the next start.
-    record_run(appdata_dir);
+    record_run(&appdata_dir);
 
     // Earlier runs' logs and the other per-user folders, off this thread.
     let appdata = appdata_dir.to_path_buf();
@@ -101,7 +101,9 @@ fn record_run(appdata: &std::path::Path) {
     engine_fs::crash_reports::start(
         appdata,
         engine_fs::crash_reports::Run {
-            stamp: Local::now().format("%Y-%m-%d_%H-%M-%S").to_string(),
+            stamp: ZonedDateTime::now()
+                .strftime("%Y-%m-%d_%H-%M-%S")
+                .to_string(),
             version: engine_and_build(),
             log: log.into(),
         },
@@ -258,7 +260,7 @@ where
         let task = editor_task_queue::task_of_event(&ctx, event);
 
         let meta = event.metadata();
-        let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
+        let ts = ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S%.3f");
         let msg = visitor.0.trim();
 
         let line = format!("{} {} {}: {}", ts, meta.level(), meta.target(), msg);
@@ -283,7 +285,7 @@ where
         use std::fmt::Write as _;
         let meta = event.metadata();
         let level = *meta.level();
-        let now = chrono::Local::now();
+        let now = ZonedDateTime::now();
         // Elegant, dark-friendly, harmonious colors
         let (level_str, level_color) = match level {
             tracing::Level::ERROR => ("ERROR", "\x1b[1;91m"), // Bold Red
@@ -296,7 +298,7 @@ where
         write!(
             writer,
             "\x1b[2;36m{}\x1b[0m ",
-            now.format("%Y-%m-%d %H:%M:%S")
+            now.strftime("%Y-%m-%d %H:%M:%S")
         )?;
         // Level: bold, colored, padded
         write!(writer, "{}{}\x1b[0m ", level_color, level_str)?;

@@ -305,7 +305,9 @@ impl FileTypeDefinition {
                 self.display_name
             ));
         }
-        let created_at = chrono::Utc::now().to_rfc3339();
+        let created_at = jiff::Timestamp::now()
+            .display_with_offset(jiff::tz::Offset::UTC)
+            .to_string();
         let mut default_content = self.default_content.clone();
         instantiate_creation_timestamp(&mut default_content, &created_at);
 

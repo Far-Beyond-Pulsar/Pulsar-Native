@@ -13,7 +13,7 @@ engine_fs = { workspace = true }
 pulsar_plugins = { workspace = true }
 pulsar_project = { workspace = true }
 window_manager = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 image.workspace = true
 smallvec.workspace = true
 

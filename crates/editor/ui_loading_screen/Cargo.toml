@@ -27,7 +27,7 @@ package_manager = { workspace = true }
 ui_file_manager.workspace = true
 dirs.workspace = true
 tracing.workspace = true
-chrono = { workspace = true }
+jiff = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 image.workspace = true

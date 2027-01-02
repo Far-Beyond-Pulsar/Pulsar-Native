@@ -37,7 +37,9 @@ impl TypeIndexEntry {
             mod_path: format!("crate::types::{}::{}::mod", kind.plural(), name),
             json_file: format!("{}/{}", type_dir, json_filename),
             rs_file: format!("{}/mod.rs", type_dir),
-            last_compiled: chrono::Utc::now().to_rfc3339(),
+            last_compiled: jiff::Timestamp::now()
+                .display_with_offset(jiff::tz::Offset::UTC)
+                .to_string(),
             version: 1,
         }
     }
@@ -65,7 +67,9 @@ impl Default for TypeIndex {
     fn default() -> Self {
         Self {
             schema_version: 1,
-            generated_at: chrono::Utc::now().to_rfc3339(),
+            generated_at: jiff::Timestamp::now()
+                .display_with_offset(jiff::tz::Offset::UTC)
+                .to_string(),
             types: TypeIndexTypes {
                 aliases: HashMap::new(),
                 structs: HashMap::new(),
@@ -90,7 +94,9 @@ impl TypeIndex {
     /// Stamp the generation time and serialize the index to the JSON text to write to
     /// [`IndexManager::index_path`] (through `engine_fs::virtual_fs`).
     pub fn to_json(&mut self) -> Result<String> {
-        self.generated_at = chrono::Utc::now().to_rfc3339();
+        self.generated_at = jiff::Timestamp::now()
+            .display_with_offset(jiff::tz::Offset::UTC)
+            .to_string();
         Ok(serde_json::to_string_pretty(self)?)
     }
 
@@ -182,5 +188,27 @@ impl IndexManager {
             .join("types")
             .join(kind.plural())
             .join(name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Index files on disk hold what `chrono`'s `to_rfc3339` wrote.
+    #[test]
+    fn a_time_chrono_wrote_is_read_and_written_the_same() {
+        let written = "2026-03-04T05:06:07.123456789+00:00";
+        let json = format!(
+            r#"{{"schemaVersion":1,"generatedAt":"{written}",
+                "types":{{"aliases":{{}},"structs":{{}},"enums":{{}},"traits":{{}}}}}}"#
+        );
+        let index: TypeIndex = serde_json::from_str(&json).unwrap();
+        assert_eq!(index.generated_at, written);
+        let time: jiff::Timestamp = index.generated_at.parse().unwrap();
+        assert_eq!(
+            time.display_with_offset(jiff::tz::Offset::UTC).to_string(),
+            written
+        );
     }
 }

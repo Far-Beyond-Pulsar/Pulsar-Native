@@ -14,7 +14,7 @@ pulsar_plugins = { workspace = true }
 inventory = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 schemars = { workspace = true }
 tracing = { workspace = true }
 gpui-ce = { workspace = true, optional = true }

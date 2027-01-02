@@ -1,6 +1,6 @@
 //! Sizes and times as the screen writes them.
 
-use chrono::{Local, TimeZone};
+use jiff::{tz::TimeZone, Timestamp};
 
 pub fn bytes(n: u64) -> String {
     const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
@@ -34,13 +34,17 @@ pub fn ago(then_ms: u64, now_ms: u64) -> String {
 pub fn when(then_ms: u64, now_ms: u64) -> String {
     let date = i64::try_from(then_ms)
         .ok()
-        .and_then(|ms| Local.timestamp_millis_opt(ms).single())
-        .map_or_else(String::new, |t| t.format("%Y-%m-%d %H:%M, ").to_string());
+        .and_then(|ms| Timestamp::from_millisecond(ms).ok())
+        .map_or_else(String::new, |t| {
+            t.to_zoned_datetime(TimeZone::system())
+                .strftime("%Y-%m-%d %H:%M, ")
+                .to_string()
+        });
     format!("{date}{}", ago(then_ms, now_ms))
 }
 
 pub fn now_ms() -> u64 {
-    u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or(0)
+    u64::try_from(Timestamp::now().as_millisecond()).unwrap_or(0)
 }
 
 #[cfg(test)]

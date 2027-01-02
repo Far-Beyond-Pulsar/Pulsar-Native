@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use chrono::{DateTime, NaiveDateTime, Utc};
+use jiff::{civil, tz::TimeZone, Timestamp};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Arc;
@@ -91,7 +91,7 @@ impl HealthChecker {
     async fn check_certificates(&self) -> HealthCheck {
         let start = SystemTime::now();
         let (status, message) = match self.config.tls_cert_path.as_deref().map(validity) {
-            Some(Ok(validity)) => judge(validity, Utc::now()),
+            Some(Ok(validity)) => judge(validity, Timestamp::now()),
             Some(Err(error)) => (CheckStatus::Unhealthy, format!("{error:#}")),
             None => (CheckStatus::Healthy, "No certificate is set".to_string()),
         };
@@ -177,15 +177,15 @@ impl HealthChecker {
 }
 
 /// From when until when a certificate is valid.
-type Validity = (DateTime<Utc>, DateTime<Utc>);
+type Validity = (Timestamp, Timestamp);
 
-fn judge((from, until): Validity, now: DateTime<Utc>) -> (CheckStatus, String) {
+fn judge((from, until): Validity, now: Timestamp) -> (CheckStatus, String) {
     if now < from {
-        let message = format!("The certificate is not valid before {from}");
+        let message = format!("The certificate is not valid before {}", written(from));
         return (CheckStatus::Unhealthy, message);
     }
     if now >= until {
-        let message = format!("The certificate expired at {until}");
+        let message = format!("The certificate expired at {}", written(until));
         return (CheckStatus::Unhealthy, message);
     }
     let status = if now + CERTIFICATE_WARNING >= until {
@@ -193,7 +193,14 @@ fn judge((from, until): Validity, now: DateTime<Utc>) -> (CheckStatus, String) {
     } else {
         CheckStatus::Healthy
     };
-    (status, format!("The certificate is valid until {until}"))
+    (
+        status,
+        format!("The certificate is valid until {}", written(until)),
+    )
+}
+
+fn written(time: Timestamp) -> impl std::fmt::Display {
+    time.strftime("%Y-%m-%d %H:%M:%S UTC")
 }
 
 /// The time in which every certificate of the file is valid.
@@ -255,7 +262,7 @@ fn read_der(bytes: &[u8]) -> Option<(u8, &[u8], &[u8])> {
     Some((tag, content, rest))
 }
 
-fn read_time(tag: u8, text: &[u8]) -> Option<DateTime<Utc>> {
+fn read_time(tag: u8, text: &[u8]) -> Option<Timestamp> {
     const UTC_TIME: u8 = 0x17;
     const GENERALIZED_TIME: u8 = 0x18;
     let text = std::str::from_utf8(text).ok()?;
@@ -268,8 +275,9 @@ fn read_time(tag: u8, text: &[u8]) -> Option<DateTime<Utc>> {
         GENERALIZED_TIME => text.to_string(),
         _ => return None,
     };
-    let time = NaiveDateTime::parse_from_str(&text, "%Y%m%d%H%M%SZ").ok()?;
-    Some(time.and_utc())
+    let time = civil::DateTime::strptime("%Y%m%d%H%M%SZ", &text).ok()?;
+    // `99991231235959Z`, which is "no end" (RFC 5280), is past the last timestamp.
+    Some(TimeZone::UTC.to_timestamp(time).unwrap_or(Timestamp::MAX))
 }
 
 #[cfg(test)]
@@ -336,10 +344,16 @@ mod tests {
     }
 
     #[test]
+    fn a_certificate_without_an_end_is_read() {
+        let time = read_time(0x18, b"99991231235959Z").unwrap();
+        assert_eq!(time, Timestamp::MAX);
+    }
+
+    #[test]
     fn a_certificate_warns_before_it_ends() {
         let day = |day| {
-            let date = chrono::NaiveDate::from_ymd_opt(2026, 3, day).unwrap();
-            date.and_time(chrono::NaiveTime::MIN).and_utc()
+            let date = civil::date(2026, 3, day);
+            TimeZone::UTC.to_timestamp(date.at(0, 0, 0, 0)).unwrap()
         };
         let validity = (day(1), day(30));
         assert_eq!(judge(validity, day(15)).0, CheckStatus::Healthy);

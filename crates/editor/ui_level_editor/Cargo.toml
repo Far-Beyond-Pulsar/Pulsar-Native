@@ -102,7 +102,7 @@ sha2 = { workspace = true }
 project_session = { workspace = true }
 pulsar_net = { workspace = true }
 ureq = { workspace = true, features = ["default"] }
-chrono = { workspace = true, features = ["serde"] }
+jiff = { workspace = true }
 schemars = { workspace = true }
 device_query = { workspace = true }
 # The viewport's game controller input (`ui/viewport/controller`), with the

@@ -50,7 +50,11 @@ pub(crate) fn update_recent_projects(project_path: &Path) {
             .unwrap_or("Unknown")
             .to_string(),
         path: project_path.to_string_lossy().to_string(),
-        last_opened: Some(chrono::Local::now().to_rfc3339()),
+        last_opened: Some(
+            jiff::ZonedDateTime::now()
+                .strftime("%Y-%m-%dT%H:%M:%S%.f%:z")
+                .to_string(),
+        ),
         is_git: engine_fs::virtual_fs::exists(&project_path.join(".git")).unwrap_or(false),
     });
     list.save(&recent_path);

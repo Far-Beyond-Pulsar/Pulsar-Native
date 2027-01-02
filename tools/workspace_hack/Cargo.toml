@@ -72,7 +72,6 @@ cc = { version = "=1.16.0", default-features = false, features = ["parallel"] }
 cfg-if = { version = "=1.0.5", default-features = false, features = [] }
 cfg_aliases = { version = "=0.2.2", default-features = false, features = [] }
 chacha20 = { version = "=0.10.2", default-features = false, features = ["cipher", "rng", "xchacha"] }
-chrono = { version = "=0.4.46", default-features = false, features = ["alloc", "clock", "default", "iana-time-zone", "js-sys", "now", "oldtime", "serde", "std", "wasm-bindgen", "wasmbind", "winapi", "windows-link"] }
 circular-buffer = { version = "=2.0.1", default-features = false, features = ["alloc", "default", "std"] }
 clipboard-rs = { version = "=0.3.6", default-features = false, features = ["image", "wayland"] }
 cmake = { version = "=0.1.58", default-features = false, features = [] }
@@ -110,7 +109,6 @@ derive_arbitrary = { version = "=1.5.0", default-features = false, features = []
 derive_more = { version = "=2.1.1", default-features = false, features = ["add", "add_assign", "as_ref", "constructor", "debug", "default", "deref", "deref_mut", "display", "eq", "error", "from", "from_str", "full", "index", "index_mut", "into", "into_iterator", "is_variant", "mul", "mul_assign", "not", "std", "sum", "try_from", "try_into", "try_unwrap", "unwrap"] }
 derive_more-impl = { version = "=2.1.1", default-features = false, features = ["add", "add_assign", "as_ref", "constructor", "debug", "default", "deref", "deref_mut", "display", "eq", "error", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "mul", "mul_assign", "not", "sum", "try_from", "try_into", "try_unwrap", "unwrap"] }
 digest = { version = "=0.11.3", default-features = false, features = ["alloc", "block-api", "default", "mac", "oid", "rand_core", "zeroize"] }
-directories = { version = "=6.0.0", default-features = false, features = [] }
 dirs = { version = "=6.0.0", default-features = false, features = [] }
 dirs-sys = { version = "=0.5.0", default-features = false, features = [] }
 displaydoc = { version = "=0.2.7", default-features = false, features = [] }
@@ -270,6 +268,8 @@ itertools-0_11_0 = { package = "itertools", version = "=0.11.0", default-feature
 itertools-0_12_1 = { package = "itertools", version = "=0.12.1", default-features = false, features = ["default", "use_alloc", "use_std"] }
 itertools-0_14_0 = { package = "itertools", version = "=0.14.0", default-features = false, features = ["default", "use_alloc", "use_std"] }
 itoa = { version = "=1.0.19", default-features = false, features = [] }
+jiff = { version = "=1.1.1", default-features = false, features = ["alloc", "default", "js", "perf-inline", "std", "tz-fat", "tz-system", "tzdb-bundle-platform", "tzdb-concatenated", "tzdb-zoneinfo"] }
+jiff-core = { version = "=1.1.1", default-features = false, features = ["alloc", "std", "tz-fat"] }
 jobserver = { version = "=0.1.36", default-features = false, features = [] }
 json5 = { version = "=1.3.7", default-features = false, features = [] }
 kurbo = { version = "=0.13.1", default-features = false, features = ["default", "std"] }
@@ -701,7 +701,6 @@ foreign-types-macros = { version = "=0.2.4", default-features = false, features 
 foreign-types-shared = { version = "=0.3.1", default-features = false, features = [] }
 gimli = { version = "=0.32.3", default-features = false, features = ["read", "read-core"] }
 gpu-allocator = { version = "=0.28.0", default-features = false, features = ["hashbrown", "vulkan"] }
-iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
 inout = { version = "=0.2.6", default-features = false, features = [] }
 io-surface = { version = "=0.16.1", default-features = false, features = [] }
 leak = { version = "=0.1.2", default-features = false, features = [] }
@@ -763,6 +762,8 @@ glow = { version = "=0.18.0", default-features = false, features = [] }
 glutin_wgl_sys = { version = "=0.6.1", default-features = false, features = [] }
 gpu-allocator = { version = "=0.28.0", default-features = false, features = ["d3d12", "hashbrown", "vulkan"] }
 inout = { version = "=0.2.6", default-features = false, features = [] }
+jiff-tzdb = { version = "=1.0.1", default-features = false, features = [] }
+jiff-tzdb-platform = { version = "=1.0.0", default-features = false, features = [] }
 khronos-egl = { version = "=6.0.0", default-features = false, features = ["1_0", "1_1", "1_2", "1_3", "1_4", "1_5", "default", "dynamic", "libloading"] }
 khronos_api = { version = "=3.1.0", default-features = false, features = [] }
 libc = { version = "=0.2.192", default-features = false, features = ["default", "std"] }
@@ -833,6 +834,8 @@ glow = { version = "=0.18.0", default-features = false, features = [] }
 glutin_wgl_sys = { version = "=0.6.1", default-features = false, features = [] }
 gpu-allocator = { version = "=0.28.0", default-features = false, features = ["d3d12", "hashbrown", "vulkan"] }
 inout = { version = "=0.2.6", default-features = false, features = [] }
+jiff-tzdb = { version = "=1.0.1", default-features = false, features = [] }
+jiff-tzdb-platform = { version = "=1.0.0", default-features = false, features = [] }
 khronos-egl = { version = "=6.0.0", default-features = false, features = ["1_0", "1_1", "1_2", "1_3", "1_4", "1_5", "default", "dynamic", "libloading"] }
 khronos_api = { version = "=3.1.0", default-features = false, features = [] }
 libc = { version = "=0.2.192", default-features = false, features = ["default", "std"] }
@@ -907,6 +910,8 @@ glow = { version = "=0.18.0", default-features = false, features = [] }
 glutin_wgl_sys = { version = "=0.6.1", default-features = false, features = [] }
 gpu-allocator = { version = "=0.28.0", default-features = false, features = ["d3d12", "hashbrown", "vulkan"] }
 inout = { version = "=0.2.6", default-features = false, features = [] }
+jiff-tzdb = { version = "=1.0.1", default-features = false, features = [] }
+jiff-tzdb-platform = { version = "=1.0.0", default-features = false, features = [] }
 khronos-egl = { version = "=6.0.0", default-features = false, features = ["1_0", "1_1", "1_2", "1_3", "1_4", "1_5", "default", "dynamic", "libloading"] }
 khronos_api = { version = "=3.1.0", default-features = false, features = [] }
 libc = { version = "=0.2.192", default-features = false, features = ["default", "std"] }
@@ -1000,7 +1005,6 @@ glow = { version = "=0.18.0", default-features = false, features = [] }
 gpu-allocator = { version = "=0.28.0", default-features = false, features = ["hashbrown", "vulkan"] }
 hashbrown-0_15_5 = { package = "hashbrown", version = "=0.15.5", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry"] }
 hex = { version = "=0.4.3", default-features = false, features = ["alloc", "default", "std"] }
-iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
 inotify = { version = "=0.11.5", default-features = false, features = [] }
 inotify-sys = { version = "=0.1.8", default-features = false, features = [] }
 inout = { version = "=0.2.6", default-features = false, features = ["block-padding"] }
@@ -1141,7 +1145,6 @@ cc = { version = "=1.16.0", default-features = false, features = ["parallel"] }
 cfg-if = { version = "=1.0.5", default-features = false, features = [] }
 cfg_aliases = { version = "=0.2.2", default-features = false, features = [] }
 chacha20 = { version = "=0.10.2", default-features = false, features = ["cipher", "rng", "xchacha"] }
-chrono = { version = "=0.4.46", default-features = false, features = ["alloc", "clock", "default", "iana-time-zone", "js-sys", "now", "oldtime", "serde", "std", "wasm-bindgen", "wasmbind", "winapi", "windows-link"] }
 circular-buffer = { version = "=2.0.1", default-features = false, features = ["alloc", "default", "std"] }
 clipboard-rs = { version = "=0.3.6", default-features = false, features = ["image", "wayland"] }
 cmake = { version = "=0.1.58", default-features = false, features = [] }
@@ -1179,7 +1182,6 @@ derive_arbitrary = { version = "=1.5.0", default-features = false, features = []
 derive_more = { version = "=2.1.1", default-features = false, features = ["add", "add_assign", "as_ref", "constructor", "debug", "default", "deref", "deref_mut", "display", "eq", "error", "from", "from_str", "full", "index", "index_mut", "into", "into_iterator", "is_variant", "mul", "mul_assign", "not", "std", "sum", "try_from", "try_into", "try_unwrap", "unwrap"] }
 derive_more-impl = { version = "=2.1.1", default-features = false, features = ["add", "add_assign", "as_ref", "constructor", "debug", "default", "deref", "deref_mut", "display", "eq", "error", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "mul", "mul_assign", "not", "sum", "try_from", "try_into", "try_unwrap", "unwrap"] }
 digest = { version = "=0.11.3", default-features = false, features = ["alloc", "block-api", "default", "mac", "oid", "rand_core", "zeroize"] }
-directories = { version = "=6.0.0", default-features = false, features = [] }
 dirs = { version = "=6.0.0", default-features = false, features = [] }
 dirs-sys = { version = "=0.5.0", default-features = false, features = [] }
 displaydoc = { version = "=0.2.7", default-features = false, features = [] }
@@ -1339,6 +1341,8 @@ itertools-0_11_0 = { package = "itertools", version = "=0.11.0", default-feature
 itertools-0_12_1 = { package = "itertools", version = "=0.12.1", default-features = false, features = ["default", "use_alloc", "use_std"] }
 itertools-0_14_0 = { package = "itertools", version = "=0.14.0", default-features = false, features = ["default", "use_alloc", "use_std"] }
 itoa = { version = "=1.0.19", default-features = false, features = [] }
+jiff = { version = "=1.1.1", default-features = false, features = ["alloc", "default", "js", "perf-inline", "std", "tz-fat", "tz-system", "tzdb-bundle-platform", "tzdb-concatenated", "tzdb-zoneinfo"] }
+jiff-core = { version = "=1.1.1", default-features = false, features = ["alloc", "std", "tz-fat"] }
 jobserver = { version = "=0.1.36", default-features = false, features = [] }
 json5 = { version = "=1.3.7", default-features = false, features = [] }
 kurbo = { version = "=0.13.1", default-features = false, features = ["default", "std"] }
@@ -1770,7 +1774,6 @@ foreign-types-macros = { version = "=0.2.4", default-features = false, features 
 foreign-types-shared = { version = "=0.3.1", default-features = false, features = [] }
 gimli = { version = "=0.32.3", default-features = false, features = ["read", "read-core"] }
 gpu-allocator = { version = "=0.28.0", default-features = false, features = ["hashbrown", "vulkan"] }
-iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
 inout = { version = "=0.2.6", default-features = false, features = [] }
 io-surface = { version = "=0.16.1", default-features = false, features = [] }
 leak = { version = "=0.1.2", default-features = false, features = [] }
@@ -1832,6 +1835,8 @@ glow = { version = "=0.18.0", default-features = false, features = [] }
 glutin_wgl_sys = { version = "=0.6.1", default-features = false, features = [] }
 gpu-allocator = { version = "=0.28.0", default-features = false, features = ["d3d12", "hashbrown", "vulkan"] }
 inout = { version = "=0.2.6", default-features = false, features = [] }
+jiff-tzdb = { version = "=1.0.1", default-features = false, features = [] }
+jiff-tzdb-platform = { version = "=1.0.0", default-features = false, features = [] }
 khronos-egl = { version = "=6.0.0", default-features = false, features = ["1_0", "1_1", "1_2", "1_3", "1_4", "1_5", "default", "dynamic", "libloading"] }
 khronos_api = { version = "=3.1.0", default-features = false, features = [] }
 libc = { version = "=0.2.192", default-features = false, features = ["default", "std"] }
@@ -1902,6 +1907,8 @@ glow = { version = "=0.18.0", default-features = false, features = [] }
 glutin_wgl_sys = { version = "=0.6.1", default-features = false, features = [] }
 gpu-allocator = { version = "=0.28.0", default-features = false, features = ["d3d12", "hashbrown", "vulkan"] }
 inout = { version = "=0.2.6", default-features = false, features = [] }
+jiff-tzdb = { version = "=1.0.1", default-features = false, features = [] }
+jiff-tzdb-platform = { version = "=1.0.0", default-features = false, features = [] }
 khronos-egl = { version = "=6.0.0", default-features = false, features = ["1_0", "1_1", "1_2", "1_3", "1_4", "1_5", "default", "dynamic", "libloading"] }
 khronos_api = { version = "=3.1.0", default-features = false, features = [] }
 libc = { version = "=0.2.192", default-features = false, features = ["default", "std"] }
@@ -1976,6 +1983,8 @@ glow = { version = "=0.18.0", default-features = false, features = [] }
 glutin_wgl_sys = { version = "=0.6.1", default-features = false, features = [] }
 gpu-allocator = { version = "=0.28.0", default-features = false, features = ["d3d12", "hashbrown", "vulkan"] }
 inout = { version = "=0.2.6", default-features = false, features = [] }
+jiff-tzdb = { version = "=1.0.1", default-features = false, features = [] }
+jiff-tzdb-platform = { version = "=1.0.0", default-features = false, features = [] }
 khronos-egl = { version = "=6.0.0", default-features = false, features = ["1_0", "1_1", "1_2", "1_3", "1_4", "1_5", "default", "dynamic", "libloading"] }
 khronos_api = { version = "=3.1.0", default-features = false, features = [] }
 libc = { version = "=0.2.192", default-features = false, features = ["default", "std"] }
@@ -2069,7 +2078,6 @@ glow = { version = "=0.18.0", default-features = false, features = [] }
 gpu-allocator = { version = "=0.28.0", default-features = false, features = ["hashbrown", "vulkan"] }
 hashbrown-0_15_5 = { package = "hashbrown", version = "=0.15.5", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry"] }
 hex = { version = "=0.4.3", default-features = false, features = ["alloc", "default", "std"] }
-iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
 inotify = { version = "=0.11.5", default-features = false, features = [] }
 inotify-sys = { version = "=0.1.8", default-features = false, features = [] }
 inout = { version = "=0.2.6", default-features = false, features = ["block-padding"] }

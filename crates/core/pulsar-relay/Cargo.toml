@@ -72,7 +72,7 @@ reqwest = { workspace = true, features = ["json", "rustls-no-provider"] }
 # Utilities
 uuid = { workspace = true, features = ["v4", "serde"] }
 bytes = { workspace = true }
-chrono = { workspace = true, features = ["serde"] }
+jiff = { workspace = true }
 parking_lot = { workspace = true }
 dashmap = { workspace = true }
 base64 = { workspace = true }

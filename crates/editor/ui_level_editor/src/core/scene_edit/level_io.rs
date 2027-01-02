@@ -285,7 +285,9 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
         virtual_fs::create_dir_all(parent_dir)
             .map_err(|e| format!("Failed to create {}: {e:#}", parent_dir.display()))?;
     }
-    let now = chrono::Utc::now().to_rfc3339();
+    let now = jiff::Timestamp::now()
+        .display_with_offset(jiff::tz::Offset::UTC)
+        .to_string();
     // Read the existing file once: its editor camera is preserved when no fresh
     // camera state was supplied, and its blueprint-binding section always
     // rides along (the editor cannot author it yet, but a re-save must never

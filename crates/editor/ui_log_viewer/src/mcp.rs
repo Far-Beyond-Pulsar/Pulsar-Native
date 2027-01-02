@@ -171,9 +171,9 @@ impl Filter {
         }
         let mut since = text("since");
         if let Some(seconds) = arguments.get("since_seconds_ago").and_then(Value::as_f64) {
-            let from =
-                chrono::Local::now() - chrono::Duration::milliseconds((seconds * 1000.0) as i64);
-            since = Some(from.format("%Y-%m-%d %H:%M:%S%.3f").to_string());
+            let ago = jiff::SignedDuration::from_millis((seconds * 1000.0) as i64);
+            let from = jiff::ZonedDateTime::now().saturating_sub(ago);
+            since = Some(from.strftime("%Y-%m-%d %H:%M:%S%.3f").to_string());
         }
         Ok(Self {
             min_level,
