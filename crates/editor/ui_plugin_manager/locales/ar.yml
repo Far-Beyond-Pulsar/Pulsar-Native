@@ -192,3 +192,10 @@ Packages.Browse.Empty: "لا توجد حزم في القائمة بعد. تُض�
 Packages.Browse.NothingFound: "لا توجد في القائمة حزمة فيها هذه الكلمات."
 Packages.Browse.More: "%{count} أخرى. اكتب للعثور عليها."
 Packages.Browse.InProject: "في هذا المشروع"
+
+# Extensions window: plugin actions
+PluginActions.Settings: "الإعدادات"
+PluginActions.EditorSettings: "إعدادات المحرر"
+PluginActions.ProjectSettings: "إعدادات المشروع"
+PluginActions.Install: "تثبيت"
+PluginActions.TryAgain: "حاول مرة أخرى"

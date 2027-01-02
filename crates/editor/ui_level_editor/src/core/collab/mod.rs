@@ -758,11 +758,6 @@ impl LevelCollab {
         out
     }
 
-    /// Whether the editor should drain again soon (moves were held back).
-    pub fn drain_owed(&self) -> bool {
-        self.moves_owed
-    }
-
     /// Leave: later ids are minted as before. The net thread ends.
     pub fn close(&mut self) {
         if self.closed {

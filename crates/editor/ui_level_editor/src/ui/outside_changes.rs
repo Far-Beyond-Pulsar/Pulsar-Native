@@ -2,6 +2,7 @@
 //! has them followed (`state::outside`), and lists what needs somebody's choice
 //! in the Problems panel.
 
+use rust_i18n::t;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -304,7 +305,7 @@ fn of_level(level: &Path, report: &Report) -> Vec<Finding> {
         let changed = finding(
             "file",
             Severity::Error,
-            "The level's file changed outside the editor".into(),
+            t!("LevelEditor.FileChanged.Title").to_string(),
             "Another program or window wrote it, a git pull for example. A save does not write \
              over it until you choose. Keep the editor's to have the next save replace the file, \
              or open the file's and lose what is not saved here. Save As under another name \

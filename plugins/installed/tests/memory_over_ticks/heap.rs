@@ -40,6 +40,10 @@ fn thread(id: u64, started: u64) -> u64 {
 /// symbol lookup, for every library of the process, so these definitions see
 /// each call and pass it on to the C library's own functions.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[expect(
+    clippy::undocumented_unsafe_blocks,
+    reason = "one contract for all of them, said above the exported functions"
+)]
 mod platform {
     use std::ffi::{c_int, c_void};
     use std::sync::atomic::{AtomicIsize, Ordering};
@@ -125,10 +129,12 @@ mod platform {
         ptr
     }
 
-    // SAFETY (all of them): the arguments go to the C library's own function of
-    // the same contract, with room for the note after what was asked for (a
-    // size too large for it stays too large), and the counters are atomics,
-    // which never allocate.
+    // SAFETY (all of them, the helpers above too): the arguments go to the C
+    // library's own function of the same contract, with room for the note after
+    // what was asked for (a size too large for it stays too large), and the
+    // counters are atomics, which never allocate. The helpers are given live
+    // blocks of that library; `note` is used only on ones of at least `NOTE`
+    // usable bytes, whose last two words are aligned for a `usize`.
 
     #[no_mangle]
     unsafe extern "C" fn malloc(size: usize) -> *mut c_void {

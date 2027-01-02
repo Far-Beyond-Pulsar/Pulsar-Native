@@ -77,6 +77,7 @@
 //! different cook key, so only they are cooked again.
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1805,7 +1806,7 @@ fn describe_presets(groups: &[Group]) -> String {
          largest side (0 there disables the cap; Custom's -1 keys inherit it). ",
     );
     for (index, name) in ["Low", "Medium", "High", "Ultra"].into_iter().enumerate() {
-        text.push_str(&format!("{name}: "));
+        let _ = write!(text, "{name}: ");
         let parts: Vec<String> = groups
             .iter()
             .map(|group| {

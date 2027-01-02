@@ -1,50 +1,10 @@
 # UI Übersetzungen - de
 
-Calendar.week.0: So
-Calendar.week.1: Mo
-Calendar.week.2: Di
-Calendar.week.3: Mi
-Calendar.week.4: Do
-Calendar.week.5: Fr
-Calendar.week.6: Sa
-Calendar.month.January: Januar
-Calendar.month.February: Februar
-Calendar.month.March: März
-Calendar.month.April: April
-Calendar.month.May: Mai
-Calendar.month.June: Juni
-Calendar.month.July: Juli
-Calendar.month.August: August
-Calendar.month.September: September
-Calendar.month.October: Oktober
-Calendar.month.November: November
-Calendar.month.December: Dezember
-DatePicker.placeholder: "Datum auswählen"
-Dropdown.placeholder: "Bitte auswählen"
-Dock.Unnamed: Unbenannt
-Dock.Close: Schließen
-Dock.Zoom In: Vergrößern
-Dock.Zoom Out: Verkleinern
-Dock.Collapse: Einklappen
-Dock.Expand: Ausklappen
-Modal.ok: OK
-Modal.cancel: Abbrechen
-List.search_placeholder: Suchen...
-Input.Replace: Ersetzen
-Input.Replace All: Alle ersetzen
-Input.Cut: Ausschneiden
-Input.Copy: Kopieren
-Input.Paste: Einfügen
-Input.Select All: Alles auswählen
-Input.Go to Definition: Zur Definition springen
-Input.Show Code Actions: Code-Aktionen anzeigen
-
 # Fenstertitel
 Window.Title.AboutPulsar: "Über Pulsar Engine"
 Window.Title.FileManager: "Dateimanager"
 Window.Title.Problems: "Probleme"
 Window.Title.TypeDebugger: "Typ-Debugger"
-Window.Title.Settings: "Einstellungen"
 Window.Title.Documentation: "Dokumentation"
 
 # Menus
@@ -127,3 +87,8 @@ CanvasEdit.UpdatePins: "Pins aktualisieren"
 FailedPanel.Title: "%{name} konnte nicht geöffnet werden"
 FailedPanel.Next: "Der Rest des Editors funktioniert. Der Fehler steht im Protokoll; starte den Editor neu, um es erneut zu versuchen."
 DocumentIo.ChangedOnDisk: "Die Datei wurde auf dem Datenträger geändert. Im Tab speichern, um sie zu überschreiben."
+
+# A language server's managed install: the same question in the footer and on the plugin page
+LanguageServer.Install.Title: "Installieren?"
+LanguageServer.Install.Confirm: "Herunterladen und installieren"
+LanguageServer.Install.Cancel: "Abbrechen"

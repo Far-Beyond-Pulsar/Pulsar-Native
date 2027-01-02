@@ -6,6 +6,7 @@ use gpui::{
     KeyDownEvent, MouseButton, Render, ScrollStrategy, SharedString, StyledText,
     UniformListScrollHandle, Window,
 };
+use rust_i18n::t;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -454,7 +455,7 @@ impl<D: PaletteDelegate> GenericPalette<D> {
                                 .text_sm()
                                 .font_semibold()
                                 .text_color(cx.theme().foreground)
-                                .child("Documentation"),
+                                .child(t!("Window.Title.Documentation").to_string()),
                         ),
                 )
                 .child({

@@ -106,6 +106,10 @@ pub fn ask(title: &str, question: &str) -> Option<bool> {
 /// Tell the person at the computer something in a window of the system's own,
 /// and wait until they have read it. False where there is none to show; it is
 /// printed too.
+#[expect(
+    clippy::print_stderr,
+    reason = "where there is no window, the terminal is all that is left"
+)]
 pub fn tell(title: &str, text: &str) -> bool {
     eprintln!("{title}\n\n{text}");
     system::show_message(title, text)

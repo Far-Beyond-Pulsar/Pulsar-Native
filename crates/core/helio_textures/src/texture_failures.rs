@@ -167,7 +167,6 @@ mod tests {
         });
         // Other tests announce too, so at least one more each time.
         let mut expect_more = {
-            let told = told.clone();
             let mut last = 0;
             move |what: &str| {
                 let now = told.load(Ordering::Relaxed);

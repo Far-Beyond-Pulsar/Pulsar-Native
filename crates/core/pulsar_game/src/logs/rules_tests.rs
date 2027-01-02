@@ -214,7 +214,7 @@ impl World {
             let Some(wire) = self.wires.get_mut(&(from, zone)) else {
                 continue;
             };
-            for says in wire.drain(..words.min(wire.len())).collect::<Vec<_>>() {
+            for says in wire.drain(..words.min(wire.len())) {
                 if let Says::Heads { log, stored, .. } = &says {
                     // As long as it runs, its store has no less.
                     assert!(self.disks[from][log].heads.covers(stored));

@@ -1,50 +1,10 @@
 # UI Translations - pt-BR
 
-Calendar.week.0: Dom
-Calendar.week.1: Seg
-Calendar.week.2: Ter
-Calendar.week.3: Qua
-Calendar.week.4: Qui
-Calendar.week.5: Sex
-Calendar.week.6: Sab
-Calendar.month.January: Janeiro
-Calendar.month.February: Fevereiro
-Calendar.month.March: Março
-Calendar.month.April: Abril
-Calendar.month.May: Maio
-Calendar.month.June: Junho
-Calendar.month.July: Julho
-Calendar.month.August: Agosto
-Calendar.month.September: Setembro
-Calendar.month.October: Outubro
-Calendar.month.November: Novembro
-Calendar.month.December: Dezembro
-DatePicker.placeholder: "Selecionar data"
-Dropdown.placeholder: "Por favor, selecione"
-Dock.Unnamed: "Sem nome"
-Dock.Close: Fechar
-Dock.Zoom In: "Ampliar"
-Dock.Zoom Out: "Reduzir"
-Dock.Collapse: Recolher
-Dock.Expand: Expandir
-Modal.ok: OK
-Modal.cancel: Cancelar
-List.search_placeholder: "Pesquisar..."
-Input.Replace: Substituir
-Input.Replace All: "Substituir Tudo"
-Input.Cut: Cortar
-Input.Copy: Copiar
-Input.Paste: Colar
-Input.Select All: "Selecionar Tudo"
-Input.Go to Definition: "Ir para Definição"
-Input.Show Code Actions: "Mostrar Ações de Código"
-
 # Window Titles
 Window.Title.AboutPulsar: "Sobre Pulsar Engine"
 Window.Title.FileManager: "Gerenciador de Arquivos"
 Window.Title.Problems: "Problemas"
 Window.Title.TypeDebugger: "Depurador de Tipos"
-Window.Title.Settings: "Configurações"
 Window.Title.Documentation: "Documentação"
 
 # Menus
@@ -127,3 +87,8 @@ CanvasEdit.UpdatePins: "Atualizar pinos"
 FailedPanel.Title: "Não foi possível abrir %{name}"
 FailedPanel.Next: "O restante do editor funciona. O erro está no log; reinicie o editor para tentar novamente."
 DocumentIo.ChangedOnDisk: "O arquivo mudou no disco. Salve-o na aba dele para substituí-lo."
+
+# A language server's managed install: the same question in the footer and on the plugin page
+LanguageServer.Install.Title: "Instalar?"
+LanguageServer.Install.Confirm: "Baixar e instalar"
+LanguageServer.Install.Cancel: "Cancelar"

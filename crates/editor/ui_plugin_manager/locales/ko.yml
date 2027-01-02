@@ -192,3 +192,10 @@ Packages.Browse.Empty: "아직 등록된 패키지가 없습니다. 목록에 �
 Packages.Browse.NothingFound: "이 단어가 들어 있는 패키지가 목록에 없습니다."
 Packages.Browse.More: "%{count}개 더 있습니다. 입력해서 찾으세요."
 Packages.Browse.InProject: "이 프로젝트에 있음"
+
+# Extensions window: plugin actions
+PluginActions.Settings: "설정"
+PluginActions.EditorSettings: "편집기 설정"
+PluginActions.ProjectSettings: "프로젝트 설정"
+PluginActions.Install: "설치"
+PluginActions.TryAgain: "다시 시도"

@@ -531,6 +531,10 @@ impl Neighbour {
     }
 
     fn forget_all(&mut self, world: &mut World, driver: &mut ScriptDriver) {
+        #[expect(
+            clippy::needless_collect,
+            reason = "forgetting a tree removes it from the map"
+        )]
         for root in self.theirs.keys().copied().collect::<Vec<_>>() {
             self.forget(root, world, driver);
         }

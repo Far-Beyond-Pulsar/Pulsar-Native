@@ -237,13 +237,6 @@ impl PluginManager {
             })
     }
 
-    /// Get the default content for a file type.
-    pub fn get_default_content(&self, file_type_id: &FileTypeId) -> Option<&serde_json::Value> {
-        self.file_type_registry
-            .get_file_type(file_type_id)
-            .map(|ft| &ft.default_content)
-    }
-
     /// Get the file type definition for a file path.
     ///
     /// This looks up the file type ID from the path and returns the full FileTypeDefinition

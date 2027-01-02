@@ -3,11 +3,7 @@
 # Build button
 Build.Button.Cancel: "取消建置"
 Build.Button.CancelTooltip: "停止建置"
-Build.Button.NoConfiguration: "沒有設定"
-Build.Button.NoConfigurationTooltip: "選擇一個建置設定"
 Build.Button.ChooseTooltip: "選擇建置設定"
-Build.Button.StopGame: "停止"
-Build.Button.StopGameTooltip: "停止正在執行的遊戲"
 
 # Picker
 Build.Picker.Empty: "尚未有建置設定。"
@@ -108,7 +104,6 @@ Build.Steps.Summary.None: "沒有步驟"
 
 # Pipeline preview
 Build.Preview.Title: "流程預覽"
-Build.Preview.Bootstrap: "產生或重新整理專案檔案"
 Build.Preview.Environment: "環境：%{env}"
 
 # Cluster section
@@ -153,7 +148,6 @@ Build.Advanced.ExtraArgs: "額外的 cargo 參數"
 Build.Advanced.QuoteHint: "包含空格的參數請以引號括住：--config \"build.jobs=4\""
 
 # Steps as they run
-Build.Step.Bootstrap: "正在準備專案"
 Build.Step.Update: "正在更新相依套件"
 Build.Step.Clean: "正在清理建置產物"
 Build.Step.Check: "正在檢查"
@@ -201,7 +195,6 @@ Build.Failure.Close: "關閉"
 
 # Running the game
 Build.Game.Title: "執行"
-Build.Game.LaunchFailed: "無法啟動遊戲：%{error}"
 Build.Game.NonZeroExit: "遊戲以非零狀態碼結束。"
 Build.Game.Crashed: "遊戲當機：\n%{output}"
 Build.Game.CrashedWithReport: "遊戲當機。\n報告已儲存至 %{path}\n\n%{output}"

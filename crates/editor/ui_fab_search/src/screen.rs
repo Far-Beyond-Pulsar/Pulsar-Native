@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 use ui_common::tokens;
@@ -152,7 +153,7 @@ impl FabSearchWindow {
             q
         );
         if let Some(s) = self.sort_by.api_value() {
-            url.push_str(&format!("&sort_by={}", s));
+            let _ = write!(url, "&sort_by={}", s);
         }
         if self.filter_downloadable {
             url.push_str("&downloadable=true");
@@ -164,7 +165,7 @@ impl FabSearchWindow {
             url.push_str("&staffpicked=true");
         }
         if let Some(l) = self.filter_license.api_value() {
-            url.push_str(&format!("&license={}", l));
+            let _ = write!(url, "&license={}", l);
         }
         url
     }

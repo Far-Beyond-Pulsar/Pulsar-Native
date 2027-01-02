@@ -48,6 +48,11 @@ struct LanguageFile {
     #[serde(deserialize_with = "extensions")]
     extensions: Vec<String>,
     highlight: Option<String>,
+    /// The TextMate grammar, a path in the plugin's folder
+    /// ([`Grammar`](crate::Grammar)).
+    grammar: Option<String>,
+    /// VS Code's `language-configuration.json`, a path in the plugin's folder.
+    configuration: Option<String>,
     #[serde(flatten)]
     unknown: BTreeMap<String, toml::Value>,
 }
@@ -67,6 +72,124 @@ where
         ));
     }
     Ok(extensions)
+}
+
+/// The files a plugin builds in for its grammars: each with the path it was
+/// included by.
+pub type BuiltInFiles = &'static [(&'static str, &'static str)];
+
+/// The text of the file a TOML file names `path`, relative to the plugin's
+/// folder.
+fn built_in(files: BuiltInFiles, path: &str) -> Option<&'static str> {
+    files.iter().find_map(|(included, text)| {
+        let folder = included.strip_suffix(path)?;
+        (folder.is_empty() || folder.ends_with('/')).then_some(*text)
+    })
+}
+
+/// One [`Grammar`](crate::Grammar) per language that names one.
+fn register_grammars(
+    languages: &'static BTreeMap<String, LanguageFile>,
+    builder: &mut pulsar_plugins::PluginBuilder,
+    files: BuiltInFiles,
+) {
+    for (id, language) in languages {
+        let find = |path: &Option<String>| {
+            let path = path.as_deref()?;
+            let text = built_in(files, path);
+            if text.is_none() {
+                tracing::error!(language = %id, path, "the plugin did not build in this file");
+            }
+            text
+        };
+        let Some(source) = find(&language.grammar) else {
+            continue;
+        };
+        builder.add(crate::Grammar {
+            origin: builder.origin(),
+            language: id,
+            source,
+            configuration: find(&language.configuration),
+        });
+    }
+}
+
+/// One [`Language`] per table, all with `server`.
+fn register_languages(
+    languages: &'static BTreeMap<String, LanguageFile>,
+    builder: &mut pulsar_plugins::PluginBuilder,
+    server: Option<&'static LanguageServerSpec>,
+) {
+    for (id, language) in languages {
+        builder.add(Language {
+            origin: builder.origin(),
+            id: id.as_str(),
+            display_name: &language.label,
+            file_extensions: Box::leak(
+                language
+                    .extensions
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .into_boxed_slice(),
+            ),
+            language_ids: &[],
+            highlight_id: language.highlight.as_deref().unwrap_or(id.as_str()),
+            class_markers: &[],
+            config_files: &[],
+            compiler: None,
+            server,
+        });
+    }
+}
+
+/// A TOML file of `[languages]` tables for languages that have colours and no
+/// server. Use [`language_file!`](crate::language_file).
+#[derive(Debug, Deserialize)]
+pub struct LanguagesFile {
+    #[serde(default)]
+    languages: BTreeMap<String, LanguageFile>,
+}
+
+impl LanguagesFile {
+    pub fn parse(source: &str) -> Result<Self, toml::de::Error> {
+        toml::from_str(source)
+    }
+
+    pub fn register(
+        &'static self,
+        builder: &mut pulsar_plugins::PluginBuilder,
+        files: BuiltInFiles,
+    ) {
+        register_languages(&self.languages, builder, None);
+        register_grammars(&self.languages, builder, files);
+    }
+}
+
+/// Register the languages and grammars of the TOML file at `$path`, which has
+/// no server. `$file` lists every grammar and configuration file it names,
+/// relative to the calling source file.
+#[macro_export]
+macro_rules! language_file {
+    ($builder:expr, $path:literal, [$($file:literal),* $(,)?]) => {{
+        static FILE: std::sync::LazyLock<$crate::LanguagesFile> = std::sync::LazyLock::new(|| {
+            $crate::LanguagesFile::parse(include_str!($path)).expect($path)
+        });
+        FILE.register($builder, &[$(($file, include_str!($file))),*])
+    }};
+}
+
+/// Register the grammars that the server file at `$path` names, which
+/// [`language_server_file!`](crate::language_server_file) leaves to this
+/// macro. `$file` lists the files, relative to the calling source file.
+#[macro_export]
+macro_rules! grammar_files {
+    ($builder:expr, $path:literal, [$($file:literal),* $(,)?]) => {{
+        static FILE: std::sync::LazyLock<$crate::ServerFile> = std::sync::LazyLock::new(|| {
+            $crate::ServerFile::parse(include_str!($path)).expect($path)
+        });
+        FILE.register_grammars($builder, &[$(($file, include_str!($file))),*])
+    }};
 }
 
 pub struct DescribedServer {
@@ -126,6 +249,14 @@ impl ServerFile {
             keys.map(move |key| format!("languages.{id}.{key}"))
         });
         self.unknown.keys().cloned().chain(languages).collect()
+    }
+
+    pub fn register_grammars(
+        &'static self,
+        builder: &mut pulsar_plugins::PluginBuilder,
+        files: BuiltInFiles,
+    ) {
+        register_grammars(&self.languages, builder, files);
     }
 
     pub fn describe(
@@ -218,27 +349,7 @@ impl ServerFile {
 impl DescribedServer {
     pub fn register(self, builder: &mut pulsar_plugins::PluginBuilder) {
         let spec: &'static LanguageServerSpec = Box::leak(Box::new(self.spec));
-        for (id, language) in &self.file.languages {
-            builder.add(Language {
-                origin: builder.origin(),
-                id: id.as_str(),
-                display_name: &language.label,
-                file_extensions: Box::leak(
-                    language
-                        .extensions
-                        .iter()
-                        .map(String::as_str)
-                        .collect::<Vec<_>>()
-                        .into_boxed_slice(),
-                ),
-                language_ids: &[],
-                highlight_id: language.highlight.as_deref().unwrap_or(id.as_str()),
-                class_markers: &[],
-                config_files: &[],
-                compiler: None,
-                server: Some(spec),
-            });
-        }
+        register_languages(&self.file.languages, builder, Some(spec));
     }
 
     pub fn initialization_options(&self) -> Value {
@@ -391,6 +502,36 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn a_file_without_a_server_brings_languages_and_their_grammars() {
+        let mut build = pulsar_plugins::PluginBuilder::new("engine:describe_grammar_test");
+        crate::language_file!(
+            &mut build,
+            "../tests/fixtures/grammars.toml",
+            [
+                "../tests/fixtures/grammars/demo.tmLanguage.json",
+                "../tests/fixtures/grammars/demo-configuration.json",
+            ]
+        );
+        pulsar_plugins::import_library(build);
+        let registry = crate::LanguageRegistry::current();
+        assert!(registry.by_id("demo").expect("the language").server.is_none());
+        let grammar = registry.grammar("demo").expect("its grammar");
+        assert!(grammar.source.contains("source.demo"));
+        assert!(grammar.configuration.unwrap().contains("lineComment"));
+        // A grammar the plugin did not build in colours nothing.
+        assert!(registry.by_id("missing").is_some());
+        assert!(registry.grammar("missing").is_none());
+    }
+
+    #[test]
+    fn a_built_in_file_is_found_by_its_path_in_the_plugin() {
+        let files: BuiltInFiles = &[("../grammars/JSON.json", "x")];
+        assert_eq!(built_in(files, "grammars/JSON.json"), Some("x"));
+        assert_eq!(built_in(files, "SON.json"), None);
+        assert_eq!(built_in(files, "other/JSON.json"), None);
     }
 
     #[test]

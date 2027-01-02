@@ -14,6 +14,7 @@
 // The real disk, not a project provider: see architecture/std-fs-allowed.txt.
 #![allow(clippy::disallowed_methods)]
 
+use std::fmt::Write as _;
 use std::path::Path;
 
 use pulsar_library_image::{import_slots, imported_libraries, MissingSymbols, Provided};
@@ -82,7 +83,8 @@ fn explain_with(
     let advice = "The plugin was built against other shared libraries than the ones installed with this engine. Those are rebuilt whenever their code or dependency graph changes, not only when the plugin API does, so plugins and engine must be built together: run `just plugins` (or `cargo run -p plugin_builder -- --release --out <repository root>`: a bare `cargo run -p plugin_builder --release` builds only the tool, which then builds the plugins in debug), then start the editor from the repository root as target/release/pulsar_engine.exe (a plain `cargo run` rebuilds it with another feature set that the plugin libraries no longer match), or reinstall the plugins from the Hub. An editor built with every plugin linked (`just build-linked`, `--features link-plugins`) needs no plugin libraries for the plugins it links, and skips their libraries; only a plugin that exists as a library alone needs rebuilding.";
     let mut out = format!("{os_message}.");
     for library in stale {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             " Plugin {plugin} imports symbol {} from {} which that library no longer exports{}.",
             library.first[0],
             library.library,
@@ -90,19 +92,22 @@ fn explain_with(
                 1 => String::new(),
                 n => format!(" (and {} more: {})", n - 1, library.first[1..].join(", ")),
             }
-        ));
+        );
     }
     if !absent.is_empty() {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             " The plugin imports {} which is not installed beside the engine.",
             absent.join(", ")
-        ));
+        );
     }
     if loaded != original {
-        out.push_str(&format!(
-            " It was loaded from a renamed copy ({}) made for this engine's libraries; a copy is remade when the plugin, the engine or any shared library it imports changes.",
+        let _ = write!(
+            out,
+            " It was loaded from a renamed copy ({}) made for this engine's libraries; a copy is \
+             remade when the plugin, the engine or any shared library it imports changes.",
             loaded.display()
-        ));
+        );
     }
     out.push(' ');
     out.push_str(advice);

@@ -32,7 +32,7 @@ fn setup(_game: &mut TickLoop) -> Result<(), String> {
             });
             assert!(lost.recv().is_err());
             let (send, done) = std::sync::mpsc::channel();
-            rayon::spawn(move || send.send(()).unwrap());
+            rayon::spawn(move || send.send(()).expect("`done` is received below"));
             done.recv().map_err(|error| error.to_string())?;
         }
         "error" => return Err("there are no wheels".to_owned()),

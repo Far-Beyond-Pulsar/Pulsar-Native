@@ -12,6 +12,8 @@ pub const OWNER: &str = "code_editor";
 pub const FONT_FAMILY: &str = "font_family";
 pub const FONT_SIZE: &str = "font_size";
 pub const EXTRA_LINE_SPACING: &str = "extra_line_spacing";
+/// The column the editor draws a thin line after; 0 for none.
+pub const RULER: &str = "ruler";
 pub const DEFAULT_FONT_FAMILY: &str = "JetBrains Mono";
 pub const DEFAULT_FONT_SIZE: i64 = 14;
 pub const DEFAULT_EXTRA_LINE_SPACING: i64 = 6;
@@ -98,6 +100,51 @@ pub fn register(cfg: &'static ConfigManager) {
             )
             .label("Close Brackets and Quotes")
             .page("Display")
+            .field_type(FieldType::Checkbox),
+        )
+        .setting(
+            RULER,
+            SchemaEntry::new(
+                "Draw a thin line after this column; 0 draws none. A project's .editorconfig max_line_length wins.",
+                0_i64,
+            )
+            .label("Ruler Column")
+            .page("Display")
+            .field_type(FieldType::NumberInput {
+                min: Some(0.0),
+                max: Some(500.0),
+                step: Some(1.0),
+            })
+            .validator(Validator::int_range(0, 500)),
+        )
+        .setting(
+            "format_on_save",
+            SchemaEntry::new(
+                "Have the language server format a file as you save it",
+                false,
+            )
+            .label("Format on Save")
+            .page("Saving")
+            .field_type(FieldType::Checkbox),
+        )
+        .setting(
+            "trim_trailing_whitespace",
+            SchemaEntry::new(
+                "Remove spaces at the ends of lines on save, except in Markdown. A project's .editorconfig wins.",
+                false,
+            )
+            .label("Trim Trailing Spaces")
+            .page("Saving")
+            .field_type(FieldType::Checkbox),
+        )
+        .setting(
+            "insert_final_newline",
+            SchemaEntry::new(
+                "End a file with a new line on save. A project's .editorconfig wins.",
+                false,
+            )
+            .label("Insert Final New Line")
+            .page("Saving")
             .field_type(FieldType::Checkbox),
         )
         .setting(

@@ -19,8 +19,14 @@
 //! `drag <x0> <y0> <x1> <y1>`, `wheel <x> <y> <dy>`, `zoom <x> <y> <dy>` (the
 //! wheel with Ctrl), `quit`.
 
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "an example run from a terminal: what it prints is its report"
+)]
 #![expect(clippy::disallowed_methods)]
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -239,9 +245,10 @@ fn build(folder: PathBuf) {
     for i in 0..48 {
         let mut source = String::new();
         for f in 0..(20 + (i * 37) % 400) {
-            source.push_str(&format!(
-                "pub fn f{f}(x: u64) -> u64 {{ (0..x).map(|v| v.wrapping_mul({f})).sum() }}\n"
-            ));
+            let _ = writeln!(
+                source,
+                "pub fn f{f}(x: u64) -> u64 {{ (0..x).map(|v| v.wrapping_mul({f})).sum() }}"
+            );
         }
         if i == 40 {
             source.push_str("pub fn broken() -> u32 { \"not a number\" }\n");

@@ -6,6 +6,7 @@
 
 pub mod packages;
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -70,7 +71,7 @@ impl Engine {
         let r = &engine.root;
         let mut deps = String::new();
         for name in STUBS {
-            deps.push_str(&format!("{name} = {{ path = \"crates/{name}\" }}\n"));
+            let _ = writeln!(deps, "{name} = {{ path = \"crates/{name}\" }}");
         }
         write(
             &r.join("Cargo.toml"),

@@ -9,6 +9,12 @@
 //! `HELIO_IMPOSTOR_PROJECT`: a folder for the project and its atlas cache, emptied.
 //! `HELIO_CAPTURE`: `<path>.png`, written as `<path>_000.png` onwards.
 
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "an example run from a terminal: what it prints is its report"
+)]
+
 // The meshes' features register with the renderer as in the editor.
 use installed_plugins as _;
 

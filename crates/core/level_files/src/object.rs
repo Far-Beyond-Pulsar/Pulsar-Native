@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
@@ -81,7 +82,7 @@ pub(crate) fn file_of(id: &str) -> String {
         if byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-_".contains(&byte) {
             name.push(char::from(byte));
         } else {
-            name.push_str(&format!("%{byte:02X}"));
+            let _ = write!(name, "%{byte:02X}");
         }
     }
     format!("{folder:02x}/{name}.object")

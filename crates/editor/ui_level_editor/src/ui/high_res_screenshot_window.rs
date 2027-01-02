@@ -168,7 +168,14 @@ impl Render for HighResScreenshotWindow {
         v_flex()
             .size_full()
             .bg(cx.theme().background)
-            .child(TitleBar::new().child(div().px_3().text_sm().child("High res screenshot")))
+            .child(
+                TitleBar::new().child(
+                    div()
+                        .px_3()
+                        .text_sm()
+                        .child(t!("LevelEditor.Menu.HighResScreenshot").to_string()),
+                ),
+            )
             .child(
                 v_flex()
                     .gap_3()

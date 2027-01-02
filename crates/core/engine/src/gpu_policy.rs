@@ -195,6 +195,10 @@ fn save_automatic(key: &str) {
 /// engine's look. If the helper cannot run, the platform's own message box is
 /// used; with no display at all (WSL without WSLg, SSH sessions) the answer is
 /// "continue" with a note on stderr.
+#[expect(
+    clippy::print_stderr,
+    reason = "no dialog can be shown, so only a terminal can be told"
+)]
 fn prompt_continue_without_discrete_gpu(adapters: &[String]) -> bool {
     let answer = client::show(&prompt_request(adapters));
     if client::is_unavailable(&answer) {

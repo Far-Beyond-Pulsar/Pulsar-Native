@@ -8,6 +8,7 @@
 //! starting its own row. Only the rows on screen are built.
 
 use gpui::{prelude::*, *};
+use std::fmt::Write as _;
 use ui::{
     button::{Button, ButtonVariants as _},
     h_flex,
@@ -655,15 +656,16 @@ impl SceneInspectorView {
         let mut place = format!("Offset {offset:#06x} ({offset})");
         if let Some(region) = hex::region_at(&data.regions, offset) {
             let region = &data.regions[region];
-            place.push_str(&format!(
+            let _ = write!(
+                place,
                 " · {}: {} +{}",
                 region.name,
                 region.type_label,
                 offset - region.offset
-            ));
+            );
         }
         if last > first {
-            place.push_str(&format!(" · {} bytes selected", last - first + 1));
+            let _ = write!(place, " · {} bytes selected", last - first + 1);
         }
         let big_endian = self.bytes.big_endian;
 

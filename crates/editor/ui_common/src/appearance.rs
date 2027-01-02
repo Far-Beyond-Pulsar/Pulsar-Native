@@ -241,6 +241,14 @@ impl Default for CodeFont {
     }
 }
 
+/// The column the code editor's ruler is after (0 for none), shared by all
+/// open views so a change shows at once.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct CodeRuler(pub usize);
+
+impl Global for CodeRuler {}
+
+/// Applies the code editor's typography and ruler settings to open views.
 pub fn apply_code_font(cx: &mut App) {
     let read = |key| global_config().get(NS_EDITOR, code_editor::OWNER, key).ok();
     let family = match read(code_editor::FONT_FAMILY) {
@@ -264,5 +272,9 @@ pub fn apply_code_font(cx: &mut App) {
     };
     if cx.try_global::<CodeFont>() != Some(&font) {
         cx.set_global(font);
+    }
+    let ruler = CodeRuler(integer(code_editor::RULER, 0).clamp(0, 500) as usize);
+    if cx.try_global::<CodeRuler>() != Some(&ruler) {
+        cx.set_global(ruler);
     }
 }

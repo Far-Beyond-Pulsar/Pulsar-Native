@@ -10,6 +10,12 @@
 //! `HELIO_CLADE_PROJECT`: a folder for the project and its caches, emptied.
 //! `HELIO_CLADE_CAPTURE`: the folder the frames are written into.
 
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "an example run from a terminal: what it prints is its report"
+)]
+
 // The meshes' and foliage's features register with the renderer as in the editor.
 use installed_plugins as _;
 

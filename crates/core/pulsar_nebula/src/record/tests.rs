@@ -92,7 +92,7 @@ fn a_job_that_was_skipped_is_recorded_and_the_build_is_on_disk_at_its_end() {
     let lanes = Lanes { cpu: 1, gpu: 1 };
     let recorder = Arc::new(Recorder::create(lanes, &path));
     let executor = Local::new(lanes);
-    executor.observe(recorder.clone());
+    executor.observe(recorder);
     assert!(Recording::open(&path).is_err(), "nothing is built yet");
     let mut build = one_job(Err("no".to_owned()));
     let opened = path.clone();
@@ -127,7 +127,7 @@ fn an_open_build_records_every_job_it_gains() {
     let lanes = Lanes { cpu: 1, gpu: 1 };
     let recorder = Arc::new(Recorder::create(lanes, &path));
     let executor = Local::new(lanes);
-    executor.observe(recorder.clone());
+    executor.observe(recorder);
     let id = BuildId::new();
     let live = executor.open(id);
     let first = live.run(JobSpec::new("First", "test", LaneKind::Cpu), |_| {

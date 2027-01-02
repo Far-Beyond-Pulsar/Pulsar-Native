@@ -12,6 +12,7 @@
 //! without notifications.
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::time::Duration;
 
 use pulsar_mcp::{Annotations, McpToolRegistration, ToolResult};
@@ -374,13 +375,14 @@ fn heap(arguments: &str) -> ToolResult {
                 mib(snapshot.peak_bytes),
             );
             for group in snapshot.groups.iter().take(top) {
-                text.push_str(&format!(
+                let _ = write!(
+                    text,
                     "\n{:.0} MiB in {} (largest {:.1}) {}\n",
                     mib(group.live_bytes),
                     group.count,
                     mib(group.largest),
                     group.label
-                ));
+                );
                 for frame in group
                     .stack
                     .iter()
@@ -388,41 +390,41 @@ fn heap(arguments: &str) -> ToolResult {
                     .skip(1)
                     .take(10)
                 {
-                    text.push_str(&format!("    {frame}\n"));
+                    let _ = writeln!(text, "    {frame}");
                 }
             }
             caller_tracking::refresh_snapshot("");
             text.push_str("\nby innermost call site, all sizes:\n");
             for row in caller_tracking::CALLER_SNAPSHOT.read().iter().take(top) {
-                text.push_str(&format!(
-                    "{:.0} MiB {}\n",
-                    mib(row.leaked_estimate),
-                    row.symbol
-                ));
+                let _ = writeln!(text, "{:.0} MiB {}", mib(row.leaked_estimate), row.symbol);
             }
             for device in crate::utils::gpu_alloc_report::collect().devices {
-                text.push_str(&format!(
-                    "\nGPU device {}: {:.0} MiB allocated, {:.0} MiB reserved; by allocation name:\n",
+                let _ = write!(
+                    text,
+                    "\nGPU device {}: {:.0} MiB allocated, {:.0} MiB reserved; by allocation \
+                     name:\n",
                     device.index,
                     mib(device.allocated),
-                    mib(device.reserved),
-                ));
+                    mib(device.reserved)
+                );
                 for group in device.groups.iter().take(top) {
-                    text.push_str(&format!(
-                        "{:.0} MiB in {} {}\n",
+                    let _ = writeln!(
+                        text,
+                        "{:.0} MiB in {} {}",
                         mib(group.bytes),
                         group.count,
                         group.name
-                    ));
+                    );
                 }
                 text.push_str("reserved in blocks from the driver, by block size:\n");
                 for of in device.blocks_by_size().iter().take(top) {
-                    text.push_str(&format!(
-                        "blocks of {:.1} MiB: {}, {:.0} MiB unused\n",
+                    let _ = writeln!(
+                        text,
+                        "blocks of {:.1} MiB: {}, {:.0} MiB unused",
                         mib(of.block),
                         of.count,
-                        mib(of.unused()),
-                    ));
+                        mib(of.unused())
+                    );
                 }
             }
             ToolResult::text(text)
@@ -509,50 +511,56 @@ fn process(_arguments: &str) -> ToolResult {
         },
     );
     for g in &attribution.groups {
-        text.push_str(&format!(
-            "{:>8.2} GiB resident {:>8.2} GiB committed  {:>6} regions  {}\n",
+        let _ = writeln!(
+            text,
+            "{:>8.2} GiB resident {:>8.2} GiB committed  {:>6} regions  {}",
             gib(g.resident),
             gib(g.committed),
             g.regions,
             g.name
-        ));
+        );
     }
     text.push_str(
         "\nGPU memory in system RAM, by allocation size (equal sizes are one driver pool):\n",
     );
     for (bytes, count, resident) in attribution.gpu_system_allocations.iter().take(16) {
-        text.push_str(&format!(
-            "{:>6} x {:>8.1} MiB = {:>8.2} GiB resident\n",
+        let _ = writeln!(
+            text,
+            "{:>6} x {:>8.1} MiB = {:>8.2} GiB resident",
             count,
             mib(*bytes),
             gib(*resident)
-        ));
+        );
     }
     text.push_str("\nMapped files holding the most RAM:\n");
     for (name, committed, resident) in &attribution.mapped_files {
-        text.push_str(&format!(
-            "{:>8.1} MiB resident {:>8.1} MiB committed  {}\n",
+        let _ = writeln!(
+            text,
+            "{:>8.1} MiB resident {:>8.1} MiB committed  {}",
             mib(*resident),
             mib(*committed),
             name
-        ));
+        );
     }
     if let Some(v) = video {
-        text.push_str(&format!(
-            "\nOS video memory accounting (first adapter, this process): local (VRAM) {:.2} GiB of a {:.2} GiB budget; non-local (system RAM, 'shared GPU memory') {:.2} GiB of {:.2} GiB\n",
+        let _ = write!(
+            text,
+            "\nOS video memory accounting (first adapter, this process): local (VRAM) {:.2} GiB \
+             of a {:.2} GiB budget; non-local (system RAM, 'shared GPU memory') {:.2} GiB of {:.2} \
+             GiB\n",
             gib(v.local.1),
             gib(v.local.0),
             gib(v.non_local.1),
             gib(v.non_local.0)
-        ));
+        );
     }
     for d in &devices {
-        text.push_str(&format!("\nengine device: {d}\n"));
+        let _ = write!(text, "\nengine device: {d}\n");
     }
     // After the reports above, so that this call's own reading is in the peaks.
     engine_backend::services::vram::snapshot(false);
     let peaks = engine_backend::services::memory_peaks::read();
-    text.push_str(&format!("\n{}\n", peaks.line()));
+    let _ = write!(text, "\n{}\n", peaks.line());
     ToolResult::json(&json!({
         "summary": text,
         "working_set_bytes": attribution.working_set,

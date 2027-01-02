@@ -258,7 +258,10 @@ pub fn applied(id: &SettingId, cx: &mut gpui::App) {
         && id.owner == code_editor::OWNER
         && matches!(
             id.key.as_str(),
-            code_editor::FONT_FAMILY | code_editor::FONT_SIZE | code_editor::EXTRA_LINE_SPACING
+            code_editor::FONT_FAMILY
+                | code_editor::FONT_SIZE
+                | code_editor::EXTRA_LINE_SPACING
+                | code_editor::RULER
         )
     {
         cx.defer(ui_common::appearance::apply_code_font);
