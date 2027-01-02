@@ -458,10 +458,11 @@ impl Focusable for PluginManagerWindow {
 }
 
 impl Render for PluginManagerWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.reload_if_changed(cx);
         self.sync_packages(cx);
         self.sync_recommended(cx);
+        self.add_recommended(window, cx);
         let total = self
             .model
             .entries

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::{
     div, AnyElement, AnyWindowHandle, App, Context, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window,
+    Styled as _, UpdateGlobal as _, Window,
 };
 use pulsar_language::LanguageRegistry;
 use rust_i18n::t;
@@ -19,6 +19,7 @@ use ui::{
     v_flex, ActiveTheme as _, ContextModal as _, Sizable as _,
 };
 use ui_common::in_task::InTask as _;
+use window_manager::WindowRegistry;
 
 use super::{Answers, Offer};
 
@@ -48,17 +49,24 @@ pub fn project_opened<V: 'static>(window: &mut Window, cx: &mut Context<V>) {
             let text = engine_fs::virtual_fs::read_to_string(&file).unwrap_or_default();
             let recommended = pulsar_plugins::recommended_plugins(&text);
             if recommended.is_empty() {
-                return Vec::new();
+                return (Vec::new(), Vec::new());
             }
             let listed = engine_state::project_plugins(&looked_at)
                 .unwrap_or_else(pulsar_plugins::ProjectPlugins::of_unreadable);
             let unchecked = Answers::user().of(&looked_at).unchecked;
-            super::recommended_and_off(recommended, &listed, &unchecked, |list| {
+            let found = super::listed_recommended(
+                &recommended,
+                super::listed_already(),
+                &super::here(&looked_at),
+                &unchecked,
+            );
+            let ids = super::recommended_and_off(recommended, &listed, &unchecked, |list| {
                 pulsar_plugins::resolve_for_project(&looked_at, list)
-            })
+            });
+            (ids, found)
         },
-        move |_, ids, cx| {
-            let offers = super::offers(&super::ask_about(&project, ids));
+        move |_, (ids, found), cx| {
+            let offers = asked_once(&project, ids, found);
             if !offers.is_empty() {
                 push_project(handle, project, offers, cx);
             }
@@ -68,8 +76,9 @@ pub fn project_opened<V: 'static>(window: &mut Window, cx: &mut Context<V>) {
 }
 
 fn push_project(handle: AnyWindowHandle, project: PathBuf, offers: Vec<Offer>, cx: &mut App) {
-    // What comes with Pulsar, or is here already, starts checked.
-    let checked = Arc::new(Mutex::new(vec![true; offers.len()]));
+    // What is here already starts checked; what must be installed does not.
+    let checked = offers.iter().map(|offer| offer.listing.is_none()).collect();
+    let checked = Arc::new(Mutex::new(checked));
     let _ = handle.update(cx, |_, window, cx| {
         let notice = Notification::info(t!("Recommend.Project.Explain").to_string())
             .id::<ProjectNotice>()
@@ -93,8 +102,8 @@ fn project_content(
     let rows = offers.iter().zip(now).enumerate().map(|(n, (offer, on))| {
         let checked = checked.clone();
         let mut label = offer.name.clone();
-        if offer.comes_with_pulsar {
-            label = format!("{label} · {}", t!("Recommend.ComesWithPulsar"));
+        if let Some(about) = about(offer) {
+            label = format!("{label} · {about}");
         }
         Checkbox::new(("recommended", n))
             .label(label)
@@ -155,21 +164,16 @@ pub fn file_opened<V: 'static>(path: &Path, window: &mut Window, cx: &mut Contex
     else {
         return;
     };
+    let has_editor = plugin_manager::file_type_by_extension(path).is_some();
+    let has_server = LanguageRegistry::current().server_for_path(path).is_some();
+    if has_editor && has_server {
+        return;
+    }
     let handlers = super::handled_by_plugins_that_are_off();
-    if handlers.is_empty() {
-        return;
-    }
-    let wanted = super::wanted(
-        &name,
-        &handlers,
-        plugin_manager::file_type_by_extension(path).is_some(),
-        LanguageRegistry::current().server_for_path(path).is_some(),
-    );
-    if wanted.is_empty() {
-        return;
-    }
+    let wanted = super::wanted(&name, &handlers, has_editor, has_server);
     let handle = window.window_handle();
     let looked_at = project.clone();
+    let file = name.clone();
     cx.in_task(
         TaskDescription::new(
             t!("Recommend.Task").to_string(),
@@ -180,12 +184,15 @@ pub fn file_opened<V: 'static>(path: &Path, window: &mut Window, cx: &mut Contex
             let listed = engine_state::project_plugins(&looked_at)
                 .unwrap_or_else(pulsar_plugins::ProjectPlugins::of_unreadable);
             let never = Answers::user().of(&looked_at).never;
-            super::to_offer(wanted, &listed, &never, |list| {
+            let ids = super::to_offer(wanted, &listed, &never, |list| {
                 pulsar_plugins::resolve_for_project(&looked_at, list)
-            })
+            });
+            let here = super::here(&looked_at);
+            let found = super::listed_for_file(&file, super::listed_already(), &here, &never);
+            (ids, found)
         },
-        move |_, ids, cx| {
-            let offers = super::offers(&super::ask_about(&project, ids));
+        move |_, (ids, found), cx| {
+            let offers = asked_once(&project, ids, found);
             if !offers.is_empty() {
                 push(handle, project, name, offers, cx);
             }
@@ -206,6 +213,37 @@ fn push(handle: AnyWindowHandle, project: PathBuf, file: String, offers: Vec<Off
     });
 }
 
+/// Those of `ids` and `found` not asked about yet while the project is open.
+fn asked_once(
+    project: &Path,
+    ids: Vec<String>,
+    found: Vec<package_manager::Listing>,
+) -> Vec<Offer> {
+    let all = ids
+        .iter()
+        .cloned()
+        .chain(found.iter().map(|listing| listing.id.clone()))
+        .collect();
+    let new = super::ask_about(project, all);
+    let found = found
+        .into_iter()
+        .filter(|listing| new.contains(&listing.id) && !ids.contains(&listing.id))
+        .collect();
+    let ids: Vec<String> = ids.into_iter().filter(|id| new.contains(id)).collect();
+    super::offers(&ids, found)
+}
+
+/// What to say of a plugin under its name.
+fn about(offer: &Offer) -> Option<String> {
+    if offer.listing.is_some() {
+        Some(t!("Recommend.NotInstalled").to_string())
+    } else if offer.comes_with_pulsar {
+        Some(t!("Recommend.ComesWithPulsar").to_string())
+    } else {
+        None
+    }
+}
+
 fn content(project: &Path, offers: &[Offer], cx: &mut Context<Notification>) -> AnyElement {
     let rows = offers.iter().enumerate().map(|(n, offer)| {
         let (yes, never) = (offer.clone(), offer.id.clone());
@@ -218,11 +256,11 @@ fn content(project: &Path, offers: &[Offer], cx: &mut Context<Notification>) -> 
                     .flex_1()
                     .min_w_0()
                     .child(div().text_sm().child(offer.name.clone()))
-                    .children(offer.comes_with_pulsar.then(|| {
+                    .children(about(offer).map(|about| {
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(t!("Recommend.ComesWithPulsar").to_string())
+                            .child(about)
                     })),
             )
             .child(
@@ -283,6 +321,10 @@ fn refuse(project: PathBuf, id: String) {
 /// that went.
 fn answer(project: PathBuf, on: Vec<Offer>, off: Vec<Offer>, window: &mut Window, cx: &mut App) {
     let (done, heard) = smol::channel::bounded(1);
+    // One that is not installed is added in the Extensions window, which keeps
+    // its review and permission steps.
+    let (add, on): (Vec<_>, Vec<_>) = on.into_iter().partition(|offer| offer.listing.is_some());
+    let add: Vec<_> = add.into_iter().filter_map(|offer| offer.listing).collect();
     let ids =
         |offers: &[Offer]| -> Vec<String> { offers.iter().map(|offer| offer.id.clone()).collect() };
     let (turn, leave) = (ids(&on), ids(&off));
@@ -311,6 +353,13 @@ fn answer(project: PathBuf, on: Vec<Offer>, off: Vec<Offer>, window: &mut Window
             };
             let _ = cx.update(|window, cx| {
                 crate::packages::changed();
+                if !add.is_empty() {
+                    super::add_later(add);
+                    WindowRegistry::update_global(cx, |registry, cx| {
+                        registry.open("PluginManagerWindow", cx)
+                    });
+                    cx.refresh_windows();
+                }
                 if name.is_empty() && turned.is_ok() {
                     return;
                 }

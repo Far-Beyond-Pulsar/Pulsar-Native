@@ -8,7 +8,7 @@ use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     div, AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Task,
+    StatefulInteractiveElement as _, Styled as _, Task, Window,
 };
 use pulsar_plugins::{ProjectPlugins, Resolution};
 use rust_i18n::t;
@@ -111,6 +111,19 @@ impl PluginManagerWindow {
                 cx.notify();
             },
         ));
+    }
+
+    /// Show the next package the person chose in a suggestion, once the window
+    /// is free: its review is the same as for any other.
+    pub(crate) fn add_recommended(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.packages.ready_to_add() {
+            return;
+        }
+        if let Some(listing) = super::next_to_add() {
+            cx.defer_in(window, move |this, window, cx| {
+                this.open_listing(&listing, window, cx)
+            });
+        }
     }
 
     /// `None` while there is nothing to show.

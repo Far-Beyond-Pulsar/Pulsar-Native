@@ -129,6 +129,13 @@ impl Packages {
     }
 }
 
+impl Packages {
+    /// A project is open, and no package is being looked at or changed.
+    pub(crate) fn ready_to_add(&self) -> bool {
+        self.project.is_some() && !self.adding && self.session.is_idle()
+    }
+}
+
 /// Why packages cannot be changed right now.
 pub(super) fn blocked() -> Option<FailureKind> {
     let playback = engine_state::playback::playback().get();
@@ -539,7 +546,12 @@ impl PluginManagerWindow {
     }
 
     /// Look at a listed package: the add form, filled in for it.
-    fn open_listing(&mut self, listing: &Listing, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_listing(
+        &mut self,
+        listing: &Listing,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.open_add_form(window, cx);
         let request = listing.request();
         for (input, text) in [

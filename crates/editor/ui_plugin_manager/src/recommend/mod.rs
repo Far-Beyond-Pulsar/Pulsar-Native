@@ -15,8 +15,10 @@ pub(crate) use section::Section;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, PoisonError};
 
+use package_manager::Listing;
 use plugin_manager::PluginEditorProvider;
 use pulsar_language::Language;
 use pulsar_plugins::{Owner, PluginDescriptor, ProjectPlugins, Resolution, PROJECT_FILE};
@@ -131,6 +133,10 @@ fn ask_about(project: &Path, ids: Vec<String>) -> Vec<String> {
 
 /// A project was opened: everything may be asked about once more.
 pub fn forget_asked() {
+    TO_ADD
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
     *ASKED.lock().unwrap_or_else(PoisonError::into_inner) = (None, BTreeSet::new());
 }
 
@@ -187,6 +193,88 @@ pub fn apply(
     })
 }
 
+/// The registry as this computer last read it. Never asks GitHub: suggesting
+/// a plugin sends nothing.
+fn listed_already() -> Vec<Listing> {
+    let cancel = AtomicBool::new(false);
+    let context = package_manager::Context {
+        remotes: package_manager::Remotes::offline(package_manager::user_cache_dir()),
+        engine: package_manager::engine_version(),
+        limits: package_manager::Limits::default(),
+        cancel: &cancel,
+        progress: &|_| {},
+    };
+    package_manager::registry(&context, false)
+        .map(|registry| registry.packages)
+        .unwrap_or_default()
+}
+
+/// The ids that are here already: installed plugins and the project's
+/// packages.
+fn here(project: &Path) -> BTreeSet<String> {
+    let packages = package_manager::overview(&package_manager::user_cache_dir(), project)
+        .map(|overview| overview.packages)
+        .unwrap_or_default();
+    pulsar_plugins::installed()
+        .iter()
+        .map(|plugin| plugin.id.clone())
+        .chain(packages.into_iter().map(|package| package.id))
+        .collect()
+}
+
+/// The listed packages that are not `here` and handle the file `name`, for a
+/// file that is missing an editor or a language server.
+pub fn listed_for_file(
+    name: &str,
+    listed: Vec<Listing>,
+    here: &BTreeSet<String>,
+    never: &BTreeSet<String>,
+) -> Vec<Listing> {
+    let name = name.to_lowercase();
+    listed
+        .into_iter()
+        .filter(|listing| !here.contains(&listing.id) && !never.contains(&listing.id))
+        .filter(|listing| listing.replaced_by.is_none())
+        .filter(|listing| {
+            listing
+                .extensions
+                .iter()
+                .any(|extension| name.ends_with(&format!(".{extension}")))
+        })
+        .collect()
+}
+
+/// The project's `recommended` packages that are not `here`, but for those
+/// this user left unchecked before.
+pub fn listed_recommended(
+    recommended: &[String],
+    listed: Vec<Listing>,
+    here: &BTreeSet<String>,
+    unchecked: &BTreeSet<String>,
+) -> Vec<Listing> {
+    listed
+        .into_iter()
+        .filter(|listing| recommended.contains(&listing.id))
+        .filter(|listing| !here.contains(&listing.id) && !unchecked.contains(&listing.id))
+        .collect()
+}
+
+/// The packages the person chose to add, which the Extensions window shows one
+/// after another, each with its review.
+static TO_ADD: Mutex<Vec<Listing>> = Mutex::new(Vec::new());
+
+fn add_later(listings: Vec<Listing>) {
+    TO_ADD
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .extend(listings);
+}
+
+pub(crate) fn next_to_add() -> Option<Listing> {
+    let mut waiting = TO_ADD.lock().unwrap_or_else(PoisonError::into_inner);
+    (!waiting.is_empty()).then(|| waiting.remove(0))
+}
+
 /// A plugin to suggest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
@@ -194,6 +282,8 @@ pub struct Offer {
     pub name: String,
     /// It is part of Pulsar, not a project's or a package's.
     pub comes_with_pulsar: bool,
+    /// Where it is listed, when it is not installed.
+    pub listing: Option<Listing>,
 }
 
 impl Offer {
@@ -202,15 +292,27 @@ impl Offer {
             id: plugin.id.clone(),
             name: pulsar_plugins::translated(&plugin.name),
             comes_with_pulsar: !pulsar_plugins::belongs_to_a_project(&plugin.id),
+            listing: None,
+        }
+    }
+
+    fn listed(listing: Listing) -> Self {
+        Self {
+            id: listing.id.clone(),
+            name: listing.name.clone(),
+            comes_with_pulsar: false,
+            listing: Some(listing),
         }
     }
 }
 
-fn offers(ids: &[String]) -> Vec<Offer> {
+/// The installed plugins of `ids`, then the packages of `listed`.
+fn offers(ids: &[String], listed: Vec<Listing>) -> Vec<Offer> {
     pulsar_plugins::installed()
         .iter()
         .filter(|plugin| ids.contains(&plugin.id))
         .map(Offer::installed)
+        .chain(listed.into_iter().map(Offer::listed))
         .collect()
 }
 
@@ -315,6 +417,33 @@ mod tests {
             .unwrap();
         assert!(text.contains("\"p.a\" = true"), "{text}");
         assert_eq!(offered(), ["p.b"]);
+    }
+
+    #[test]
+    fn a_listed_package_that_is_not_here_is_offered_for_its_file_types() {
+        let listing = |id: &str, extension: &str| Listing {
+            id: id.into(),
+            extensions: vec![extension.into()],
+            ..Listing::default()
+        };
+        let listed = || {
+            vec![
+                listing("p.here", "rock"),
+                listing("p.never", "rock"),
+                listing("p.new", "rock"),
+                listing("p.other", "json"),
+            ]
+        };
+        let ids = |found: Vec<Listing>| -> Vec<String> {
+            found.into_iter().map(|listing| listing.id).collect()
+        };
+        let here = BTreeSet::from(["p.here".to_owned()]);
+        let refused = BTreeSet::from(["p.never".to_owned()]);
+        let found = listed_for_file("A.ROCK", listed(), &here, &refused);
+        assert_eq!(ids(found), ["p.new"]);
+        let recommended = ["p.here", "p.never", "p.other"].map(str::to_owned);
+        let found = listed_recommended(&recommended, listed(), &here, &refused);
+        assert_eq!(ids(found), ["p.other"]);
     }
 
     #[test]
