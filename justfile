@@ -237,6 +237,11 @@ fmt:
 fmt-check:
     cargo repo-check fmt
 
+# Check the spelling of code, comments and docs (needs typos).
+[group('lint')]
+spelling:
+    typos
+
 # Lint the GitHub Actions files (needs arbitre and shellcheck).
 [group('lint')]
 arbitre:

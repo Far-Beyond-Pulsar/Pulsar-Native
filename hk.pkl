@@ -1,0 +1,25 @@
+// Optional Git hooks: `hk install` (CONTRIBUTING.md, "Git hooks"). Nothing here compiles the engine.
+min_hk_version = "2.0.0"
+amends "hk:/Config.pkl"
+
+hooks {
+  ["pre-commit"] {
+    steps {
+      ["format"] {
+        glob = "**/*.rs"
+        check = "just fmt-check"
+      }
+    }
+  }
+  ["pre-push"] {
+    steps {
+      ["workflows"] {
+        glob = ".github/**"
+        check = "just arbitre"
+      }
+      ["spelling"] {
+        check = "just spelling"
+      }
+    }
+  }
+}
