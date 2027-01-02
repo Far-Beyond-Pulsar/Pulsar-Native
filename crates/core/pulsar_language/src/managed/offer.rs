@@ -99,9 +99,11 @@ fn pinned_offer(
         Err(error) => return Err(NoOffer::Fetch(error.describe(&url))),
     };
     let release = github::parse_release(&body).map_err(NoOffer::Fetch)?;
-    let asset =
-        asset_of(source, &release, version, platform).ok_or(NoOffer::NoneForPlatform)?;
-    let sha256 = pin.sha256.get(&asset.name).ok_or(NoOffer::NoneForPlatform)?;
+    let asset = asset_of(source, &release, version, platform).ok_or(NoOffer::NoneForPlatform)?;
+    let sha256 = pin
+        .sha256
+        .get(&asset.name)
+        .ok_or(NoOffer::NoneForPlatform)?;
     Ok(offer(&release, asset, version, sha256.clone()))
 }
 

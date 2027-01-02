@@ -140,10 +140,11 @@ pub struct ServerInstaller {
     /// What the install will do, shown before the person approves it: what is
     /// downloaded, from where, and where it goes.
     pub describe: fn() -> String,
-    /// Do it. The download is verified against the digest pinned in the plugin
-    /// before anything is unpacked; a mismatch is an error and leaves nothing
-    /// behind. (A server released on GitHub needs no installer: see
-    /// [`LanguageServerSpec::releases`], which checks GitHub's own digest.)
+    /// Do it. An installer that downloads a file itself verifies it against a
+    /// digest pinned in the plugin before anything is unpacked; one may also
+    /// hand the work to a tool such as rustup. (A server released on GitHub
+    /// needs no installer: see [`LanguageServerSpec::releases`], which checks
+    /// the digest the description pins, or else GitHub's own.)
     pub install: fn(&InstallContext) -> Result<(), LocateError>,
 }
 

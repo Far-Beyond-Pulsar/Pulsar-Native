@@ -104,6 +104,8 @@ impl Entry {
 pub struct ReleaseView {
     pub name: String,
     pub repository: String,
+    /// The plugin names the release and its digest.
+    pub pinned: bool,
     /// Where it is installed.
     pub folder: PathBuf,
     /// GitHub has not answered yet.
@@ -464,6 +466,7 @@ impl LanguageServers {
         Some(ReleaseView {
             name: source.name.clone(),
             repository: source.download.github.clone(),
+            pinned: source.download.pin.is_some(),
             folder: self.releases.host.store.folder(source),
             checking: entry.checking,
             downloading: entry.downloading.clone(),

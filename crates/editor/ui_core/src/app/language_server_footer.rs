@@ -314,9 +314,11 @@ fn download_lines(release: &ReleaseView, offer: &Offer) -> Vec<MenuLine> {
     lines.extend(address_labels(&offer.url));
     lines.push(MenuLine::Label("into".to_string()));
     lines.extend(address_labels(&release.folder.display().to_string()));
-    lines.extend(wrapped_labels(
-        "It is checked against the checksum GitHub publishes, not one shipped with Pulsar, and the program is then run.",
-    ));
+    lines.extend(wrapped_labels(if release.pinned {
+        "It is checked against the checksum the plugin names for this release, and the program is then run."
+    } else {
+        "It is checked against the checksum GitHub publishes, not one shipped with Pulsar, and the program is then run."
+    }));
     lines
 }
 
@@ -897,6 +899,7 @@ mod tests {
         ReleaseView {
             name: "demo".into(),
             repository: "owner/repo".into(),
+            pinned: false,
             folder: PathBuf::from("/tools/demo"),
             checking: false,
             downloading: None,

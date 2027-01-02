@@ -278,8 +278,11 @@ impl Store {
         let mut state = self.state(source);
         if !state.is_of(source) {
             let error = format!(
-                "{} was installed from {}, and this plugin names {github}; nothing was installed",
-                source.name, state.repository
+                "{} was installed from {}, and this plugin names {github}; nothing was installed. \
+                 To install from there, delete {}",
+                source.name,
+                state.repository,
+                self.folder(source).display()
             );
             tracing::warn!("{error}");
             return Err(error);

@@ -113,7 +113,9 @@ impl ReleaseSource {
             if offer::version_of(&pin.tag, download.tag.as_deref()).is_none() {
                 return Err("download.pin.tag must name a version".into());
             }
-            let hex = |d: &str| d.len() == 64 && d.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+            let hex = |d: &str| {
+                d.len() == 64 && d.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            };
             if pin.sha256.is_empty() || !pin.sha256.values().all(|d| hex(d)) {
                 return Err("download.pin.sha256 must hold lower-case sha256 digests".into());
             }

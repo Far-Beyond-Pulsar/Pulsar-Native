@@ -563,7 +563,10 @@ mod tests {
              [languages.json]\nlabel = \"JSON\"\nextensions = [\"json\"]\nmystery = true\n",
         )
         .unwrap();
-        assert_eq!(file.unknown_keys(), ["asset", "languages.json.mystery", "download.mirror"]);
+        assert_eq!(
+            file.unknown_keys(),
+            ["asset", "languages.json.mystery", "download.mirror"]
+        );
         assert_eq!(file.languages["json"].extensions, ["json"]);
     }
 
@@ -606,7 +609,11 @@ mod tests {
         );
         pulsar_plugins::import_library(build);
         let registry = crate::LanguageRegistry::current();
-        assert!(registry.by_id("demo").expect("the language").server.is_none());
+        assert!(registry
+            .by_id("demo")
+            .expect("the language")
+            .server
+            .is_none());
         let grammar = registry.grammar("demo").expect("its grammar");
         assert!(grammar.source.contains("source.demo"));
         assert!(grammar.configuration.unwrap().contains("lineComment"));
