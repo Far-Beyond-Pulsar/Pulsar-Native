@@ -88,7 +88,7 @@ impl BuildPolicy {
         pack: StepPlace::Cluster,
         fallback: Fallback::RunHere,
         wait_minutes: 10,
-        max_input_mb: 16_384,
+        max_input_mb: 4096,
         min_source_kb: 0,
         jobs: 0,
         tries: 3,

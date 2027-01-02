@@ -1,434 +1,744 @@
-//! What is asked of the cluster, and the asking. A [`Watch`] lives on the
-//! background executor: it keeps the connections, and reads job detail only
-//! for what the window has open.
+//! Asking the cluster, and keeping what it told. A [`Watch`] lives on the
+//! background executor: it keeps the connections and, with limits, what was
+//! seen, as a cluster soon forgets a finished build.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::time::Duration;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::time::{Duration, Instant};
 
 use pulsar_nebula::cluster::Monitor;
-use pulsar_nebula::proto::wire::{BuildSummary, CheckAnswer, ClusterStatus, LaneRun};
-use pulsar_nebula::proto::{BuildId, EventKind, JobId, LaneKind, Outcome, SetInfo, Step};
+use pulsar_nebula::proto::wire::{BuildSummary, ClusterStatus, CompileNote, JobState, LaneRun};
+use pulsar_nebula::proto::{BuildId, Event, EventKind, LaneKind, Outcome, Step};
 use pulsar_nebula::ClusterConfig;
+use ui_common::chrome::Severity;
 
+use super::here::{self, here};
+use super::model::{
+    Build, Compile, Data, Facts, Happened, Job, Output, Place, RunKey, ThisMachine, Told,
+};
 use crate::view::now_ns;
 
 /// How long a request of the window waits for a leader: short, so that a
 /// cluster that is gone is said soon.
 const PATIENCE: Duration = Duration::from_secs(3);
-/// How long the lanes remember a job that ended.
-pub const HISTORY_NS: u64 = 30 * 60 * 1_000_000_000;
-/// The most answers about the lanes that one asking waits for. The rest is
-/// asked for the next time.
-const ANSWERS: usize = 8;
+/// The most lane runs, builds and compiles that are kept.
+const MAX_JOBS: usize = 20_000;
+const MAX_BUILDS: usize = 20_000;
+const MAX_COMPILES: usize = 5_000;
+const MAX_HAPPENED: usize = 500;
+/// The most askings for lane runs in one pass.
+const PAGES: usize = 10;
 /// The most lines kept of a build's output.
-const LOG_LINES: usize = 5_000;
+const MAX_OUTPUT: usize = 3_000;
+/// The most of a failed run's reason and lines that is kept.
+const MAX_WHY: usize = 4_000;
+const MAX_LINES: usize = 40;
+const MAX_LINE: usize = 400;
+/// How often a failed run's reason is asked for, and how many at once.
+const TRIES: u8 = 3;
+const ASKED_AT_ONCE: usize = 8;
+/// How long an asking that failed waits before it is made again.
+const NOTES_AGAIN: (Duration, Duration) = (Duration::from_secs(2), Duration::from_secs(60));
+
+const FORGOTTEN: &str = "The cluster no longer remembers this compile (it keeps the latest 128 \
+                         finished builds), so what it wrote is gone.";
+const NO_REASON: &str = "The cluster gave no reason.";
+const NO_ANSWER: &str = "The cluster did not answer when asked why.";
+const GIVEN_UP: &str = "The agent gave it up before it ran, while taking in its inputs, or was \
+                        lost then. The cluster does not record why.";
+const LOST: &str = "The agent was lost, or gave it up, while it ran. The cluster does not record \
+                    why.";
+/// How an agent says in the log of a job why it gives the job up.
+const GIVING_UP: &str = "giving the job up: ";
+/// What a cluster answers of a build it has forgotten.
+const UNKNOWN: &str = "unknown build";
 
 /// What the window has open.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Wants {
+    /// The cells whose agents are shown.
     pub cells: HashSet<String>,
-    /// Machines whose lanes are shown, by cell ("" without cells) and name.
-    pub machines: HashSet<(String, String)>,
     /// The build whose output is shown.
-    pub log: Option<BuildId>,
+    pub output: Option<BuildId>,
 }
 
-/// A job on a lane of a machine.
-#[derive(Clone, Debug, PartialEq)]
-pub struct LaneJob {
-    pub build: String,
-    /// The job's title ([`job_name`]).
-    pub title: String,
-    /// The part of a build it is, as the colours tell it ([`stage_of`]).
-    pub stage: String,
-    pub kind: LaneKind,
-    pub index: u32,
-    pub since_ns: u64,
-    /// When it had its inputs and began the work itself.
-    pub run_ns: Option<u64>,
-    /// When it ended; `None` while it runs.
-    pub end_ns: Option<u64>,
-    pub failed: bool,
-    pub step: Option<Step>,
-    /// Why it was not given to the cluster, when that is known.
-    pub kept: Option<String>,
+/// A failed run whose reason is to be asked for.
+struct Ask {
+    key: RunKey,
+    tries: u8,
 }
 
-/// The part of a build that a job is, by its kind ("cook.texture"; "" when it
-/// is not known) and its title.
-pub fn stage_of(kind: &str, title: &str) -> String {
-    let (kind, _) = kind.split_once('.').unwrap_or((kind, ""));
-    let (named, _) = title.split_once(": ").unwrap_or(("", title));
-    match (kind, named) {
-        (_, "Link") => "Linking",
-        ("cook" | "bake", _) | (_, "Cook" | "Level" | "Asset") => "Cooking",
-        _ if title.starts_with("Cook ") => "Cooking",
-        ("pack", _) | (_, "Pack") => "Packing",
-        (_, "Build script" | "Run build script" | "Build script check") => "Build scripts",
-        (_, "Scripts" | "Class") => "Scripts",
-        ("rust" | "cargo" | "crate", _) => "Compiling",
-        (_, "Crate" | "Proc macro" | "Compile") => "Compiling",
-        _ if title.starts_with("rustc ") || title.starts_with("cargo ") => "Compiling",
-        (_, "") => "Other",
-        (_, named) => named,
-    }
-    .to_owned()
-}
-
-impl LaneJob {
-    pub fn enter(&mut self, step: Step, at_ns: u64) {
-        self.step = Some(step);
-        if step == Step::Run {
-            self.run_ns = Some(at_ns);
-        }
-    }
-
-    pub fn end(&mut self, at_ns: u64, failed: bool) {
-        self.end_ns = Some(at_ns.max(self.since_ns));
-        self.failed = failed;
-        self.step = None;
-    }
-}
-
-/// The cluster as it was last asked.
-#[derive(Clone, Debug, Default)]
-pub struct Snapshot {
-    /// What the coordinators the settings name say of themselves.
-    pub status: ClusterStatus,
-    /// The other cells that are open, as their own coordinators say.
-    pub cells: BTreeMap<String, Result<ClusterStatus, String>>,
-    pub set: SetInfo,
-    /// Whether the cluster would run the builders this editor has; `None`
-    /// when it has none.
-    pub check: Option<Result<CheckAnswer, String>>,
-    /// Agents that were listed earlier and are no longer, by cell and name. A
-    /// coordinator forgets an agent it loses.
-    pub gone: Vec<(String, String)>,
-    /// The running jobs of the open machines, by cell and machine name.
-    pub jobs: HashMap<(String, String), Vec<LaneJob>>,
-    /// Their jobs that ended within [`HISTORY_NS`], oldest first.
-    pub past: HashMap<(String, String), Vec<LaneJob>>,
-    /// This editor's jobs on this machine, oldest first.
-    pub here: Vec<LaneJob>,
-    /// How busy each core of this machine is, 0 to 100.
-    pub here_cores: Vec<u8>,
-    /// How many of this editor's jobs ended, and how many of those the cache
-    /// answered.
-    pub here_ended: (usize, usize),
-    /// The output of the wanted build: job titles and lines.
-    pub log: Vec<(String, String)>,
-}
-
-impl Snapshot {
-    /// The status that lists the agents of `cell` ("" without cells).
-    pub fn cell(&self, cell: &str) -> Option<&Result<ClusterStatus, String>> {
-        self.cells.get(cell)
-    }
-
-    /// The agents of `cell`, once they are known.
-    pub fn agents(&self, cell: &str) -> Option<&ClusterStatus> {
-        if self.own(cell) {
-            Some(&self.status)
-        } else {
-            self.cell(cell)?.as_ref().ok()
-        }
-    }
-
-    /// Whether the settings' coordinators list the agents of `cell` themselves.
-    pub fn own(&self, cell: &str) -> bool {
-        self.status.cells.is_empty() || self.status.cell.as_deref() == Some(cell)
-    }
-
-    /// Every status that is known: the settings' and the open cells'.
-    pub fn statuses(&self) -> impl Iterator<Item = (&str, &ClusterStatus)> {
-        let own = self.status.cell.as_deref().unwrap_or("");
-        std::iter::once((own, &self.status)).chain(
-            self.cells
-                .iter()
-                .filter_map(|(name, status)| Some((name.as_str(), status.as_ref().ok()?))),
-        )
-    }
-
-    /// The builds of every known status, unfinished first.
-    pub fn builds(&self) -> Vec<&BuildSummary> {
-        let mut seen = HashSet::new();
-        let mut builds: Vec<_> = self
-            .statuses()
-            .flat_map(|(_, status)| status.builds.iter())
-            .filter(|b| seen.insert(b.build))
-            .collect();
-        builds.sort_by_key(|b| b.done >= b.jobs);
-        builds
-    }
-}
-
-/// The title of job `job` among a build's `titles`, else its number.
-fn job_name(titles: &[String], job: JobId) -> String {
-    match titles.get(job.0 as usize) {
-        Some(title) if !title.is_empty() => title.clone(),
-        _ => format!("job {}", job.0 + 1),
-    }
-}
-
-/// What a cell told of its lanes, by what names one run of a job.
+/// What was seen of the cluster so far.
 #[derive(Default)]
-struct Runs {
-    after: u64,
-    told: HashMap<(BuildId, JobId, String, u64), LaneRun>,
+struct Seen {
+    status: Option<ClusterStatus>,
+    builds: BTreeMap<BuildId, Build>,
+    build_order: VecDeque<BuildId>,
+    runs: HashMap<RunKey, Job>,
+    run_order: VecDeque<RunKey>,
+    compiles: VecDeque<Compile>,
+    /// The crate and times of each, as one can be told twice.
+    compile_keys: HashSet<(String, u64, u64)>,
+    asks: VecDeque<Ask>,
+    /// The builds that had a run on a lane.
+    ran: HashSet<BuildId>,
+    /// Finished compiles of which no run was seen, to ask whether the cache
+    /// answered them.
+    unsure: VecDeque<BuildId>,
+    agents: BTreeSet<String>,
+    gone: BTreeSet<String>,
+    happened: VecDeque<Happened>,
+    colors: HashMap<String, usize>,
 }
-
-impl Runs {
-    /// Ask for what is new.
-    fn ask(&mut self, monitor: &Monitor) {
-        for _ in 0..ANSWERS {
-            let Ok((runs, next)) = monitor.history(self.after) else {
-                return;
-            };
-            if runs.is_empty() {
-                return;
-            }
-            self.after = next;
-            self.take_in(runs);
-        }
-    }
-
-    fn take_in(&mut self, runs: Vec<LaneRun>) {
-        for run in runs {
-            let key = (run.build, run.job, run.machine.clone(), run.start_ns);
-            self.told.insert(key, run);
-        }
-    }
-
-    /// Forget what ended before `since_ns`.
-    fn forget_before(&mut self, since_ns: u64) {
-        self.told
-            .retain(|_, run| run.end_ns.is_none_or(|end| end >= since_ns));
-    }
-}
-
-/// A run as the lanes draw it.
-fn lane_job(run: &LaneRun) -> LaneJob {
-    LaneJob {
-        stage: stage_of("", &run.title),
-        build: run.label.clone(),
-        title: if run.title.is_empty() {
-            job_name(&[], run.job)
-        } else {
-            run.title.clone()
-        },
-        kind: run.lane,
-        index: run.index,
-        since_ns: run.start_ns,
-        run_ns: run.run_ns,
-        end_ns: run.end_ns,
-        failed: run.succeeded == Some(false),
-        step: None,
-        kept: None,
-    }
-}
-
-/// The agents seen since the window connected, to say which have gone.
-#[derive(Default)]
-pub struct Seen(BTreeSet<(String, String)>);
 
 impl Seen {
-    /// Take in the agents that `cell` lists now; those of it that it no
-    /// longer lists are returned.
-    pub fn gone(&mut self, cell: &str, listed: &ClusterStatus) -> Vec<(String, String)> {
-        let now: HashSet<&str> = listed.agents.iter().map(|a| a.name.as_str()).collect();
-        self.0
-            .extend(now.iter().map(|name| (cell.to_owned(), (*name).to_owned())));
-        self.0
-            .iter()
-            .filter(|(of, name)| of == cell && !now.contains(name.as_str()))
-            .cloned()
-            .collect()
+    fn say(&mut self, severity: Severity, text: String) {
+        self.happened.push_back(Happened {
+            at_ns: now_ns(),
+            severity,
+            text,
+        });
+        while self.happened.len() > MAX_HAPPENED {
+            self.happened.pop_front();
+        }
     }
+
+    /// Take in a status of the settings' cluster, and say who came and went.
+    fn take(&mut self, status: ClusterStatus) {
+        // Oldest first, so that the oldest are dropped first.
+        for summary in status.builds.iter().rev() {
+            self.build(summary);
+        }
+        let first = self.status.is_none();
+        let listed: BTreeSet<String> = status.agents.iter().map(|a| a.name.clone()).collect();
+        for name in &listed {
+            let back = self.gone.remove(name);
+            if (self.agents.insert(name.clone()) || back) && !first {
+                self.say(Severity::Info, format!("Agent {name} joined."));
+            }
+        }
+        let gone: Vec<String> = self.agents.difference(&listed).cloned().collect();
+        for name in gone {
+            if self.gone.insert(name.clone()) {
+                self.say(
+                    Severity::Error,
+                    format!("Agent {name} is no longer listed."),
+                );
+            }
+        }
+        let leader = self.status.as_ref().map(|s| &s.leader);
+        if leader.is_some_and(|leader| *leader != status.leader) {
+            let said = match &status.leader {
+                Some(leader) => format!("{leader} leads now (term {}).", status.term),
+                None => "No coordinator leads.".to_owned(),
+            };
+            self.say(Severity::Warning, said);
+        }
+        self.status = Some(status);
+    }
+
+    /// Take in a build as a status lists it.
+    fn build(&mut self, summary: &BuildSummary) {
+        let id = summary.build;
+        let known = self.builds.get(&id);
+        let was_done = known.is_some_and(|b| b.summary.done == b.summary.jobs);
+        if summary.done == summary.jobs
+            && !was_done
+            && summary.failed == 0
+            && summary.label.starts_with("rustc ")
+        {
+            self.unsure.push_back(id);
+        }
+        if let Some(known) = self.builds.get_mut(&id) {
+            known.summary.clone_from(summary);
+            return;
+        }
+        let build = Build {
+            summary: summary.clone(),
+            seen_ns: now_ns(),
+            cached: false,
+        };
+        self.builds.insert(id, build);
+        self.build_order.push_back(id);
+        while self.build_order.len() > MAX_BUILDS {
+            if let Some(old) = self.build_order.pop_front() {
+                self.builds.remove(&old);
+            }
+        }
+    }
+
+    /// Take in one run of the lane history, new or changed.
+    fn run(&mut self, run: LaneRun) {
+        let key = RunKey {
+            build: run.build,
+            job: run.job.0,
+            machine: run.machine,
+            gpu: run.lane == LaneKind::Gpu,
+            index: run.index,
+            start_ns: run.start_ns,
+        };
+        let failed = run.succeeded == Some(false);
+        let known = self.runs.get(&key);
+        if failed && !known.is_some_and(|j| j.failed) {
+            self.asks.push_back(Ask {
+                key: key.clone(),
+                tries: 0,
+            });
+        }
+        self.ran.insert(run.build);
+        if let Some(build) = self.builds.get_mut(&run.build) {
+            // Its run came after the build was taken to need none.
+            build.cached = false;
+        }
+        let title = if run.title.is_empty() {
+            format!("job {}", run.job.0 + 1)
+        } else {
+            run.title
+        };
+        let job = Job {
+            build: Some(run.build),
+            job: run.job.0,
+            label: run.label,
+            machine: key.machine.clone(),
+            gpu: key.gpu,
+            index: run.index,
+            run_ns: run.run_ns,
+            failed,
+            told: known.and_then(|j| j.told.clone()),
+            ..Job::new(Place::Cluster, &title, run.start_ns, run.end_ns)
+        };
+        if self.runs.insert(key.clone(), job).is_none() {
+            self.run_order.push_back(key);
+            while self.run_order.len() > MAX_JOBS {
+                if let Some(old) = self.run_order.pop_front() {
+                    self.runs.remove(&old);
+                    self.ran.remove(&old.build);
+                }
+            }
+        }
+    }
+
+    fn compile(&mut self, note: CompileNote) {
+        let compile = Compile::new(note);
+        if !self.compile_keys.insert(compile.told_apart()) {
+            return;
+        }
+        self.compiles.push_back(compile);
+        while self.compiles.len() > MAX_COMPILES {
+            if let Some(old) = self.compiles.pop_front() {
+                self.compile_keys.remove(&old.told_apart());
+            }
+        }
+    }
+
+    /// Finished compiles that no run was seen of, at most `at_most`.
+    fn unsure(&mut self, at_most: usize) -> Vec<BuildId> {
+        let mut out = Vec::new();
+        while out.len() < at_most {
+            let Some(build) = self.unsure.pop_front() else {
+                break;
+            };
+            if !self.ran.contains(&build) {
+                out.push(build);
+            }
+        }
+        out
+    }
+}
+
+/// What the events of one job say of the run of it that started at `start_ns`.
+/// A job runs more than once when an agent is lost or gives it up.
+#[derive(Default)]
+struct Reading {
+    lines: VecDeque<String>,
+    why: Option<String>,
+    /// The part of its work the run had come to.
+    step: Option<Step>,
+    /// The run asked for was seen to start.
+    mine: bool,
+    /// A later run of the job was seen to start: this one ended with no result.
+    again: bool,
+}
+
+fn cut(text: &str, at: usize) -> String {
+    text.chars().take(at).collect()
+}
+
+impl Reading {
+    /// Take in the next event of the job. `true` once no more can be said of
+    /// the run.
+    fn take(&mut self, event: Event, start_ns: u64) -> bool {
+        match event.kind {
+            EventKind::Started { .. } => {
+                if self.mine && event.at_ns != start_ns {
+                    self.again = true;
+                    return true;
+                }
+                // What came before was of an earlier run.
+                *self = Self {
+                    mine: event.at_ns == start_ns,
+                    ..Self::default()
+                };
+            }
+            EventKind::Step(step) => self.step = Some(step),
+            EventKind::Log(text) => {
+                self.lines.push_back(cut(&text, MAX_LINE));
+                if self.lines.len() > MAX_LINES {
+                    self.lines.pop_front();
+                }
+            }
+            EventKind::Finished(Outcome::Failed(why)) => {
+                self.why = Some(cut(&why, MAX_WHY));
+                return self.mine;
+            }
+            EventKind::Finished(_) => return self.mine,
+        }
+        false
+    }
+
+    fn told(mut self) -> Told {
+        if self.why.is_none() {
+            let said = self.lines.iter().rposition(|l| l.starts_with(GIVING_UP));
+            if let Some(line) = said.and_then(|at| self.lines.remove(at)) {
+                let why = &line[GIVING_UP.len()..];
+                self.why = Some(format!("The agent gave it up: {why}"));
+            }
+        }
+        let missing = self.why.is_none().then_some(match (self.again, self.step) {
+            (false, _) => NO_REASON,
+            (true, Some(Step::Run | Step::Upload)) => LOST,
+            (true, _) => GIVEN_UP,
+        });
+        Told {
+            why: self.why,
+            lines: self.lines.into(),
+            missing,
+        }
+    }
+}
+
+/// What `events`, all of one build, say of why a run failed.
+fn why_failed(events: Vec<Event>, job: u32, start_ns: u64) -> Told {
+    let mut reading = Reading::default();
+    for event in events {
+        if event.job.0 == job && reading.take(event, start_ns) {
+            break;
+        }
+    }
+    reading.told()
 }
 
 /// The output of the wanted build, as far as it has been read.
 #[derive(Default)]
-struct Log {
-    build: Option<BuildId>,
+struct Reader {
+    output: Output,
     after: u64,
     titles: Vec<String>,
-    lines: Vec<(String, String)>,
 }
 
-pub struct Watch {
-    config: ClusterConfig,
-    monitor: Option<Monitor>,
-    /// A connection of its own for what is asked of one build: a root sends
-    /// such a request on to the cell that has the build, and the connection
-    /// then stays there.
-    detail: Option<Monitor>,
-    cells: HashMap<String, Monitor>,
-    /// By cell; "" without cells.
-    runs: HashMap<String, Runs>,
-    seen: Seen,
-    log: Log,
-}
-
-impl Watch {
-    pub fn new(mut config: ClusterConfig) -> Self {
-        config.patience = PATIENCE;
-        Self {
-            config,
-            monitor: None,
-            detail: None,
-            cells: HashMap::new(),
-            runs: HashMap::new(),
-            seen: Seen::default(),
-            log: Default::default(),
-        }
-    }
-
-    /// Whether this watch asks the cluster that `config` names.
-    pub fn asks(&self, config: &ClusterConfig) -> bool {
-        self.config.coordinators == config.coordinators
-            && self.config.submit_key == config.submit_key
-    }
-
-    /// Ask for everything that is wanted. Blocks.
-    pub fn poll(&mut self, wants: &Wants) -> Result<Snapshot, String> {
-        let monitor = match self.monitor.take() {
-            Some(monitor) => monitor,
-            None => Monitor::connect(self.config.clone())?,
-        };
-        // A monitor that fails is dropped, and the next poll connects anew.
-        let status = monitor.status()?;
-        let mut snapshot = Snapshot {
-            set: monitor.plugins()?,
-            status,
-            ..Default::default()
-        };
-        let builders: Vec<_> = pulsar_nebula::installed()
-            .builders
-            .into_iter()
-            .map(|b| b.builder)
-            .collect();
-        if !builders.is_empty() {
-            snapshot.check = Some(monitor.check_build(builders));
-        }
-        self.ask_cells(&monitor, wants, &mut snapshot);
-        snapshot.gone = snapshot
-            .statuses()
-            .flat_map(|(cell, status)| self.seen.gone(cell, status))
-            .collect();
-        if wants.machines.is_empty() && wants.log.is_none() {
-            self.runs.clear();
-            self.log = Default::default();
-        } else {
-            let detail = match self.detail.take() {
-                Some(detail) => detail,
-                None => Monitor::connect(self.config.clone())?,
-            };
-            self.place(&detail, wants, &mut snapshot);
-            self.read_log(&detail, wants.log);
-            self.detail = Some(detail);
-        }
-        snapshot.log = self.log.lines.clone();
-        self.monitor = Some(monitor);
-        Ok(snapshot)
-    }
-
-    fn ask_cells(&mut self, monitor: &Monitor, wants: &Wants, snapshot: &mut Snapshot) {
-        self.cells.retain(|name, _| wants.cells.contains(name));
-        let cells = snapshot.status.cells.clone();
-        for cell in cells {
-            if !wants.cells.contains(&cell.name) || snapshot.own(&cell.name) {
-                continue;
-            }
-            let asked = match self.cells.remove(&cell.name) {
-                Some(asked) => Ok(asked),
-                None => monitor.cell(cell.coordinators.clone()),
-            };
-            let status = asked.and_then(|asked| {
-                let status = asked.status()?;
-                self.cells.insert(cell.name.clone(), asked);
-                Ok(status)
-            });
-            snapshot.cells.insert(cell.name, status);
-        }
-    }
-
-    /// Ask the cells with an open machine which job is or was on which lane.
-    fn place(&mut self, own: &Monitor, wants: &Wants, snapshot: &mut Snapshot) {
-        let mut jobs: HashMap<(String, String), Vec<LaneJob>> = wants
-            .machines
-            .iter()
-            .map(|key| (key.clone(), Vec::new()))
-            .collect();
-        let mut past = jobs.clone();
-        let since = now_ns().saturating_sub(HISTORY_NS);
-        let cells: HashSet<&str> = wants.machines.iter().map(|(c, _)| c.as_str()).collect();
-        self.runs.retain(|cell, _| cells.contains(cell.as_str()));
-        for &cell in &cells {
-            if snapshot.agents(cell).is_none() {
-                continue;
-            }
-            let runs = self.runs.entry(cell.to_owned()).or_default();
-            runs.ask(self.cells.get(cell).unwrap_or(own));
-            runs.forget_before(since);
-            for run in runs.told.values() {
-                let of = match run.end_ns {
-                    Some(_) => &mut past,
-                    None => &mut jobs,
-                };
-                if let Some(list) = of.get_mut(&(cell.to_owned(), run.machine.clone())) {
-                    list.push(lane_job(run));
-                }
-            }
-        }
-        for list in past.values_mut() {
-            list.sort_by_key(|job| job.since_ns);
-        }
-        snapshot.jobs = jobs;
-        snapshot.past = past;
-    }
-
-    fn read_log(&mut self, monitor: &Monitor, build: Option<BuildId>) {
-        if self.log.build != build {
-            self.log = Log {
-                build,
+impl Reader {
+    fn read(&mut self, monitor: &Monitor, build: Option<BuildId>) {
+        if self.output.build != build {
+            *self = Self {
+                output: Output {
+                    build,
+                    ..Default::default()
+                },
                 ..Default::default()
             };
         }
         let Some(build) = build else {
             return;
         };
-        // A build the cluster has forgotten has no more to say.
-        let Ok((events, after)) = monitor.events(build, self.log.after) else {
-            return;
-        };
-        let log = &mut self.log;
-        log.after = after;
-        if log.titles.is_empty() && !events.is_empty() {
-            if let Ok(status) = monitor.build(build) {
-                log.titles = status.titles;
+        if self.titles.is_empty() {
+            match monitor.build(build) {
+                Ok(status) => self.titles = status.titles,
+                Err(why) => {
+                    // What was read before stays.
+                    self.output.error = self.output.lines.is_none().then(|| {
+                        if why == UNKNOWN {
+                            FORGOTTEN_BUILD.to_owned()
+                        } else {
+                            why
+                        }
+                    });
+                    return;
+                }
             }
         }
+        let Ok((events, after)) = monitor.events(build, self.after) else {
+            return;
+        };
+        self.after = after;
+        self.output.error = None;
+        let lines = self.output.lines.get_or_insert_default();
         for event in events {
-            let line = match event.kind {
-                EventKind::Log(line) => line,
-                EventKind::Finished(Outcome::Failed(why)) => format!("failed: {why}"),
+            let text = match event.kind {
+                EventKind::Log(text) => text,
+                EventKind::Finished(Outcome::Failed(why)) => why,
                 _ => continue,
             };
-            log.lines.push((job_name(&log.titles, event.job), line));
+            let job = event.job.0 as usize;
+            let title = self.titles.get(job).filter(|title| !title.is_empty());
+            let title = title.cloned().unwrap_or_else(|| format!("job {}", job + 1));
+            lines.push((title, text));
         }
-        let over = log.lines.len().saturating_sub(LOG_LINES);
-        log.lines.drain(..over);
+        let over = lines.len().saturating_sub(MAX_OUTPUT);
+        lines.drain(..over);
     }
+}
+
+const FORGOTTEN_BUILD: &str = "The cluster no longer remembers this build (it keeps the latest \
+                               128 finished ones), so what it wrote is gone.";
+
+/// Where the next asking for the lane runs of a cell begins.
+#[derive(Default)]
+struct History {
+    after: u64,
+    term: u64,
+}
+
+pub struct Watch {
+    config: Option<ClusterConfig>,
+    monitor: Option<Monitor>,
+    /// A connection of its own for what is asked of one build: a root sends
+    /// such a request on to the cell that has the build, and the connection
+    /// then stays there.
+    detail: Option<Monitor>,
+    cells: HashMap<String, Monitor>,
+    /// By cell; "" is the settings' own cluster.
+    history: HashMap<String, History>,
+    /// Where the next asking for the compiles begins, when it is, and how long
+    /// to wait if it fails.
+    notes: (u64, Instant, Duration),
+    seen: Seen,
+    reader: Reader,
+    system: sysinfo::System,
+    /// What the last asking gave, of what is not kept in `seen`.
+    last: Data,
+}
+
+impl Watch {
+    pub fn new() -> Self {
+        Self {
+            config: None,
+            monitor: None,
+            detail: None,
+            cells: HashMap::new(),
+            history: HashMap::new(),
+            notes: (0, Instant::now(), NOTES_AGAIN.0),
+            seen: Seen::default(),
+            reader: Reader::default(),
+            system: sysinfo::System::new(),
+            last: Data::default(),
+        }
+    }
+
+    /// Ask for everything that is wanted, and say what is known then. Blocks.
+    pub fn poll(&mut self, wants: &Wants) -> Data {
+        // The settings may have changed since the last asking.
+        let config = pulsar_nebula::cluster_config();
+        let known = self.config.as_ref().zip(config.as_ref());
+        let same = known
+            .is_some_and(|(a, b)| a.coordinators == b.coordinators && a.submit_key == b.submit_key);
+        if !same {
+            let system = std::mem::take(&mut self.system);
+            *self = Self {
+                config,
+                system,
+                ..Self::new()
+            };
+        }
+        self.last.lost = self.ask(wants).err();
+        self.data()
+    }
+
+    fn ask(&mut self, wants: &Wants) -> Result<(), String> {
+        let Some(mut config) = self.config.clone() else {
+            return Err("no cluster is configured".to_owned());
+        };
+        config.patience = PATIENCE;
+        let monitor = match self.monitor.take() {
+            Some(monitor) => monitor,
+            None => Monitor::connect(config.clone())?,
+        };
+        // A monitor that fails is dropped, and the next poll connects anew.
+        let status = monitor.status()?;
+        if self.last.set.number != status.set || self.seen.status.is_none() {
+            self.last.set = monitor.plugins()?;
+        }
+        let builders: Vec<_> = pulsar_nebula::installed()
+            .builders
+            .into_iter()
+            .map(|b| b.builder)
+            .collect();
+        self.last.check = (!builders.is_empty()).then(|| monitor.check_build(builders));
+        self.last.agents.clone_from(&status.agents);
+        let cells = status.cells.clone();
+        let own_cell = status.cell.clone();
+        let term = status.term;
+        self.seen.take(status);
+        let mut caught_up = self.ask_history("", &monitor, term);
+
+        self.last.silent.clear();
+        self.cells.retain(|name, _| wants.cells.contains(name));
+        for cell in cells {
+            if !wants.cells.contains(&cell.name) || own_cell.as_ref() == Some(&cell.name) {
+                continue;
+            }
+            let asked = match self.cells.remove(&cell.name) {
+                Some(asked) => Ok(asked),
+                None => monitor.cell(cell.coordinators.clone()),
+            };
+            let status = asked.and_then(|asked| Ok((asked.status()?, asked)));
+            match status {
+                Ok((status, asked)) => {
+                    for summary in status.builds.iter().rev() {
+                        self.seen.build(summary);
+                    }
+                    self.last
+                        .agents
+                        .extend(status.agents.into_iter().map(|mut agent| {
+                            agent.name = in_cell(&cell.name, &agent.name);
+                            agent
+                        }));
+                    caught_up &= self.ask_history(&cell.name, &asked, status.term);
+                    self.cells.insert(cell.name, asked);
+                }
+                Err(why) => self.last.silent.push((cell.name, why)),
+            }
+        }
+        self.ask_notes(&monitor);
+        self.monitor = Some(monitor);
+
+        let detail = match self.detail.take() {
+            Some(detail) => detail,
+            None => Monitor::connect(config)?,
+        };
+        self.ask_why(&detail);
+        // Only once every run the cluster told of is here.
+        if caught_up {
+            self.ask_cached(&detail);
+        }
+        self.reader.read(&detail, wants.output);
+        self.detail = Some(detail);
+        Ok(())
+    }
+
+    /// Ask what ran on the lanes of a cell. `true` when there is no more.
+    fn ask_history(&mut self, cell: &str, monitor: &Monitor, term: u64) -> bool {
+        let history = self.history.entry(cell.to_owned()).or_default();
+        // A new leader numbers the history from its own start.
+        if history.term != term {
+            *history = History { after: 0, term };
+        }
+        for _ in 0..PAGES {
+            let Ok((runs, next)) = monitor.history(history.after) else {
+                return false;
+            };
+            history.after = next;
+            if runs.is_empty() {
+                return true;
+            }
+            for mut run in runs {
+                if !cell.is_empty() {
+                    run.machine = in_cell(cell, &run.machine);
+                }
+                self.seen.run(run);
+            }
+        }
+        false
+    }
+
+    /// Ask for the compiles that ran on no agent. A cluster that does not know
+    /// them closes the connection, so it is asked less and less.
+    fn ask_notes(&mut self, monitor: &Monitor) {
+        let (after, when, wait) = self.notes;
+        if Instant::now() < when {
+            return;
+        }
+        self.notes = match monitor.notes(after) {
+            Ok((notes, next)) => {
+                for note in notes {
+                    self.seen.compile(note);
+                }
+                (next, when, NOTES_AGAIN.0)
+            }
+            Err(_) => {
+                let next = (wait * 2).min(NOTES_AGAIN.1);
+                (after, Instant::now() + wait, next)
+            }
+        };
+    }
+
+    /// Ask for the reasons of the runs that just failed, at once: a cluster
+    /// soon forgets a finished build.
+    fn ask_why(&mut self, monitor: &Monitor) {
+        let count = self.seen.asks.len().min(ASKED_AT_ONCE);
+        let asks: Vec<Ask> = self.seen.asks.drain(..count).collect();
+        if asks.is_empty() {
+            return;
+        }
+        let builds: Vec<BuildId> = asks.iter().map(|ask| ask.key.build).collect();
+        for (ask, events) in asks.into_iter().zip(monitor.told(&builds)) {
+            let told = match events {
+                Ok(events) => why_failed(events, ask.key.job, ask.key.start_ns),
+                Err(why) if why == UNKNOWN => Told {
+                    missing: Some(FORGOTTEN),
+                    ..Default::default()
+                },
+                Err(_) if ask.tries + 1 < TRIES => {
+                    self.seen.asks.push_back(Ask {
+                        tries: ask.tries + 1,
+                        ..ask
+                    });
+                    continue;
+                }
+                Err(_) => Told {
+                    missing: Some(NO_ANSWER),
+                    ..Default::default()
+                },
+            };
+            if let Some(job) = self.seen.runs.get_mut(&ask.key) {
+                job.told = Some(told);
+            }
+        }
+    }
+
+    /// A compile that finished with no run on a lane was answered by the cache,
+    /// or its run is not in the history: ask which, while the cluster
+    /// remembers it.
+    fn ask_cached(&mut self, monitor: &Monitor) {
+        let builds = self.seen.unsure(ASKED_AT_ONCE * 4);
+        if builds.is_empty() {
+            return;
+        }
+        let cached = |job: &JobState| {
+            matches!(
+                job,
+                JobState::Done {
+                    outcome: Outcome::Cached,
+                    ..
+                }
+            )
+        };
+        for status in monitor.builds(&builds).into_iter().flatten() {
+            if !status.jobs.is_empty() && status.jobs.iter().all(cached) {
+                if let Some(build) = self.seen.builds.get_mut(&status.build) {
+                    build.cached = true;
+                }
+            }
+        }
+    }
+
+    /// What is known now, with what this editor knows of its own builds.
+    fn data(&mut self) -> Data {
+        let now = now_ns();
+        let seen = &self.seen;
+        let mut runs: Vec<Job> = seen.runs.values().cloned().collect();
+        runs.sort_by_key(|job| job.start_ns);
+        here::rename(&here().named(), &mut runs);
+        let mut mine = here::merge(here().units(), &mut runs, now);
+        if let Some(cargo) = here().compiling() {
+            here::take_in_running(&cargo, &mut runs, now);
+        }
+        mine.sort_by_key(|job| job.start_ns);
+        self.system.refresh_cpu_usage();
+        let cores = self.system.cpus().iter();
+        let lanes = pulsar_nebula::local().lanes();
+        let data = Data::new(
+            Facts {
+                data: Data {
+                    status: seen.status.clone(),
+                    gone: seen.gone.iter().cloned().collect(),
+                    builds: seen
+                        .build_order
+                        .iter()
+                        .filter_map(|id| seen.builds.get(id).cloned())
+                        .collect(),
+                    compiles: seen.compiles.iter().cloned().collect(),
+                    happened: seen.happened.iter().cloned().collect(),
+                    colors: seen.colors.clone(),
+                    output: self.reader.output.clone(),
+                    ..self.last.clone()
+                },
+                runs,
+                here: mine,
+                machine: ThisMachine {
+                    cores: cores.map(|c| c.cpu_usage().round() as u8).collect(),
+                    cpu_lanes: lanes.cpu,
+                    gpu_lanes: lanes.gpu,
+                },
+            },
+            now,
+        );
+        self.seen.colors.clone_from(&data.colors);
+        data
+    }
+}
+
+/// What an agent of another cell than the settings' is called.
+fn in_cell(cell: &str, agent: &str) -> String {
+    format!("{cell} / {agent}")
 }
 
 #[cfg(test)]
 mod tests {
+    use pulsar_nebula::proto::{JobId, MachineId};
+
     use super::*;
 
+    fn event(at_ns: u64, kind: EventKind) -> Event {
+        Event {
+            seq: at_ns,
+            at_ns,
+            job: JobId(0),
+            kind,
+        }
+    }
+
+    fn started(at_ns: u64) -> Event {
+        let kind = EventKind::Started {
+            machine: MachineId(0),
+            lane: LaneKind::Cpu,
+            index: 0,
+        };
+        event(at_ns, kind)
+    }
+
     #[test]
-    fn a_run_told_again_when_it_ends_is_one_and_is_forgotten_when_old() {
-        let build = BuildId::new();
-        let run = |end_ns, succeeded| LaneRun {
+    fn a_run_given_up_is_told_apart_from_the_one_that_followed() {
+        let events = || {
+            vec![
+                started(10),
+                event(11, EventKind::Step(Step::Fetch)),
+                started(20),
+                event(21, EventKind::Step(Step::Fetch)),
+                event(
+                    22,
+                    EventKind::Log("giving the job up: nobody holds it".into()),
+                ),
+                started(30),
+                event(31, EventKind::Step(Step::Run)),
+                event(32, EventKind::Log("rustc exited with 1".into())),
+                event(
+                    33,
+                    EventKind::Finished(Outcome::Failed("no such linker".into())),
+                ),
+            ]
+        };
+        let first = why_failed(events(), 0, 10);
+        assert_eq!((first.why, first.missing), (None, Some(GIVEN_UP)));
+        let second = why_failed(events(), 0, 20);
+        let gave_up = "The agent gave it up: nobody holds it";
+        assert_eq!(second.why.as_deref(), Some(gave_up));
+        assert!(second.lines.is_empty());
+        let third = why_failed(events(), 0, 30);
+        assert_eq!(third.why.as_deref(), Some("no such linker"));
+        assert_eq!(third.lines, ["rustc exited with 1"]);
+    }
+
+    fn run(build: BuildId, end_ns: Option<u64>, succeeded: Option<bool>) -> LaneRun {
+        LaneRun {
             machine: "windows-1".to_owned(),
             lane: LaneKind::Cpu,
             index: 3,
@@ -440,52 +750,63 @@ mod tests {
             run_ns: Some(20),
             end_ns,
             succeeded,
-        };
-        let mut runs = Runs::default();
-        runs.take_in(vec![run(None, None)]);
-        assert!(!lane_job(&runs.told.values().next().unwrap().clone()).failed);
-        runs.take_in(vec![run(Some(30), Some(false))]);
-        assert_eq!(runs.told.len(), 1);
-        let job = lane_job(runs.told.values().next().unwrap());
-        assert_eq!((job.since_ns, job.end_ns, job.failed), (10, Some(30), true));
-        assert_eq!(job.run_ns, Some(20), "when it had its inputs");
-        runs.forget_before(30);
-        assert_eq!(runs.told.len(), 1);
-        runs.forget_before(31);
-        assert!(runs.told.is_empty());
-    }
-
-    #[test]
-    fn a_job_is_a_part_of_its_build_by_its_kind_or_its_title() {
-        for (kind, title, stage) in [
-            ("cook.texture", "Texture: wall.png", "Cooking"),
-            ("pack.content", "Pack the content", "Packing"),
-            ("cargo.build", "cargo build", "Compiling"),
-            ("", "rustc syn", "Compiling"),
-            ("cargo.unit", "Link: my_game", "Linking"),
-            ("cargo.unit", "Build script: ring", "Build scripts"),
-            (
-                "compile.script",
-                "Run build script: ring 0.17",
-                "Build scripts",
-            ),
-            ("compile.crate", "Proc macro: serde_derive", "Compiling"),
-            ("package.class", "Class: Player", "Scripts"),
-            ("package.level", "Level: default", "Cooking"),
-            ("ui.cook_widget", "Cook ui/HUD.widget", "Cooking"),
-            ("cargo.unit", "Crate: serde", "Compiling"),
-            ("", "Lightmap: Courtyard", "Lightmap"),
-            ("", "something", "Other"),
-        ] {
-            assert_eq!(stage_of(kind, title), stage, "{kind} {title}");
         }
     }
 
     #[test]
-    fn a_job_is_named_by_its_title_and_numbered_without_one() {
-        let titles = ["Lightmap: Yard".to_owned(), String::new()];
-        assert_eq!(job_name(&titles, JobId(0)), "Lightmap: Yard");
-        assert_eq!(job_name(&titles, JobId(1)), "job 2");
-        assert_eq!(job_name(&titles, JobId(2)), "job 3");
+    fn a_run_told_again_when_it_ends_is_one_and_its_failure_is_asked_about_once() {
+        let build = BuildId::new();
+        let mut seen = Seen::default();
+        seen.run(run(build, None, None));
+        assert!(seen.asks.is_empty());
+        seen.run(run(build, Some(30), Some(false)));
+        seen.run(run(build, Some(30), Some(false)));
+        assert_eq!((seen.runs.len(), seen.asks.len()), (1, 1));
+        let job = seen.runs.values().next().unwrap();
+        assert_eq!(
+            (job.run_ns, job.end_ns, job.failed),
+            (Some(20), Some(30), true)
+        );
+    }
+
+    #[test]
+    fn only_a_compile_with_no_run_is_asked_about_the_cache() {
+        let summary = |done| BuildSummary {
+            build: BuildId::new(),
+            label: "rustc ui".into(),
+            set: 0,
+            jobs: 1,
+            done,
+            failed: 0,
+        };
+        let (ran, not) = (summary(0), summary(1));
+        let mut seen = Seen::default();
+        seen.build(&ran);
+        seen.build(&not);
+        seen.run(run(ran.build, Some(2), Some(true)));
+        seen.build(&BuildSummary { done: 1, ..ran });
+        assert_eq!(seen.unsure(8), [not.build]);
+        assert!(seen.unsure(8).is_empty(), "asked once");
+    }
+
+    #[test]
+    fn who_comes_and_goes_is_said_after_the_first_answer() {
+        let status = |names: &[&str]| ClusterStatus {
+            agents: names
+                .iter()
+                .map(|n| super::super::model::tests::agent(n))
+                .collect(),
+            ..Default::default()
+        };
+        let mut seen = Seen::default();
+        seen.take(status(&["a", "b"]));
+        assert!(seen.happened.is_empty());
+        seen.take(status(&["a", "c"]));
+        seen.take(status(&["a", "c"]));
+        let said: Vec<_> = seen.happened.iter().map(|h| h.text.as_str()).collect();
+        assert_eq!(said, ["Agent c joined.", "Agent b is no longer listed."]);
+        assert!(seen.gone.contains("b"));
+        seen.take(status(&["a", "b", "c"]));
+        assert!(seen.gone.is_empty());
     }
 }

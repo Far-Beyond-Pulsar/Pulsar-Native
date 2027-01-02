@@ -8,9 +8,7 @@ use ui::theme::Theme;
 use ui::PixelsExt as _;
 
 /// The colours job kinds are told apart by.
-pub const SERIES: [u32; 7] = [
-    0x3987e5, 0x199e70, 0x9085e9, 0xd55181, 0xc98500, 0x2aa7b8, 0x7fb236,
-];
+pub const SERIES: [u32; 6] = [0x3987e5, 0x199e70, 0x9085e9, 0xd55181, 0xc98500, 0x2aa7b8];
 
 pub fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
     let (a, b): (Rgba, Rgba) = (a.into(), b.into());
@@ -33,13 +31,14 @@ pub fn series_of(title: &str) -> Hsla {
     rgb(SERIES[hash as usize % SERIES.len()]).into()
 }
 
-/// The colours of a load, from idle to full, and the share each stands for.
+/// The colours of a load, from idle to full, and the share each stands for. It
+/// ends in orange, as red is a failure.
 const HEAT: [(f32, u32); 5] = [
     (0.0, 0x1f28de),
     (0.25, 0x67e8f0),
     (0.5, 0x70e650),
     (0.75, 0xf0e45a),
-    (1.0, 0xe0392b),
+    (1.0, 0xf97316),
 ];
 
 /// The colour of a load between 0 (idle) and 1 (full). Numbers on it are drawn

@@ -235,13 +235,6 @@ impl SessionView {
 
     /// The lanes are those of this machine and the cluster together, which have
     /// controls of their own.
-    /// How many errors the cluster has, when its lanes are beside this
-    /// editor's.
-    #[cfg(feature = "cluster")]
-    pub(crate) fn cluster_errors(&self, cx: &App) -> Option<usize> {
-        Some(self.cluster_lanes.as_ref()?.read(cx).errors())
-    }
-
     pub(super) fn has_cluster_lanes(&self) -> bool {
         #[cfg(feature = "cluster")]
         let has = self.cluster_lanes.is_some();

@@ -16,7 +16,8 @@
 //! `NEBULA_SCRIPT=<file>` drives the window with real input events and saves
 //! pictures of it, one command per line (coordinates in window pixels):
 //! `wait <ms>`, `shot <png>`, `move <x> <y>`, `click <x> <y>`,
-//! `drag <x0> <y0> <x1> <y1>`, `wheel <x> <y> <dy>`, `quit`.
+//! `drag <x0> <y0> <x1> <y1>`, `wheel <x> <y> <dy>`, `zoom <x> <y> <dy>` (the
+//! wheel with Ctrl), `quit`.
 
 #![expect(clippy::disallowed_methods)]
 
@@ -152,7 +153,7 @@ async fn run_script(window: WindowHandle<ui::Root>, cx: &mut AsyncApp, script: S
                 }
                 send(window, cx, mouse_up(x1, y1));
             }
-            Some("wheel") => {
+            Some(what @ ("wheel" | "zoom")) => {
                 let (x, y) = (number(1), number(2));
                 send(window, cx, mouse_move(x, y, false));
                 pause(cx, 120).await;
@@ -162,7 +163,10 @@ async fn run_script(window: WindowHandle<ui::Root>, cx: &mut AsyncApp, script: S
                     PlatformInput::ScrollWheel(ScrollWheelEvent {
                         position: point(px(x), px(y)),
                         delta: ScrollDelta::Pixels(point(px(0.0), px(number(3)))),
-                        modifiers: Modifiers::default(),
+                        modifiers: Modifiers {
+                            control: what == "zoom",
+                            ..Default::default()
+                        },
                         touch_phase: gpui::TouchPhase::Moved,
                     }),
                 );

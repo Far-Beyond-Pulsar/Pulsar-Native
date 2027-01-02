@@ -11,10 +11,9 @@ use gpui::prelude::FluentBuilder;
 use gpui::*;
 use profiling_store::Recording;
 use rust_i18n::t;
-use ui::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, TitleBar};
+use ui::{h_flex, v_flex, ActiveTheme as _, TitleBar};
 use ui_common::chrome::{self, Severity};
 use ui_common::in_task::InTask as _;
-use ui_common::tokens;
 
 #[cfg(feature = "cluster")]
 use crate::cluster::ClusterView;
@@ -193,20 +192,15 @@ impl Render for NebulaWindow {
             None => body,
         };
         let theme = cx.theme();
-        // The cluster's errors, when what is open shows the cluster.
+        // What is open shows the cluster, which has a head of its own.
         #[cfg(feature = "cluster")]
-        let of_cluster = match (&self.cluster, &self.session) {
-            (Some((view, _)), _) => Some(view.read(cx).errors()),
-            (None, Some((view, _))) => view.read(cx).cluster_errors(cx),
-            (None, None) => None,
-        };
+        let of_cluster = self.cluster.is_some();
         #[cfg(not(feature = "cluster"))]
-        let of_cluster: Option<usize> = None;
-        let errors = of_cluster.unwrap_or(0);
+        let of_cluster = false;
         let subtitle = self
             .session
             .as_ref()
-            .filter(|_| of_cluster.is_none())
+            .filter(|_| !of_cluster)
             .map(|(v, _)| Self::file_name(v.read(cx).recording().path()))
             .or_else(|| {
                 let (path, _) = self.opening.as_ref()?;
@@ -227,23 +221,8 @@ impl Render for NebulaWindow {
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme.foreground)
-                                .child(if of_cluster.is_some() {
-                                    "Build cluster".to_owned()
-                                } else {
-                                    t!("Nebula.Title").to_string()
-                                }),
+                                .child(t!("Nebula.Title").to_string()),
                         )
-                        .when(errors > 0, |bar| {
-                            let said = if errors == 1 { "error" } else { "errors" };
-                            bar.child(
-                                h_flex()
-                                    .gap_1()
-                                    .text_xs()
-                                    .text_color(theme.danger)
-                                    .child(Icon::new(IconName::CircleX).size(tokens::ICON_ROW))
-                                    .child(format!("{errors} {said}")),
-                            )
-                        })
                         .when_some(subtitle, |bar, subtitle| {
                             bar.child(
                                 div()
