@@ -70,10 +70,7 @@ impl HelioRenderer {
         }
         self.stats_frames = (self.stats_frames.0 + 1, self.stats_frames.1.max(frame_ms));
         if frame_ms >= 50.0 {
-            tracing::warn!(
-                "VOXEL_FRAME_PHASES frame_ms={frame_ms:.1} {}",
-                phases.describe()
-            );
+            tracing::warn!("FRAME_PHASES frame_ms={frame_ms:.1} {}", phases.describe());
             tracing::warn!(
                 target: "flamegraph.workload",
                 frame_ms,

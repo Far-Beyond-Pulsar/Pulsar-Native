@@ -412,7 +412,7 @@ fn run_companions(
         }
     }
     for (asset, assignments) in assigned {
-        if let Err(error) = importer.assign_default_materials(asset, &assignments) {
+        if let Err(error) = importer.assign_default_slots(asset, &assignments) {
             tracing::warn!(
                 "could not assign companion outputs to {}: {error}",
                 asset.display()

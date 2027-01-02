@@ -298,8 +298,8 @@ impl HelioRenderer {
         }
     }
 
-    /// Log the periodic `VOXEL_STATS` line when stats logging is on.
-    pub(super) fn log_voxel_stats(&mut self, inner: &HelioInner, width: u32, height: u32) {
+    /// Log the periodic `SCENE_STATS` line when stats logging is on.
+    pub(super) fn log_scene_stats(&mut self, inner: &HelioInner, width: u32, height: u32) {
         if self.stats_log && self.last_stats_log.elapsed().as_secs_f32() >= 0.5 {
             let fps = self.stats_frames.0 as f32 / self.last_stats_log.elapsed().as_secs_f32();
             let slowest = self.stats_frames.1;
@@ -308,7 +308,7 @@ impl HelioRenderer {
             let (forward, _, up) = self.cam.basis();
             for line in inner.scene.diagnostics() {
                 tracing::info!(
-                    "VOXEL_STATS fps={fps:.1} slowest_frame_ms={slowest:.1} altitude={:.1} speed_scale={:.1} {line} eye={:?} forward={:?} up={:?} viewport={}x{} configured_render_scale={:.2} graph_gpu_ms={:?}",
+                    "SCENE_STATS fps={fps:.1} slowest_frame_ms={slowest:.1} altitude={:.1} speed_scale={:.1} {line} eye={:?} forward={:?} up={:?} viewport={}x{} configured_render_scale={:.2} graph_gpu_ms={:?}",
                     self.camera_ground.altitude.unwrap_or(f64::NAN),
                     altitude_speed_scale(&self.camera_ground),
                     self.cam.position.to_array(),
@@ -343,7 +343,7 @@ impl HelioRenderer {
             inner.scene.upload(turn);
         }
         // Separates a wait on the scene lock (the UI thread editing)
-        // from the graph's own work in VOXEL_FRAME_PHASES.
+        // from the graph's own work in FRAME_PHASES.
         phases.mark("flush");
         {
             profiling::profile_scope!("helio_renderer_render");

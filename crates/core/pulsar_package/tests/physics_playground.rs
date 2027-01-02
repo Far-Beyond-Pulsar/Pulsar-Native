@@ -784,7 +784,7 @@ fn run_cooked(content_dir: &Path, frames: u64) -> Observed {
                 seen.kind = Some(game.session_kind());
                 let register = |descriptor| {
                     game.events
-                        .register(descriptor, pulsar_events::EventCategory::Physics)
+                        .register(descriptor, pulsar_events::EventCategory::Simulation)
                         .expect("the physics event registers")
                 };
                 let collision_id = register(COLLISION_ENTER.descriptor());

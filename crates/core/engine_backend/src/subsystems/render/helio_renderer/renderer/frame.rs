@@ -397,7 +397,7 @@ impl HelioRenderer {
         self.apply_history_resets(inner, crop);
 
         let prepare_ms = t_prepare.elapsed().as_secs_f64() * 1000.0;
-        self.log_voxel_stats(inner, width, height);
+        self.log_scene_stats(inner, width, height);
         phases.mark("prepare");
 
         let t_render = Instant::now();
@@ -516,7 +516,7 @@ impl HelioRenderer {
         // (`render_runtimes::PacingPolicy`) draws it at its own, lower rate.
         let temporal_activity = driven || animated;
         if self.activity_log {
-            // Why the viewport keeps rendering (PULSAR_VOXEL_ACTIVITY=1): how
+            // Why the viewport keeps rendering (PULSAR_RENDER_ACTIVITY=1): how
             // many of the last second's frames each cause was true in.
             let causes = [
                 !camera_stopped,
@@ -565,7 +565,7 @@ impl HelioRenderer {
                     animated = c[13],
                     driven = c[14],
                     scene_revision,
-                    "VOXEL_ACTIVITY"
+                    "RENDER_ACTIVITY"
                 );
                 self.activity_frames = 0;
                 self.activity_counts = [0; 15];
