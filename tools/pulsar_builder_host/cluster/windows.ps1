@@ -54,7 +54,7 @@ function Start-Agent($i, [string[]] $extra) {
         "--coordinator", $coordinators, "--name", "windows-$i",
         "--data-dir", "`"$(Join-Path $Work "a$i")`"", "--cpu-lanes", $lanes,
         "--blob-limit-mib", ($StoreGiB * 1024),
-        "--blob-listen", "127.0.0.1:$port", "--advertise", "127.0.0.1:$port") + $extra
+        "--blob-listen", "127.0.0.1:$port", "--advertise", "127.0.0.1:$port") + @($extra | Where-Object { $_ })
     (Start-Process (Join-Path $programs "nebula-agent.exe") -PassThru -WindowStyle Hidden `
         -RedirectStandardError (Join-Path $Work "agent-$i.log") -ArgumentList $arguments).Id
 }
