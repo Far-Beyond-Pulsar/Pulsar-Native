@@ -134,11 +134,9 @@ fn run(command: &mut Command, what: &str) -> Result<String, String> {
         return Ok(String::from_utf8_lossy(&output.stdout).trim().to_string());
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let tail: Vec<&str> = stderr.lines().rev().take(12).collect();
-    Err(format!(
-        "{what} failed: {}",
-        tail.into_iter().rev().collect::<Vec<_>>().join(" | ")
-    ))
+    let mut tail: Vec<&str> = stderr.lines().rev().take(12).collect();
+    tail.reverse();
+    Err(format!("{what} failed: {}", tail.join(" | ")))
 }
 
 fn git(dir: &Path) -> Command {

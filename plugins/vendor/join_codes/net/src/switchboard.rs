@@ -380,10 +380,18 @@ impl Switchboard {
     fn sweep(&mut self, now_us: u64) {
         let quiet = |heard_us: u64| now_us >= heard_us + QUIET_US;
         let players = self.players.iter().filter(|(_, p)| quiet(p.heard_us));
+        #[expect(
+            clippy::needless_collect,
+            reason = "forgetting a player removes it from the map"
+        )]
         for from in players.map(|(from, _)| *from).collect::<Vec<_>>() {
             self.forget(from);
         }
         let games = self.games.iter().filter(|(_, game)| quiet(game.heard_us));
+        #[expect(
+            clippy::needless_collect,
+            reason = "ending a game removes it from the map"
+        )]
         for code in games.map(|(code, _)| *code).collect::<Vec<_>>() {
             self.end(code);
         }

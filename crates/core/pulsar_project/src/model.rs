@@ -630,21 +630,19 @@ fn scripts_crates(
 
 /// The `path` of every dependency in `manifest` that is absolute.
 fn absolute_dependency_paths(manifest: &toml::Table) -> Vec<String> {
-    let mut tables: Vec<&toml::Table> = ["dependencies", "build-dependencies", "dev-dependencies"]
-        .iter()
-        .filter_map(|k| manifest.get(*k).and_then(toml::Value::as_table))
-        .collect();
-    if let Some(targets) = manifest.get("target").and_then(toml::Value::as_table) {
-        for target in targets.values().filter_map(toml::Value::as_table) {
-            tables.extend(
-                ["dependencies", "build-dependencies", "dev-dependencies"]
-                    .iter()
-                    .filter_map(|k| target.get(*k).and_then(toml::Value::as_table)),
-            );
-        }
-    }
-    tables
+    let targets = manifest
+        .get("target")
+        .and_then(toml::Value::as_table)
         .into_iter()
+        .flat_map(|targets| targets.values())
+        .filter_map(toml::Value::as_table);
+    std::iter::once(manifest)
+        .chain(targets)
+        .flat_map(|table| {
+            ["dependencies", "build-dependencies", "dev-dependencies"]
+                .iter()
+                .filter_map(|k| table.get(*k).and_then(toml::Value::as_table))
+        })
         .flat_map(|t| t.values())
         .filter_map(|spec| spec.get("path").and_then(toml::Value::as_str))
         .filter(|path| is_absolute_anywhere(path))

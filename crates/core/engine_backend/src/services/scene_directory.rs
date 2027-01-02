@@ -74,6 +74,10 @@ pub struct ListedScene {
 pub fn list() -> Vec<ListedScene> {
     // The labels run outside the directory's lock: one may take its owner's
     // lock, and the owner may be publishing.
+    #[expect(
+        clippy::needless_collect,
+        reason = "the directory's lock must end before the labels run"
+    )]
     let live: Vec<_> = directory()
         .read()
         .entries

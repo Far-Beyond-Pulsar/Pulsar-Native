@@ -174,6 +174,10 @@ mod tests {
     fn creations_at_once_each_get_a_file() {
         let project = tempfile::tempdir().unwrap();
         let paths: std::collections::BTreeSet<PathBuf> = std::thread::scope(|scope| {
+            #[expect(
+                clippy::needless_collect,
+                reason = "every call starts before the first is waited for"
+            )]
             let calls: Vec<_> = (0..8)
                 .map(|_| scope.spawn(|| create_of(note(), project.path(), None, None).unwrap()))
                 .collect();
