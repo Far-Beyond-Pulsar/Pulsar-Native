@@ -471,6 +471,10 @@ impl Director {
         let crowded = self.known.keys().copied();
         let crowded = crowded.filter(|zone| !self.planned.contains_key(zone));
         let crowded = crowded.filter(|zone| self.is_crowded(*zone, now));
+        #[expect(
+            clippy::needless_collect,
+            reason = "the loop adds to `planned`, which the filter reads"
+        )]
         for zone in crowded.collect::<Vec<_>>() {
             if spares == 0 || needed >= self.rules.most_zones {
                 break;
