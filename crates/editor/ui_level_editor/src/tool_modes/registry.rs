@@ -84,16 +84,6 @@ impl ToolModeRegistry {
             .unwrap_or_else(|| self.modes[0].as_ref())
     }
 
-    /// Returns a mutable reference to the active tool mode.
-    pub fn selected_mut(&mut self) -> &mut dyn ToolMode {
-        let selected_id = self.selected;
-        if let Some(pos) = self.modes.iter().position(|m| m.id() == selected_id) {
-            self.modes[pos].as_mut()
-        } else {
-            self.modes[0].as_mut()
-        }
-    }
-
     /// The modes that act now: the selected one, or, in Level Edit, those
     /// that apply to the selection ([`ToolMode::applies_to_selection`]), and
     /// Level Edit itself when none does.
