@@ -5268,11 +5268,13 @@ dependencies = [
  "parking_lot",
  "pulsar_auth",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
  "tokio",
  "tracing",
+ "wiremock",
 ]
 
 [[package]]
@@ -15251,7 +15253,9 @@ name = "pulsar_download"
 version = "0.1.0"
 dependencies = [
  "sha2",
+ "tokio",
  "ureq",
+ "wiremock",
 ]
 
 [[package]]
@@ -16075,11 +16079,13 @@ dependencies = [
  "async-tungstenite",
  "futures",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
  "uuid",
+ "wiremock",
 ]
 
 [[package]]
@@ -22383,6 +22389,7 @@ dependencies = [
  "gpui-ce",
  "image",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "smallvec",
@@ -22393,6 +22400,7 @@ dependencies = [
  "ui_common",
  "urlencoding",
  "window_manager",
+ "wiremock",
 ]
 
 [[package]]
@@ -22664,6 +22672,7 @@ dependencies = [
  "wgpu",
  "winapi",
  "window_manager",
+ "wiremock",
 ]
 
 [[package]]

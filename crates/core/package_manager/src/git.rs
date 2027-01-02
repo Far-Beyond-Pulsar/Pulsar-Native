@@ -735,8 +735,8 @@ impl Walk<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
 
@@ -760,27 +760,20 @@ mod tests {
         assert!(remotes.remote(&repository, &repo.url()).is_err());
     }
 
-    /// A git server that begins its answer and then says nothing more, with
-    /// the connection left open.
-    fn silent_server() -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/acme/pack.git", listener.local_addr().unwrap());
-        std::thread::spawn(move || {
-            let mut held = Vec::new();
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { return };
-                let mut request = [0; 4096];
-                let _ = stream.read(&mut request);
-                let _ = stream.write_all(
-                    b"HTTP/1.1 200 OK\r\n\
-                      Content-Type: application/x-git-upload-pack-advertisement\r\n\
-                      Content-Length: 1000\r\n\r\n\
-                      001e# service=git-upload-pack\n",
-                );
-                held.push(stream);
-            }
+    /// A git server that takes a request and does not answer it.
+    fn silent_server() -> (tokio::runtime::Runtime, MockServer) {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let server = runtime.block_on(async {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/acme/pack.git/info/refs"))
+                .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(600)))
+                .expect(2..)
+                .mount(&server)
+                .await;
+            server
         });
-        url
+        (runtime, server)
     }
 
     const SHORT: Duration = Duration::from_secs(2);
@@ -791,7 +784,8 @@ mod tests {
         // Not `github`: its https cannot be served here.
         let remotes = Remotes::folder(temp.path().join("cache"), temp.path());
         let repo = GitHubRepo::parse("acme/pack").unwrap();
-        let url = silent_server();
+        let (_runtime, server) = silent_server();
+        let url = format!("{}/acme/pack.git", server.uri());
         let commit = Oid::from_str(&"a".repeat(40)).unwrap();
         let started = Instant::now();
 

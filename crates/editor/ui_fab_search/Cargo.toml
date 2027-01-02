@@ -22,5 +22,10 @@ smallvec = { workspace = true }
 dirs = { workspace = true }
 tracing = { workspace = true }
 
+[dev-dependencies]
+rustls = { workspace = true, features = ["aws_lc_rs", "std"] }
+tokio = { workspace = true }
+wiremock = { workspace = true }
+
 [lints]
 workspace = true

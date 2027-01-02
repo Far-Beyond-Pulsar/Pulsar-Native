@@ -78,10 +78,7 @@ fn notify(
     struct SignedIn {
         server_token: String,
     }
-    let token = pulsar_auth::load_access_token()
-        .ok()
-        .flatten()
-        .ok_or(FriendsError::NotAuthenticated)?;
+    let token = gist_storage::github_token()?;
     let signed_in: SignedIn = client
         .post(format!("{at_home}/auth/github"))
         .json(&serde_json::json!({ "token": token }))

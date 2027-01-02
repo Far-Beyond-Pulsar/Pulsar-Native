@@ -677,6 +677,9 @@ impl MultiuserClient {
 }
 
 #[cfg(test)]
+mod connection_tests;
+
+#[cfg(test)]
 mod collab_frame_tests {
     use super::*;
 

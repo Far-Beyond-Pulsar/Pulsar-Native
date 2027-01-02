@@ -12,5 +12,9 @@ sha2 = { workspace = true }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = { workspace = true, features = ["default"] }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tokio = { workspace = true }
+wiremock = { workspace = true }
+
 [lints]
 workspace = true
