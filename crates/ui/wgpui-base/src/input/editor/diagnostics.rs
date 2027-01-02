@@ -294,8 +294,7 @@ mod tests {
         assert_eq!(items[1].message.as_str(), "Syntax error");
         assert_eq!(items[1].range, 45..50);
 
-        let items = diagnostics.range(6..48).collect::<Vec<_>>();
-        assert_eq!(items.len(), 2);
+        assert_eq!(diagnostics.range(6..48).count(), 2);
 
         let item = diagnostics.for_offset(10).unwrap();
         assert_eq!(item.message.as_str(), "Spelling mistake");

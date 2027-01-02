@@ -62,17 +62,17 @@ fn subject(level: &Path) -> String {
 }
 
 fn listed(level: &Path, problems: &[Problem]) -> Vec<Finding> {
-    let mut findings: Vec<Finding> = problems.iter().take(LISTED).map(describe).collect();
-    if problems.len() > LISTED {
-        findings.push(Finding::new(
+    let listed = problems.iter().take(LISTED).map(describe);
+    let rest = (problems.len() > LISTED).then(|| {
+        Finding::new(
             "more",
             Category::Project,
             Severity::Warning,
             format!("{} more problems", problems.len() - LISTED),
-        ));
-    }
+        )
+    });
     let subject = subject(level);
-    let all = findings.into_iter();
+    let all = listed.chain(rest);
     all.map(|finding| finding.subject(subject.clone()))
         .collect()
 }
