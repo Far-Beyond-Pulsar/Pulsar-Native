@@ -22,6 +22,7 @@ pub mod code_actions;
 pub mod diagnostics;
 pub mod documents;
 pub mod edit;
+mod error;
 pub mod path_utils;
 pub mod protocol;
 pub mod server;
@@ -33,9 +34,13 @@ pub use diagnostics::{
     Counts, DiagnosticSource, DiagnosticsData, DiagnosticsEvent, DiagnosticsStore, ServerId,
 };
 pub use edit::{BufferEdits, EditHost, LspTextEdit, WorkspaceEdit};
+pub use error::{EditError, FileAction, LspError};
 pub use path_utils::{path_key, path_to_uri, uri_key, uri_to_path};
 pub use server::{location_target, LanguageServer};
 pub use service::{
     active_servers, compiler_diagnostics, LanguageServers, LanguageServersEvent, COMPILER_SOURCE,
 };
 pub use session::{ServerEvent, ServerStatus, StopReason};
+
+/// The result of a language-server operation that can fail.
+pub type Result<T, E = LspError> = std::result::Result<T, E>;
