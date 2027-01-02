@@ -236,10 +236,10 @@ plugin-ci task plugin:
 arch *args:
     cargo repo-check arch {{args}}
 
-# Check the style ratchet (needs Python 3).
+# Check the style ratchet (tools/repo_check).
 [group('lint')]
 style *args:
-    {{python}} scripts/style-check.py {{args}}
+    cargo repo-check style {{args}}
 
 # Format this repository's own crates.
 [group('lint')]

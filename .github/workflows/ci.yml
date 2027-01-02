@@ -72,6 +72,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo repo-check layers
 
+      # Shrink-only against architecture/style-baseline.json (architecture/STYLE.md).
+      - name: Style ratchet
+        if: ${{ !cancelled() }}
+        run: cargo repo-check style
+
       # Clippy holds the ban on direct file access; this finds who lifts it (#1684).
       - name: File access gate
         if: ${{ !cancelled() }}

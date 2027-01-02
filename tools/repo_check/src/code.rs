@@ -48,6 +48,13 @@ pub fn code_of(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// The comments of a text, block comments whole: where each starts, and what it says.
+pub fn comments(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    tokens(text)
+        .filter(|&(start, _)| text.as_bytes()[start] == b'/')
+        .map(|(start, end)| (start, &text[start..end]))
+}
+
 /// The plain string literals of a text: where each is, and what is between its quotes.
 pub fn strings(text: &str) -> impl Iterator<Item = (usize, &str)> {
     tokens(text)

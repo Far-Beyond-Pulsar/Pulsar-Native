@@ -46,9 +46,9 @@ along with `just`:
 winget install Casey.Just Microsoft.PowerShell
 ```
 
-Beyond that, `just fmt-check`, `just fmt` and `just arch` need only Git and the
-pinned Rust toolchain. They run `tools/repo_check` (`cargo repo-check`), which builds
-in seconds and needs no engine dependency. `just style` needs Python 3.
+Beyond that, `just fmt-check`, `just fmt`, `just arch` and `just style` need only
+Git and the pinned Rust toolchain. They run `tools/repo_check` (`cargo repo-check`),
+which builds in seconds and needs no engine dependency.
 
 ## Branches
 
@@ -95,8 +95,8 @@ Details: "Submodule pins" in `docs/public/docs/engine-dev/foundations/crates.md`
   `install-linux-deps`, `sync-revs` (update `rev` pins in
   `Cargo.toml` to submodule HEADs) and `bootstrap` (deprecated).
 - `tools/`: developer utilities that are not part of the build. Among the Rust tools
-  are `todo_check` (the CI TODO check), `repo_check` (the layer, file access and
-  format checks, run as `cargo repo-check`) and `set-logo` (run as `cargo set-logo
+  are `todo_check` (the CI TODO check), `repo_check` (the layer, file access,
+  style and format checks, run as `cargo repo-check`) and `set-logo` (run as `cargo set-logo
   <png>`). `plugin_builder`, `hot_reload`, `live_edit`, `net_bots` and
   `render_regress` are described in the engine documentation (`docs/public/docs/engine-dev/`). There are also
   PowerShell and shell helpers: `bump-plugins.ps1`, `setup/init_mac.sh`.
