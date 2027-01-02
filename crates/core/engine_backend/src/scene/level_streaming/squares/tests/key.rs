@@ -259,3 +259,13 @@ fn what_only_the_editor_uses_is_not_part_of_an_object() {
     };
     assert_ne!(content_of(&object, &[off]), content);
 }
+
+/// Keys are stored on disk: a key that changes makes every square out of date.
+#[test]
+fn a_key_is_the_one_already_stored() {
+    let objects = [object("a", 100.0, "a.mesh")];
+    assert_eq!(
+        keys(&objects)[&objects[0].square],
+        SquareKey(0x835a_7816_8160_3c1f_78b8_3072_9e19_40e0)
+    );
+}

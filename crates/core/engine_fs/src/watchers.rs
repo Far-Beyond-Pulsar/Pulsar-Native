@@ -3,7 +3,10 @@
 //! publishes the asset updates plugins ask for ([`AssetChangeKind`]).
 
 mod files;
-pub use files::{watch_file, watch_file_boxed, watch_folder, FileWatch, Touched, WatchFile};
+pub use files::{
+    watch_file, watch_file_boxed, watch_folder, watch_folder_boxed, FileWatch, Touched, WatchFile,
+    WatchFolder,
+};
 
 use anyhow::Result;
 use notify::event::{ModifyKind, RenameMode};

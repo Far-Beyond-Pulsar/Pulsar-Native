@@ -268,7 +268,7 @@ impl TaskQueue {
         if born_cancelled {
             shared.set_state(TaskActivity::Finished);
             shared.emit(Level::WARN, "its parent was cancelled; it never ran");
-            self.inner.changed();
+            self.inner.status_changed();
         }
         self.inner.ready.notify_all();
         id
@@ -464,7 +464,7 @@ impl TaskQueue {
                 "cancellation requested; the task must observe it to stop",
             );
         }
-        self.inner.changed();
+        self.inner.status_changed();
         true
     }
 }

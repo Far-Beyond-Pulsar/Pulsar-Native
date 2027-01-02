@@ -10,6 +10,8 @@ futures = { workspace = true }
 # Helio's task-host seam: Helio-layer threads and jobs run as tasks here.
 helio-tasks = { workspace = true }
 parking_lot = { workspace = true }
+# `Listeners`, for the announcement of task changes.
+pulsar_plugins = { workspace = true }
 rayon = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

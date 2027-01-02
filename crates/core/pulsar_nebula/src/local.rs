@@ -50,6 +50,10 @@ impl Lanes {
 /// It must be quick and must not call back into the executor.
 pub trait Observer: Send + Sync {
     fn event(&self, build: BuildId, graph: &Graph, event: &Event);
+
+    /// `build` has ended: no more events of it follow. A build opened with
+    /// [`Local::open`] gains jobs, and is not over when all it has have ended.
+    fn finished(&self, _build: BuildId) {}
 }
 
 /// How a build ended: each job's [`Outcome`], by [`JobId`].
@@ -174,6 +178,161 @@ impl<'a> Remote<'_, 'a> {
 
 /// The work of one job run on the calling thread.
 pub(crate) type HereWork<'a> = Box<dyn FnOnce(&JobContext<'_>) -> Result<Status, String> + 'a>;
+
+/// A build that grows while it runs ([`Local::open`]), for work that finds its
+/// own parts as it goes. Every part is a job of its own, with its state, time
+/// and log.
+pub struct Live<'e> {
+    executor: &'e Local,
+    id: BuildId,
+    /// When each lane that [`Live::tell`] gave out is free again.
+    told: Mutex<HashMap<MachineId, Vec<u64>>>,
+}
+
+/// Work that another program did for a build, told when it is over.
+pub struct Ran<'a> {
+    /// The cluster machine that did it; `None` is this one.
+    pub machine: Option<&'a str>,
+    pub start_ns: u64,
+    pub end_ns: u64,
+    pub log: Vec<String>,
+    pub outcome: Outcome,
+}
+
+impl Live<'_> {
+    pub fn id(&self) -> BuildId {
+        self.id
+    }
+
+    /// Add a job and run it on the calling thread, once a lane of its kind is
+    /// free. What `spec` needs is ignored: the caller has done it already.
+    ///
+    /// The work may run a build of its own (an asset's cook handler does), so
+    /// where there is only one lane of the kind, the job takes none of it: the
+    /// build inside would wait for it for ever.
+    ///
+    /// A job must not call this: it holds a lane while it waits for another.
+    pub fn run(
+        &self,
+        mut spec: JobSpec,
+        work: impl FnOnce(&JobContext<'_>) -> Result<Status, String>,
+    ) -> Outcome {
+        let executor = self.executor;
+        let lane = spec.lane;
+        spec.needs.clear();
+        let (job, index) = {
+            let mut state = executor.state.lock();
+            let added = state
+                .builds
+                .get_mut(&self.id)
+                .and_then(|record| Arc::make_mut(&mut record.graph).add(spec).ok());
+            let Some(job) = added else {
+                return Outcome::Failed("the job could not be added".to_owned());
+            };
+            let count = executor.lanes.count(lane);
+            let index = loop {
+                // One past the last lane: freeing it does nothing.
+                if count == 1 {
+                    break count;
+                }
+                match state.take(lane, count) {
+                    Some(index) => break index,
+                    None => executor.changed.wait(&mut state),
+                }
+            };
+            let started = EventKind::Started {
+                machine: THIS_MACHINE,
+                lane,
+                index,
+            };
+            executor.emit(&mut state, self.id, job, started);
+            (job, index)
+        };
+        let outcome = executor.perform(self.id, job, &[], work);
+        {
+            let mut state = executor.state.lock();
+            executor.emit(
+                &mut state,
+                self.id,
+                job,
+                EventKind::Finished(outcome.clone()),
+            );
+            state.free(lane, index);
+        }
+        executor.changed.notify_all();
+        outcome
+    }
+
+    /// Add a job that another program ran, which this executor held no lane
+    /// for. It is shown on the lowest lane of its machine that nothing told
+    /// before overlaps, past those that jobs hold now. Tell jobs in the order
+    /// they ended.
+    pub fn tell(&self, mut spec: JobSpec, ran: Ran<'_>) {
+        let lane = spec.lane;
+        spec.needs.clear();
+        let machine = ran.machine.map_or(THIS_MACHINE, crate::machines::id_of);
+        let mut state = self.executor.state.lock();
+        let added = state
+            .builds
+            .get_mut(&self.id)
+            .and_then(|record| Arc::make_mut(&mut record.graph).add(spec).ok());
+        let Some(job) = added else {
+            return;
+        };
+        let held = match state.busy.get(&lane) {
+            Some(busy) if machine == THIS_MACHINE => busy.clone(),
+            _ => Vec::new(),
+        };
+        let index = {
+            let mut told = self.told.lock();
+            let free = told.entry(machine).or_default();
+            let index = (0..)
+                .find(|&at| {
+                    !held.get(at).is_some_and(|held| *held)
+                        && free.get(at).is_none_or(|&end| end <= ran.start_ns)
+                })
+                .unwrap_or_default();
+            if free.len() <= index {
+                free.resize(index + 1, 0);
+            }
+            free[index] = ran.end_ns;
+            index as u32
+        };
+        let mut emit = |kind, at_ns| {
+            self.executor.emit_at(&mut state, self.id, job, kind, at_ns);
+        };
+        let started = EventKind::Started {
+            machine,
+            lane,
+            index,
+        };
+        emit(started, ran.start_ns);
+        for line in ran.log {
+            emit(EventKind::Log(line), ran.start_ns);
+        }
+        emit(EventKind::Finished(ran.outcome), ran.end_ns);
+    }
+}
+
+impl Drop for Live<'_> {
+    fn drop(&mut self) {
+        let outcomes = self
+            .executor
+            .events(self.id, 0)
+            .into_iter()
+            .filter_map(|event| match event.kind {
+                EventKind::Finished(outcome) => Some((event.job, outcome)),
+                _ => None,
+            })
+            .collect::<std::collections::BTreeMap<_, _>>();
+        self.executor.end(
+            self.id,
+            Report {
+                outcomes: outcomes.into_values().collect(),
+            },
+        );
+    }
+}
 
 /// Runs builds on this machine.
 pub struct Local {
@@ -306,6 +465,19 @@ impl Local {
         outcome
     }
 
+    /// Start a build whose jobs are not known yet: each is added when it is
+    /// found, and runs on the thread that adds it. The build ends when the
+    /// [`Live`] is dropped. `id` must be new.
+    pub fn open(&self, id: BuildId) -> Live<'_> {
+        let existing = self.begin(id, &Arc::new(Graph::new()));
+        debug_assert!(existing.is_none(), "an open build needs an id of its own");
+        Live {
+            executor: self,
+            id,
+            told: Mutex::default(),
+        }
+    }
+
     /// Record a new build, or wait for the one already named `id`.
     fn begin(&self, id: BuildId, graph: &Arc<Graph>) -> Option<Report> {
         let mut state = self.state.lock();
@@ -348,6 +520,9 @@ impl Local {
             if let Some(old) = state.finished.pop_front() {
                 state.builds.remove(&old);
             }
+        }
+        for observer in self.observers.lock().iter() {
+            observer.finished(id);
         }
         drop(state);
         self.changed.notify_all();
@@ -630,6 +805,63 @@ mod tests {
             self.0.lock().insert(key.to_owned(), output.to_vec());
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_job_of_an_open_build_can_run_a_build_of_its_own_on_one_lane() {
+        let executor = Local::new(Lanes { cpu: 1, gpu: 1 });
+        let live = executor.open(BuildId::new());
+        let outcome = live.run(JobSpec::new("Outer", "test", LaneKind::Cpu), |_| {
+            let mut inner = Build::new(BuildId::new());
+            inner
+                .job(JobSpec::new("Inner", "test", LaneKind::Cpu), |_| {
+                    Ok(Status::Done)
+                })
+                .map_err(|e| e.to_string())?;
+            match executor.run(inner).succeeded() {
+                true => Ok(Status::Done),
+                false => Err("the build inside failed".to_owned()),
+            }
+        });
+        assert_eq!(outcome, Outcome::Succeeded);
+    }
+
+    #[test]
+    fn work_that_overlaps_is_told_on_lanes_of_its_own() {
+        let executor = Local::new(Lanes { cpu: 2, gpu: 1 });
+        let live = executor.open(BuildId::new());
+        let tell = |machine: Option<&str>, start_ns, end_ns| {
+            let ran = Ran {
+                machine,
+                start_ns,
+                end_ns,
+                log: vec!["why".to_owned()],
+                outcome: Outcome::Succeeded,
+            };
+            live.tell(JobSpec::new("Crate: a", "test", LaneKind::Cpu), ran);
+        };
+        // The job that holds the others keeps its lane to itself.
+        live.run(JobSpec::new("cargo build", "test", LaneKind::Cpu), |_| {
+            tell(None, 10, 20);
+            tell(None, 15, 30);
+            tell(None, 20, 40);
+            tell(Some("agent"), 10, 40);
+            Ok(Status::Done)
+        });
+        let events = executor.events(live.id(), 0);
+        let lanes: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event.kind {
+                EventKind::Started { machine, index, .. } => {
+                    Some((machine == THIS_MACHINE, index, event.at_ns))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            lanes[1..],
+            [(true, 1, 10), (true, 2, 15), (true, 1, 20), (false, 0, 10)]
+        );
     }
 
     #[test]

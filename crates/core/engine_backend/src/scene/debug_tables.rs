@@ -2,6 +2,7 @@
 //! frames in it, for the editor's Game tab and its viewport overlays.
 
 use std::cmp::Reverse;
+use std::fmt::Write as _;
 use std::time::Duration;
 
 use glam::DVec3;
@@ -42,7 +43,7 @@ pub fn cells(streaming: &LevelStreaming) -> DebugTable {
     );
     let failed = count(&[CellStage::Failed]);
     if failed > 0 {
-        summary += &format!(", {failed} failed");
+        let _ = write!(summary, ", {failed} failed");
     }
     DebugTable {
         title: "Streaming cells".into(),
@@ -59,7 +60,7 @@ fn cell_row(report: &CellReport) -> Vec<String> {
     let [x, y, z] = std::array::from_fn(|axis| format!("{:.0}..{:.0}", min[axis], max[axis]));
     let mut place = format!("{x}, {y}, {z}");
     if let Some(frame) = &report.cell.frame {
-        place += &format!(" in {frame}");
+        let _ = write!(place, " in {frame}");
     }
     if report.scenery {
         place += " (scenery)";
@@ -161,7 +162,10 @@ pub fn frames_of(world: &World) -> Option<DebugTable> {
     let without = views.iter().filter(|view| view.space.is_none()).count();
     let mut summary = format!("{} besides the level", views.len());
     if without > 0 {
-        summary += &format!(", {without} without a space: the renderer's table is full");
+        let _ = write!(
+            summary,
+            ", {without} without a space: the renderer's table is full"
+        );
     }
     let row = |view: &FrameView| {
         let [x, y, z] = view.origin.to_array();

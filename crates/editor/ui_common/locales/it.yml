@@ -1,52 +1,11 @@
 # UI Translations - it
 
-Calendar.week.0: Do
-Calendar.week.1: Lu
-Calendar.week.2: Ma
-Calendar.week.3: Me
-Calendar.week.4: Gi
-Calendar.week.5: Ve
-Calendar.week.6: Sa
-Calendar.month.January: Gennaio
-Calendar.month.February: Febbraio
-Calendar.month.March: Marzo
-Calendar.month.April: Aprile
-Calendar.month.May: Maggio
-Calendar.month.June: Giugno
-Calendar.month.July: Luglio
-Calendar.month.August: Agosto
-Calendar.month.September: Settembre
-Calendar.month.October: Ottobre
-Calendar.month.November: Novembre
-Calendar.month.December: Dicembre
-DatePicker.placeholder: "Seleziona data"
-Dropdown.placeholder: Seleziona
-Dock.Unnamed: "Senza nome"
-Dock.Close: Chiudi
-Dock.Zoom In: Zoom In
-Dock.Zoom Out: Zoom Out
-Dock.Collapse: Nascondi
-Dock.Expand: Espandi
-Modal.ok: OK
-Modal.cancel: Annulla
-List.search_placeholder: Ricerca...
-
 # Window Titles
 Window.Title.AboutPulsar: "Info su Pulsar Engine"
 Window.Title.FileManager: "Gestore File"
 Window.Title.Problems: "Problemi"
 Window.Title.TypeDebugger: "Type Debugger"
-Window.Title.Settings: "Impostazioni"
 Window.Title.Documentation: "Documentazione"
-
-Input.Replace: Sostituisci
-Input.Replace All: Sostituisci Tutto
-Input.Cut: Taglia
-Input.Copy: Copia
-Input.Paste: Incolla
-Input.Select All: Seleziona Tutto
-Input.Go to Definition: Vai alla Definizione
-Input.Show Code Actions: Mostra Azioni Codice
 
 # Menus
 Menu.App.AboutApp: Info su Pulsar Engine
@@ -128,3 +87,8 @@ CanvasEdit.UpdatePins: "Aggiorna i pin"
 FailedPanel.Title: "Impossibile aprire %{name}"
 FailedPanel.Next: "Il resto dell’editor funziona. L’errore è nel registro; riavvia l’editor per riprovare."
 DocumentIo.ChangedOnDisk: "Il file è cambiato su disco. Salvalo dalla sua scheda per sostituirlo."
+
+# A language server's managed install: the same question in the footer and on the plugin page
+LanguageServer.Install.Title: "Installare?"
+LanguageServer.Install.Confirm: "Scarica e installa"
+LanguageServer.Install.Cancel: "Annulla"

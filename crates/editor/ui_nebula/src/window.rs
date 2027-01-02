@@ -192,6 +192,7 @@ impl Render for NebulaWindow {
             None => body,
         };
         let theme = cx.theme();
+        // What is open shows the cluster, which has a head of its own.
         #[cfg(feature = "cluster")]
         let of_cluster = self.cluster.is_some();
         #[cfg(not(feature = "cluster"))]
@@ -201,7 +202,6 @@ impl Render for NebulaWindow {
             .as_ref()
             .filter(|_| !of_cluster)
             .map(|(v, _)| Self::file_name(v.read(cx).recording().path()))
-            .or_else(|| of_cluster.then(|| "Cluster".to_owned()))
             .or_else(|| {
                 let (path, _) = self.opening.as_ref()?;
                 Some(format!("Opening {}…", Self::file_name(path)))

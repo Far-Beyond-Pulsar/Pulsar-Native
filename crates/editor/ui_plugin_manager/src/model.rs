@@ -59,6 +59,14 @@ pub struct Entry {
     pub id: String,
     pub name: String,
     pub description: String,
+    /// Its version, when it names one.
+    pub version: Option<String>,
+    /// Who made it, when known.
+    pub author: Option<String>,
+    /// Web pages about it, in the fixed order and with the fixed labels.
+    pub links: Vec<pulsar_plugins::PluginLink>,
+    /// Its README and the images compiled in with it, when it has one.
+    pub readme: Option<&'static pulsar_plugins::PluginReadme>,
     pub kind: EntryKind,
     /// Whether the open project has it (the engine and loaded libraries
     /// always do).
@@ -248,6 +256,10 @@ impl Extensions {
             description: "What the engine itself registers: its own editors, roles, \
                           settings and scene seams."
                 .into(),
+            version: None,
+            author: None,
+            links: Vec::new(),
+            readme: None,
             kind: EntryKind::Engine,
             enabled: true,
             source: "engine crates".into(),
@@ -336,6 +348,10 @@ impl Extensions {
                 },
                 name: descriptor.name.clone(),
                 description: descriptor.description.clone(),
+                version: descriptor.version.clone(),
+                author: descriptor.authors.clone(),
+                links: descriptor.links(),
+                readme: pulsar_plugins::readme_of(&descriptor.id),
                 kind: EntryKind::Project,
                 enabled: wanted && allowed && !taken,
                 source: plugin.dir.clone(),
@@ -353,6 +369,10 @@ impl Extensions {
                 id: broken.dir.clone(),
                 name: broken.dir.clone(),
                 description: "A plugin of this project that cannot be built.".into(),
+                version: None,
+                author: None,
+                links: Vec::new(),
+                readme: None,
                 kind: EntryKind::Project,
                 enabled: false,
                 source: broken.dir.clone(),
@@ -447,6 +467,10 @@ impl Extensions {
                 id: format!("package:{}", info.id),
                 name: info.name.clone(),
                 description: info.description.clone(),
+                version: None,
+                author: None,
+                links: Vec::new(),
+                readme: None,
                 kind: EntryKind::Package,
                 enabled: info.downloaded,
                 source,
@@ -584,6 +608,10 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
         id: descriptor.id.clone(),
         name: descriptor.name.clone(),
         description: descriptor.description.clone(),
+        version: descriptor.version.clone(),
+        author: descriptor.authors.clone(),
+        links: descriptor.links(),
+        readme: pulsar_plugins::readme_of(&descriptor.id),
         kind: if descriptor.editor_only {
             EntryKind::EditorTool
         } else {
@@ -664,6 +692,15 @@ fn fold_library(plugin: &mut Entry, library: Entry) {
         }
     }
     plugin.groups.sort_by(|a, b| a.category.cmp(&b.category));
+    if plugin.version.is_none() {
+        plugin.version = library.version;
+    }
+    if plugin.author.is_none() {
+        plugin.author = library.author;
+    }
+    if plugin.readme.is_none() {
+        plugin.readme = library.readme;
+    }
     plugin.source = format!("{} · {}", plugin.source, library.source);
 }
 
@@ -688,10 +725,15 @@ fn library_entry(library: &PluginDetails) -> Entry {
     .filter(|group| !group.items.is_empty())
     .collect();
     let metadata = &library.metadata;
+    let id = metadata.id.to_string();
     Entry {
-        id: metadata.id.to_string(),
+        id: id.clone(),
         name: metadata.name.clone(),
         description: metadata.description.clone(),
+        version: (!metadata.version.trim().is_empty()).then(|| metadata.version.clone()),
+        author: (!metadata.author.trim().is_empty()).then(|| metadata.author.clone()),
+        links: Vec::new(),
+        readme: pulsar_plugins::readme_of(&id),
         kind: EntryKind::Library,
         enabled: true,
         source: library.library_path.display().to_string(),
@@ -1008,6 +1050,41 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_plugin_entry_uses_its_metadata_and_link_list() {
+        let parse = |source: &str| PluginDescriptor::parse(source).unwrap();
+        let installed: &'static [PluginDescriptor] = Box::leak(Box::new([parse(
+            r#"
+            id = "p.links"
+            name = "Links"
+            root = "links_plugin"
+            version = "1.2.3"
+            authors = "Alice <alice@example.com>: Bob <bob@example.com>"
+            documentation = "https://docs.example/a"
+            homepage = "https://home.example/a"
+            repository = "https://github.com/acme/a"
+            "#,
+        )]));
+        let resolution = pulsar_plugins::resolve(installed, &ProjectPlugins::default());
+        let catalog = CatalogSnapshot::from_parts(installed, Vec::new(), Some(resolution));
+        let model = Extensions::from_snapshot(&catalog);
+        let entry = model.entry("p.links").unwrap();
+        assert_eq!(entry.version.as_deref(), Some("1.2.3"));
+        assert_eq!(entry.author.as_deref(), Some("Alice, Bob"));
+        assert_eq!(
+            entry
+                .links
+                .iter()
+                .map(|link| (link.label.as_str(), link.url.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("Documentation", "https://docs.example/a"),
+                ("Homepage", "https://home.example/a"),
+                ("Repository", "https://github.com/acme/a"),
+            ]
+        );
+    }
+
     /// One library per plugin: the library's row folds into its plugin's (so
     /// the list shows each plugin once), and a library no descriptor owns
     /// keeps a row of its own.
@@ -1021,6 +1098,10 @@ mod tests {
             id: id.into(),
             name: "lib".into(),
             description: String::new(),
+            version: None,
+            author: None,
+            links: Vec::new(),
+            readme: None,
             kind: EntryKind::Library,
             enabled: true,
             source: format!("plugins/editor/{id}.dll"),

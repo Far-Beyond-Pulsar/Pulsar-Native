@@ -42,7 +42,15 @@ open.workspace = true
 engine_fs = { workspace = true }
 # Which folders are classes, and of which language: the language registry.
 pulsar_language = { workspace = true }
+# The editor's text surfaces take their colours from a plugin's grammar.
+mockaco-core = { workspace = true }
+mockaco-gpui = { workspace = true }
+mockaco-language = { workspace = true }
+# Reads JSON with comments in a language's configuration file.
+irosashi = { workspace = true }
 plugin_editor_api = { workspace = true, features = ["editor"] }
+# Asking before a language server's managed install, shared by the footer and the plugin page.
+pulsar_lsp = { workspace = true }
 # M3-alpha Task 2 (audit follow-up): `prims-gpui` is required here —
 # `property_editor_registry.rs` iterates `inventory::iter::<UiPropertyEditorHint>`
 # expecting GPUI editor registrations, and `reflected_properties_panel.rs`

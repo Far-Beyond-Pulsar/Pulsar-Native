@@ -1,0 +1,4 @@
+id = "p.test.readme-bad-images"
+name = "Bad readme images test"
+readme = "README.md"
+root = "pulsar_plugins"

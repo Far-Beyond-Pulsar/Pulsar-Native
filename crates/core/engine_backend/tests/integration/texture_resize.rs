@@ -138,7 +138,7 @@ fn a_late_claim_upgrades_the_loaded_texture_and_a_released_one_shrinks_it() {
         "one cook key, whoever asks"
     );
     // What the bound texture's registry notes when the loaded size no longer
-    // matches (it needs a GPU scene to bind; `helio_component`'s own tests cover
+    // matches (it needs a GPU scene to bind; `helio_textures`'s own tests cover
     // that half).
     note_stale_source(&source);
     for (shared, entity) in &scenes {

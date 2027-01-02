@@ -18,9 +18,7 @@ use gpui::{Context, EventEmitter};
 use serde_json::Value;
 use ui::diagnostics::{Diagnostic, DiagnosticSeverity};
 
-use crate::code_actions;
 use crate::path_utils::{path_key, uri_to_path};
-use pulsar_language::spec::ServerHooks;
 
 /// One running server: a spec in a root.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -295,28 +293,14 @@ impl DiagnosticsStore {
 /// the file and its complete diagnostic set. The path is decoded from the
 /// URI properly (a percent-encoded drive letter, a Unix path's leading
 /// slash).
-pub fn parse_publish(
-    params: &Value,
-    server_id: &str,
-    hooks: &ServerHooks,
-) -> Option<(PathBuf, Vec<Diagnostic>)> {
+pub fn parse_publish(params: &Value, server_id: &str) -> Option<(PathBuf, Vec<Diagnostic>)> {
     let uri = params.get("uri")?.as_str()?;
     let list = params.get("diagnostics")?.as_array()?;
     let path = uri_to_path(uri);
     let file = path.to_string_lossy().into_owned();
     let diagnostics = list
         .iter()
-        .filter_map(|raw| {
-            let mut diagnostic = parse_diagnostic(raw, &file, server_id)?;
-            let fixes = (hooks.quick_fixes)(raw, &file);
-            if !fixes.is_empty() {
-                diagnostic.code_actions = fixes
-                    .into_iter()
-                    .map(code_actions::code_action_of)
-                    .collect();
-            }
-            Some(diagnostic)
-        })
+        .filter_map(|raw| parse_diagnostic(raw, &file, server_id))
         .collect();
     Some((path, diagnostics))
 }
@@ -537,7 +521,7 @@ mod tests {
                 "message": "bad", "code": "E0308"
             }]
         });
-        let (path, list) = parse_publish(&params, "a-server", &ServerHooks::DEFAULT).unwrap();
+        let (path, list) = parse_publish(&params, "a-server").unwrap();
         assert_eq!(path, PathBuf::from("c:/My Project/src/a.rs"));
         assert_eq!(list[0].file_path, path.to_string_lossy());
         assert_eq!((list[0].line, list[0].column), (3, 5));
@@ -549,7 +533,7 @@ mod tests {
         assert_eq!(list[0].source.as_deref(), Some("a-server"));
         let unix = json!({ "uri": "file:///home/u/a.rs", "diagnostics": [] });
         assert_eq!(
-            parse_publish(&unix, "x", &ServerHooks::DEFAULT).unwrap().0,
+            parse_publish(&unix, "x").unwrap().0,
             PathBuf::from("/home/u/a.rs")
         );
     }

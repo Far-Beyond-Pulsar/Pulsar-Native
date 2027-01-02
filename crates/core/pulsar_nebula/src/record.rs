@@ -147,7 +147,7 @@ impl Open {
 struct Inner {
     open: Option<Open>,
     running: HashMap<(BuildId, JobId), Running>,
-    /// Builds with jobs still to end, and how many.
+    /// Builds that have not ended, and the jobs their last record names.
     builds: HashMap<BuildId, usize>,
     last_scope: u64,
     /// Finished, or a file could not be made: later events are ignored.
@@ -338,12 +338,12 @@ impl Inner {
         self.last_scope
     }
 
-    /// Write the build's own scope if this is its first event.
+    /// Write the build's own scope at its first event, and again when it has
+    /// gained jobs. A reader takes the last.
     fn build(&mut self, build: BuildId, graph: &Graph, lanes: Lanes, at_ns: u64) {
-        if self.builds.contains_key(&build) {
+        if self.builds.insert(build, graph.len()) == Some(graph.len()) {
             return;
         }
-        self.builds.insert(build, graph.len());
         let id = self.scope();
         let record = BuildRecord {
             build,
@@ -450,16 +450,6 @@ impl Inner {
             }
             None => {}
         }
-        let Some(left) = self.builds.get_mut(&build) else {
-            return;
-        };
-        *left = left.saturating_sub(1);
-        if *left == 0 {
-            self.builds.remove(&build);
-            if let Some(open) = self.open.as_mut() {
-                open.writer.flush_all();
-            }
-        }
     }
 
     fn ran(
@@ -550,6 +540,15 @@ impl Observer for Recorder {
             EventKind::Finished(outcome) => {
                 inner.ended(build, graph, job, outcome, event.at_ns);
             }
+        }
+    }
+
+    fn finished(&self, build: BuildId) {
+        let mut inner = self.inner.lock();
+        if inner.builds.remove(&build).is_some()
+            && let Some(open) = inner.open.as_mut()
+        {
+            open.writer.flush_all();
         }
     }
 }

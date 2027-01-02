@@ -1,0 +1,4 @@
+id = "p.test.readme-nested"
+name = "Nested readme test"
+readme = "docs/page.md"
+root = "pulsar_plugins"

@@ -6,9 +6,7 @@
 //! runs its initializers (a file that fails the check runs nothing), then
 //! [`PluginManager::install_prepared_plugin`] runs the plugin and registers
 //! what it provides (on the thread that owns the manager). The editor drives
-//! both phases itself (see the `startup` module); [`PluginManager::load_plugins_from_dir`]
-//! and [`PluginManager::load_plugin`] are one-call conveniences with no callers
-//! in the workspace. Order does not matter: a plugin names what it requires in its
+//! both phases itself (see the `startup` module). Order does not matter: a plugin names what it requires in its
 //! descriptor (`pulsar-plugin.toml`), which is resolved over every installed plugin.
 
 use crate::attach::{
@@ -26,84 +24,6 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 impl PluginManager {
-    /// Load all plugins from a directory.
-    ///
-    /// This will scan the directory for dynamic libraries (.dll on Windows,
-    /// .so on Linux, .dylib on macOS) and attempt to load each one as a plugin.
-    ///
-    /// Plugins that fail version checks or loading will be logged but won't
-    /// prevent other plugins from loading.
-    ///
-    /// # Important
-    ///
-    /// Plugins are loaded ONCE and NEVER unloaded. This is intentional and
-    /// necessary for safety. See `PLUGIN_ARCHITECTURE.md` for details.
-    // Real machine: the engine's own install directory of native plugin libraries,
-    // outside any project and loaded by the OS loader from a real path.
-    #[expect(clippy::disallowed_methods)]
-    pub fn load_plugins_from_dir(
-        &mut self,
-        dir: impl AsRef<Path>,
-        cx: &gpui::App,
-    ) -> Result<(), PluginManagerError> {
-        let dir = dir.as_ref();
-
-        if !dir.exists() {
-            tracing::warn!("Plugin directory does not exist: {:?}", dir);
-            return Ok(());
-        }
-
-        tracing::info!("Loading plugins from: {:?}", dir);
-
-        // Prepare every library, then install them.
-        for (path, prepared) in Self::prepare_plugins_in_dir(dir) {
-            match prepared.and_then(|prepared| self.install_prepared_plugin(prepared, cx)) {
-                Ok(plugin_id) => {
-                    tracing::info!("✅ Successfully loaded plugin: {}", plugin_id);
-                }
-                Err(e) => {
-                    tracing::error!("❌ Failed to load plugin from {:?}: {}", path, e);
-                }
-            }
-        }
-
-        self.refresh_file_types_and_editors();
-        Ok(())
-    }
-
-    /// Load a single plugin from a library file.
-    ///
-    /// # Safety
-    ///
-    /// This function loads and executes code from a dynamic library. The library
-    /// must be compiled with the same Rust version and for the same engine version
-    /// as the current build. These are checked at runtime.
-    ///
-    /// The loaded library will NEVER be unloaded. This is intentional and necessary
-    /// to prevent undefined behavior.
-    ///
-    /// # Returns
-    ///
-    /// Returns the `PluginId` of the loaded plugin on success.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if:
-    /// - The library file cannot be loaded
-    /// - Required symbols are missing
-    /// - Version compatibility check fails
-    /// - Plugin creation fails
-    pub fn load_plugin(
-        &mut self,
-        path: impl AsRef<Path>,
-        cx: &gpui::App,
-    ) -> Result<PluginId, PluginManagerError> {
-        let prepared = Self::prepare_plugin(path.as_ref())?;
-        let plugin_id = self.install_prepared_plugin(prepared, cx)?;
-        self.refresh_file_types_and_editors();
-        Ok(plugin_id)
-    }
-
     /// Every plugin library in `dir`, prepared in parallel on worker threads.
     /// This is the slow, thread-safe half of loading (SHA-256 of the file,
     /// integrity manifest, OS library load); it touches no manager state and needs

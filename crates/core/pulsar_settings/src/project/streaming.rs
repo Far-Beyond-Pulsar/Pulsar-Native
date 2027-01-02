@@ -195,7 +195,7 @@ pub fn register(cfg: &'static ConfigManager) {
 // ---------------------------------------------------------------------------
 
 /// Defaults of the texture streaming policy. They are what the code did before
-/// each was a setting: `helio_component` takes its own constants from here, so
+/// each was a setting: `helio_textures` takes its own constants from here, so
 /// there is one place a number is written.
 pub mod defaults {
     pub const TEXTURE_VRAM_BUDGET_MB: u64 = 3072;
@@ -633,7 +633,7 @@ fn switch(description: &str, default: bool, label: &str, page: &str) -> SchemaEn
         .field_type(FieldType::Checkbox)
 }
 
-/// The texture demand, eviction, slot and advanced settings (`helio_component`
+/// The texture demand, eviction, slot and advanced settings (`helio_textures`
 /// applies them: `texture_policy`, `texture_demand`, `texture_detail`,
 /// `texture_assets`, `texture_slots`, `texture_groups`).
 fn texture_policy_settings(schema: NamespaceSchema) -> NamespaceSchema {

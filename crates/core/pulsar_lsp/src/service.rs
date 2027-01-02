@@ -56,6 +56,7 @@ pub struct LanguageServers {
     /// The watcher of the image that created the service: the editor's, which
     /// the file index thread serves. Plugins call into the service too.
     watch: engine_fs::watchers::WatchFile,
+    watch_folder: engine_fs::watchers::WatchFolder,
     _tick: Option<Task<()>>,
 }
 
@@ -97,6 +98,7 @@ impl LanguageServers {
             setting_watches: HashMap::new(),
             plugin_generation: pulsar_plugins::generation(),
             watch: engine_fs::watchers::watch_file_boxed,
+            watch_folder: engine_fs::watchers::watch_folder_boxed,
             _tick: Some(tick),
         }
     }
@@ -201,10 +203,11 @@ impl LanguageServers {
         let project_root = self.project_root.clone().unwrap_or_else(|| root.clone());
         let diagnostics = self.diagnostics.clone();
         let watch = self.watch;
+        let watch_folder = self.watch_folder;
         let server = cx.new(|_| {
             let mut server =
                 LanguageServer::new(language, spec, root, project_root, settings, diagnostics);
-            server.watch_with(watch);
+            server.watch_with(watch, watch_folder);
             server
         });
         let subscription = cx.subscribe(&server, |_, server, event: &ServerEvent, cx| {
@@ -321,8 +324,9 @@ impl LanguageServers {
         }
     }
 
-    /// Run `id`'s managed install (the person chose it in the footer), then
-    /// start it. A no-op for a server whose spec offers none.
+    /// Run `id`'s managed install (the person chose it in the footer or on the
+    /// plugin's page), then start it. A no-op for a server whose spec offers
+    /// none.
     pub fn install(&mut self, id: &ServerId, cx: &mut Context<Self>) {
         if let Some(server) = self.server(id, cx) {
             server.update(cx, |server, cx| {

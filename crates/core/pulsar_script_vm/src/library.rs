@@ -82,12 +82,17 @@ impl HostAllocator {
     /// The global allocator of the binary this is called from.
     pub const fn global() -> &'static HostAllocator {
         unsafe extern "C" fn alloc(size: usize, align: usize) -> *mut u8 {
+            // SAFETY: `size` and `align` are those of a `Layout` of non-zero size: these entries
+            // are called with one (`ForwardingAllocator`, forwarding `GlobalAlloc`).
             unsafe { std::alloc::alloc(Layout::from_size_align_unchecked(size, align)) }
         }
         unsafe extern "C" fn alloc_zeroed(size: usize, align: usize) -> *mut u8 {
+            // SAFETY: as for `alloc`.
             unsafe { std::alloc::alloc_zeroed(Layout::from_size_align_unchecked(size, align)) }
         }
         unsafe extern "C" fn dealloc(ptr: *mut u8, size: usize, align: usize) {
+            // SAFETY: `ptr` came from these functions, that is the global allocator, with this
+            // `size` and `align`, a valid `Layout`.
             unsafe { std::alloc::dealloc(ptr, Layout::from_size_align_unchecked(size, align)) }
         }
         unsafe extern "C" fn realloc(
@@ -96,6 +101,8 @@ impl HostAllocator {
             align: usize,
             new_size: usize,
         ) -> *mut u8 {
+            // SAFETY: as for `dealloc`, and `new_size` is what `GlobalAlloc::realloc`'s caller
+            // guarantees: non-zero and no overflow once rounded to `align`.
             unsafe {
                 std::alloc::realloc(
                     ptr,
@@ -161,28 +168,39 @@ impl Default for ForwardingAllocator {
 unsafe impl GlobalAlloc for ForwardingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         match self.host() {
+            // SAFETY: `host` is a `HostAllocator`, and the caller upholds `GlobalAlloc::alloc`'s
+            // contract for `layout`.
             Some(host) => unsafe { (host.alloc)(layout.size(), layout.align()) },
+            // SAFETY: the caller upholds `GlobalAlloc::alloc`'s contract.
             None => unsafe { System.alloc(layout) },
         }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         match self.host() {
+            // SAFETY: as in `alloc`.
             Some(host) => unsafe { (host.alloc_zeroed)(layout.size(), layout.align()) },
+            // SAFETY: as in `alloc`.
             None => unsafe { System.alloc_zeroed(layout) },
         }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         match self.host() {
+            // SAFETY: the caller upholds `GlobalAlloc::dealloc`'s contract. A block from before
+            // `install` came from `System`, which the host's allocator wraps in every engine
+            // binary.
             Some(host) => unsafe { (host.dealloc)(ptr, layout.size(), layout.align()) },
+            // SAFETY: no host is installed, so `ptr` came from `System` in `alloc`.
             None => unsafe { System.dealloc(ptr, layout) },
         }
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         match self.host() {
+            // SAFETY: as in `dealloc`, with `new_size` as `GlobalAlloc::realloc` requires.
             Some(host) => unsafe { (host.realloc)(ptr, layout.size(), layout.align(), new_size) },
+            // SAFETY: as in `dealloc`.
             None => unsafe { System.realloc(ptr, layout, new_size) },
         }
     }

@@ -106,7 +106,7 @@ fn a_builtin_editor_is_created_with_the_language_servers(cx: &mut TestAppContext
 
     manager.set_editor_services(EditorServices {
         // The manager holds the handle weakly, so `servers` has to live on here.
-        language_servers: Some(servers.clone()),
+        language_servers: Some(servers),
         ..Default::default()
     });
     assert!(

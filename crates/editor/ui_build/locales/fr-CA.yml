@@ -3,11 +3,7 @@
 # Build button
 Build.Button.Cancel: "Annuler la compilation"
 Build.Button.CancelTooltip: "Arrêter la compilation"
-Build.Button.NoConfiguration: "Aucune configuration"
-Build.Button.NoConfigurationTooltip: "Choisir une configuration de compilation"
 Build.Button.ChooseTooltip: "Choisir la configuration de compilation"
-Build.Button.StopGame: "Arrêter"
-Build.Button.StopGameTooltip: "Arrêter le jeu en cours"
 
 # Picker
 Build.Picker.Empty: "Aucune configuration de compilation pour l’instant."
@@ -105,8 +101,41 @@ Build.Steps.Summary.None: "Aucune étape"
 
 # Pipeline preview
 Build.Preview.Title: "APERÇU DU PIPELINE"
-Build.Preview.Bootstrap: "générer ou actualiser les fichiers du projet"
 Build.Preview.Environment: "environnement : %{env}"
+
+# Cluster section
+Build.Cluster.Title: "Cluster de compilation"
+Build.Cluster.Description: "Où s’exécute le travail de cette configuration."
+Build.Cluster.Notice.NotSetUp: "Aucun cluster de compilation n’est configuré : tout s’exécute sur ce PC. Pour en utiliser un, saisissez ses coordinateurs et la clé d’envoi dans Editor Settings > Build Cluster."
+Build.Cluster.Notice.NotSetUpFails: "Aucun cluster de compilation n’est configuré et cette configuration n’autorise pas l’exécution sur ce PC à la place : ses builds échouent. Saisissez les coordinateurs et la clé d’envoi dans Editor Settings > Build Cluster."
+Build.Cluster.Notice.NoSupport: "Un cluster de compilation est configuré, mais cet éditeur a été généré sans prise en charge des clusters : le contenu est préparé et empaqueté sur ce PC."
+Build.Cluster.OpenSettings: "Ouvrir les paramètres"
+Build.Cluster.Place.Cluster.Label: "Cluster"
+Build.Cluster.Place.Cluster.Summary: "Tout ce qui peut s’exécuter sur une autre machine y est exécuté."
+Build.Cluster.Place.Mixed.Label: "Mixte"
+Build.Cluster.Place.Mixed.Summary: "Vous choisissez pour chaque étape."
+Build.Cluster.Place.ThisPc.Label: "Ce PC"
+Build.Cluster.Place.ThisPc.Summary: "Rien n’est envoyé au cluster."
+Build.Cluster.Step.Compile: "Compiler les bibliothèques"
+Build.Cluster.Step.Link: "Lier les programmes"
+Build.Cluster.Step.Cook: "Préparer le contenu"
+Build.Cluster.Step.Pack: "Compresser le paquet"
+Build.Cluster.Step.LinkNeedsCompile: "L’édition de liens ne s’exécute sur le cluster que si la compilation s’y exécute aussi."
+Build.Cluster.Fallback.Title: "Quand le cluster ne peut pas effectuer une tâche"
+Build.Cluster.Fallback.RunHere.Label: "L’exécuter sur ce PC"
+Build.Cluster.Fallback.RunHere.Summary: "Le journal de la tâche indique pourquoi."
+Build.Cluster.Fallback.Fail.Label: "Faire échouer le build"
+Build.Cluster.Fallback.Fail.Summary: "L’erreur indique pourquoi. Rien de ce qui est destiné au cluster ne s’exécute ici."
+Build.Cluster.WaitMinutes.Label: "Minutes d’attente d’une machine libre"
+Build.Cluster.WaitMinutes.Hint: "Ensuite, le travail est considéré comme impossible pour le cluster."
+Build.Cluster.Jobs.Label: "Compilations simultanées"
+Build.Cluster.Jobs.Hint: "Nombre de compilations que cargo lance en même temps. 0 choisit automatiquement."
+Build.Cluster.MaxInputMb.Label: "Plus grande compilation envoyée (Mo)"
+Build.Cluster.MaxInputMb.Hint: "Une compilation qui lit davantage s’exécute sur ce PC."
+Build.Cluster.MinSourceKb.Label: "Plus petit crate envoyé (Ko de source Rust)"
+Build.Cluster.MinSourceKb.Hint: "Un crate plus petit est compilé sur ce PC. 0 envoie les crates de toute taille."
+Build.Cluster.Note.Incremental: "Ce qui est envoyé au cluster est compilé sans compilation incrémentale : une petite modification recompile des crates entiers."
+Build.Cluster.Note.OneMachine: "Un cluster dont tous les agents s’exécutent sur un seul PC n’est pas plus rapide que ce PC."
 
 # Advanced section
 Build.Advanced.Title: "Avancé"
@@ -116,7 +145,6 @@ Build.Advanced.ExtraArgs: "Arguments cargo supplémentaires"
 Build.Advanced.QuoteHint: "Mettez entre guillemets un argument qui contient des espaces : --config \"build.jobs=4\""
 
 # Steps as they run
-Build.Step.Bootstrap: "Préparation du projet"
 Build.Step.Update: "Mise à jour des dépendances"
 Build.Step.Clean: "Nettoyage des artefacts de compilation"
 Build.Step.Check: "Vérification"
@@ -135,6 +163,7 @@ Build.Plan.RunSkipped: "Le lancement a été ignoré : aucune des plateformes s�
 Build.Progress.Starting: "Démarrage"
 Build.Progress.Resolving: "Résolution des dépendances"
 Build.Progress.Compiling: "Compilation de %{name}"
+Build.Progress.CompilingOf: "Compilation de %{name} (%{done}/%{total} · cluster %{cluster})"
 Build.Progress.Updating: "Mise à jour de %{what}"
 Build.Task.Title: "Compilation : %{name}"
 Build.Task.Starting: "Démarrage de la compilation"
@@ -163,7 +192,6 @@ Build.Failure.Close: "Fermer"
 
 # Running the game
 Build.Game.Title: "Lancer"
-Build.Game.LaunchFailed: "Impossible de lancer le jeu : %{error}"
 Build.Game.NonZeroExit: "Le jeu s’est terminé avec un code d’erreur."
 Build.Game.Crashed: "Le jeu a crashé :\n%{output}"
 Build.Game.CrashedWithReport: "Le jeu a crashé.\nRapport enregistré dans %{path}\n\n%{output}"

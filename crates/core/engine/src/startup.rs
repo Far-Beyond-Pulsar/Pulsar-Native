@@ -10,6 +10,10 @@
 ///
 /// Ends the editor, with a message that says why, when there is no GPU to draw
 /// with: no window would open.
+#[expect(
+    clippy::print_stderr,
+    reason = "no dialog can be shown, so only a terminal can be told"
+)]
 pub(crate) fn build_gpui_application(
     context: &engine_state::EngineContext,
     scripted: bool,

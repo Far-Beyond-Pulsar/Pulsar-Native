@@ -45,7 +45,9 @@
 //! let mut manager = PluginManager::new();
 //!
 //! // Load plugins once at startup
-//! manager.load_plugins_from_dir("plugins/editor", &cx)?;
+//! for (_path, prepared) in PluginManager::prepare_plugins_in_dir("plugins/editor") {
+//!     manager.install_prepared_plugin(prepared?, cx)?;
+//! }
 //!
 //! // Query available file types
 //! let file_types = manager.file_type_registry().get_all_file_types();
@@ -114,9 +116,11 @@ pub use catalog::{
     RequirementState,
 };
 pub use error::PluginManagerError;
-pub use global::{file_type_by_extension, file_type_for_path, global, initialize_global};
+pub use global::{
+    file_type_by_extension, file_type_for_path, global, initialize_global, subscribe_published,
+};
 pub use linked::{is_linked, linked_plugins, LinkedPlugin};
-pub use permanent_library::{IntegrityError, PermanentLibrary, PermanentLibraryLoadError};
+pub use permanent_library::{PermanentLibrary, PermanentLibraryLoadError};
 pub use registry::{EditorRegistry, FileTypeLookup, FileTypeRegistry};
 pub use restorers::{panel_restorers, PanelRestorers, RestoreOutcome};
 pub use startup::{

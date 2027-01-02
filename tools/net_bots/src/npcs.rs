@@ -185,6 +185,10 @@ pub fn stop(world: &mut World) {
     let agents = attachments::enabled_components::<NavAgentComponent>(world);
     let minds = attachments::enabled_components::<AiControllerComponent>(world);
     let agents: Vec<Entity> = agents.map(|(agent, ..)| agent).collect();
+    #[expect(
+        clippy::needless_collect,
+        reason = "the query borrows the world the loop changes"
+    )]
     let minds: Vec<Entity> = minds.map(|(mind, ..)| mind).collect();
     for component in minds.into_iter().chain(agents) {
         attachments::set_enabled(world, component, false);

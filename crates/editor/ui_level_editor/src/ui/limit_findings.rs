@@ -42,20 +42,19 @@ pub(super) fn findings(path: &Path, level: &PreparedLevelFile) -> Vec<Finding> {
     );
     let more = found.len().saturating_sub(LISTED);
     let name = |id: &str| level.object_name(id).unwrap_or(id).to_owned();
-    let mut findings: Vec<Finding> = found
+    let listed = found
         .into_iter()
         .take(LISTED)
-        .map(|(property, objects)| describe(path, property, &objects, name))
-        .collect();
-    if more > 0 {
-        findings.push(Finding::new(
+        .map(|(property, objects)| describe(path, property, &objects, name));
+    let rest = (more > 0).then(|| {
+        Finding::new(
             "more",
             Category::Project,
             Severity::Warning,
             format!("{more} more properties are outside their limits"),
-        ));
-    }
-    let all = findings.into_iter();
+        )
+    });
+    let all = listed.chain(rest);
     all.map(|finding| finding.subject(subject.clone()))
         .collect()
 }

@@ -81,6 +81,7 @@ pub(crate) fn render_commit_list(
                     gm.load_more_commits(cx);
                 }
                 let matches = gm.commit_matches.clone();
+                #[expect(clippy::needless_collect, reason = "a row needs `gm` mutably")]
                 let rows: Vec<GraphCommit> = range
                     .filter_map(|row| {
                         let index = match &matches {

@@ -3,11 +3,7 @@
 # Build button
 Build.Button.Cancel: "إلغاء البناء"
 Build.Button.CancelTooltip: "إيقاف البناء"
-Build.Button.NoConfiguration: "لا توجد تهيئة"
-Build.Button.NoConfigurationTooltip: "اختر تهيئة بناء"
 Build.Button.ChooseTooltip: "اختيار تهيئة البناء"
-Build.Button.StopGame: "إيقاف"
-Build.Button.StopGameTooltip: "إيقاف اللعبة قيد التشغيل"
 
 # Picker
 Build.Picker.Empty: "لا توجد تهيئات بناء بعد."
@@ -105,8 +101,41 @@ Build.Steps.Summary.None: "لا توجد خطوات"
 
 # Pipeline preview
 Build.Preview.Title: "معاينة خط المعالجة"
-Build.Preview.Bootstrap: "إنشاء ملفات المشروع أو تحديثها"
 Build.Preview.Environment: "البيئة: %{env}"
+
+# Cluster section
+Build.Cluster.Title: "عنقود البناء"
+Build.Cluster.Description: "أين يُنفَّذ عمل هذا الإعداد."
+Build.Cluster.Notice.NotSetUp: "لم يُعَدّ أي عنقود بناء، لذلك يُنفَّذ كل شيء على هذا الحاسوب. لاستخدام عنقود، أدخل المنسّقين ومفتاح الإرسال في Editor Settings > Build Cluster."
+Build.Cluster.Notice.NotSetUpFails: "لم يُعَدّ أي عنقود بناء، وهذا الإعداد لا يسمح بتنفيذ العمل على هذا الحاسوب بدلًا منه، لذلك تفشل عمليات بنائه. أدخل المنسّقين ومفتاح الإرسال في Editor Settings > Build Cluster."
+Build.Cluster.Notice.NoSupport: "عنقود البناء مُعَدّ، لكن هذا المحرر بُني دون دعم العناقيد، لذلك يُجهَّز المحتوى ويُحزَم على هذا الحاسوب."
+Build.Cluster.OpenSettings: "فتح الإعدادات"
+Build.Cluster.Place.Cluster.Label: "العنقود"
+Build.Cluster.Place.Cluster.Summary: "كل ما يمكن تنفيذه على جهاز آخر يُنفَّذ هناك."
+Build.Cluster.Place.Mixed.Label: "مختلط"
+Build.Cluster.Place.Mixed.Summary: "تختار أنت لكل خطوة."
+Build.Cluster.Place.ThisPc.Label: "هذا الحاسوب"
+Build.Cluster.Place.ThisPc.Summary: "لا يُرسَل شيء إلى العنقود."
+Build.Cluster.Step.Compile: "ترجمة المكتبات"
+Build.Cluster.Step.Link: "ربط البرامج"
+Build.Cluster.Step.Cook: "تجهيز المحتوى"
+Build.Cluster.Step.Pack: "ضغط الحزمة"
+Build.Cluster.Step.LinkNeedsCompile: "يُنفَّذ الربط على العنقود فقط عندما تُنفَّذ الترجمة عليه أيضًا."
+Build.Cluster.Fallback.Title: "عندما يتعذّر على العنقود تنفيذ مهمة"
+Build.Cluster.Fallback.RunHere.Label: "تنفيذها على هذا الحاسوب"
+Build.Cluster.Fallback.RunHere.Summary: "يوضّح سجل المهمة السبب."
+Build.Cluster.Fallback.Fail.Label: "إفشال البناء"
+Build.Cluster.Fallback.Fail.Summary: "توضّح رسالة الخطأ السبب. لا يُنفَّذ هنا أي عمل مخصّص للعنقود."
+Build.Cluster.WaitMinutes.Label: "دقائق انتظار جهاز متاح"
+Build.Cluster.WaitMinutes.Hint: "بعد ذلك يُعَدّ العمل مما يتعذّر على العنقود تنفيذه."
+Build.Cluster.Jobs.Label: "عمليات الترجمة المتزامنة"
+Build.Cluster.Jobs.Hint: "عدد عمليات الترجمة التي يبدؤها cargo في الوقت نفسه. القيمة 0 تختار تلقائيًا."
+Build.Cluster.MaxInputMb.Label: "أكبر عملية ترجمة تُرسَل (ميغابايت)"
+Build.Cluster.MaxInputMb.Hint: "عملية الترجمة التي تقرأ أكثر من ذلك تُنفَّذ على هذا الحاسوب."
+Build.Cluster.MinSourceKb.Label: "أصغر crate يُرسَل (كيلوبايت من مصدر Rust)"
+Build.Cluster.MinSourceKb.Hint: "يُترجَم أي crate أصغر على هذا الحاسوب. القيمة 0 ترسل أي حجم."
+Build.Cluster.Note.Incremental: "يُترجَم العمل المُرسَل إلى العنقود دون ترجمة تزايدية، لذلك يعيد أي تعديل صغير ترجمة crate كاملة."
+Build.Cluster.Note.OneMachine: "العنقود الذي تعمل كل وكلائه على حاسوب واحد ليس أسرع من ذلك الحاسوب."
 
 # Advanced section
 Build.Advanced.Title: "متقدم"
@@ -116,7 +145,6 @@ Build.Advanced.ExtraArgs: "وسائط cargo إضافية"
 Build.Advanced.QuoteHint: "ضع الوسيط الذي يحتوي على مسافات بين علامتي اقتباس: --config \"build.jobs=4\""
 
 # Steps as they run
-Build.Step.Bootstrap: "جارٍ تجهيز المشروع"
 Build.Step.Update: "جارٍ تحديث التبعيات"
 Build.Step.Clean: "جارٍ تنظيف مخرجات البناء"
 Build.Step.Check: "جارٍ الفحص"
@@ -135,6 +163,7 @@ Build.Plan.RunSkipped: "تم تخطي التشغيل: لا يمكن لأي من 
 Build.Progress.Starting: "جارٍ البدء"
 Build.Progress.Resolving: "جارٍ حل التبعيات"
 Build.Progress.Compiling: "جارٍ ترجمة %{name}"
+Build.Progress.CompilingOf: "جارٍ ترجمة %{name} (%{done}/%{total} · cluster %{cluster})"
 Build.Progress.Updating: "جارٍ تحديث %{what}"
 Build.Task.Title: "البناء: %{name}"
 Build.Task.Starting: "جارٍ بدء البناء"
@@ -163,7 +192,6 @@ Build.Failure.Close: "إغلاق"
 
 # Running the game
 Build.Game.Title: "تشغيل"
-Build.Game.LaunchFailed: "تعذر تشغيل اللعبة: %{error}"
 Build.Game.NonZeroExit: "خرجت اللعبة برمز حالة غير صفري."
 Build.Game.Crashed: "تعطلت اللعبة:\n%{output}"
 Build.Game.CrashedWithReport: "تعطلت اللعبة.\nحُفظ التقرير في %{path}\n\n%{output}"

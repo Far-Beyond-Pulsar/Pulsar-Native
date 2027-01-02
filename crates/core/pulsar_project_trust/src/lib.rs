@@ -113,13 +113,46 @@ impl ProjectTrust {
         let bytes = serde_json::to_vec_pretty(list).map_err(|error| error.to_string())?;
         LocalFsProvider::new()
             .write_file_atomically(&self.file, &bytes)
-            .map_err(|error| format!("{}: {error:#}", self.file.display()))
+            .map_err(|error| format!("{}: {error:#}", self.file.display()))?;
+        announce_changes();
+        Ok(())
     }
+}
+
+static CHANGED: pulsar_plugins::Listeners = pulsar_plugins::Listeners::new();
+
+/// Tell [`subscribe_changes`] that what this user allows changed: for a list
+/// kept beside this one, such as the downloaded packages'.
+pub fn announce_changes() {
+    CHANGED.announce();
+}
+
+/// Call `listener` after this process changed what the user allows, until the
+/// returned subscription drops. Another process's writes are not told.
+#[must_use = "the listener is removed when the subscription drops"]
+pub fn subscribe_changes(listener: impl Fn() + Send + 'static) -> pulsar_plugins::Subscription {
+    CHANGED.subscribe(listener)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn allowing_and_revoking_a_project_are_announced() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static TOLD: AtomicUsize = AtomicUsize::new(0);
+        let dir = tempfile::tempdir().unwrap();
+        let trust = ProjectTrust::at(dir.path().join(TRUST_FILE));
+        let _subscription = subscribe_changes(|| {
+            TOLD.fetch_add(1, Ordering::Relaxed);
+        });
+        trust.allow(dir.path()).unwrap();
+        let allowed = TOLD.load(Ordering::Relaxed);
+        assert!(allowed >= 1);
+        trust.revoke(dir.path()).unwrap();
+        assert!(TOLD.load(Ordering::Relaxed) > allowed);
+    }
 
     #[test]
     fn only_the_list_of_projects_to_open_takes_cloud_ones() {

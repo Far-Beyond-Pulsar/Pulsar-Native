@@ -1,50 +1,10 @@
 # UI Translations - hi
 
-Calendar.week.0: रवि
-Calendar.week.1: सोम
-Calendar.week.2: मंगल
-Calendar.week.3: बुध
-Calendar.week.4: गुरु
-Calendar.week.5: शुक्र
-Calendar.week.6: शनि
-Calendar.month.January: जनवरी
-Calendar.month.February: फ़रवरी
-Calendar.month.March: मार्च
-Calendar.month.April: अप्रैल
-Calendar.month.May: मई
-Calendar.month.June: जून
-Calendar.month.July: जुलाई
-Calendar.month.August: अगस्त
-Calendar.month.September: सितंबर
-Calendar.month.October: अक्टूबर
-Calendar.month.November: नवंबर
-Calendar.month.December: दिसंबर
-DatePicker.placeholder: "तारीख़ चुनें"
-Dropdown.placeholder: "कृपया चुनें"
-Dock.Unnamed: बिना नाम
-Dock.Close: बंद करें
-Dock.Zoom In: ज़ूम इन
-Dock.Zoom Out: ज़ूम आउट
-Dock.Collapse: संक्षिप्त करें
-Dock.Expand: विस्तार करें
-Modal.ok: OK
-Modal.cancel: रद्द करें
-List.search_placeholder: खोजें...
-Input.Replace: बदलें
-Input.Replace All: सभी बदलें
-Input.Cut: काटें
-Input.Copy: कॉपी
-Input.Paste: पेस्ट
-Input.Select All: सभी चुनें
-Input.Go to Definition: परिभाषा पर जाएँ
-Input.Show Code Actions: कोड एक्शन दिखाएँ
-
 # Window Titles
 Window.Title.AboutPulsar: "पल्सर इंजन के बारे में"
 Window.Title.FileManager: "फ़ाइल मैनेजर"
 Window.Title.Problems: "समस्याएँ"
 Window.Title.TypeDebugger: "टाइप डिबगर"
-Window.Title.Settings: "सेटिंग्स"
 Window.Title.Documentation: "दस्तावेज़ीकरण"
 
 # Menus
@@ -127,3 +87,8 @@ CanvasEdit.UpdatePins: "पिन अपडेट करें"
 FailedPanel.Title: "%{name} नहीं खुल सका"
 FailedPanel.Next: "संपादक का बाकी हिस्सा काम करता है। त्रुटि लॉग में है; दोबारा कोशिश करने के लिए संपादक को फिर से शुरू करें।"
 DocumentIo.ChangedOnDisk: "फ़ाइल डिस्क पर बदल गई है। उसे बदलने के लिए उसके टैब में सहेजें।"
+
+# A language server's managed install: the same question in the footer and on the plugin page
+LanguageServer.Install.Title: "इंस्टॉल करें?"
+LanguageServer.Install.Confirm: "डाउनलोड और इंस्टॉल करें"
+LanguageServer.Install.Cancel: "रद्द करें"

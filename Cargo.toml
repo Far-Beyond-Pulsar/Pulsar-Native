@@ -21,6 +21,7 @@ members = [
     "crates/external/nebula/crates/nebula-net",
     "crates/external/nebula/crates/nebula-client",
     # The cluster's own programs: what `pulsar_nebula`'s cluster test starts in process.
+    "crates/external/nebula/crates/nebula-web",
     "crates/external/nebula/crates/nebula-coordinator",
     "crates/external/nebula/crates/nebula-agent",
     "crates/external/nebula/crates/nebula-rustc",
@@ -75,6 +76,7 @@ members = [
     # The TypeScript subset compiler (oxc parser, lowering to script modules): the plugin's own crate.
     "plugins/vendor/typescript/compiler",
     # Rust (`pulsar.rust`): rust-analyzer as a language plugin, enabled by default.
+    "plugins/vendor/json",
     "plugins/vendor/rust",
     "crates/core/*",
     "crates/editor/*",
@@ -1060,7 +1062,6 @@ wayland-client = "0.31"
 wayland-protocols = "0.32"
 web-sys = "0.3"
 web-time = "1"
-webpki-roots = "1.0"
 winreg = "0.56"
 wtransport-proto = "0.7"
 zip = { version = "9.0", default-features = false }
@@ -1156,6 +1157,8 @@ sha2 = "0.11"
 # engine only compiles the 128-bit hasher itself.
 twox-hash = { version = "2.1", default-features = false, features = ["std", "xxhash3_128"] }
 dirs = "6.0"
+# `.editorconfig`, for the code editor.
+ec4rs = "1.2"
 winapi = { version = "0.3", features = ["winuser"] }
 ui_gen_macros = { path = "crates/core/ui_gen_macros" }
 pulsar_macros = { path = "crates/core/pulsar_macros" }
@@ -1177,6 +1180,7 @@ pulsar_script_math = { path = "crates/core/pulsar_script_math" }
 pulsar_script_codegen = { path = "crates/core/pulsar_script_codegen" }
 pulsar_script_ts = { path = "plugins/vendor/typescript/compiler" }
 plugin_typescript = { path = "plugins/vendor/typescript" }
+json_plugin = { path = "plugins/vendor/json" }
 rust_plugin = { path = "plugins/vendor/rust" }
 trait_editor_plugin = { path = "plugins/vendor/trait_editor" }
 mocap_plugin = { path = "plugins/vendor/mocap" }
@@ -1211,11 +1215,12 @@ graphy-gpui = { path = "crates/third-party/graphy/crates/graphy-gpui" }
 half = "2"
 ignore = "0.4"
 indexmap = "2"
+irosashi = { version = "0.6.0", default-features = false }
 keyring = "4"
 live_edit_link = { path = "crates/core/live_edit_link" }
-mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
-mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
-mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
+mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "030ab1534142df8d698665912f9184f8672829b7" }
+mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "030ab1534142df8d698665912f9184f8672829b7" }
+mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "030ab1534142df8d698665912f9184f8672829b7" }
 naga = "31"
 object = { version = "0.39", default-features = false }
 openxr = "0.21"
@@ -1235,6 +1240,7 @@ nebula-proto = { path = "crates/external/nebula/crates/nebula-proto" }
 nebula-net = { path = "crates/external/nebula/crates/nebula-net" }
 nebula-client = { path = "crates/external/nebula/crates/nebula-client" }
 nebula-coordinator = { path = "crates/external/nebula/crates/nebula-coordinator" }
+nebula-web = { path = "crates/external/nebula/crates/nebula-web" }
 nebula-agent = { path = "crates/external/nebula/crates/nebula-agent" }
 nebula-rustc = { path = "crates/external/nebula/crates/nebula-rustc" }
 # What the Nebula swarm crates take from their workspace.
@@ -1280,8 +1286,8 @@ lz4_flex = { version = "0.11", default-features = false }
 meshopt = "=0.7.0"
 microfont = "3.7.8"
 miniz_oxide = "0.8"
-mockaco-diff = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
-mockaco-renderer = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
+mockaco-diff = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "030ab1534142df8d698665912f9184f8672829b7" }
+mockaco-renderer = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "030ab1534142df8d698665912f9184f8672829b7" }
 nalgebra = { version = "0.35", default-features = false }
 nokhwa = { version = "0.10", default-features = false }
 npcs_api = { path = "plugins/vendor/npcs/api" }
@@ -1360,6 +1366,10 @@ todo = "deny"
 too_many_arguments = "allow"
 type_complexity = "allow"
 wrong_self_convention = "allow"
+# These find nothing today (#3644).
+rc_mutex = "warn"
+set_contains_or_insert = "warn"
+suspicious_xor_used_as_pow = "warn"
 
 ###################################
 # Typos
@@ -1401,7 +1411,7 @@ files.extend-exclude = [
 # Level of detail, multiple importance sampling and a material's usual name for how metal it is.
 default.extend-words = { lod = "lod", LOD = "LOD", Lod = "Lod", mis = "mis", MIS = "MIS", metalness = "metalness", Metalness = "Metalness", udid = "udid", nd = "nd", Nd = "Nd", ND = "ND", arbitre = "arbitre", Canva = "Canva", caf = "caf", unparseable = "unparseable", unparented = "unparented", PN = "PN" }
 # Names, licence codes, command flags and input that tests misspell on purpose.
-default.extend-identifiers = { ba = "ba", pn = "pn", abd = "abd", flase = "flase", fasle = "fasle", gam = "gam", FO = "FO", befores = "befores", an_attached_copys_repeat_of_a_registration_is_not_a_second_one = "an_attached_copys_repeat_of_a_registration_is_not_a_second_one", top_speed_is_the_benchs = "top_speed_is_the_benchs" }
+default.extend-identifiers = { ba = "ba", pn = "pn", abd = "abd", flase = "flase", fasle = "fasle", gam = "gam", FO = "FO", befores = "befores", sesion = "sesion", hpe = "hpe", this_programs_use_is_not_anothers = "this_programs_use_is_not_anothers", an_attached_copys_repeat_of_a_registration_is_not_a_second_one = "an_attached_copys_repeat_of_a_registration_is_not_a_second_one", top_speed_is_the_benchs = "top_speed_is_the_benchs" }
 
 ###################################
 # Patch: redirect external git deps

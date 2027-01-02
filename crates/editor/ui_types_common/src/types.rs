@@ -7,25 +7,6 @@ pub const PRIMITIVES: &[&str] = &[
     "f64", "bool", "char", "str", "String", "()", // unit type
 ];
 
-/// Type constructors for building complex types in aliases
-pub const CONSTRUCTORS: &[&str] = &[
-    "Box",
-    "Arc",
-    "Rc",
-    "Option",
-    "Result",
-    "Vec",
-    "HashMap",
-    "HashSet",
-    "Cow",
-    "Pin",
-    "PhantomData",
-    "Mutex",
-    "RwLock",
-    "RefCell",
-    "Cell",
-];
-
 /// Kind of type definition
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]

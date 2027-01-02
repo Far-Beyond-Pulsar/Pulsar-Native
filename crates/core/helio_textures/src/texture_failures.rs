@@ -28,6 +28,9 @@ struct Ledger {
 
 static FAILED: AtomicUsize = AtomicUsize::new(0);
 
+/// Announced when what [`findings`] lists changes.
+static CHANGED: pulsar_plugins::Listeners = pulsar_plugins::Listeners::new();
+
 fn ledger() -> MutexGuard<'static, Ledger> {
     // Static: written by loader threads, which have no engine context, and read
     // by the findings worker.
@@ -43,20 +46,24 @@ fn ledger() -> MutexGuard<'static, Ledger> {
 pub fn note_user(source: &str, user: &str) {
     let mut ledger = ledger();
     let users = ledger.users.entry(source.to_owned()).or_default();
-    if users.len() < USERS {
-        users.insert(user.to_owned());
+    if users.len() < USERS && users.insert(user.to_owned()) && ledger.failed.contains_key(source) {
+        drop(ledger);
+        CHANGED.announce();
     }
 }
 
-/// The result of reading the texture at `source`.
 #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
 pub(crate) fn note_load<T>(source: &str, result: &Result<T, String>) {
     match result {
         Ok(_) if FAILED.load(Ordering::Acquire) == 0 => {}
         Ok(_) => {
             let mut ledger = ledger();
-            ledger.failed.remove(source);
+            let removed = ledger.failed.remove(source).is_some();
             FAILED.store(ledger.failed.len(), Ordering::Release);
+            drop(ledger);
+            if removed {
+                CHANGED.announce();
+            }
         }
         Err(reason) => {
             let mut ledger = ledger();
@@ -64,6 +71,8 @@ pub(crate) fn note_load<T>(source: &str, result: &Result<T, String>) {
                 tracing::warn!("texture '{source}' could not be read: {reason}");
                 ledger.failed.insert(source.to_owned(), reason.clone());
                 FAILED.store(ledger.failed.len(), Ordering::Release);
+                drop(ledger);
+                CHANGED.announce();
             }
         }
     }
@@ -132,6 +141,8 @@ inventory::submit! {
         id: "texture_failures",
         label: "Unreadable textures",
         collect: findings,
+        changes: &CHANGED,
+        recheck: || None,
     }
 }
 
@@ -144,6 +155,31 @@ mod tests {
         findings()
             .into_iter()
             .find(|f| f.key == format!("texture-unreadable:{source}"))
+    }
+
+    #[test]
+    fn a_failed_load_and_its_recovery_are_announced() {
+        use std::sync::Arc;
+        let told = Arc::new(AtomicUsize::new(0));
+        let counted = told.clone();
+        let _subscription = CHANGED.subscribe(move || {
+            counted.fetch_add(1, Ordering::Relaxed);
+        });
+        // Other tests announce too, so at least one more each time.
+        let mut expect_more = {
+            let mut last = 0;
+            move |what: &str| {
+                let now = told.load(Ordering::Relaxed);
+                assert!(now > last, "{what}");
+                last = now;
+            }
+        };
+        note_load::<()>("announce-me", &Err("broken".into()));
+        expect_more("a failure");
+        note_user("announce-me", "assets/rock");
+        expect_more("a new user of it");
+        note_load("announce-me", &Ok(()));
+        expect_more("it loads again");
     }
 
     #[test]

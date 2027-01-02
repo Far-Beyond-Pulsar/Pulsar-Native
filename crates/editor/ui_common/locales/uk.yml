@@ -1,50 +1,10 @@
 # UI Translations - uk
 
-Calendar.week.0: Нд
-Calendar.week.1: Пн
-Calendar.week.2: Вт
-Calendar.week.3: Ср
-Calendar.week.4: Чт
-Calendar.week.5: Пт
-Calendar.week.6: Сб
-Calendar.month.January: Січень
-Calendar.month.February: Лютий
-Calendar.month.March: Березень
-Calendar.month.April: Квітень
-Calendar.month.May: Травень
-Calendar.month.June: Червень
-Calendar.month.July: Липень
-Calendar.month.August: Серпень
-Calendar.month.September: Вересень
-Calendar.month.October: Жовтень
-Calendar.month.November: Листопад
-Calendar.month.December: Грудень
-DatePicker.placeholder: "Виберіть дату"
-Dropdown.placeholder: "Будь ласка, виберіть"
-Dock.Unnamed: Без назви
-Dock.Close: Закрити
-Dock.Zoom In: Збільшити
-Dock.Zoom Out: Зменшити
-Dock.Collapse: Згорнути
-Dock.Expand: Розгорнути
-Modal.ok: OK
-Modal.cancel: Скасувати
-List.search_placeholder: Пошук...
-Input.Replace: Замінити
-Input.Replace All: Замінити всі
-Input.Cut: Вирізати
-Input.Copy: Копіювати
-Input.Paste: Вставити
-Input.Select All: Вибрати все
-Input.Go to Definition: Перейти до визначення
-Input.Show Code Actions: Показати дії з кодом
-
 # Window Titles
 Window.Title.AboutPulsar: "Про Pulsar Engine"
 Window.Title.FileManager: "Файловий менеджер"
 Window.Title.Problems: "Проблеми"
 Window.Title.TypeDebugger: "Дебагер типів"
-Window.Title.Settings: "Налаштування"
 Window.Title.Documentation: "Документація"
 
 # Menus
@@ -127,3 +87,8 @@ CanvasEdit.UpdatePins: "Оновити піни"
 FailedPanel.Title: "Не вдалося відкрити %{name}"
 FailedPanel.Next: "Решта редактора працює. Помилка в журналі; перезапустіть редактор, щоб спробувати ще раз."
 DocumentIo.ChangedOnDisk: "Файл змінено на диску. Щоб замінити його, збережіть на його вкладці."
+
+# A language server's managed install: the same question in the footer and on the plugin page
+LanguageServer.Install.Title: "Встановити?"
+LanguageServer.Install.Confirm: "Завантажити й встановити"
+LanguageServer.Install.Cancel: "Скасувати"

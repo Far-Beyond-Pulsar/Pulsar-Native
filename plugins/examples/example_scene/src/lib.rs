@@ -3,6 +3,11 @@
 //! and lights, and an offscreen capture. A plugin's examples add the columns,
 //! features and preset of their own kinds.
 
+#![expect(
+    clippy::unwrap_used,
+    reason = "setup for standalone examples: a GPU or file error ends the run"
+)]
+
 use glam::{Mat4, Vec3};
 use helio::{Renderer, RendererBuilder, RendererConfig, SceneDbHandle};
 use helio_light_api::{GpuLight, LightType};

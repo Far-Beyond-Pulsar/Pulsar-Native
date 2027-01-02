@@ -6,6 +6,7 @@
 //! settings files that cannot be read.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use engine_state::unreadable_settings::{self, UnreadableFile};
 use pulsar_content::{ProjectSettings, PROJECT_SETTINGS_FILE};
@@ -18,6 +19,25 @@ use pulsar_plugins::UnreadableList;
 pub(super) const SOURCE: &str = "Plugins";
 pub(super) const PACKAGES: &str = "Packages";
 pub(super) const SETTINGS: &str = "Project settings";
+
+/// When to look again at what another process may write, which nothing tells:
+/// what this user allows is kept in the app's data folder, and an editor or
+/// the `pulsar` tool beside this one writes it too.
+const OTHER_PROCESSES: Duration = Duration::from_secs(30);
+
+/// [`OTHER_PROCESSES`], for a project with code of its own to allow.
+pub(super) fn plugins_recheck() -> Option<Duration> {
+    let root = engine_state::get_project_path().map(PathBuf::from)?;
+    let has_code = engine_fs::virtual_fs::is_dir(&root.join("extensions"))
+        || local_plugins::has_native_crates(&root);
+    has_code.then_some(OTHER_PROCESSES)
+}
+
+/// [`OTHER_PROCESSES`], for a project that has packages.
+pub(super) fn packages_recheck() -> Option<Duration> {
+    let root = engine_state::get_project_path().map(PathBuf::from)?;
+    engine_fs::virtual_fs::is_file(&root.join("Pulsar.lock")).then_some(OTHER_PROCESSES)
+}
 
 fn extensions() -> Action {
     Action::OpenWindow {
