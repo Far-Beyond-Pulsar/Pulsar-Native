@@ -13,6 +13,7 @@ pub const NS: &str = "editor";
 pub const OWNER: &str = "nebula";
 pub const COORDINATORS: &str = "coordinators";
 pub const SUBMIT_KEY: &str = "submit_key";
+pub const RUSTC: &str = "nebula_rustc";
 /// The page of Editor Settings that holds them.
 pub const PAGE: &str = "Build Cluster";
 
@@ -44,6 +45,16 @@ pub fn register(cfg: &'static ConfigManager) {
         .label("Submit Key")
         .page(PAGE)
         .field_type(text("printed by nebula keygen")),
+    )
+    .setting(
+        RUSTC,
+        SchemaEntry::new(
+            "The program that sends compiles to the cluster. Leave it empty to use the one beside the editor. It must be of the same Nebula version as the cluster.",
+            "",
+        )
+        .label("nebula-rustc")
+        .page(PAGE)
+        .field_type(text("C:/nebula/nebula-rustc.exe")),
     );
     let _ = cfg.register(NS, OWNER, schema);
 }

@@ -60,9 +60,9 @@ pub use asset_ids::{
 pub use moved::{MovedReferences, Updated};
 pub use packer::{packer, ContentPacker, PackJob};
 pub use pak::{
-    install_content_key, installed_content_key, write_pak_set, write_pak_set_from, ContentKey,
-    ContentKeyError, PackEvent, PackReport, PackSettings, PakEntry, PakError, PakInput, PakSet,
-    CONTENT_KEY_FILE, PAK_VERSION, TOC_FILE_NAME,
+    compress_blocks, install_content_key, installed_content_key, write_pak_set, write_pak_set_from,
+    ContentKey, ContentKeyError, PackEvent, PackReport, PackSettings, PackedBlock, PakEntry,
+    PakError, PakInput, PakSet, CONTENT_KEY_FILE, PAK_VERSION, TOC_FILE_NAME,
 };
 pub use path_files::PathFileReader;
 pub use provider::ContentFsProvider;

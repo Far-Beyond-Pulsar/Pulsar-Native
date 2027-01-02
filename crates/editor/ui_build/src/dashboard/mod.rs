@@ -194,6 +194,7 @@ impl Render for BuildDashboard {
             Some((build, output)) => v_flex()
                 .size_full()
                 .child(header(build, cx))
+                .children(warnings(build, cx))
                 .child(
                     div().flex_1().min_h_0().w_full().child(
                         h_resizable("build-dashboard-split")
@@ -302,6 +303,15 @@ impl BuildDashboard {
             ))
             .into_any_element()
     }
+}
+
+/// What the build warns of, above its output.
+fn warnings(build: &BuildSession, cx: &App) -> Vec<gpui::Div> {
+    let warnings = build.warnings.lock();
+    warnings
+        .values()
+        .map(|text| chrome::message(chrome::Severity::Warning, text.clone(), cx))
+        .collect()
 }
 
 fn header(build: &BuildSession, cx: &App) -> impl IntoElement {
@@ -635,5 +645,70 @@ mod tests {
         history.push(&Sample::default(), false);
         assert_eq!(history.system_cpu.len(), HISTORY);
         assert_eq!(history.build_cpu.back().map(|p| p.0), Some(0.0));
+    }
+
+    /// Saves a PNG of the window while a build compiles on this PC that was to
+    /// compile on the cluster, when `PULSAR_BUILD_SHOTS` names a folder and a
+    /// GPU adapter is available: the warning is above the output.
+    #[test]
+    fn warning_screenshot() {
+        use super::{Arc, BuildDashboard, BuildSession, Mutex, t};
+        use gpui::*;
+        let Some(dir) = std::env::var_os("PULSAR_BUILD_SHOTS").map(std::path::PathBuf::from) else {
+            return;
+        };
+        let warnings = crate::runner::cargo::Warnings::default();
+        let progress = crate::runner::cargo::Progress::new(Arc::default(), Arc::default())
+            .with_warnings(Arc::clone(&warnings));
+        let why = "no coordinator answers at 127.0.0.1:7440, 127.0.0.1:7441, 127.0.0.1:7442";
+        progress.warn(
+            "compiles",
+            t!("Build.Warning.CompilesHere", reason = why).to_string(),
+        );
+        let build = Arc::new(BuildSession::new(
+            "First Person".into(),
+            Arc::default(),
+            Arc::new(Mutex::new("Building (1/3)".into())),
+            Arc::new(Mutex::new("Compiling serde (12/899)".into())),
+            Arc::default(),
+            warnings,
+        ));
+
+        let mut cx = TestAppContext::with_real_text_system();
+        cx.update(|cx| {
+            ui::init(cx);
+            ui::themes::init(cx);
+        });
+        let window = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    point(px(0.), px(0.)),
+                    size(px(1100.), px(600.)),
+                ))),
+                ..Default::default()
+            };
+            cx.open_window(options, |window, cx| {
+                let dashboard = cx.new(|cx| {
+                    let mut dashboard = BuildDashboard::new(cx);
+                    dashboard.shown = Some((build, None));
+                    dashboard
+                });
+                cx.new(|cx| ui::Root::new(dashboard.into(), window, cx))
+            })
+            .expect("window")
+        });
+        let handle: AnyWindowHandle = window.into();
+        let headless = gpui::headless::HeadlessWindow::attach(handle, &mut cx).expect("GPU");
+        VisualTestContext::from_window(handle, &cx).run_until_parked();
+        for _ in 0..3 {
+            headless.draw(&mut cx, true);
+        }
+        let _ = headless.settle(&mut cx);
+        let (width, height) = headless.size();
+        engine_fs::virtual_fs::create_dir_all(&dir).unwrap();
+        image::RgbaImage::from_raw(width, height, headless.presented())
+            .expect("frame size")
+            .save(dir.join("build-window-warning.png"))
+            .unwrap();
     }
 }

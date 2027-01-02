@@ -6,8 +6,8 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use nebula_agent::{Builtin, BuiltinJob};
 use nebula_coordinator::Coordinator;
@@ -17,7 +17,8 @@ use pulsar_nebula::proto::{
     BuildId, BuilderRef, Event, EventKind, Graph, JobSpec, LaneKind, Outcome,
 };
 use pulsar_nebula::{
-    Build, Builder, BuilderJob, ClusterConfig, Input, JobContext, Observer, Resources, Status,
+    Build, BuildPolicy, Builder, BuilderJob, ClusterConfig, Fallback, Input, JobContext, Observer,
+    Place, Resources, Status, StepPlace, set_policy,
 };
 
 /// The input twice over, then what the needed jobs made.
@@ -42,14 +43,24 @@ pulsar_nebula::inventory::submit! {
     }
 }
 
-/// The agent's side of `test.twice`: slow, so that a coordinator can be stopped
+pulsar_nebula::inventory::submit! {
+    Builder {
+        origin: "engine:pulsar_nebula",
+        id: "pack.twice",
+        version: 1,
+        lane: LaneKind::Cpu,
+        build: build_twice,
+    }
+}
+
+/// The agent's side of one of the builders: slow, so that a coordinator can be stopped
 /// while it runs.
-struct Twice;
+struct Twice(&'static str);
 
 impl Builtin for Twice {
     fn builder(&self) -> BuilderRef {
         BuilderRef {
-            id: "test.twice".into(),
+            id: self.0.into(),
             version: 1,
         }
     }
@@ -94,10 +105,10 @@ impl Observer for Seen {
     }
 }
 
-static CONFIG: OnceLock<ClusterConfig> = OnceLock::new();
+static CONFIG: Mutex<Option<ClusterConfig>> = Mutex::new(None);
 
 fn configured() -> Option<ClusterConfig> {
-    CONFIG.get().cloned()
+    CONFIG.lock().unwrap().clone()
 }
 
 struct Swarm {
@@ -141,7 +152,7 @@ fn swarm() -> (Swarm, ClusterConfig) {
     agent.cpu_lanes = 2;
     agent.gpus = Vec::<Gpu>::new();
     agent.min_free_memory = 0;
-    agent.builtins = vec![Arc::new(Twice)];
+    agent.builtins = vec![Arc::new(Twice("test.twice")), Arc::new(Twice("pack.twice"))];
     let stop_agent = Arc::new(tokio::sync::Notify::new());
     let stop = stop_agent.clone();
     runtime.spawn(async move {
@@ -284,12 +295,128 @@ fn machines(seen: &Seen, id: BuildId) -> Vec<(u32, u32)> {
     started
 }
 
+/// The jobs of a build that say why they stayed here, in job order.
+fn kept(seen: &Seen, id: BuildId) -> Vec<(u32, String)> {
+    let mut kept: Vec<(u32, String)> = seen
+        .of(id)
+        .into_iter()
+        .filter_map(|e| match e.kind {
+            EventKind::Log(line) => {
+                Some((e.job.0, line.strip_prefix("Kept on this PC: ")?.to_owned()))
+            }
+            _ => None,
+        })
+        .collect();
+    kept.sort();
+    kept
+}
+
+/// A build of one job of each of `builders`, which need nothing.
+fn each(id: BuildId, builders: &[&str], cancelled: bool) -> Vec<Outcome> {
+    let mut outputs = vec![None; builders.len()];
+    let cancelled = || cancelled;
+    let mut build = Build::new(id).label("each");
+    build.cancel_when(&cancelled);
+    for (name, output) in builders.iter().zip(&mut outputs) {
+        build
+            .builder_job(
+                BuilderJob {
+                    title: (*name).into(),
+                    builder: Builder::find(name).unwrap(),
+                    input: Input::from(format!("{id:?}{name}").into_bytes()),
+                    store: None,
+                    resources: Resources::default(),
+                    output,
+                },
+                &[],
+            )
+            .unwrap();
+    }
+    pulsar_nebula::run(build).outcomes
+}
+
+/// What the policy keeps here runs here and says so, while the cluster is up.
+fn policies_choose_the_machine(seen: &Arc<Seen>) {
+    let policy = BuildPolicy {
+        place: Place::ThisPc,
+        ..BuildPolicy::default()
+    };
+    let id = BuildId::new();
+    {
+        let _policy = set_policy(policy);
+        check(&run(id, "-here", || {}, seen), "-here");
+    }
+    assert!(machines(seen, id).iter().all(|(_, m)| *m == 0));
+    let why = "the build configuration says so".to_owned();
+    assert_eq!(
+        kept(seen, id),
+        [(0, why.clone()), (1, why.clone()), (2, why.clone())]
+    );
+
+    let policy = BuildPolicy {
+        place: Place::Mixed,
+        pack: StepPlace::ThisPc,
+        ..BuildPolicy::default()
+    };
+    let id = BuildId::new();
+    {
+        let _policy = set_policy(policy);
+        let outcomes = each(id, &["test.twice", "pack.twice"], false);
+        assert!(outcomes.iter().all(Outcome::is_success), "{outcomes:?}");
+    }
+    let started = machines(seen, id);
+    assert!(
+        started[0].1 != 0 && started[1].1 == 0,
+        "the cook went and the pack stayed: {started:?}"
+    );
+    assert_eq!(kept(seen, id), [(1, why)]);
+
+    // With both lanes of the agent taken, a build that does not wait runs here.
+    let busy = BuildId::new();
+    std::thread::scope(|scope| {
+        scope.spawn(|| each(busy, &["test.twice", "pack.twice"], false));
+        while machines(seen, busy).len() < 2 {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _policy = set_policy(BuildPolicy {
+            wait_minutes: 0,
+            ..BuildPolicy::default()
+        });
+        let id = BuildId::new();
+        let outcomes = each(id, &["test.twice"], false);
+        assert!(outcomes.iter().all(Outcome::is_success), "{outcomes:?}");
+        assert_eq!(machines(seen, id), [(0, 0)]);
+        assert_eq!(
+            kept(seen, id),
+            [(0, "no agent was free for 0 minute(s)".to_owned())]
+        );
+    });
+}
+
+/// Without a cluster to run them, jobs that must not run here fail.
+fn a_policy_can_fail_instead(seen: &Arc<Seen>, why: &str) {
+    let _policy = set_policy(BuildPolicy {
+        fallback: Fallback::Fail,
+        ..BuildPolicy::default()
+    });
+    let id = BuildId::new();
+    let outcomes = each(id, &["test.twice"], false);
+    let [Outcome::Failed(reason)] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    assert!(
+        reason.contains("does not let it run on this PC") && reason.contains(why),
+        "{reason}"
+    );
+    assert!(machines(seen, id).is_empty(), "nothing started");
+}
+
 #[test]
 fn builds_run_on_the_cluster_survive_its_leader_and_fall_back_without_it() {
     let seen = Arc::new(Seen::default());
     pulsar_nebula::local().observe(seen.clone());
-    let (mut swarm, config) = swarm();
-    CONFIG.set(config.clone()).unwrap();
+    let (mut swarm, mut config) = swarm();
+    *CONFIG.lock().unwrap() = Some(config.clone());
     pulsar_nebula::set_cluster_source(configured);
     wait_for_agent(&config);
 
@@ -319,16 +446,31 @@ fn builds_run_on_the_cluster_survive_its_leader_and_fall_back_without_it() {
         "the leader was stopped"
     );
 
+    policies_choose_the_machine(&seen);
+
     // With no cluster left, the same build runs here.
     swarm.stop_agent.notify_one();
     for coordinator in swarm.coordinators.iter_mut().filter_map(Option::take) {
         swarm.runtime.block_on(coordinator.shutdown());
     }
+    // A changed configuration takes a new connection.
+    config.patience = Duration::from_secs(1);
+    *CONFIG.lock().unwrap() = Some(config);
     let id = BuildId::new();
     let done = run(id, "-two", || {}, &seen);
     check(&done, "-two");
+    assert_eq!(kept(&seen, id).len(), 3, "each job says why");
     assert!(
         machines(&seen, id).iter().all(|(_, m)| *m == 0),
         "nothing is left to run it elsewhere"
     );
+
+    a_policy_can_fail_instead(&seen, "");
+    // A cancelled build asks nobody and runs nowhere.
+    let start = Instant::now();
+    let outcomes = each(BuildId::new(), &["test.twice"], true);
+    assert_eq!(outcomes, [Outcome::Failed("cancelled".into())]);
+    assert!(start.elapsed() < Duration::from_secs(1));
+    *CONFIG.lock().unwrap() = None;
+    a_policy_can_fail_instead(&seen, "no build cluster is set up");
 }

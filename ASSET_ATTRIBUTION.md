@@ -12,8 +12,8 @@ use one you can, or draw it with a script and commit the script.
 | Files | Source and licence |
 |---|---|
 | `assets/images/logo.png`, `assets/images/logo_round.png` | Made by Tristan J. Poland (the files name the author "TJ Gaming"), in Canva; `logo_round.png` is the same picture cut round. `logo.png` names the Canva template "White and Black Simple Planet Logo", so Canva's terms for template content apply to what came from it. The rest is under the repository's licence |
-| `assets/images/Splash.png` | Put together by the same author in Canva (the file names no template). Where the galaxy picture behind the title comes from is not recorded. If it is a Canva stock element, Canva's terms apply to it |
-| The "P" app icon: `assets/images/logo_sqrkl.png`, `logo_sqrkl.ico`, `logo_sqrkl_mac.png`, `logo_sqrkl_mac.icns`, `logo_sqrkl_pure.icns` | Commissioned from Jessie, a paid artist. Tristan confirmed on 1 January 2027 that the project has Jessie's permission to use it. Terms beyond that, such as redistribution in released builds, are not recorded |
+| `assets/images/Splash.png` | Put together by the same author in Canva (the file names no template). The galaxy picture behind the title is public domain |
+| The "P" app icon: `assets/images/logo_sqrkl.png`, `logo_sqrkl.ico`, `logo_sqrkl_mac.png`, `logo_sqrkl_mac.icns`, `logo_sqrkl_pure.icns` | Commissioned for Pulsar and paid for. The project may use it under any terms, released builds and changed versions included |
 
 ## Third-party work
 

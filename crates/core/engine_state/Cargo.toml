@@ -13,6 +13,8 @@ gpu = ["dep:wgpu"]
 derive_more = { workspace = true }
 # The project's plugins, activated when a project is set.
 pulsar_plugins = { workspace = true }
+# Where a build configuration runs its work (`BuildPolicy`, plain data).
+pulsar_nebula = { workspace = true }
 
 # Thread-safe data structures
 dashmap = { workspace = true }
