@@ -1062,7 +1062,6 @@ wayland-client = "0.31"
 wayland-protocols = "0.32"
 web-sys = "0.3"
 web-time = "1"
-webpki-roots = "1.0"
 winreg = "0.56"
 wtransport-proto = "0.7"
 zip = { version = "9.0", default-features = false }
