@@ -7036,6 +7036,7 @@ dependencies = [
 name = "helio-pass-external-upscaler"
 version = "0.1.0"
 dependencies = [
+ "half",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
