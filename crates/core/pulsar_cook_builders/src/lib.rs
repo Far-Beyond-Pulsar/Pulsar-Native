@@ -78,7 +78,7 @@ fn cook_texture(_: &JobContext<'_>, _: &Resources, input: &[u8]) -> Result<Vec<u
         .collect();
     let image = dir.path().join(format!("image.{extension}"));
     LocalFsProvider::new()
-        .write_file(&image, &input.image)
+        .write_file_atomically(&image, &input.image)
         .map_err(|e| e.to_string())?;
     input.recipe.make(&image)
 }
