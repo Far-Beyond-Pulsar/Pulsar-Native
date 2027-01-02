@@ -1,4 +1,5 @@
 {
+  "$schema": "https://github.com/Far-Beyond-Pulsar/Pulsar-Native/raw/refs/heads/main/tools/schemas/zones.schema.json",
   "zones": {
     "north": "127.0.0.1:7801",
     "south": "127.0.0.1:7802"

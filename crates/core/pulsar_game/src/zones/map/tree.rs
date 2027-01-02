@@ -16,8 +16,11 @@ pub(super) const AXES: [char; 3] = ['x', 'y', 'z'];
 /// Who has what, as it is written in a map and in a directory.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(untagged)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub(in crate::zones) enum Tree {
+    /// A zone's name.
     Zone(String),
+    /// A cut.
     Cut(Box<Split>),
 }
 
@@ -25,14 +28,21 @@ pub(in crate::zones) enum Tree {
 /// the stores of worlds, so its fields keep their names and order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(extend("oneOf" = [{ "required": ["x"] }, { "required": ["y"] }, { "required": ["z"] }])))]
 pub(in crate::zones) struct Split {
+    /// Cut across x at this many metres.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     x: Option<f64>,
+    /// Cut across y (by height) at this many metres.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     y: Option<f64>,
+    /// Cut across z at this many metres.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     z: Option<f64>,
+    /// Who has what is less.
     pub below: Tree,
+    /// Who has the rest.
     pub above: Tree,
 }
 

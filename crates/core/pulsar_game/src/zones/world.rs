@@ -15,14 +15,17 @@ use super::MapError;
 /// When borders change. In the world's file as `"rules"`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub(crate) struct Rules {
     /// A zone whose server needs more than this share of its time is split.
     pub split_above: f32,
     /// A zone gives its ground to those beside it when it and any of them need
     /// less than this together.
     pub merge_below: f32,
-    /// How long it has to be so, in seconds.
+    /// How long a zone has to need that much before it is split, in seconds.
     pub split_after_s: f64,
+    /// How long zones have to need that little before they become one, in
+    /// seconds.
     pub merge_after_s: f64,
     /// So many servers are left waiting, for zones whose server ends.
     pub spares: usize,
@@ -46,14 +49,19 @@ impl Default for Rules {
 /// See the module doc.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub(crate) struct WorldFile {
     /// Where the other servers find the director.
     pub director: String,
     /// How far servers see across an edge, in metres.
     #[serde(default = "usual_border")]
+    #[cfg_attr(feature = "schema", schemars(range(min = 0)))]
     pub border: f64,
+    /// When borders change.
     #[serde(default)]
     pub rules: Rules,
+    #[serde(rename = "$schema", skip_serializing)]
+    pub _schema: Option<String>,
 }
 
 impl WorldFile {
@@ -94,6 +102,9 @@ mod tests {
         assert_eq!((world.director.as_str(), world.border), ("d:1", 50.0));
         assert_eq!((world.rules.spares, world.rules.split_above), (3, 0.7));
         assert_eq!(read(r#"{ "zones": {}, "ground": "a" }"#), Ok(None));
+        assert!(read(r#"{ "$schema": "s", "director": "d:1" }"#).is_ok());
+        let map = r#"{ "$schema": "s", "zones": { "a": "h:1" }, "ground": "a" }"#;
+        assert!(crate::zones::ZoneMap::read(map).is_ok());
         for wrong in [
             r#"{ "director": 1 }"#,
             r#"{ "director": "d:1", "boarder": 3 }"#,

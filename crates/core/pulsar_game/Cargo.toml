@@ -5,6 +5,7 @@ edition = "2021"
 description = "Pulsar game runtime: archetypal ECS, tick loop, async task pool, and actor lifecycle"
 
 [dependencies]
+schemars = { workspace = true, optional = true }
 # A level in one file or many.
 level_files = { workspace = true }
 # Engine origins of the render runtimes it registers.
@@ -176,6 +177,8 @@ pulsar_platforms = { workspace = true }
 pulsar_script_codegen = { workspace = true }
 
 [features]
+# The JSON Schema of the files people write (tools/schemas).
+schema = ["dep:schemars"]
 default = ["client"]
 # The window, the renderer, the free camera and the Play-in-Editor host. A
 # dedicated server leaves it out and has no wgpu, Helio or winit.

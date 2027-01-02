@@ -3,7 +3,12 @@ name = "ui_keybindings"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+# The JSON Schema of the files people write (tools/schemas).
+schema = ["dep:schemars"]
+
 [dependencies]
+schemars = { workspace = true, optional = true }
 gpui-ce.workspace = true
 engine_fs = { workspace = true }
 ui = { workspace = true }

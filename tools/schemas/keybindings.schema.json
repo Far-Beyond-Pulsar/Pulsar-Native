@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "keybindings.json",
+  "description": "A project's keybinding changes over the defaults.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "default": ""
+    },
+    "version": {
+      "description": "The version of this format; 1 without one.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 1,
+      "maximum": 1,
+      "default": 0
+    },
+    "bindings": {
+      "description": "Applied in order after the built-in bindings; later ones win.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Override"
+      },
+      "default": []
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Override": {
+      "description": "One line of the user's keybinding file.",
+      "type": "object",
+      "properties": {
+        "keystrokes": {
+          "description": "Space separated keystrokes (a chord), e.g. `ctrl-k ctrl-s`.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "action": {
+          "description": "The action to bind, or `null` to unbind these keystrokes.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "context": {
+          "description": "Where the binding applies; no context means everywhere.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "params": {
+          "description": "Parameters of an action that takes some."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "keystrokes"
+      ]
+    }
+  }
+}

@@ -222,7 +222,9 @@ pub struct EnumAsset {
 /// Method parameter
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MethodParam {
+    /// The parameter's name.
     pub name: String,
+    /// Its type.
     #[serde(rename = "type")]
     pub type_ref: TypeRef,
 }
@@ -230,7 +232,9 @@ pub struct MethodParam {
 /// Method signature
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MethodSignature {
+    /// What the method is called with.
     pub params: Vec<MethodParam>,
+    /// What it returns; `()` for nothing.
     #[serde(rename = "return")]
     pub return_type: TypeRef,
 }
@@ -238,14 +242,18 @@ pub struct MethodSignature {
 /// Trait method
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct TraitMethod {
+    /// The method's name.
     pub name: String,
+    /// Its parameters and return type.
     pub signature: MethodSignature,
+    /// A body an implementer that omits the method gets.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         rename = "defaultBody"
     )]
     pub default_body: Option<String>,
+    /// What the method does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doc: Option<String>,
 }
@@ -253,25 +261,34 @@ pub struct TraitMethod {
 /// Trait type definition
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct TraitAsset {
+    /// The version of this format.
     #[serde(rename = "schemaVersion")]
+    #[schemars(extend("const" = 1))]
     pub schema_version: u32,
+    /// Always `trait`.
     #[serde(rename = "typeKind")]
+    #[schemars(extend("const" = "trait"))]
     pub type_kind: TypeKind,
     /// Stable identity. Blueprints reference a trait by this, so the asset
     /// can be renamed or moved. `engine_fs` assigns one to an asset that has
     /// none; editors must preserve it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// The trait's name in code.
     pub name: String,
+    /// The name the editor shows.
     #[serde(rename = "displayName")]
     pub display_name: String,
+    /// What the trait is for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// Traits this one extends: ids (preferred) or project-relative paths.
     /// An implementer must provide the methods of every supertrait too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub supertraits: Vec<String>,
+    /// What an implementer provides.
     pub methods: Vec<TraitMethod>,
+    /// Engine data, such as `builtin` and `contractVersion`.
     #[serde(default)]
     pub meta: serde_json::Value,
 }

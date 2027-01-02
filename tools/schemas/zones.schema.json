@@ -1,0 +1,263 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "zones.json",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/File"
+    },
+    {
+      "$ref": "#/$defs/WorldFile"
+    }
+  ],
+  "$defs": {
+    "File": {
+      "description": "A map of zones that stays as it is while the world is played.",
+      "type": "object",
+      "properties": {
+        "zones": {
+          "description": "Each zone's name, with the address its server listens on for the other\nservers.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        "ground": {
+          "description": "Who has what of the level's space.",
+          "$ref": "#/$defs/Tree"
+        },
+        "border": {
+          "description": "How far across its edge each zone knows what stands there, in metres.",
+          "type": "number",
+          "format": "double",
+          "minimum": 0,
+          "default": 50.0
+        },
+        "frames": {
+          "description": "Rigid frames of the level that have cuts of their own, by their\nobjects' ids.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/FrameFile"
+          }
+        },
+        "$schema": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "zones",
+        "ground"
+      ]
+    },
+    "Tree": {
+      "description": "Who has what, as it is written in a map and in a directory.",
+      "anyOf": [
+        {
+          "description": "A zone's name.",
+          "type": "string"
+        },
+        {
+          "description": "A cut.",
+          "$ref": "#/$defs/Split"
+        }
+      ]
+    },
+    "Split": {
+      "description": "At one of the three. The text of a map's identity is made of this and is in\nthe stores of worlds, so its fields keep their names and order.",
+      "type": "object",
+      "properties": {
+        "x": {
+          "description": "Cut across x at this many metres.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "y": {
+          "description": "Cut across y (by height) at this many metres.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "z": {
+          "description": "Cut across z at this many metres.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "below": {
+          "description": "Who has what is less.",
+          "$ref": "#/$defs/Tree"
+        },
+        "above": {
+          "description": "Who has the rest.",
+          "$ref": "#/$defs/Tree"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "below",
+        "above"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "x"
+          ]
+        },
+        {
+          "required": [
+            "y"
+          ]
+        },
+        {
+          "required": [
+            "z"
+          ]
+        }
+      ]
+    },
+    "FrameFile": {
+      "type": "object",
+      "properties": {
+        "pose": {
+          "description": "The zone that moves the frame, if not the one its object begins in.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ground": {
+          "description": "Who has what of the frame, in its own coordinates.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tree"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "share": {
+          "description": "The zones that divide something round in it between them.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "ground"
+          ]
+        },
+        {
+          "required": [
+            "share"
+          ]
+        }
+      ]
+    },
+    "WorldFile": {
+      "description": "See the module doc.",
+      "type": "object",
+      "properties": {
+        "director": {
+          "description": "Where the other servers find the director.",
+          "type": "string"
+        },
+        "border": {
+          "description": "How far servers see across an edge, in metres.",
+          "type": "number",
+          "format": "double",
+          "minimum": 0,
+          "default": 50.0
+        },
+        "rules": {
+          "description": "When borders change.",
+          "$ref": "#/$defs/Rules",
+          "default": {
+            "split_above": 0.699999988079071,
+            "merge_below": 0.44999998807907104,
+            "split_after_s": 5.0,
+            "merge_after_s": 60.0,
+            "spares": 1,
+            "most_zones": 1024
+          }
+        },
+        "$schema": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "writeOnly": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "director"
+      ]
+    },
+    "Rules": {
+      "description": "When borders change. In the world's file as `\"rules\"`.",
+      "type": "object",
+      "properties": {
+        "split_above": {
+          "description": "A zone whose server needs more than this share of its time is split.",
+          "type": "number",
+          "format": "float",
+          "default": 0.699999988079071
+        },
+        "merge_below": {
+          "description": "A zone gives its ground to those beside it when it and any of them need\nless than this together.",
+          "type": "number",
+          "format": "float",
+          "default": 0.44999998807907104
+        },
+        "split_after_s": {
+          "description": "How long a zone has to need that much before it is split, in seconds.",
+          "type": "number",
+          "format": "double",
+          "default": 5.0
+        },
+        "merge_after_s": {
+          "description": "How long zones have to need that little before they become one, in\nseconds.",
+          "type": "number",
+          "format": "double",
+          "default": 60.0
+        },
+        "spares": {
+          "description": "So many servers are left waiting, for zones whose server ends.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "default": 1
+        },
+        "most_zones": {
+          "description": "Most zones at once.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "default": 1024
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

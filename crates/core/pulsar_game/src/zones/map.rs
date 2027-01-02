@@ -79,22 +79,39 @@ pub(super) const DEEPEST: usize = 64;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Zone(pub(crate) u16);
 
+/// A map of zones that stays as it is while the world is played.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct File {
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub(super) struct File {
+    /// Each zone's name, with the address its server listens on for the other
+    /// servers.
+    #[cfg_attr(feature = "schema", schemars(extend("propertyNames" = { "pattern": "^[A-Za-z0-9_-]+$" })))]
     zones: BTreeMap<String, String>,
+    /// Who has what of the level's space.
     ground: Tree,
+    /// How far across its edge each zone knows what stands there, in metres.
     #[serde(default = "usual_border")]
+    #[cfg_attr(feature = "schema", schemars(range(min = 0)))]
     border: f64,
+    /// Rigid frames of the level that have cuts of their own, by their
+    /// objects' ids.
     #[serde(default, deserialize_with = "each_once")]
     frames: BTreeMap<String, FrameFile>,
+    #[serde(rename = "$schema")]
+    _schema: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(extend("oneOf" = [{ "required": ["ground"] }, { "required": ["share"] }])))]
 struct FrameFile {
+    /// The zone that moves the frame, if not the one its object begins in.
     pose: Option<String>,
+    /// Who has what of the frame, in its own coordinates.
     ground: Option<Tree>,
+    /// The zones that divide something round in it between them.
     share: Option<Vec<String>>,
 }
 
@@ -375,6 +392,7 @@ impl ZoneMap {
             ground,
             border,
             frames,
+            _schema: _,
         } = serde_json::from_str(text).map_err(|error| MapError::Unreadable(error.to_string()))?;
         if !border.is_finite() || border < 0.0 {
             return Err(MapError::Border);

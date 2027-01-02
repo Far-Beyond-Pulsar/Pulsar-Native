@@ -70,5 +70,20 @@ pub(crate) trait Wire: Send {
 use crate::logs::rules::Says;
 
 pub use map::{Area, MapError, Zone, ZoneMap, MAX_ZONES};
-pub use view::{view, ZoneBox, ZoneView};
+
+/// The JSON Schema of a `--zones` file: a map that stays, or a world whose
+/// borders change.
+#[cfg(feature = "schema")]
+pub fn file_schema() -> schemars::Schema {
+    #[derive(schemars::JsonSchema)]
+    #[serde(untagged)]
+    #[schemars(title = "zones.json")]
+    #[allow(dead_code)]
+    enum ZonesFile {
+        Stays(map::File),
+        Changes(world::WorldFile),
+    }
+    schemars::schema_for!(ZonesFile)
+}
 pub use moves::ZoneError;
+pub use view::{view, ZoneBox, ZoneView};

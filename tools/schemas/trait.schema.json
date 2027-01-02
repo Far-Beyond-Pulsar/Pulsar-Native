@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TraitAsset",
+  "description": "Trait type definition",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "description": "The version of this format.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "const": 1
+    },
+    "typeKind": {
+      "description": "Always `trait`.",
+      "$ref": "#/$defs/TypeKind",
+      "const": "trait"
+    },
+    "id": {
+      "description": "Stable identity. Blueprints reference a trait by this, so the asset\ncan be renamed or moved. `engine_fs` assigns one to an asset that has\nnone; editors must preserve it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "name": {
+      "description": "The trait's name in code.",
+      "type": "string"
+    },
+    "displayName": {
+      "description": "The name the editor shows.",
+      "type": "string"
+    },
+    "description": {
+      "description": "What the trait is for.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "supertraits": {
+      "description": "Traits this one extends: ids (preferred) or project-relative paths.\nAn implementer must provide the methods of every supertrait too.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "methods": {
+      "description": "What an implementer provides.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TraitMethod"
+      }
+    },
+    "meta": {
+      "description": "Engine data, such as `builtin` and `contractVersion`.",
+      "default": null
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "typeKind",
+    "name",
+    "displayName",
+    "methods"
+  ],
+  "$defs": {
+    "TypeKind": {
+      "description": "Kind of type definition",
+      "type": "string",
+      "enum": [
+        "struct",
+        "enum",
+        "trait",
+        "alias"
+      ]
+    },
+    "TraitMethod": {
+      "description": "Trait method",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The method's name.",
+          "type": "string"
+        },
+        "signature": {
+          "description": "Its parameters and return type.",
+          "$ref": "#/$defs/MethodSignature"
+        },
+        "defaultBody": {
+          "description": "A body an implementer that omits the method gets.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "doc": {
+          "description": "What the method does.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "signature"
+      ]
+    },
+    "MethodSignature": {
+      "description": "Method signature",
+      "type": "object",
+      "properties": {
+        "params": {
+          "description": "What the method is called with.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MethodParam"
+          }
+        },
+        "return": {
+          "description": "What it returns; `()` for nothing.",
+          "$ref": "#/$defs/TypeRef"
+        }
+      },
+      "required": [
+        "params",
+        "return"
+      ]
+    },
+    "MethodParam": {
+      "description": "Method parameter",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The parameter's name.",
+          "type": "string"
+        },
+        "type": {
+          "description": "Its type.",
+          "$ref": "#/$defs/TypeRef"
+        }
+      },
+      "required": [
+        "name",
+        "type"
+      ]
+    },
+    "TypeRef": {
+      "description": "Type reference that can be used in fields, parameters, etc.",
+      "oneOf": [
+        {
+          "description": "Primitive type like i32, String, etc.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "Primitive"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ]
+        },
+        {
+          "description": "Path to a type, e.g., std::time::Duration",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "Path"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ]
+        },
+        {
+          "description": "Reference to a type alias",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "AliasRef"
+            },
+            "alias": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "alias"
+          ]
+        }
+      ]
+    }
+  }
+}

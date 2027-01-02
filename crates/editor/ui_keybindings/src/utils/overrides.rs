@@ -22,8 +22,11 @@ use serde_json::Value;
 
 /// One line of the user's keybinding file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(deny_unknown_fields))]
 pub struct Override {
     /// Space separated keystrokes (a chord), e.g. `ctrl-k ctrl-s`.
+    #[cfg_attr(feature = "schema", schemars(regex(pattern = r"\S")))]
     pub keystrokes: String,
     /// The action to bind, or `null` to unbind these keystrokes.
     #[serde(default)]

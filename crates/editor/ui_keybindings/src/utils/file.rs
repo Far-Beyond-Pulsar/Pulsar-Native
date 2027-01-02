@@ -2,6 +2,7 @@
 //!
 //! ```json
 //! {
+//!   "$schema": "https://github.com/Far-Beyond-Pulsar/Pulsar-Native/raw/refs/heads/main/tools/schemas/keybindings.schema.json",
 //!   "version": 1,
 //!   "bindings": [
 //!     { "keystrokes": "ctrl-j", "action": "app::ToggleFileManager" },
@@ -28,12 +29,34 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::overrides::Override;
 
 pub const FILE_NAME: &str = "keybindings.json";
 pub const VERSION: u64 = 1;
+
+const SCHEMA: &str = "https://github.com/Far-Beyond-Pulsar/Pulsar-Native/raw/refs/heads/main/tools/schemas/keybindings.schema.json";
+
+/// A project's keybinding changes over the defaults.
+#[derive(Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "schema",
+    schemars(deny_unknown_fields, title = "keybindings.json")
+)]
+pub struct KeybindingsFile {
+    #[serde(rename = "$schema", default)]
+    schema: String,
+    /// The version of this format; 1 without one.
+    #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(range(min = 1, max = VERSION)))]
+    version: u64,
+    /// Applied in order after the built-in bindings; later ones win.
+    #[serde(default)]
+    bindings: Vec<Override>,
+}
 
 pub fn keybindings_path(project_root: &Path) -> PathBuf {
     project_root.join(".pulsar").join(FILE_NAME)
@@ -128,7 +151,16 @@ fn parse(text: &str, path: &Path) -> Loaded {
 
 pub fn save(project_root: &Path, overrides: &[Override]) -> io::Result<()> {
     let path = keybindings_path(project_root);
-    let body = json!({ "version": VERSION, "bindings": overrides });
+    // A schema the person names is kept.
+    let named = engine_fs::virtual_fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|old| Some(old.get("$schema")?.as_str()?.to_owned()));
+    let body = KeybindingsFile {
+        schema: named.unwrap_or_else(|| SCHEMA.to_owned()),
+        version: VERSION,
+        bindings: overrides.to_vec(),
+    };
     let text = serde_json::to_string_pretty(&body).map_err(io::Error::other)?;
     engine_fs::virtual_fs::write_file_atomically(&path, (text + "\n").as_bytes())
         .map_err(|error| io::Error::other(error.to_string()))
@@ -171,6 +203,22 @@ mod tests {
                 .exists()
         );
         assert_eq!(load(dir.path()).overrides, overrides);
+    }
+
+    #[test]
+    fn a_saved_file_names_its_schema_and_keeps_the_persons() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = keybindings_path(dir.path());
+        save(dir.path(), &[]).unwrap();
+        let named = |path: &Path| {
+            let text = std::fs::read_to_string(path).unwrap();
+            serde_json::from_str::<Value>(&text).unwrap()["$schema"].clone()
+        };
+        assert_eq!(named(&path), SCHEMA);
+        std::fs::write(&path, r#"{ "$schema": "mine.json", "bindings": [] }"#).unwrap();
+        save(dir.path(), &[entry("f5", None)]).unwrap();
+        assert_eq!(named(&path), "mine.json");
+        assert_eq!(load(dir.path()).overrides, vec![entry("f5", None)]);
     }
 
     #[test]
