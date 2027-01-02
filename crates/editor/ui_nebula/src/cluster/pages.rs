@@ -140,7 +140,7 @@ impl ClusterView {
             ));
         }
         if again > 0 {
-            more.push(format!("{again} given up and run again"));
+            more.push(format!("{again} failed or given up, then run again"));
         }
         let knows_here = !data.compiles.is_empty() || data.kept_here().next().is_some();
         tiles(

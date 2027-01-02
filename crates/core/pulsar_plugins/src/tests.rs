@@ -8,6 +8,7 @@ fn plugin(id: &str, requires: &[&str], by_default: bool) -> PluginDescriptor {
         name: id.into(),
         description: String::new(),
         icon: None,
+        readme: None,
         version: None,
         authors: None,
         license: None,

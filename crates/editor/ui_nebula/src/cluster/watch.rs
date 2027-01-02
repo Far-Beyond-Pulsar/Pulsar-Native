@@ -77,7 +77,7 @@ struct Seen {
     run_order: VecDeque<RunKey>,
     compiles: VecDeque<Compile>,
     /// The crate and times of each, as one can be told twice.
-    compile_keys: HashSet<(String, u64, u64)>,
+    compile_keys: HashSet<(String, u64, u64, String)>,
     asks: VecDeque<Ask>,
     /// The builds that had a run on a lane.
     ran: HashSet<BuildId>,
