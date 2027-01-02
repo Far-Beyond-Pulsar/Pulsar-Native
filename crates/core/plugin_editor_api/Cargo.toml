@@ -65,6 +65,7 @@ tracing = { workspace = true }
 [dev-dependencies]
 tracing = { workspace = true }
 gpui-ce = { workspace = true, features = ["test-support"] }
+proptest = { workspace = true }
 [lib]
 # Not a cdylib: it links the shared libraries (feature `shared-dylibs`), which a cdylib cannot.
 crate-type = ["lib"]

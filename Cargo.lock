@@ -14207,6 +14207,7 @@ dependencies = [
  "inventory",
  "parking_lot_core",
  "profiling_api",
+ "proptest",
  "pulsar_events",
  "pulsar_language",
  "pulsar_lsp",
