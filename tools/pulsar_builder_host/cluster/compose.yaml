@@ -62,20 +62,21 @@ services:
     ports:
       - "127.0.0.1:7440-7442:7440-7442"
       - "127.0.0.1:7450-7451:7450-7451"
+      - "127.0.0.1:7481-7483:7481-7483"
 
   coordinator-1:
     <<: *coordinator
-    command: [nebula-coordinator, --id=1, "--listen=0.0.0.0:7440"]
+    command: [nebula-coordinator, --id=1, "--listen=0.0.0.0:7440", "--web=0.0.0.0:7481", --web-published-locally]
     environment: *coordinator-env
     volumes: ["coordinator-1:/var/lib/nebula"]
   coordinator-2:
     <<: *coordinator
-    command: [nebula-coordinator, --id=2, "--listen=0.0.0.0:7441"]
+    command: [nebula-coordinator, --id=2, "--listen=0.0.0.0:7441", "--web=0.0.0.0:7482", --web-published-locally]
     environment: *coordinator-env
     volumes: ["coordinator-2:/var/lib/nebula"]
   coordinator-3:
     <<: *coordinator
-    command: [nebula-coordinator, --id=3, "--listen=0.0.0.0:7442"]
+    command: [nebula-coordinator, --id=3, "--listen=0.0.0.0:7442", "--web=0.0.0.0:7483", --web-published-locally]
     environment: *coordinator-env
     volumes: ["coordinator-3:/var/lib/nebula"]
 

@@ -24,7 +24,8 @@ fi
 "${compose[@]}" run --rm --no-deps publish nebula status
 
 echo
-echo "The cluster is up. In the editor, open Editor Settings > Build Cluster:"
+echo "The cluster is up, and in a browser at http://127.0.0.1:7481/ (also 7482 and 7483)."
+echo "In the editor, open Editor Settings > Build Cluster:"
 echo "  Coordinators: 127.0.0.1:7440,127.0.0.1:7441,127.0.0.1:7442"
 echo "  Submit Key:   the NEBULA_SUBMIT_KEY line of $here/cluster.env"
 echo "Stop it with: docker compose -f \"$here/compose.yaml\" down"
