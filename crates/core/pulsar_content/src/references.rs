@@ -402,6 +402,129 @@ pub fn references(
     })
 }
 
+/// What loading some files of a project reads.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Needed {
+    /// The files, by their paths in the project, sorted.
+    pub files: Vec<String>,
+    /// The ids the file index has recorded for them, as `(kind, id, path)`.
+    /// A copy of the files elsewhere records them again.
+    pub ids: Vec<(String, String, String)>,
+}
+
+/// The files of `project` that `seeds` need, themselves included: what they
+/// name, what that names, and so on. With a file goes what lies beside it
+/// under its name (`<file>.*`), and with a `class.json` its class's folder. A
+/// named folder is needed whole, and a split level with its objects.
+///
+/// It finds what [`references`] finds: a name a script puts together while the
+/// game runs is not one.
+pub fn needed(project: &Path, seeds: &[PathBuf]) -> Result<Needed> {
+    let names = project_names(project)?;
+    let levels = level_of_objects(names.keys());
+    let index = engine_fs::open_project_file_index(project).ok().flatten();
+    let mut indexed: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    if let Some(index) = &index {
+        for (kind, id, path) in index.all_asset_ids()? {
+            if let Some(rel) = relative(project, &path) {
+                indexed.entry(rel).or_default().push((kind, id));
+            }
+        }
+    }
+
+    // Every way a file or folder can be named.
+    let mut called: HashMap<u64, Vec<&str>> = HashMap::new();
+    let mut folders: HashMap<&str, Vec<&str>> = HashMap::new();
+    // The folders of classes, by the name levels also call them.
+    let mut classes: HashMap<&str, &str> = HashMap::new();
+    for (file, own) in &names {
+        let recorded = indexed.get(file).into_iter().flatten();
+        let ids = recorded.map(|(_, id)| normalize_id(id));
+        let ids = ids.filter(|id| id.len() >= SHORTEST_ID).map(|id| hash(&id));
+        for h in path_keys(file)
+            .map(|key| hash(&key))
+            .chain(own.ids.iter().copied())
+            .chain(ids)
+        {
+            called.entry(h).or_default().push(file);
+        }
+        for (end, _) in file.match_indices('/') {
+            folders.entry(&file[..end]).or_default().push(file);
+        }
+        if let Some(name) = class_name_of(file) {
+            classes.insert(name, &file[..file.len() - "/class.json".len()]);
+        }
+    }
+    // `assets/audio` must not be taken for every string `audio`.
+    for (folder, files) in &folders {
+        for key in path_keys(folder).filter(|key| key.contains(['/', '.'])) {
+            called.entry(hash(&key)).or_default().extend(files);
+        }
+    }
+
+    let mut found: BTreeSet<&str> = BTreeSet::new();
+    let mut pending: Vec<&str> = Vec::new();
+    let seeds: Vec<String> = seeds
+        .iter()
+        .filter_map(|seed| relative(project, seed))
+        .collect();
+    for file in names.keys() {
+        if seeds.contains(file) || seeds.contains(&owner(&levels, file)) {
+            pending.push(file);
+        }
+    }
+    while let Some(file) = pending.pop() {
+        if !found.insert(file) {
+            continue;
+        }
+        let Some(own) = names.get(file) else {
+            continue;
+        };
+        for mention in &own.mentions {
+            if let Some(files) = called.get(mention) {
+                pending.extend(files);
+            }
+        }
+        // A placed class whose id is not here is known by its name.
+        for (class, name) in &own.placed {
+            let folder = classes
+                .get(name.as_str())
+                .filter(|_| !called.contains_key(class));
+            pending.extend(folder.and_then(|f| folders.get(f)).into_iter().flatten());
+        }
+        if let Some(folder) = file.strip_suffix("/class.json") {
+            pending.extend(folders.get(folder).into_iter().flatten());
+        }
+        let beside = format!("{file}.");
+        pending.extend(
+            names
+                .range(beside.clone()..)
+                .map(|(other, _)| other.as_str())
+                .take_while(|other| other.starts_with(&beside)),
+        );
+        if let (Some(index), Some(ids)) = (&index, indexed.get(file)) {
+            for (kind, id) in ids {
+                for dep in index.asset_deps_of(kind, id)? {
+                    let target = hash(&normalize_id(&dep.target_id));
+                    pending.extend(called.get(&target).into_iter().flatten());
+                }
+            }
+        }
+    }
+
+    let ids = found
+        .iter()
+        .flat_map(|file| {
+            let recorded = indexed.get(*file).into_iter().flatten();
+            recorded.map(|(kind, id)| (kind.clone(), id.clone(), (*file).to_owned()))
+        })
+        .collect();
+    Ok(Needed {
+        files: found.into_iter().map(str::to_owned).collect(),
+        ids,
+    })
+}
+
 /// Whether the project file at `rel` can name an asset: the project's own
 /// files and saved settings, not the editor's state or its packages' files.
 fn searched(rel: &str) -> bool {
@@ -749,6 +872,32 @@ mod tests {
             ["maps/by_id.level", "maps/by_path.level", "scripts/spawn.ts"]
         );
         assert_eq!(uses, ["assets/paints/stone.paint"]);
+    }
+
+    #[test]
+    fn what_a_level_needs_is_followed_to_the_end() {
+        let dir = project();
+        let root = dir.path();
+        write(
+            root,
+            "assets/paints/stone.paint",
+            r#"{"graph":"graphs/stone"}"#,
+        );
+        write(root, "assets/graphs/stone/graph.json", "{}");
+        write(root, "assets/graphs/stone/nodes.json", "{}");
+        write(root, "assets/things/rock.thing.import", "{}");
+        let all = needed(root, &[root.join("maps/by_id.level")]).unwrap();
+        assert_eq!(
+            all.files,
+            [
+                "assets/graphs/stone/graph.json",
+                "assets/graphs/stone/nodes.json",
+                "assets/paints/stone.paint",
+                "assets/things/rock.thing",
+                "assets/things/rock.thing.import",
+                "maps/by_id.level",
+            ]
+        );
     }
 
     #[test]
