@@ -20,6 +20,7 @@ use ui_common::chrome;
 use ui_common::in_task::InTask as _;
 use ui_common::PulsarWindowExt as _;
 
+use crate::components::plugin_actions::SettingsAction;
 use crate::components::{
     detail_rows, render_detail_row, render_empty_state, render_plugin_item, DetailRow,
 };
@@ -54,6 +55,9 @@ pub struct PluginManagerWindow {
     embedded: bool,
     /// The selected entry's sections, and the measured list that shows them.
     detail_rows: Vec<DetailRow>,
+    /// What the selected entry's Settings button does, worked out from the
+    /// settings database when the entry is selected or the data is read again.
+    settings_action: SettingsAction,
     details: ListState,
     details_scrollbar: ui::scroll::ScrollbarState,
     visible: Vec<usize>,
@@ -226,6 +230,7 @@ impl PluginManagerWindow {
             detail_open: false,
             embedded: false,
             detail_rows: Vec::new(),
+            settings_action: SettingsAction::None,
             details: ListState::new(0, ListAlignment::Top, px(600.)),
             details_scrollbar: ui::scroll::ScrollbarState::default(),
             visible: Vec::new(),
@@ -287,12 +292,14 @@ impl PluginManagerWindow {
 
     /// The selected entry's sections, shown from the top.
     fn refresh_details(&mut self) {
-        self.detail_rows = self
+        let (rows, settings) = self
             .selected
             .as_deref()
             .and_then(|id| self.model.entry(id))
-            .map(detail_rows)
+            .map(|entry| (detail_rows(entry), SettingsAction::for_plugin(&entry.id)))
             .unwrap_or_default();
+        self.detail_rows = rows;
+        self.settings_action = settings;
         self.details.reset(self.detail_rows.len());
     }
 
@@ -324,7 +331,14 @@ impl PluginManagerWindow {
                         ) else {
                             return div().into_any_element();
                         };
-                        render_detail_row(&entry, &this.model, row, window, cx)
+                        render_detail_row(
+                            &entry,
+                            &this.model,
+                            &this.settings_action,
+                            row,
+                            window,
+                            cx,
+                        )
                     }),
                 )
                 .size_full(),

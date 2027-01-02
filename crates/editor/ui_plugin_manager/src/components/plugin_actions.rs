@@ -12,7 +12,7 @@ use crate::model::Entry;
 
 /// The settings window a button opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SettingsWindow {
+pub(crate) enum SettingsWindow {
     Editor,
     Project,
 }
@@ -30,9 +30,10 @@ impl SettingsWindow {
 }
 
 /// What the Settings button does for a plugin.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum SettingsAction {
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SettingsAction {
     /// The plugin has no settings in either window.
+    #[default]
     None,
     /// One window has a page: the button opens it directly.
     Open(SettingsWindow, String),
@@ -51,7 +52,7 @@ impl SettingsAction {
         }
     }
 
-    fn for_plugin(id: &str) -> Self {
+    pub(crate) fn for_plugin(id: &str) -> Self {
         Self::of(
             plugin_page_title(WindowKind::Editor, id),
             plugin_page_title(WindowKind::Project, id),
@@ -70,13 +71,12 @@ impl SettingsAction {
 }
 
 /// The Settings button for `entry`, or `None` when it has no settings.
-pub(crate) fn render(entry: &Entry) -> Option<AnyElement> {
-    let action = SettingsAction::for_plugin(&entry.id);
+pub(crate) fn render(entry: &Entry, settings: &SettingsAction) -> Option<AnyElement> {
     let button = Button::new(SharedString::from(format!("plugin-settings-{}", entry.id)))
         .small()
         .icon(IconName::Settings)
         .label(t!("PluginActions.Settings").to_string());
-    let element = match &action {
+    let element = match settings {
         SettingsAction::None => return None,
         SettingsAction::Open(window, page) => {
             let (window, page) = (*window, page.clone());
@@ -84,25 +84,28 @@ pub(crate) fn render(entry: &Entry) -> Option<AnyElement> {
                 .on_click(move |_, _, cx| window.open(page.clone(), cx))
                 .into_any_element()
         }
-        SettingsAction::Choose { .. } => button
-            .dropdown_caret(true)
-            .dropdown_menu_with_anchor(Corner::TopRight, move |menu, _, _| {
-                action
-                    .menu()
-                    .into_iter()
-                    .fold(menu, |menu, (window, page)| {
-                        let page = page.to_owned();
-                        let label = match window {
-                            SettingsWindow::Editor => t!("PluginActions.EditorSettings"),
-                            SettingsWindow::Project => t!("PluginActions.ProjectSettings"),
-                        };
-                        menu.item(
-                            PopupMenuItem::new(label.to_string())
-                                .on_click(move |_, _, cx| window.open(page.clone(), cx)),
-                        )
-                    })
-            })
-            .into_any_element(),
+        SettingsAction::Choose { .. } => {
+            let action = settings.clone();
+            button
+                .dropdown_caret(true)
+                .dropdown_menu_with_anchor(Corner::TopRight, move |menu, _, _| {
+                    action
+                        .menu()
+                        .into_iter()
+                        .fold(menu, |menu, (window, page)| {
+                            let page = page.to_owned();
+                            let label = match window {
+                                SettingsWindow::Editor => t!("PluginActions.EditorSettings"),
+                                SettingsWindow::Project => t!("PluginActions.ProjectSettings"),
+                            };
+                            menu.item(
+                                PopupMenuItem::new(label.to_string())
+                                    .on_click(move |_, _, cx| window.open(page.clone(), cx)),
+                            )
+                        })
+                })
+                .into_any_element()
+        }
     };
     Some(element)
 }
