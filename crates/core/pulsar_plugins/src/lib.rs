@@ -86,9 +86,26 @@ pub struct PluginDescriptor {
     /// [`installed!`].
     #[serde(default)]
     pub icon: Option<String>,
-    /// Web pages about it, shown with it ([`Link`]).
+    /// The README of its page, relative to this file, in place of the one
+    /// Cargo finds for the root crate. Compiled in by [`installed!`].
     #[serde(default)]
-    pub links: Vec<Link>,
+    pub readme: Option<String>,
+    /// The changelog of its page, relative to this file. Compiled in by
+    /// [`installed!`]; without one the page has no such tab.
+    #[serde(default)]
+    pub changelog: Option<String>,
+    /// Its web pages, shown with it ([`Facts`]). Each is an `https://`
+    /// address. `homepage` and `repository` replace what its `Cargo.toml`
+    /// says.
+    #[serde(default)]
+    pub homepage: Option<String>,
+    #[serde(default)]
+    pub repository: Option<String>,
+    #[serde(default)]
+    pub documentation: Option<String>,
+    /// Where its known problems are listed and new ones reported.
+    #[serde(default)]
+    pub issues: Option<String>,
     /// Whether a project that does not name it has it.
     #[serde(default = "enabled_by_default")]
     pub enabled_by_default: bool,
@@ -168,9 +185,18 @@ impl PluginDescriptor {
                 descriptor.id, own.id
             ));
         }
-        for link in &descriptor.links {
-            link.check()
-                .map_err(|why| format!("plugin `{}`: {why}", descriptor.id))?;
+        for (key, url) in [
+            ("homepage", &descriptor.homepage),
+            ("repository", &descriptor.repository),
+            ("documentation", &descriptor.documentation),
+            ("issues", &descriptor.issues),
+        ] {
+            if url.as_deref().is_some_and(|url| !is_web_address(url)) {
+                return Err(format!(
+                    "plugin `{}`: `{key}` is not an https:// address",
+                    descriptor.id
+                ));
+            }
         }
         for credit in &descriptor.credits {
             credit
@@ -250,8 +276,10 @@ inventory::collect!(InstalledPlugin);
 /// the plugin is then installed there, and its build runs the first time a
 /// registry is read. The plugin's root crate calls it once, at its root;
 /// the crate then has `PLUGIN_DESCRIPTOR` (the source) and
-/// `plugin_descriptor()` (parsed). A descriptor's `icon` is compiled in and
-/// registered by the plugin's build.
+/// `plugin_descriptor()` (parsed). The plugin's build also registers the
+/// crate's version, authors, license and web pages ([`PluginPackage`]), and
+/// compiles in a descriptor's `icon`, the README and the changelog
+/// ([`PluginDocument`]).
 #[macro_export]
 macro_rules! installed {
     ($path:literal, $build:path) => {
@@ -274,10 +302,37 @@ macro_rules! installed {
         const __PLUGIN_ICON: ::core::option::Option<($crate::IconFormat, &'static [u8])> =
             $crate::plugin_icon!($path);
 
+        const __PLUGIN_README: ::core::option::Option<(&'static str, &'static str)> =
+            $crate::plugin_document!($path, "readme");
+
+        const __PLUGIN_CHANGELOG: ::core::option::Option<(&'static str, &'static str)> =
+            $crate::plugin_document!($path, "changelog");
+
         fn __plugin_build(p: &mut $crate::PluginBuilder) {
             let build: ::core::option::Option<fn(&mut $crate::PluginBuilder)> = $build;
             if let ::core::option::Option::Some(build) = build {
                 build(p);
+            }
+            p.add($crate::PluginPackage {
+                origin: p.origin(),
+                version: env!("CARGO_PKG_VERSION"),
+                authors: env!("CARGO_PKG_AUTHORS"),
+                license: env!("CARGO_PKG_LICENSE"),
+                homepage: env!("CARGO_PKG_HOMEPAGE"),
+                repository: env!("CARGO_PKG_REPOSITORY"),
+            });
+            for (kind, document) in [
+                ($crate::PluginDocument::README, __PLUGIN_README),
+                ($crate::PluginDocument::CHANGELOG, __PLUGIN_CHANGELOG),
+            ] {
+                if let ::core::option::Option::Some((path, text)) = document {
+                    p.add($crate::PluginDocument {
+                        origin: p.origin(),
+                        kind,
+                        path,
+                        text,
+                    });
+                }
             }
             if let ::core::option::Option::Some((format, bytes)) = __PLUGIN_ICON {
                 p.add($crate::PluginIcon {
@@ -299,7 +354,7 @@ macro_rules! installed {
 }
 
 #[doc(hidden)]
-pub use pulsar_macros::plugin_icon;
+pub use pulsar_macros::{plugin_document, plugin_icon};
 
 /// The origin of a registration: the package that submits it, a plugin's
 /// root crate. Every registration names it, so the registries can skip a
@@ -361,13 +416,18 @@ pub use listeners::{Listeners, Subscription};
 
 mod credit;
 pub use credit::{credit_logo, Credit, CreditLogo};
+mod about;
+pub use about::{
+    document_of, github_repository, package_of, Document, Facts, Package, PluginDocument,
+    PluginPackage, DOCUMENT_LIMIT,
+};
 mod external;
 pub use external::{External, ExternalFile};
 mod icon;
 mod link;
 mod unreadable;
 pub use icon::{icon_of, IconFormat, PluginIcon};
-pub use link::Link;
+pub use link::{is_web_address, Link};
 pub use unreadable::UnreadableList;
 mod translation;
 pub use translation::{translated, translated_by, Translations};

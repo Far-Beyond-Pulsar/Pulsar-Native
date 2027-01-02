@@ -14,7 +14,9 @@ use std::collections::BTreeMap;
 
 use package_manager::{Overview, PackageInfo};
 use plugin_manager::{CatalogPlugin, CatalogSnapshot, PluginDetails, Provider, RequirementState};
-use pulsar_plugins::{PluginDescriptor, ProjectPlugins, Summary};
+use pulsar_plugins::{
+    Contribution as _, PluginDescriptor, PluginDocument, PluginPackage, ProjectPlugins, Summary,
+};
 use pulsar_project::external::{ExternalStore, State};
 use pulsar_project::local_plugins::editor::{LoadState, Status};
 use pulsar_project::local_plugins::LocalPlugins;
@@ -59,8 +61,13 @@ pub struct Entry {
     pub id: String,
     pub name: String,
     pub description: String,
-    /// Web pages about it.
-    pub links: Vec<pulsar_plugins::Link>,
+    /// Its version, authors, license and web pages.
+    pub facts: pulsar_plugins::Facts,
+    /// Its README, by top-level block ([`crate::readme::blocks`]). Shared, as
+    /// the view copies entries to draw them.
+    pub readme: std::sync::Arc<Vec<String>>,
+    /// Its changelog, likewise.
+    pub changelog: std::sync::Arc<Vec<String>>,
     pub kind: EntryKind,
     /// Whether the open project has it (the engine and loaded libraries
     /// always do).
@@ -250,7 +257,9 @@ impl Extensions {
             description: "What the engine itself registers: its own editors, roles, \
                           settings and scene seams."
                 .into(),
-            links: Vec::new(),
+            facts: Default::default(),
+            readme: Default::default(),
+            changelog: Default::default(),
             kind: EntryKind::Engine,
             enabled: true,
             source: "engine crates".into(),
@@ -331,6 +340,7 @@ impl Extensions {
             let wanted = listed
                 .says(&descriptor.id)
                 .unwrap_or(descriptor.enabled_by_default);
+            let facts = pulsar_plugins::Facts::new(descriptor, Some(&plugin.package));
             self.entries.push(Entry {
                 id: if taken {
                     plugin.dir.clone()
@@ -339,7 +349,9 @@ impl Extensions {
                 },
                 name: descriptor.name.clone(),
                 description: descriptor.description.clone(),
-                links: descriptor.links.clone(),
+                readme: blocks_of(plugin.readme.as_ref(), &facts),
+                changelog: blocks_of(plugin.changelog.as_ref(), &facts),
+                facts,
                 kind: EntryKind::Project,
                 enabled: wanted && allowed && !taken,
                 source: plugin.dir.clone(),
@@ -357,7 +369,9 @@ impl Extensions {
                 id: broken.dir.clone(),
                 name: broken.dir.clone(),
                 description: "A plugin of this project that cannot be built.".into(),
-                links: Vec::new(),
+                facts: Default::default(),
+                readme: Default::default(),
+                changelog: Default::default(),
                 kind: EntryKind::Project,
                 enabled: false,
                 source: broken.dir.clone(),
@@ -448,11 +462,21 @@ impl Extensions {
                 (None, Some(folder)) => format!("{}/{folder}", info.repository),
                 (None, None) => info.repository.clone(),
             };
+            let shown = of_package(PackageText {
+                version: info.version.as_deref(),
+                license: &info.license,
+                repository: Some(&info.repository).filter(|_| info.local.is_none()),
+                folder: info.folder.as_deref(),
+                readme: info.readme.as_deref(),
+                plugin_files: info.plugin_files.as_ref(),
+            });
             self.entries.push(Entry {
                 id: format!("package:{}", info.id),
                 name: info.name.clone(),
                 description: info.description.clone(),
-                links: Vec::new(),
+                facts: shown.0,
+                readme: shown.1,
+                changelog: Default::default(),
                 kind: EntryKind::Package,
                 enabled: info.downloaded,
                 source,
@@ -586,11 +610,25 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
             }
         }
     }
+    let facts = pulsar_plugins::Facts::new(
+        descriptor,
+        pulsar_plugins::package_of(&descriptor.id).as_ref(),
+    );
+    let readme = blocks_of(
+        pulsar_plugins::document_of(&descriptor.id, PluginDocument::README).as_ref(),
+        &facts,
+    );
+    let changelog = blocks_of(
+        pulsar_plugins::document_of(&descriptor.id, PluginDocument::CHANGELOG).as_ref(),
+        &facts,
+    );
     Entry {
         id: descriptor.id.clone(),
         name: descriptor.name.clone(),
         description: descriptor.description.clone(),
-        links: descriptor.links.clone(),
+        facts,
+        readme,
+        changelog,
         kind: if descriptor.editor_only {
             EntryKind::EditorTool
         } else {
@@ -618,6 +656,70 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
         problems,
         package: None,
     }
+}
+
+/// What is read of a package to show its page.
+pub(crate) struct PackageText<'a> {
+    pub version: Option<&'a str>,
+    pub license: &'a str,
+    /// `owner/repository`; `None` for a folder of the project.
+    pub repository: Option<&'a String>,
+    pub folder: Option<&'a str>,
+    pub readme: Option<&'a str>,
+    /// The `pulsar-plugin.toml` and `Cargo.toml` of its first plugin.
+    pub plugin_files: Option<&'a (String, Option<String>)>,
+}
+
+/// The facts and README of a package, the same before and after it is added.
+pub(crate) fn of_package(
+    package: PackageText<'_>,
+) -> (pulsar_plugins::Facts, std::sync::Arc<Vec<String>>) {
+    let repository = package
+        .repository
+        .filter(|repository| !repository.is_empty())
+        .map(|repository| format!("https://github.com/{repository}"));
+    let (descriptor, manifest) = match package.plugin_files {
+        Some((descriptor, manifest)) => (Some(descriptor.as_str()), manifest.as_deref()),
+        None => (None, None),
+    };
+    let mut facts = pulsar_plugins::Facts::of_files(
+        descriptor,
+        manifest,
+        repository.as_deref().unwrap_or_default(),
+    );
+    // The package's version and license, not its plugin's.
+    facts.version = package.version.map(str::to_owned);
+    if !package.license.is_empty() {
+        facts.license = Some(package.license.to_owned());
+    }
+    // Relative links start where the README is in the repository.
+    let path = match package.folder {
+        Some(folder) => format!("{folder}/README.md"),
+        None => "README.md".to_owned(),
+    };
+    let readme = package
+        .readme
+        .map(|text| crate::readme::blocks(text, &path, repository.as_deref()))
+        .unwrap_or_default();
+    (facts, std::sync::Arc::new(readme))
+}
+
+/// The blocks of `document`, its relative links going to the repository in
+/// `facts`.
+fn blocks_of(
+    document: Option<&pulsar_plugins::Document>,
+    facts: &pulsar_plugins::Facts,
+) -> std::sync::Arc<Vec<String>> {
+    let repository = facts
+        .links
+        .iter()
+        .find(|link| link.label == pulsar_plugins::Facts::REPOSITORY)
+        .map(|link| link.url.as_str());
+    std::sync::Arc::new(
+        document
+            .map(|document| crate::readme::blocks(&document.text, &document.path, repository))
+            .unwrap_or_default(),
+    )
 }
 
 /// Whether a catalog problem names `descriptor`'s plugin.
@@ -699,7 +801,16 @@ fn library_entry(library: &PluginDetails) -> Entry {
         id: metadata.id.to_string(),
         name: metadata.name.clone(),
         description: metadata.description.clone(),
-        links: Vec::new(),
+        facts: pulsar_plugins::Facts {
+            version: Some(metadata.version.clone()).filter(|version| !version.is_empty()),
+            authors: Some(metadata.author.clone())
+                .filter(|author| !author.is_empty())
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        },
+        readme: Default::default(),
+        changelog: Default::default(),
         kind: EntryKind::Library,
         enabled: true,
         source: library.library_path.display().to_string(),
@@ -728,6 +839,10 @@ fn groups(summaries: &[Summary]) -> Vec<Group> {
             }),
         };
     for summary in summaries {
+        // Shown in the page's header and links, not as something it adds.
+        if [PluginPackage::CATEGORY, PluginDocument::CATEGORY].contains(&summary.category) {
+            continue;
+        }
         if summary.category == "render.features" {
             for feature in &summary.children {
                 push(
@@ -810,6 +925,9 @@ mod project_plugin_tests {
                     "id = \"game.spinner\"\nname = \"Spinner\"\nroot = \"spinner_plugin\"\n",
                 )
                 .unwrap(),
+                package: Default::default(),
+                readme: None,
+                changelog: None,
                 crates: Vec::new(),
             }],
             broken: vec![BrokenPlugin {
@@ -1029,7 +1147,9 @@ mod tests {
             id: id.into(),
             name: "lib".into(),
             description: String::new(),
-            links: Vec::new(),
+            facts: Default::default(),
+            readme: Default::default(),
+            changelog: Default::default(),
             kind: EntryKind::Library,
             enabled: true,
             source: format!("plugins/editor/{id}.dll"),

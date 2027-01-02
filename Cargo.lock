@@ -22836,17 +22836,20 @@ dependencies = [
 name = "ui_plugin_manager"
 version = "0.1.0"
 dependencies = [
+ "dirs",
  "editor_task_queue",
  "engine_fs",
  "engine_state",
  "gpui-ce",
  "package_manager",
  "plugin_manager",
+ "pulldown-cmark",
  "pulsar_plugins",
  "pulsar_project",
  "reqwest",
  "rust-i18n",
  "smol",
+ "sysinfo 0.39.6",
  "tempfile",
  "tracing",
  "ui",

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use editor_task_queue::{TaskDescription, TaskDuration, TaskId};
-use package_manager::{AddRequest, Context, Limits, Peek, Plan, Registry, Remotes};
+use package_manager::{AddRequest, Context, Limits, Peek, Plan, Registry, ReleaseInfo, Remotes};
 use pulsar_project::local_plugins::TrustStore;
 use pulsar_project::package_plugins::{self, Review};
 use pulsar_project::EngineSdk;
@@ -25,6 +25,7 @@ pub(crate) enum News {
     Copied(Result<String, Stop>),
     Reviewed(Result<Box<Review>, Stop>),
     Allowed(Result<(), Stop>),
+    Versioned(Result<Vec<ReleaseInfo>, Stop>),
 }
 
 /// A running task, and how to stop it.
@@ -114,7 +115,8 @@ pub(crate) fn plan(
             | Job::Browse { .. }
             | Job::ReviewCode(_)
             | Job::AllowCode(_)
-            | Job::TakeBackCode(_) => {
+            | Job::TakeBackCode(_)
+            | Job::Versions(_) => {
                 unreachable!("these plan nothing")
             }
         };
@@ -238,6 +240,19 @@ fn refused(detail: String) -> Stop {
     Stop::Failed(Failure {
         kind: FailureKind::Refused,
         detail,
+    })
+}
+
+/// Read the releases of the package `request` names.
+pub(crate) fn versions(
+    title: String,
+    request: AddRequest,
+    news: smol::channel::Sender<News>,
+) -> Running {
+    run(title, news, move |context| {
+        let found = package_manager::versions(context, &request).map_err(Stop::from);
+        let error = failure_of(&found);
+        (News::Versioned(found), error)
     })
 }
 
