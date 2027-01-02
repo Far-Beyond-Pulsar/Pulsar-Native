@@ -1,5 +1,6 @@
 use super::*;
 use crate::zones::test_random::Random;
+use std::fmt::Write as _;
 
 const THREE: &str = r#"{
     "zones": { "west": "a:1", "north": "b:1", "south": "b:2" },
@@ -99,15 +100,15 @@ impl Drawn {
         let at = (random.below(4001) as f64 - 2000.0) * 0.25;
         if deeper == 0 || random.below(5) == 0 {
             let name = format!("z{}", self.parts.len());
-            self.text += &format!("\"{name}\"");
-            self.identity += &format!("\"{name}\"");
+            let _ = write!(self.text, "\"{name}\"");
+            let _ = write!(self.identity, "\"{name}\"");
             self.parts.push((name, least, greatest));
             return;
         }
         self.cuts.push((axis, at));
         let name = ["x", "y", "z"][axis];
-        self.text += &format!("{{ \"{name}\": {at}, \"below\": ");
-        self.identity += &format!("{{\"{name}\":{at:?},\"below\":");
+        let _ = write!(self.text, "{{ \"{name}\": {at}, \"below\": ");
+        let _ = write!(self.identity, "{{\"{name}\":{at:?},\"below\":");
         let (mut below, mut above) = (greatest, least);
         below[axis] = below[axis].min(at);
         above[axis] = above[axis].max(at);

@@ -58,6 +58,7 @@
 //! project file, not code, says which kinds a project has.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{OnceLock, RwLock};
@@ -623,7 +624,7 @@ impl Resolution {
             text.push_str(", which ");
             text.push_str(&link.need());
         }
-        text.push_str(&format!("; {consumer} is disabled"));
+        let _ = write!(text, "; {consumer} is disabled");
         text
     }
 

@@ -6,6 +6,7 @@
 //! shares the standard texts in `licenses/`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -156,10 +157,7 @@ pub fn write(request: &PackageRequest, placed: &[PathBuf], folder: &Path) -> Res
         components.join("\n")
     );
     for (text, users) in texts {
-        file.push_str(&format!(
-            "\n{rule}\n{}\n{rule}\n\n{text}\n",
-            users.join("\n")
-        ));
+        let _ = write!(file, "\n{rule}\n{}\n{rule}\n\n{text}\n", users.join("\n"));
     }
     let path = folder.join(FILE_NAME);
     virtual_fs::save_file(&path, file.as_bytes())

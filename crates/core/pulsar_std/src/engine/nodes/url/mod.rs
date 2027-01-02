@@ -7,6 +7,7 @@
 //! Provides utilities for breaking down and building URLs.
 
 use crate::blueprint;
+use std::fmt::Write as _;
 
 /// Parse a URL into its components.
 ///
@@ -72,7 +73,7 @@ pub fn url_encode(s: String) -> String {
         if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
             encoded.push(char::from(byte));
         } else {
-            encoded.push_str(&format!("%{byte:02X}"));
+            let _ = write!(encoded, "%{byte:02X}");
         }
     }
     encoded
