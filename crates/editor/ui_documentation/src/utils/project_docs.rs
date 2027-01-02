@@ -2,6 +2,7 @@ use crate::DocumentationWindow;
 use crate::utils::doc_source::{DocSource, make_search_input};
 use gpui::*;
 use std::collections::HashSet;
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use ui::input::InputState;
 
@@ -266,7 +267,7 @@ impl ProjectDocsState {
                 if item_path == path {
                     let mut md = format!("# `{}`\n\n", item_path);
                     md.push_str("**Type:** Struct\n\n");
-                    md.push_str(&format!("**Visibility:** `{}`\n\n", struct_doc.visibility));
+                    let _ = write!(md, "**Visibility:** `{}`\n\n", struct_doc.visibility);
 
                     if let Some(doc) = &struct_doc.doc_comment {
                         md.push_str("## Documentation\n\n");
@@ -277,8 +278,8 @@ impl ProjectDocsState {
                     if !struct_doc.fields.is_empty() {
                         md.push_str("## Fields\n\n");
                         for field in &struct_doc.fields {
-                            md.push_str(&format!("### `{}`: `{}`\n\n", field.name, field.ty));
-                            md.push_str(&format!("**Visibility:** `{}`\n\n", field.visibility));
+                            let _ = write!(md, "### `{}`: `{}`\n\n", field.name, field.ty);
+                            let _ = write!(md, "**Visibility:** `{}`\n\n", field.visibility);
                             if let Some(field_doc) = &field.doc_comment {
                                 md.push_str(field_doc);
                                 md.push_str("\n\n");
@@ -301,7 +302,7 @@ impl ProjectDocsState {
                 if item_path == path {
                     let mut md = format!("# `{}`\n\n", item_path);
                     md.push_str("**Type:** Enum\n\n");
-                    md.push_str(&format!("**Visibility:** `{}`\n\n", enum_doc.visibility));
+                    let _ = write!(md, "**Visibility:** `{}`\n\n", enum_doc.visibility);
 
                     if let Some(doc) = &enum_doc.doc_comment {
                         md.push_str("## Documentation\n\n");
@@ -312,7 +313,7 @@ impl ProjectDocsState {
                     if !enum_doc.variants.is_empty() {
                         md.push_str("## Variants\n\n");
                         for variant in &enum_doc.variants {
-                            md.push_str(&format!("### `{}`\n\n", variant.name));
+                            let _ = write!(md, "### `{}`\n\n", variant.name);
                             if let Some(variant_doc) = &variant.doc_comment {
                                 md.push_str(variant_doc);
                                 md.push_str("\n\n");
@@ -335,7 +336,7 @@ impl ProjectDocsState {
                 if item_path == path {
                     let mut md = format!("# `{}`\n\n", item_path);
                     md.push_str("**Type:** Trait\n\n");
-                    md.push_str(&format!("**Visibility:** `{}`\n\n", trait_doc.visibility));
+                    let _ = write!(md, "**Visibility:** `{}`\n\n", trait_doc.visibility);
 
                     if let Some(doc) = &trait_doc.doc_comment {
                         md.push_str("## Documentation\n\n");
@@ -346,8 +347,8 @@ impl ProjectDocsState {
                     if !trait_doc.methods.is_empty() {
                         md.push_str("## Methods\n\n");
                         for method in &trait_doc.methods {
-                            md.push_str(&format!("### `{}`\n\n", method.name));
-                            md.push_str(&format!("**Signature:** `{}`\n\n", method.signature));
+                            let _ = write!(md, "### `{}`\n\n", method.name);
+                            let _ = write!(md, "**Signature:** `{}`\n\n", method.signature);
                             if let Some(method_doc) = &method.doc_comment {
                                 md.push_str(method_doc);
                                 md.push_str("\n\n");
@@ -370,8 +371,8 @@ impl ProjectDocsState {
                 if item_path == path {
                     let mut md = format!("# `{}`\n\n", item_path);
                     md.push_str("**Type:** Function\n\n");
-                    md.push_str(&format!("**Visibility:** `{}`\n\n", fn_doc.visibility));
-                    md.push_str(&format!("**Signature:** `{}`\n\n", fn_doc.signature));
+                    let _ = write!(md, "**Visibility:** `{}`\n\n", fn_doc.visibility);
+                    let _ = write!(md, "**Signature:** `{}`\n\n", fn_doc.signature);
 
                     if let Some(doc) = &fn_doc.doc_comment {
                         md.push_str("## Documentation\n\n");
@@ -394,8 +395,8 @@ impl ProjectDocsState {
                 if item_path == path {
                     let mut md = format!("# `{}`\n\n", item_path);
                     md.push_str("**Type:** Constant\n\n");
-                    md.push_str(&format!("**Visibility:** `{}`\n\n", const_doc.visibility));
-                    md.push_str(&format!("**Type:** `{}`\n\n", const_doc.ty));
+                    let _ = write!(md, "**Visibility:** `{}`\n\n", const_doc.visibility);
+                    let _ = write!(md, "**Type:** `{}`\n\n", const_doc.ty);
 
                     if let Some(doc) = &const_doc.doc_comment {
                         md.push_str("## Documentation\n\n");

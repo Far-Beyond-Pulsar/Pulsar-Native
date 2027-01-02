@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -196,7 +197,7 @@ pub fn splice_members(manifest: &str, members: &[String]) -> Option<String> {
         out.push_str(line);
         if !spliced && line.trim_end() == "members = [" {
             for member in members {
-                out.push_str(&format!("    \"{member}\", {MEMBER_MARKER}{newline}"));
+                let _ = write!(out, "    \"{member}\", {MEMBER_MARKER}{newline}");
             }
             spliced = true;
         }

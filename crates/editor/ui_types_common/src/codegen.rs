@@ -1,4 +1,5 @@
 use crate::{Result, TraitAsset, TypeRef};
+use std::fmt::Write as _;
 
 /// Renders a type reference to Rust code
 pub fn render_type_ref(type_ref: &TypeRef) -> String {
@@ -35,16 +36,16 @@ pub fn generate_trait(asset: &TraitAsset) -> Result<String> {
 
     // Documentation
     if let Some(desc) = &asset.description {
-        code.push_str(&format!("/// {}\n", desc));
+        let _ = writeln!(code, "/// {}", desc);
     }
 
     // Trait definition
-    code.push_str(&format!("pub trait {} {{\n", to_pascal_case(&asset.name)));
+    let _ = writeln!(code, "pub trait {} {{", to_pascal_case(&asset.name));
 
     // Methods
     for method in &asset.methods {
         if let Some(doc) = &method.doc {
-            code.push_str(&format!("    /// {}\n", doc));
+            let _ = writeln!(code, "    /// {}", doc);
         }
 
         // Method signature

@@ -5,6 +5,7 @@
 
 use engine_state::build_config::{BuildConfiguration, BuildPolicy, BuildProfile, TargetPlatform};
 use rust_i18n::t;
+use std::fmt::Write as _;
 
 use crate::text::platform_label;
 
@@ -32,7 +33,7 @@ impl Invocation {
         for arg in &self.args {
             line.push(' ');
             if arg.contains(char::is_whitespace) {
-                line.push_str(&format!("{arg:?}"));
+                let _ = write!(line, "{arg:?}");
             } else {
                 line.push_str(arg);
             }

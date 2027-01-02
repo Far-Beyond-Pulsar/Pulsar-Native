@@ -10,6 +10,7 @@
 // The real disk, not a project provider: see architecture/std-fs-allowed.txt.
 #![allow(clippy::disallowed_methods)]
 
+use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -121,16 +122,20 @@ fn with_library_hint(error: &str, report: &plugin_manager::LoadReport) -> String
     // stale: what is stale is the editor itself.
     let linked = plugin_manager::linked_plugins().len();
     if linked > 1 {
-        hint.push_str(&format!(
+        let _ = write!(
+            hint,
             "\nThis editor links {linked} plugins into its executable (`link-plugins`); a plugin it links \
              is as old as the editor, so rebuild the editor (`just build-linked`) and restart it."
-        ));
+        );
     }
     match &report.directory {
-        Some(directory) => hint.push_str(&format!(
-            "\nPlugin libraries were loaded from {}.",
-            directory.display()
-        )),
+        Some(directory) => {
+            _ = write!(
+                hint,
+                "\nPlugin libraries were loaded from {}.",
+                directory.display()
+            )
+        }
         None => hint.push_str("\nNo plugin library directory was read."),
     }
     let mut failed = Vec::new();
@@ -144,11 +149,12 @@ fn with_library_hint(error: &str, report: &plugin_manager::LoadReport) -> String
         }
     }
     if !failed.is_empty() {
-        hint.push_str(&format!(
+        let _ = write!(
+            hint,
             "\nLibraries that did not load ({}):\n{}",
             failed.len(),
             failed.join("\n")
-        ));
+        );
     }
     // A library much older than the newest is the likely stale one.
     if let Some(newest) = newest {
@@ -168,10 +174,11 @@ fn with_library_hint(error: &str, report: &plugin_manager::LoadReport) -> String
             })
             .collect();
         if !stale.is_empty() {
-            hint.push_str(&format!(
+            let _ = write!(
+                hint,
                 "\nLibraries from an earlier build:\n{}",
                 stale.join("\n")
-            ));
+            );
         }
     }
     format!("{error}{hint}")
