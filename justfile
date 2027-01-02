@@ -27,9 +27,23 @@ _start profile program *args:
 _start profile program *args:
     dir="{{target_dir}}/{{profile}}"; lib="$(rustc --print target-libdir)"; LD_LIBRARY_PATH="$lib:$dir" DYLD_LIBRARY_PATH="$lib:$dir" "$dir/{{program}}" {{args}}
 
+# nebula-rustc beside the editor, which looks for it there to compile on a Nebula cluster. Built as for a release
+# package: in Nebula's own workspace, without the engine's shared std (RUSTFLAGS replaces .cargo/config.toml's).
+[private]
+[windows]
+_nebula-rustc profile:
+    $env:RUSTFLAGS = "-Cprefer-dynamic=no"; cargo build --release --locked -p nebula-rustc --manifest-path crates/external/nebula/Cargo.toml --target-dir "{{target_dir}}/nebula"
+    Copy-Item (Join-Path "{{target_dir}}" "nebula/release/nebula-rustc.exe") (New-Item -ItemType Directory -Force (Join-Path "{{target_dir}}" "{{profile}}")) -Force
+
+[private]
+[unix]
+_nebula-rustc profile:
+    RUSTFLAGS="-Cprefer-dynamic=no" cargo build --release --locked -p nebula-rustc --manifest-path crates/external/nebula/Cargo.toml --target-dir "{{target_dir}}/nebula"
+    mkdir -p "{{target_dir}}/{{profile}}" && cp -f "{{target_dir}}/nebula/release/nebula-rustc" "{{target_dir}}/{{profile}}/"
+
 # Build the editor (the default).
 [group('build')]
-build:
+build: (_nebula-rustc "debug")
     cargo build -p {{project}} {{impls}} --features "{{impl_features}}"
 
 # Check that the code compiles, without producing binaries.
@@ -44,7 +58,7 @@ check-web:
 
 # Build the editor in release.
 [group('build')]
-release:
+release: (_nebula-rustc "release")
     cargo build -p {{project}} {{impls}} --release --features "{{impl_features}}"
 
 # Build the release editor and every plugin library, and install the libraries in this checkout.
@@ -66,14 +80,14 @@ _plugins profile out:
 # Build the release editor with every plugin linked into the executable.
 [group('build')]
 [windows]
-build-linked:
+build-linked: (_nebula-rustc "release")
     cargo build -p {{project}} {{impls}} --release --features "pulsar_engine/link-plugins,{{impl_features}}"
     Copy-Item (Join-Path (rustc --print sysroot) "lib/rustlib/*/lib/std-*.dll") (Join-Path "{{target_dir}}" "release") -Force
 
 # Build the release editor with every plugin linked into the executable.
 [group('build')]
 [unix]
-build-linked:
+build-linked: (_nebula-rustc "release")
     cargo build -p {{project}} {{impls}} --release --features "pulsar_engine/link-plugins,{{impl_features}}"
     cp -f "$(rustc --print sysroot)"/lib/rustlib/*/lib/libstd-*.* "{{target_dir}}/release/" 2>/dev/null || true
 
@@ -236,6 +250,11 @@ fmt:
 [group('lint')]
 fmt-check:
     cargo repo-check fmt
+
+# Check the spelling of code, comments and docs (needs typos).
+[group('lint')]
+spelling:
+    typos
 
 # Lint the GitHub Actions files (needs arbitre and shellcheck).
 [group('lint')]

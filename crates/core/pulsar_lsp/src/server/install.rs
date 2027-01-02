@@ -1,6 +1,5 @@
 //! Managed install of a language server's executable.
 
-use anyhow::Result;
 use futures::{select_biased, FutureExt as _};
 use gpui::Context;
 

@@ -4,6 +4,9 @@ use serde_json::json;
 
 use crate::diagnostics::DiagnosticSource;
 use crate::edit::{apply_workspace_edit_in_app, WorkspaceEdit};
+use crate::error::EditError;
+use crate::protocol::Response;
+use crate::LspError;
 
 use super::*;
 
@@ -61,11 +64,7 @@ impl LanguageServer {
                 let events = self.session.initialized(now);
                 // The session is initialized now: announce what editors
                 // opened while it started.
-                let flushed = self
-                    .documents
-                    .lock()
-                    .map(|mut docs| docs.flush())
-                    .unwrap_or_default();
+                let flushed = self.documents.lock().flush();
                 self.send_all(flushed);
                 if self.settings.trace != TraceLevel::Off {
                     let _ = self.notify(
@@ -114,12 +113,13 @@ impl LanguageServer {
             Msg::ApplyEdit { id, params } => {
                 let outcome = match params
                     .get("edit")
-                    .ok_or_else(|| "workspace/applyEdit without an edit".to_string())
+                    .ok_or_else(|| LspError::from(EditError::MissingField { field: "edit" }))
                     .and_then(WorkspaceEdit::from_value)
                     .and_then(|edit| apply_workspace_edit_in_app(&edit, cx))
                 {
                     Ok(_) => json!({ "applied": true }),
-                    Err(reason) => {
+                    Err(error) => {
+                        let reason = error.chain();
                         tracing::warn!(
                             "[{}] workspace/applyEdit refused: {reason}",
                             self.id.server
@@ -128,11 +128,11 @@ impl LanguageServer {
                     }
                 };
                 if let Some(connection) = &self.connection {
-                    let _ = connection.respond(&id, Ok(outcome));
+                    let _ = connection.respond(&id, Response::Result(outcome));
                 }
             }
             Msg::Exited(how) => {
-                self.child.lock().ok().and_then(|mut slot| slot.take());
+                self.child.lock().take();
                 self.connection = None;
                 if self.session.status().is_running() {
                     let was_serving = self.is_initialized();

@@ -70,24 +70,9 @@ impl AssetKind {
         matches!(self, Self::Texture)
     }
 
-    /// Returns `true` if this kind is an audio format.
-    pub fn is_audio(&self) -> bool {
-        matches!(self, Self::Audio)
-    }
-
-    /// Returns `true` if this kind is a scene/level format.
-    pub fn is_scene(&self) -> bool {
-        matches!(self, Self::Scene)
-    }
-
     /// Returns `true` if this kind is a blueprint graph.
     pub fn is_blueprint(&self) -> bool {
         matches!(self, Self::Blueprint)
-    }
-
-    /// Returns `true` if this is a custom plugin-defined kind.
-    pub fn is_custom(&self) -> bool {
-        matches!(self, Self::Custom(_))
     }
 
     /// Short human-readable label suitable for UI display and drag ghost tooltips.

@@ -72,6 +72,19 @@ pub struct Section {
     /// (`pulsar_settings::project::TAG_ADVANCED`): it stands after the page's
     /// other sections, under "Advanced".
     pub advanced: bool,
+    /// The tab of the page it stands on (`pulsar_settings::project::TAB_PREFIX`),
+    /// `None` for the first one.
+    pub tab: Option<String>,
+}
+
+/// The label of the tab of the settings that name none.
+const FIRST_TAB: &str = "General";
+
+impl Section {
+    /// The label of the tab it stands on.
+    pub fn tab_label(&self) -> &str {
+        self.tab.as_deref().unwrap_or(FIRST_TAB)
+    }
 }
 
 /// What the navigation tree and the content show for one entry.
@@ -89,6 +102,20 @@ pub struct Page {
 impl Page {
     pub fn setting_count(&self) -> usize {
         self.sections.iter().map(|s| s.settings.len()).sum()
+    }
+
+    /// The labels of its tabs, in order; empty when it has only one.
+    pub fn tabs(&self) -> Vec<&str> {
+        let mut tabs: Vec<&str> = Vec::new();
+        for section in &self.sections {
+            if !tabs.contains(&section.tab_label()) {
+                tabs.push(section.tab_label());
+            }
+        }
+        if tabs.len() < 2 {
+            tabs.clear();
+        }
+        tabs
     }
 }
 
@@ -182,6 +209,7 @@ pub fn multiuser_page(participant: bool) -> Page {
             title: "This copy".into(),
             group: None,
             advanced: false,
+            tab: None,
             name: "This copy".into(),
             settings: super::multiuser::rows(participant),
         }],
@@ -199,6 +227,7 @@ fn game_page() -> Page {
             title: "Startup".into(),
             group: None,
             advanced: false,
+            tab: None,
             name: "Startup".into(),
             settings: super::game::rows(),
         }],
@@ -317,7 +346,8 @@ fn is_advanced(info: &SettingInfo) -> bool {
 
 /// The sections of the owners `(namespace, owner)`: one per schema page
 /// (in the order each first appears), settings in declaration order, the
-/// advanced ones last (a page that holds both kinds is two sections). With
+/// advanced ones last (a page that holds both kinds is two sections). The
+/// sections of a tab stand together, those that name no tab first. With
 /// several owners, a section title that two owners share is told apart by
 /// the owner's name.
 fn sections_of(owners: &[(&str, &str)], name_owners: bool) -> Vec<Section> {
@@ -337,7 +367,9 @@ fn sections_of(owners: &[(&str, &str)], name_owners: bool) -> Vec<Section> {
             let page = info.page.clone().unwrap_or_else(|| owner_name.clone());
             let page = page.rsplit(" / ").next().unwrap_or(&page).to_string();
             let advanced = is_advanced(&info);
-            let key = format!("{ns}/{owner}#{page}#{advanced}");
+            let tab = pulsar_settings::project::tab_of(&info.tags).map(str::to_string);
+            let key = format!("{ns}/{owner}#{page}#{advanced}#{tab:?}");
+            let tab = tab.map(|tab| translated(origin, &tab));
             let page = translated(origin, &page);
             localize(origin, &mut info);
             match sections.iter_mut().find(|(k, _)| *k == key) {
@@ -359,16 +391,24 @@ fn sections_of(owners: &[(&str, &str)], name_owners: bool) -> Vec<Section> {
                         name: page,
                         settings: vec![info],
                         advanced,
+                        tab,
                     },
                 )),
             }
         }
     }
-    let (last, first): (Vec<_>, Vec<_>) = sections
-        .into_iter()
-        .map(|(_, section)| section)
-        .partition(|section| section.advanced);
-    first.into_iter().chain(last).collect()
+    let mut sections: Vec<Section> = sections.into_iter().map(|(_, section)| section).collect();
+    let mut tabs: Vec<Option<String>> = vec![None];
+    for section in &sections {
+        if !tabs.contains(&section.tab) {
+            tabs.push(section.tab.clone());
+        }
+    }
+    sections.sort_by_key(|section| {
+        let tab = tabs.iter().position(|tab| *tab == section.tab);
+        (tab, section.advanced)
+    });
+    sections
 }
 
 /// A plugin page key to the `(namespace, owner)` groups on it.
@@ -632,6 +672,8 @@ pub fn tree_rows(pages: &[Page], expanded: &BTreeSet<String>, force_open: bool) 
 pub enum ContentRow {
     /// The page's title and description.
     PageHeader,
+    /// The page's tabs.
+    Tabs,
     /// A section heading (the row a tree section jumps to).
     SectionHeader(usize),
     /// A setting: section index, setting index within the section.
@@ -641,36 +683,40 @@ pub enum ContentRow {
     ShowAdvanced(usize),
 }
 
-/// Whether `page` keeps its advanced sections closed until they are asked for:
-/// it has others to show first.
-pub fn closes_advanced(page: &Page) -> bool {
-    page.sections.iter().any(|s| s.advanced) && page.sections.iter().any(|s| !s.advanced)
-}
-
 /// The content rows of `page`, and for each section the row its heading is
-/// on (what a section jump scrolls to). `advanced`: whether the advanced
-/// sections are open; closed, one row stands for them.
-pub fn content_rows(page: &Page, advanced: bool) -> (Vec<ContentRow>, Vec<usize>) {
-    let closed = !advanced && closes_advanced(page);
+/// on (what a section jump scrolls to). `tab`: the one tab to show, `None` for
+/// every section; a section of another tab has no row (`usize::MAX`).
+/// `advanced`: whether the advanced sections are open; closed, one row stands
+/// for them when there are others to show first.
+pub fn content_rows(
+    page: &Page,
+    tab: Option<&str>,
+    advanced: bool,
+) -> (Vec<ContentRow>, Vec<usize>) {
+    let shown = |section: &Section| tab.is_none_or(|tab| section.tab_label() == tab);
+    let closed = !advanced && page.sections.iter().any(|s| shown(s) && !s.advanced);
     let mut rows = vec![ContentRow::PageHeader];
+    if tab.is_some() {
+        rows.push(ContentRow::Tabs);
+    }
     let mut headings = Vec::with_capacity(page.sections.len());
+    // The advanced settings behind the one row. That row is the last, as the
+    // advanced sections of a tab come after its others.
+    let mut hidden = 0;
     for (section_ix, section) in page.sections.iter().enumerate() {
-        if closed && section.advanced {
-            // They come last: every one of them is behind the one row.
-            headings.push(rows.len());
+        if !shown(section) {
+            headings.push(usize::MAX);
             continue;
         }
         headings.push(rows.len());
+        if closed && section.advanced {
+            hidden += section.settings.len();
+            continue;
+        }
         rows.push(ContentRow::SectionHeader(section_ix));
         rows.extend((0..section.settings.len()).map(|ix| ContentRow::Setting(section_ix, ix)));
     }
-    if closed {
-        let hidden = page
-            .sections
-            .iter()
-            .filter(|s| s.advanced)
-            .map(|s| s.settings.len())
-            .sum();
+    if hidden > 0 {
         rows.push(ContentRow::ShowAdvanced(hidden));
     }
     (rows, headings)
@@ -710,6 +756,7 @@ mod tests {
                     title: (*title).into(),
                     group: None,
                     advanced: false,
+                    tab: None,
                     name: (*title).into(),
                     settings: keys.iter().map(|k| info(k, title)).collect(),
                 })
@@ -952,7 +999,7 @@ mod tests {
             .flat_map(|s| &s.settings)
             .any(|s| s.key == "tsr_quality"));
 
-        let (closed, headings) = content_rows(page, false);
+        let (closed, headings) = content_rows(page, None, false);
         let hidden: usize = page.sections[first..]
             .iter()
             .map(|s| s.settings.len())
@@ -964,7 +1011,7 @@ mod tests {
             closed.len() - 1,
             "a jump to a closed section lands on that row"
         );
-        let (open, headings) = content_rows(page, true);
+        let (open, headings) = content_rows(page, None, true);
         assert_eq!(open[headings[first]], ContentRow::SectionHeader(first));
         assert_eq!(
             open.len(),
@@ -976,14 +1023,52 @@ mod tests {
             sections: page.sections[first..].to_vec(),
             ..page.clone()
         };
-        assert!(!content_rows(&only, false)
+        assert!(!content_rows(&only, None, false)
             .0
             .contains(&ContentRow::ShowAdvanced(hidden)));
     }
 
     #[test]
+    fn a_tab_shows_only_its_own_sections() {
+        let mut page = pages().remove(0);
+        assert!(page.tabs().is_empty(), "one tab is no choice");
+        page.sections[1].tab = Some("System".into());
+        assert_eq!(page.tabs(), [FIRST_TAB, "System"]);
+        let (rows, headings) = content_rows(&page, Some("System"), false);
+        assert_eq!(
+            rows,
+            [
+                ContentRow::PageHeader,
+                ContentRow::Tabs,
+                ContentRow::SectionHeader(1),
+                ContentRow::Setting(1, 0),
+            ]
+        );
+        assert_eq!(headings, [usize::MAX, 2]);
+    }
+
+    #[test]
+    fn settings_without_a_tab_come_first() {
+        use engine_state::{NamespaceSchema, SchemaEntry};
+        let setting = |page: &str| {
+            SchemaEntry::new("", false)
+                .page(page)
+                .field_type(FieldType::Checkbox)
+        };
+        let schema = NamespaceSchema::new("Tabs", "")
+            .setting("path", setting("Server").tag("tab:System"))
+            .setting("style", setting("Format"));
+        global_config()
+            .register("editor", "test_tabs", schema)
+            .expect("a new owner");
+        let sections = sections_of(&[("editor", "test_tabs")], false);
+        let order: Vec<_> = sections.iter().map(|s| (s.tab_label(), &*s.name)).collect();
+        assert_eq!(order, [(FIRST_TAB, "Format"), ("System", "Server")]);
+    }
+
+    #[test]
     fn every_section_heading_has_a_row_to_jump_to() {
-        let (rows, headings) = content_rows(&pages()[0], false);
+        let (rows, headings) = content_rows(&pages()[0], None, false);
         assert_eq!(headings, [1, 3]);
         assert_eq!(rows[headings[1]], ContentRow::SectionHeader(1));
         assert_eq!(rows.last(), Some(&ContentRow::Setting(1, 0)));

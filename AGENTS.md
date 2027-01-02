@@ -142,6 +142,11 @@ Submodule changes merge dependency-first: merge the dependency PR into its
 main, re-pin the submodule to that main commit, then merge the Pulsar PR (see
 "Submodule pins" in `docs/public/docs/engine-dev/foundations/crates.md`).
 
+## The app icon
+
+The "P" app icon was commissioned for Pulsar and paid for: the project may use it under any terms. Do not raise
+its licence as an open question again (`ASSET_ATTRIBUTION.md`).
+
 ## Everything written to disk has a limit
 
 Before adding a cache, log, database, recording or any folder under `.pulsar/`

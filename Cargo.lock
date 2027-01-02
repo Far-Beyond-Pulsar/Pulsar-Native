@@ -4271,6 +4271,7 @@ dependencies = [
  "parking_lot",
  "pulsar-config",
  "pulsar_auth",
+ "pulsar_nebula",
  "pulsar_plugins",
  "pulsar_settings",
  "rust-discord-activity",
@@ -11512,6 +11513,7 @@ dependencies = [
  "clap",
  "nebula-net",
  "nebula-proto",
+ "nebula-web",
  "openraft",
  "serde",
  "thiserror 2.0.27",
@@ -11628,6 +11630,7 @@ dependencies = [
  "nebula-net",
  "nebula-proto",
  "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -11656,6 +11659,18 @@ dependencies = [
  "serde",
  "serde_json",
  "wgpu",
+]
+
+[[package]]
+name = "nebula-web"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "nebula-client",
+ "nebula-proto",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -15049,7 +15064,6 @@ dependencies = [
  "tracing-opentelemetry",
  "tracing-subscriber",
  "uuid",
- "webpki-roots",
  "wiremock",
 ]
 
@@ -15180,11 +15194,16 @@ dependencies = [
  "engine_fs",
  "helio_textures",
  "image",
+ "nebula-agent",
+ "nebula-coordinator",
+ "nebula-net",
  "nebula-proto",
  "pulsar_content",
  "pulsar_nebula",
+ "rayon",
  "serde",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -15571,11 +15590,13 @@ dependencies = [
  "futures",
  "globset",
  "gpui-ce",
+ "parking_lot",
  "pulsar_language",
  "pulsar_plugins",
  "pulsar_settings",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.27",
  "tracing",
  "ui",
 ]
@@ -15585,6 +15606,7 @@ name = "pulsar_macros"
 version = "0.1.0"
 dependencies = [
  "proc-macro2",
+ "pulldown-cmark",
  "quote",
  "syn 2.0.119",
  "toml 1.2.3+spec-1.1.0",
@@ -15630,6 +15652,7 @@ version = "0.1.0"
 dependencies = [
  "bincode",
  "engine_fs",
+ "futures-util",
  "getrandom 0.2.17",
  "inventory",
  "nebula",
@@ -22812,18 +22835,21 @@ dependencies = [
 name = "ui_nebula"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "editor_task_queue",
  "engine_fs",
  "engine_state",
  "gpui-ce",
  "image",
  "inventory",
+ "parking_lot",
  "profiling_store",
  "pulsar_nebula",
  "pulsar_plugins",
  "pulsar_settings",
  "rust-i18n",
  "serde_json",
+ "sysinfo 0.39.6",
  "tempfile",
  "tracing",
  "ui",
@@ -22842,6 +22868,7 @@ dependencies = [
  "gpui-ce",
  "package_manager",
  "plugin_manager",
+ "pulldown-cmark",
  "pulsar_plugins",
  "pulsar_project",
  "reqwest",

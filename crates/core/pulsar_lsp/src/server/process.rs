@@ -1,12 +1,14 @@
 //! The server's service thread: locate, spawn, handshake and read.
 
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use parking_lot::Mutex;
 use serde_json::{json, Value};
 
 use crate::capabilities;
+use crate::error::response_result;
 use crate::path_utils::path_to_uri;
 use crate::protocol::{self, Connection};
 use pulsar_language::spec::{LanguageServerSpec, LocateContext, ServerCommand, ServerContext};
@@ -158,7 +160,7 @@ pub(super) fn run_server(
 
     // The stream ended: the process is exiting (or was killed).
     task.set_phase("Exited");
-    let how = match child_slot.lock().ok().and_then(|mut slot| slot.take()) {
+    let how = match child_slot.lock().take() {
         Some(mut child) => {
             let status = wait_briefly(&mut child);
             match status {
@@ -189,7 +191,7 @@ fn spawn_for_generation(
     if let (Some(stdin), Some(stdout), Some(stderr)) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take())
     {
-        let mut slot = slot.lock().unwrap_or_else(|poison| poison.into_inner());
+        let mut slot = slot.lock();
         if !task.is_cancelled() {
             *slot = Some(child);
             return Ok(Some((stdin, stdout, stderr)));
@@ -223,22 +225,20 @@ pub(super) fn serve(
     let init_connection = connection.clone();
     let initialize = initialize_params(spec, &context);
     let sent = connection.request_with("initialize", initialize, move |response| {
-        if let Some(error) = response.get("error") {
-            let _ = init_tx.send(Msg::Failed(format!("initialize failed: {error}")));
-            return;
+        match response_result("initialize", &response) {
+            Ok(result) => {
+                // `initialized` goes out before anything the entity sends next.
+                let _ = init_connection.notify("initialized", json!({}));
+                let capabilities = result.get("capabilities").cloned().unwrap_or(Value::Null);
+                let _ = init_tx.send(Msg::Initialized { capabilities });
+            }
+            Err(error) => {
+                let _ = init_tx.send(Msg::Failed(error.chain()));
+            }
         }
-        // `initialized` goes out before anything the entity sends next.
-        let _ = init_connection.notify("initialized", json!({}));
-        let capabilities = response
-            .pointer("/result/capabilities")
-            .cloned()
-            .unwrap_or(Value::Null);
-        let _ = init_tx.send(Msg::Initialized { capabilities });
     });
     if let Err(error) = sent {
-        let _ = tx.send(Msg::Failed(format!(
-            "could not write to the server: {error}"
-        )));
+        let _ = tx.send(Msg::Failed(error.chain()));
         return;
     }
 
@@ -351,7 +351,7 @@ mod tests {
         })
         .unwrap();
         assert!(pipes.is_none());
-        assert!(slot.lock().unwrap().is_none());
+        assert!(slot.lock().is_none());
         let result = spawn_for_generation(task, &slot, || panic!("spawned after stop")).unwrap();
         assert!(result.is_none());
     }

@@ -18,7 +18,11 @@ use super::cipher::{self, MAX_CONTAINERS};
 use super::format::{
     container_header, Block, Codec, Toc, TocEntry, CONTAINER_HEADER_LEN, MAX_BLOCK_LEN,
 };
-use super::{container_file_name, container_index, ContentKey, PakError, PakInput, TOC_FILE_NAME};
+use super::input::Loaded;
+use super::{
+    container_file_name, container_index, ContentKey, PackedBlock, PakError, PakInput,
+    TOC_FILE_NAME,
+};
 
 /// The single-file pak of format 1, replaced by a pak set.
 const LEGACY_PAK_FILE: &str = "game.pak";
@@ -314,9 +318,6 @@ struct Packer<'a, 'i, 'c> {
 /// A batch of changed entries is closed once it holds this many bytes.
 const BATCH_BYTES: u64 = 64 * 1024 * 1024;
 
-/// One entry's blocks as compressed: stored bytes, raw length and codec.
-type CompressedBlocks = Vec<(Vec<u8>, u32, Codec)>;
-
 impl Packer<'_, '_, '_> {
     fn pack_all(
         &mut self,
@@ -370,15 +371,15 @@ impl Packer<'_, '_, '_> {
         let batch = &self.changed[start..end];
         let loaded = batch
             .iter()
-            .map(|(path, input)| input.load(path))
+            .map(|(path, input)| input.load(path, settings.block_size))
             .collect::<Result<Vec<_>, _>>()?;
-        let compressed: Vec<Result<CompressedBlocks, PakError>> = loaded
-            .par_iter()
-            .map(|bytes| {
-                bytes
-                    .par_chunks(settings.block_size as usize)
-                    .map(|raw| compress(raw, settings.compression_level))
-                    .collect()
+        let compressed: Vec<Result<Vec<PackedBlock>, PakError>> = loaded
+            .into_par_iter()
+            .map(|loaded| match loaded {
+                Loaded::Bytes(bytes) => {
+                    compress_blocks(&bytes, settings.block_size, settings.compression_level)
+                }
+                Loaded::Blocks(blocks) => Ok(blocks),
             })
             .collect();
         for ((path, input), blocks) in batch.iter().zip(compressed) {
@@ -393,17 +394,23 @@ impl Packer<'_, '_, '_> {
         &mut self,
         path: &str,
         input: &PakInput<'_>,
-        blocks: CompressedBlocks,
+        blocks: Vec<PackedBlock>,
         on_event: &mut dyn FnMut(PackEvent),
     ) -> Result<(), PakError> {
-        let stored: u64 = blocks.iter().map(|(b, _, _)| b.len() as u64).sum();
+        let stored: u64 = blocks.iter().map(|b| b.data.len() as u64).sum();
         self.ensure_container_with_room(stored, on_event)?;
         let container = self
             .current
             .as_mut()
             .ok_or_else(|| PakError::Corrupt("no container".into()))?;
         let mut entry_blocks = Vec::with_capacity(blocks.len());
-        for (mut data, raw, codec) in blocks {
+        for PackedBlock {
+            mut data,
+            raw,
+            zstd,
+        } in blocks
+        {
+            let codec = if zstd { Codec::Zstd } else { Codec::Raw };
             let offset = container.len;
             cipher::apply(
                 &self.key.0,
@@ -559,13 +566,31 @@ fn container_files(dir: &Path) -> Result<BTreeMap<u32, String>, PakError> {
     Ok(out)
 }
 
-fn compress(raw: &[u8], level: i32) -> Result<(Vec<u8>, u32, Codec), PakError> {
-    let packed = zstd::bulk::compress(raw, level).map_err(|e| PakError::Codec(e.to_string()))?;
-    Ok(if packed.len() < raw.len() {
-        (packed, raw.len() as u32, Codec::Zstd)
-    } else {
-        (raw.to_vec(), raw.len() as u32, Codec::Raw)
-    })
+/// `bytes` cut into blocks of `block_size`, each compressed at `level` (kept
+/// raw when that is not smaller), in parallel: what [`PakInput::compressed`]
+/// takes. The blocks of a file cut at multiples of `block_size` are the
+/// blocks of its parts, one part after another.
+pub fn compress_blocks(
+    bytes: &[u8],
+    block_size: u32,
+    level: i32,
+) -> Result<Vec<PackedBlock>, PakError> {
+    if block_size == 0 || block_size > MAX_BLOCK_LEN {
+        return Err(PakError::Corrupt(format!("block size {block_size}")));
+    }
+    bytes
+        .par_chunks(block_size as usize)
+        .map(|raw| {
+            let packed =
+                zstd::bulk::compress(raw, level).map_err(|e| PakError::Codec(e.to_string()))?;
+            let zstd = packed.len() < raw.len();
+            Ok(PackedBlock {
+                data: if zstd { packed } else { raw.to_vec() },
+                raw: raw.len() as u32,
+                zstd,
+            })
+        })
+        .collect()
 }
 
 struct ContainerWriter {

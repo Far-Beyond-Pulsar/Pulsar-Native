@@ -2,7 +2,7 @@
 //! no GPUI code, so `ui_common` registers their pickers.
 
 crate::asset_path_type! {
-    /// An image file, project-relative: what `helio_component::texture_assets` loads.
+    /// An image file, project-relative: what `helio_textures::texture_assets` loads.
     pub TexturePath,
     editor = elsewhere,
     extensions = ["png", "jpg", "jpeg", "tga", "bmp", "gif", "webp"]
