@@ -28,19 +28,6 @@ pub(crate) fn same_address(a: &str, b: &str) -> bool {
     repository_base(a).trim_end_matches('/') == repository_base(b).trim_end_matches('/')
 }
 
-/// The issues page of a GitHub repository, if `repository` is one.
-pub(crate) fn github_issues(repository: &str) -> Option<String> {
-    let base = repository_base(repository);
-    let path = base.strip_prefix("https://github.com/")?;
-    let mut parts = path.split('/');
-    let owner = parts.next()?;
-    let name = parts.next()?;
-    if owner.is_empty() || name.is_empty() || parts.next().is_some() {
-        return None;
-    }
-    Some(format!("{base}/issues"))
-}
-
 #[cfg(test)]
 mod tests {
     use crate::PluginDescriptor;
@@ -177,7 +164,7 @@ mod tests {
     }
 
     #[test]
-    fn github_repositories_make_an_issues_link_and_others_do_not() {
+    fn a_repository_without_issues_gives_only_the_repository() {
         for repository in [
             "https://github.com/acme/a",
             "https://github.com/acme/a/",
@@ -187,21 +174,10 @@ mod tests {
                 PluginDescriptor::parse(&format!("{BASE}repository = \"{repository}\"\n")).unwrap();
             assert_eq!(
                 links(&plugin),
-                [
-                    pair("Repository", repository),
-                    pair("Report a problem", "https://github.com/acme/a/issues"),
-                ],
+                [pair("Repository", repository)],
                 "{repository}"
             );
         }
-        let other = PluginDescriptor::parse(&format!(
-            "{BASE}repository = \"https://gitlab.com/acme/a\"\n"
-        ))
-        .unwrap();
-        assert_eq!(
-            links(&other),
-            [pair("Repository", "https://gitlab.com/acme/a")]
-        );
     }
 
     #[test]
@@ -235,10 +211,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             links(&plugin),
-            [
-                pair("Repository", "https://github.com/acme/a.git"),
-                pair("Report a problem", "https://github.com/acme/a/issues"),
-            ]
+            [pair("Repository", "https://github.com/acme/a.git")]
         );
     }
 }

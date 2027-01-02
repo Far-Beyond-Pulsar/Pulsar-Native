@@ -1069,7 +1069,6 @@ mod tests {
                 ("Documentation", "https://docs.example/a"),
                 ("Homepage", "https://home.example/a"),
                 ("Repository", "https://github.com/acme/a"),
-                ("Report a problem", "https://github.com/acme/a/issues"),
             ]
         );
     }

@@ -91,7 +91,7 @@ pub struct PluginDescriptor {
     pub version: Option<String>,
     /// Its authors, from Cargo unless the descriptor names them. Email
     /// addresses are not shown.
-    #[serde(default, alias = "author")]
+    #[serde(default)]
     pub authors: Option<String>,
     /// The root crate's license, from Cargo unless the descriptor names one.
     #[serde(default)]
@@ -105,7 +105,7 @@ pub struct PluginDescriptor {
     /// Its source repository.
     #[serde(default)]
     pub repository: Option<String>,
-    /// Where to report a problem; derived from a GitHub repository when absent.
+    /// Where to report a problem; only this names the Report a problem link.
     #[serde(default)]
     pub issues: Option<String>,
     /// Whether a project that does not name it has it.
@@ -279,12 +279,8 @@ impl PluginDescriptor {
         if let Some(url) = self.repository.as_deref() {
             push("Repository", url);
         }
-        let issues = self
-            .issues
-            .clone()
-            .or_else(|| self.repository.as_deref().and_then(link::github_issues));
-        if let Some(url) = issues {
-            push("Report a problem", &url);
+        if let Some(url) = self.issues.as_deref() {
+            push("Report a problem", url);
         }
         links
     }
