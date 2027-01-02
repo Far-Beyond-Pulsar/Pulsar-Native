@@ -7,7 +7,6 @@ use parking_lot::Mutex;
 static NAMES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// The number of the machine called `name`.
-#[cfg_attr(not(feature = "cluster"), expect(dead_code))]
 pub(crate) fn id_of(name: &str) -> MachineId {
     let mut names = NAMES.lock();
     let at = names

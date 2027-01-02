@@ -708,7 +708,7 @@ fn build_program(
     command
         .arg("build")
         // With a cluster configured, the game compiles on it.
-        .envs(pulsar_nebula::cargo_env())
+        .envs(pulsar_nebula::cargo_env().map_err(PackageError::Build)?)
         .args(release.then_some("--release"))
         .args(preparation.cargo_args())
         .args(paths_args)

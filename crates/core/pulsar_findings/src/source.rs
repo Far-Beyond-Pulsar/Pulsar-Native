@@ -1,5 +1,5 @@
-//! Findings a plugin contributes: a check the editor's collector runs
-//! periodically while the plugin is enabled.
+//! Findings a plugin contributes: a check the editor's collector runs while
+//! the plugin is enabled, each time the plugin announces a change.
 //!
 //! ```ignore
 //! p.add(pulsar_findings::FindingSource {
@@ -7,15 +7,23 @@
 //!     id: "budgets",
 //!     label: "Virtual geometry",
 //!     collect: my_budget_findings,
+//!     changes: &BUDGETS_CHANGED,
+//!     recheck: || None,
 //! });
 //! ```
 //!
-//! `collect` runs on a worker thread about once a second: read state the
+//! `collect` runs on a worker thread when [`FindingSource::changes`] is
+//! announced, and also after a change to a setting, the open project, its
+//! files or the plugin set. Nothing runs it on a timer, so announce every
+//! change to what it reads. Read state the
 //! plugin already keeps (atomics, the last frame's stats), never wait on the
 //! GPU or a lock the frame holds, and return the complete set (empty when all
 //! is well).
 
 use std::collections::BTreeSet;
+use std::time::Duration;
+
+use pulsar_plugins::{Listeners, Subscription};
 
 use crate::{Finding, FindingAction, Message, publish};
 
@@ -29,6 +37,12 @@ pub struct FindingSource {
     /// subject are grouped).
     pub label: &'static str,
     pub collect: fn() -> Vec<Finding>,
+    /// Announced after every change to what `collect` reads.
+    pub changes: &'static Listeners,
+    /// Asked after each `collect`: how long until it must run again for what
+    /// nothing can announce (something that ends outside this process, or
+    /// without telling anyone). `None` when `changes` tells everything.
+    pub recheck: fn() -> Option<Duration>,
 }
 
 impl pulsar_plugins::Contribution for FindingSource {
@@ -124,6 +138,24 @@ fn source_name(source: &FindingSource) -> String {
     format!("{}#{}", source.label, source.id)
 }
 
+/// Call `listener` on every announced change of an enabled plugin's check,
+/// until the subscriptions drop. Subscribe again after the plugin set
+/// changes.
+#[must_use = "the listeners are removed when the subscriptions drop"]
+pub fn subscribe_registered(listener: impl Fn() + Clone + Send + 'static) -> Vec<Subscription> {
+    pulsar_plugins::registered::<FindingSource>()
+        .map(|source| source.changes.subscribe(listener.clone()))
+        .collect()
+}
+
+/// The soonest that an enabled plugin's check asks to run again
+/// ([`FindingSource::recheck`]).
+pub fn registered_recheck() -> Option<Duration> {
+    pulsar_plugins::registered::<FindingSource>()
+        .filter_map(|source| (source.recheck)())
+        .min()
+}
+
 /// Run every enabled plugin's check and publish each result; withdraw the
 /// sources published by the previous call that are gone now (their plugin was
 /// disabled). `previous` is what the last call returned.
@@ -138,4 +170,37 @@ pub fn collect_registered(previous: &BTreeSet<String>) -> BTreeSet<String> {
         publish(gone, Vec::new());
     }
     now
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static CHANGES: Listeners = Listeners::new();
+
+    pulsar_plugins::inventory::submit! {
+        FindingSource {
+            origin: pulsar_plugins::engine_origin!(),
+            id: "announcing",
+            label: "Test",
+            collect: Vec::new,
+            changes: &CHANGES,
+            recheck: || Some(Duration::from_secs(7)),
+        }
+    }
+
+    #[test]
+    fn a_registered_check_wakes_its_subscriber_and_says_when_to_ask_again() {
+        static TOLD: AtomicUsize = AtomicUsize::new(0);
+        let subscriptions = subscribe_registered(|| {
+            TOLD.fetch_add(1, Ordering::Relaxed);
+        });
+        CHANGES.announce();
+        assert_eq!(TOLD.load(Ordering::Relaxed), 1);
+        drop(subscriptions);
+        CHANGES.announce();
+        assert_eq!(TOLD.load(Ordering::Relaxed), 1);
+        assert_eq!(registered_recheck(), Some(Duration::from_secs(7)));
+    }
 }

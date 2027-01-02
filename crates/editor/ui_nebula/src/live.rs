@@ -53,7 +53,12 @@ fn cluster_from_settings() -> Option<ClusterConfig> {
         let value = config.get(settings::NS, settings::OWNER, key).ok()?;
         value.as_str().ok().map(str::to_owned)
     };
-    ClusterConfig::parse(&text(settings::COORDINATORS)?, &text(settings::SUBMIT_KEY)?)
+    let mut cluster =
+        ClusterConfig::parse(&text(settings::COORDINATORS)?, &text(settings::SUBMIT_KEY)?)?;
+    cluster.nebula_rustc = text(settings::RUSTC)
+        .filter(|path| !path.trim().is_empty())
+        .map(|path| path.trim().into());
+    Some(cluster)
 }
 
 /// The editor's recorder; `None` where nothing installed it.

@@ -41,6 +41,17 @@ pub(crate) fn revision() -> u64 {
 
 pub(crate) fn changed() {
     REVISION.fetch_add(1, Ordering::Relaxed);
+    CHANGED.announce();
+}
+
+static CHANGED: pulsar_plugins::Listeners = pulsar_plugins::Listeners::new();
+
+/// Call `listener` whenever the shown packages may have changed, until the
+/// returned subscription drops. The files [`project_problem`] and
+/// [`code_problem`] read are told by the project's file changes instead.
+#[must_use = "the listener is removed when the subscription drops"]
+pub fn subscribe_changes(listener: impl Fn() + Send + 'static) -> pulsar_plugins::Subscription {
+    CHANGED.subscribe(listener)
 }
 
 fn take_restore_request() -> bool {
@@ -375,6 +386,14 @@ fn push_notice<V: 'static>(handle: AnyWindowHandle, problem: Problem, cx: &mut C
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_of_the_shown_packages_is_announced() {
+        static TOLD: AtomicBool = AtomicBool::new(false);
+        let _subscription = subscribe_changes(|| TOLD.store(true, Ordering::SeqCst));
+        changed();
+        assert!(TOLD.load(Ordering::SeqCst));
+    }
 
     #[test]
     fn opening_downloads_only_what_the_lock_names_and_only_when_chosen() {

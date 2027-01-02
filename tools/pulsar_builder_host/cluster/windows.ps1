@@ -4,13 +4,20 @@
 # Run `up.ps1` once first.
 #
 #   windows.ps1 start    build the agents, start the cluster and one of them
+#                        (-LinuxAgents also keeps the two Linux agents running)
 #   windows.ps1 check    build a few small libraries on the agents, in a minute or two
-#   windows.ps1 build    build the editor from nothing on the agents
+#   windows.ps1 build    build the editor from nothing on the agents, as `just build-linked` does
 #   windows.ps1 stop     stop the agents (the containers keep running)
 param(
     [ValidateSet("start", "check", "build", "stop")] [string] $Action = "start",
     # One: agents on one machine would each keep their own copy of every file.
     [int] $Agents = 1,
+    # They cannot run Windows compiles, but copies of files are kept on them,
+    # which writes each file to this disk again.
+    [switch] $LinuxAgents,
+    # The most each agent keeps of the files builds read and make. Less than a
+    # whole engine build needs, and files are removed while compiles wait for them.
+    [int] $StoreGiB = 50,
     # Short, because a compile keeps whole source paths below it.
     [string] $Work = (Join-Path (Split-Path -Qualifier $PSScriptRoot) "\nw")
 )
@@ -72,6 +79,7 @@ if ($Action -eq "start") {
             -RedirectStandardError (Join-Path $Work "agent-$i.log") -ArgumentList @(
                 "--coordinator", $coordinators, "--name", "windows-$i",
                 "--data-dir", (Join-Path $Work "a$i"), "--cpu-lanes", $lanes,
+                "--blob-limit-mib", ($StoreGiB * 1024),
                 "--blob-listen", "127.0.0.1:$port", "--advertise", "127.0.0.1:$port")
         $agent.Id
     }
@@ -85,6 +93,10 @@ if ($Action -eq "start") {
         docker compose -p pulsar-cluster exec -T agent-cpu timeout 5 bash -c "exec 3<>/dev/tcp/host.docker.internal/$port"
         $word = if ($LASTEXITCODE -eq 0) { "reach" } else { "DO NOT reach" }
         Write-Host "the containers $word windows-$i (port $port)"
+    }
+    if (-not $LinuxAgents) {
+        docker compose -p pulsar-cluster -f (Join-Path $PSScriptRoot "compose.yaml") stop agent-cpu agent-gpu
+        Check "stopping the Linux agents"
     }
     Write-Host ""
     Write-Host "Open the editor, then Tools > Nebula > Connect to Cluster > Build lanes. Then: windows.ps1 check, and windows.ps1 build"
@@ -105,7 +117,9 @@ $env:CARGO_INCREMENTAL = "0"
 $env:CARGO_PROFILE_DEV_DEBUG = "0"
 $env:CARGO_TARGET_DIR = Join-Path $Work "target"
 $source = $root
-$what = @("-p", "pulsar_engine")
+# What `just build-linked` builds: the editor does not start without the libraries.
+$what = @("-p", "pulsar_engine", "-p", "profiling_impl", "-p", "scenedb_impl", "-p", "pulsar_workspace_hack",
+    "--features", "pulsar_engine/link-plugins,scenedb_impl/gpu")
 if ($Action -eq "check") {
     # A few libraries with dependencies and build scripts, outside the engine.
     $source = Join-Path $Work "check"
@@ -126,6 +140,10 @@ Push-Location $source
 cargo build --release @what -j ([Environment]::ProcessorCount)
 $status = $LASTEXITCODE
 Pop-Location
+if ($status -eq 0 -and $Action -eq "build") {
+    # The editor's libraries share Rust's std, which has to be beside them.
+    Copy-Item (Join-Path (rustc --print sysroot) "lib\rustlib\*\lib\std-*.dll") (Join-Path $env:CARGO_TARGET_DIR "release") -Force
+}
 $lines = @(Get-Content $log -ErrorAction SilentlyContinue)
 Write-Host ("$Action ended with {0} after {1:n0} s: {2} compiles on the swarm, {3} compiled here" -f
     $status, $clock.Elapsed.TotalSeconds,
