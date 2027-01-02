@@ -307,6 +307,20 @@ fn a_tab_that_was_not_shown_yet_keeps_its_file_from_a_delete(cx: &mut TestAppCon
     );
 }
 
+#[gpui::test]
+fn an_open_class_keeps_every_file_in_it(cx: &mut TestAppContext) {
+    let _globals = crate::app::engine_globals();
+    let files = ["Door.class/class.json", "Door.class/prefab.json", "a.mat"];
+    let editor = Editor::open(cx, &files);
+    let file = editor.path(files[0]);
+    editor.add(cx, |page| page.file = Some(file));
+    let inner = editor.path(files[1]);
+    assert!(cx.read(|cx| super::DockTabs.delete_refused(&inner, cx)).is_some());
+    assert!(cx.read(|cx| super::DockTabs.rename_refused(&inner, cx)).is_some());
+    let other = editor.path(files[2]);
+    assert_eq!(cx.read(|cx| super::DockTabs.delete_refused(&other, cx)), None);
+}
+
 /// They keep their text and history: the code editor moves them itself.
 #[gpui::test]
 fn a_code_editor_tab_is_not_built_again(cx: &mut TestAppContext) {
