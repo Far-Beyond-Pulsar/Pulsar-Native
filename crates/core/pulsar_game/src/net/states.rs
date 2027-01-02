@@ -135,6 +135,10 @@ impl Row {
             .told
             .range(..heard)
             .filter(|(_, told)| told.ends.is_some());
+        #[expect(
+            clippy::needless_collect,
+            reason = "the loop removes from the map the range borrows"
+        )]
         for place in ended.map(|(place, _)| *place).collect::<Vec<_>>() {
             let told = self.told.remove(&place);
             if let Some(key) = told.and_then(|told| told.ends) {
