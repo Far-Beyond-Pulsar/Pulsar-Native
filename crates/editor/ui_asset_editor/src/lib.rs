@@ -3,6 +3,7 @@
 //! titles, sizes, words) is passed in, and this crate knows no kind of asset.
 
 pub mod document;
+pub mod issue;
 pub mod panel;
 pub mod toolbar;
 

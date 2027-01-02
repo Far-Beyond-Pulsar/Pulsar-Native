@@ -23468,6 +23468,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "ui",
+ "ui_asset_editor",
  "ui_common",
  "ui_helio_viewport",
  "uuid",

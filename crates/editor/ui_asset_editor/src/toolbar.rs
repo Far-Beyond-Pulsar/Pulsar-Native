@@ -22,6 +22,7 @@ pub fn document_controls<K: Kind<A>, A: Clone + PartialEq + Send + 'static>(
     let d = doc.read(cx);
     let (dirty, can_save, can_undo, can_redo) =
         (d.is_dirty(), d.can_save(), d.can_undo(), d.can_redo());
+    let asking = d.changed_on_disk();
     let undo_tip = d
         .undo_label()
         .filter(|l| !l.is_empty())
@@ -41,17 +42,20 @@ pub fn document_controls<K: Kind<A>, A: Clone + PartialEq + Send + 'static>(
         .items_center()
         .child(
             Button::new(SharedString::from(format!("{id}-save")))
+                .debug_selector(|| "save".into())
                 .icon(IconName::FloppyDisk)
                 .label(K::text(Text::Save))
                 .small()
                 .when(dirty, |b| b.primary())
                 .when(!dirty, |b| b.ghost())
-                .disabled(!can_save)
+                // A save would write nothing until the banner is answered.
+                .disabled(!can_save || asking)
                 .tooltip(K::text(Text::SaveTip))
                 .on_click(move |_, _, cx| save_doc.update(cx, |d, cx| d.save(cx))),
         )
         .child(
             Button::new(SharedString::from(format!("{id}-revert")))
+                .debug_selector(|| "revert".into())
                 .icon(IconName::Refresh)
                 .ghost()
                 .small()
@@ -64,6 +68,7 @@ pub fn document_controls<K: Kind<A>, A: Clone + PartialEq + Send + 'static>(
         .child(chrome::divider(cx))
         .child(
             Button::new(SharedString::from(format!("{id}-undo")))
+                .debug_selector(|| "undo".into())
                 .icon(IconName::Undo)
                 .ghost()
                 .small()
@@ -73,6 +78,7 @@ pub fn document_controls<K: Kind<A>, A: Clone + PartialEq + Send + 'static>(
         )
         .child(
             Button::new(SharedString::from(format!("{id}-redo")))
+                .debug_selector(|| "redo".into())
                 .icon(IconName::Redo)
                 .ghost()
                 .small()
@@ -130,7 +136,9 @@ pub fn file_banners<K: Kind<A>, A: Clone + PartialEq + Send + 'static>(
 
     if let Some(error) = d.unreadable() {
         let fresh = doc.clone();
-        out.push(
+        out.push(if d.is_newer() {
+            chrome::message(chrome::Severity::Warning, K::newer_text(error), cx).into_any_element()
+        } else {
             chrome::message(
                 chrome::Severity::Error,
                 K::text(Text::BannerUnreadable(error)),
@@ -142,8 +150,8 @@ pub fn file_banners<K: Kind<A>, A: Clone + PartialEq + Send + 'static>(
                     .small()
                     .on_click(move |_, _, cx| fresh.update(cx, |d, cx| d.start_fresh(cx))),
             )
-            .into_any_element(),
-        );
+            .into_any_element()
+        });
     }
     if let Some(Status::SaveFailed(error)) = d.status() {
         out.push(
@@ -157,8 +165,11 @@ pub fn file_banners<K: Kind<A>, A: Clone + PartialEq + Send + 'static>(
     }
     if d.changed_on_disk() {
         let (mine, theirs, cancel) = (doc.clone(), doc.clone(), doc.clone());
-        let button =
-            |action: &str| Button::new(SharedString::from(format!("{id}-{action}"))).small();
+        let button = |action: &'static str| {
+            Button::new(SharedString::from(format!("{id}-{action}")))
+                .debug_selector(move || action.into())
+                .small()
+        };
         out.push(
             chrome::message(
                 chrome::Severity::Warning,
