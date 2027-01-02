@@ -14,7 +14,6 @@ use pulsar_scenedb::{Entity, World};
 use pulsar_script_runtime::{value_to_json_naming, ScriptRuntime};
 use pulsar_script_vm::Value;
 use pulsar_world_registry::pulsar_scene_model::hierarchy_transform::world_transform_of;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value as Json};
 
 use crate::embed::PieSession;

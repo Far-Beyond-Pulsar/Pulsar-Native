@@ -493,13 +493,16 @@ pub fn save_key(owner: &str, key: &str) -> anyhow::Result<()> {
     write_table(&root, owner, &table)?;
     // With nothing left unsaved, the file may be reloaded again when another
     // program changes it.
-    let held: toml::Table = state
-        .project
-        .get(owner)
-        .into_iter()
-        .flatten()
-        .map(|(key, value)| (key.clone(), crate::settings::config_value_to_toml(value)))
-        .collect();
+    // Entries the schema cannot read are kept as written, so they count too.
+    let mut held = state.raw.get(owner).cloned().unwrap_or_default();
+    held.extend(
+        state
+            .project
+            .get(owner)
+            .into_iter()
+            .flatten()
+            .map(|(key, value)| (key.clone(), crate::settings::config_value_to_toml(value))),
+    );
     if held == table {
         state.dirty.retain(|dirty| dirty != owner);
     }

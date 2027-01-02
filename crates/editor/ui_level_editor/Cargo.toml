@@ -22,6 +22,8 @@ ignored = [
 ]
 
 [dependencies]
+# What the editor asks a running game (`query`).
+pulsar_game_link = { workspace = true }
 # A level in one file or many.
 level_files = { workspace = true }
 # The extension points (`extend`): plugins' editor crates register tool
@@ -132,9 +134,6 @@ wayland-protocols = { workspace = true, features = ["client", "unstable"] }
 
 [target.'cfg(windows)'.dependencies]
 winapi = { workspace = true, features = ["winuser", "shellapi"] }
-
-# What the editor asks a running game (`query`).
-pulsar_game_link = { workspace = true }
 
 [dev-dependencies]
 pulsar_game = { workspace = true }

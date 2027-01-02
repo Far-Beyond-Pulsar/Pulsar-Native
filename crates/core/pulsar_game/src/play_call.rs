@@ -27,7 +27,6 @@ use pulsar_script_runtime::value_from_json_with;
 use pulsar_script_vm::types::TypeBinding;
 use pulsar_script_vm::TypeRegistry;
 use pulsar_world_registry::{component_id_for_class, script_method_types};
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 
 use crate::embed::PieSession;
