@@ -123,6 +123,12 @@ pub(super) fn run_server(
             return;
         }
     };
+    // A downloaded version is kept while a server still starts from it.
+    if spec.releases.is_some() {
+        pulsar_language::managed::Store::user()
+            .note_started(&command.program, pulsar_language::managed::now());
+    }
+
     // The server's stderr is its log: it lands in this task's log.
     let span = task.span();
     let stderr_label = label.clone();

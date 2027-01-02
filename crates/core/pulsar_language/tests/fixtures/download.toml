@@ -1,0 +1,9 @@
+name = "demo-server"
+program = "demo-server"
+
+[download]
+github = "owner/repo"
+asset = "demo-{target}.tar.gz"
+
+[download.asset_for]
+windows = "demo-{target}.zip"

@@ -338,7 +338,12 @@ pub const USER_LOCATIONS: &[Location] = &[
     ),
     at(
         "tools",
-        Policy::DoesNotAccumulate("downloaded language servers, one install of each"),
+        Policy::PrunedByOwner {
+            by: "pulsar_language::managed: the current and previous version of each downloaded \
+                 server and those started from in the last 30 days; TypeScript's npm install, one \
+                 folder per pinned release",
+            warn_bytes: 2 * GIB,
+        },
     ),
     // Vendors' files the person accepted a license for.
     at(

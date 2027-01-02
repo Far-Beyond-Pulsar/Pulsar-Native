@@ -55,6 +55,7 @@ static DUMMY_SERVER: LanguageServerSpec = LanguageServerSpec {
     commands: &[],
     prepare_workspace: None,
     installer: None,
+    releases: None,
 };
 
 const SERVED: Language = Language {

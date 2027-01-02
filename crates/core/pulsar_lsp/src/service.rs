@@ -11,9 +11,11 @@
 
 mod checks;
 mod discovery;
+mod releases;
 mod shared;
 
 pub use discovery::ClassServerScan;
+pub use releases::ReleaseView;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -57,6 +59,8 @@ pub struct LanguageServers {
     /// the file index thread serves. Plugins call into the service too.
     watch: engine_fs::watchers::WatchFile,
     watch_folder: engine_fs::watchers::WatchFolder,
+    /// Downloading servers from their releases.
+    releases: releases::Releases,
     _tick: Option<Task<()>>,
 }
 
@@ -99,6 +103,7 @@ impl LanguageServers {
             plugin_generation: pulsar_plugins::generation(),
             watch: engine_fs::watchers::watch_file_boxed,
             watch_folder: engine_fs::watchers::watch_folder_boxed,
+            releases: Default::default(),
             _tick: Some(tick),
         }
     }
@@ -344,6 +349,11 @@ impl LanguageServers {
 
     pub fn restart(&mut self, id: &ServerId, cx: &mut Context<Self>) {
         if let Some(server) = self.server(id, cx) {
+            // "Check again" on a missing server looks for its release too.
+            let missing = matches!(server.read(cx).status(), ServerStatus::Missing(_));
+            if let Some(releases) = server.read(cx).spec().releases.filter(|_| missing) {
+                self.recheck_release(releases());
+            }
             server.update(cx, |server, cx| {
                 server.touch();
                 server.restart(cx)
@@ -405,6 +415,7 @@ impl LanguageServers {
             self.apply_settings_of(spec, cx);
         }
 
+        self.check_releases(cx);
         self.checks_tick(cx);
         self.stop_idle(cx);
     }
@@ -574,6 +585,7 @@ mod tests {
         commands: &[],
         prepare_workspace: None,
         installer: None,
+        releases: None,
     };
 
     const LANGUAGE: Language = Language {
@@ -776,5 +788,6 @@ mod tests {
     }
 
     mod install;
+    mod releases;
     mod restart;
 }

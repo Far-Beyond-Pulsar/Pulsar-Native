@@ -3,14 +3,25 @@ name = "pulsar_download"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Fetching what the engine installs for the user (a language server, a platform's tool) over HTTPS, in process, and checking it against a pinned digest."
+description = "Fetching what the engine installs for the user (a language server, a platform's tool) over HTTPS, in process: reading GitHub releases, checking the bytes against a digest and unpacking them safely."
 
 [dependencies]
 sha2 = { workspace = true }
+# The release JSON GitHub answers with.
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+# Unpacking, and writing what it holds.
+engine_fs = { workspace = true }
+flate2 = { workspace = true }
+tar = { workspace = true }
+zip = { workspace = true, features = ["deflate"] }
 
 # The HTTPS client. Not for a browser (src/web.rs).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = { workspace = true, features = ["default"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

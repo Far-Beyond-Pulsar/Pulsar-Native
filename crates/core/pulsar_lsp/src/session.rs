@@ -420,6 +420,7 @@ mod tests {
             commands: &[],
             prepare_workspace: None,
             installer: None,
+            releases: None,
         }))
     }
 

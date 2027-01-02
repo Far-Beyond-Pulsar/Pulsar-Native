@@ -359,6 +359,10 @@ pub(super) fn connect_language_servers(
     let store = language_servers.read(cx).diagnostics();
     cx.subscribe_in(&store, window, event_handlers::on_diagnostics_event)
         .detach();
+    // The footer also shows what no event announces: release checks and downloads.
+    cx.observe(&language_servers, |app, _, cx| app.notify_status_bar(cx))
+        .detach();
+    language_servers.read(cx).clean_up_downloads();
     language_servers
 }
 

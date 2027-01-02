@@ -44,6 +44,7 @@ static INSTALLABLE: pulsar_language::LanguageServerSpec = pulsar_language::Langu
     commands: &[],
     prepare_workspace: None,
     installer: Some(&INSTALLER),
+    releases: None,
 };
 
 const INSTALLABLE_LANGUAGE: Language = Language {
@@ -157,7 +158,7 @@ fn discovery_leaves_installed_servers_idle_and_ignores_stale_results(
     let _ = std::fs::remove_dir_all(&project);
 }
 
-fn wait_until(
+pub(super) fn wait_until(
     cx: &mut gpui::TestAppContext,
     what: &str,
     mut done: impl FnMut(&mut gpui::TestAppContext) -> bool,

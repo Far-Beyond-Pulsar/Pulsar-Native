@@ -374,8 +374,7 @@ fn task_check_language_server(
     let context = pulsar_language::LocateContext::new(project, settings.path, &progress);
     let detail = match (spec.find)(&context) {
         Some(command) => format!("found: {}", command.program.display()),
-        None if spec.installer.is_some() => "not found".to_string(),
-        None => "not found (installed on first use)".to_string(),
+        None => "not found".to_string(),
     };
     TaskResult {
         elapsed: t.elapsed(),
