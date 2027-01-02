@@ -7,6 +7,10 @@
 //! ```text
 //! cargo test -p hot_reload --test patch_running_game -- --ignored --nocapture
 //! ```
+//!
+//! The game is built as the test is: with `--release` it is a release build,
+//! which is what Build & Run makes. The "Hot reload" workflow runs it that way
+//! on Linux and Windows.
 
 #![expect(clippy::disallowed_methods)]
 
@@ -17,7 +21,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 /// A first build of a game is slow on a small computer.
-const FIRST_BUILD: Duration = Duration::from_secs(3600);
+const FIRST_BUILD: Duration = Duration::from_secs(7200);
 const EDIT: Duration = Duration::from_secs(600);
 
 /// A class that says what it has counted: `counted` is kept by a save,
@@ -88,9 +92,15 @@ struct Tool {
 
 impl Tool {
     fn start(project: &Path) -> Self {
+        let profile: &[&str] = if cfg!(debug_assertions) {
+            &["--debug"]
+        } else {
+            &[]
+        };
         let mut process = Command::new(env!("CARGO_BIN_EXE_hot_reload"))
             .arg(project)
-            .args(["--debug", "--", "--headless", "--frames", "1000000"])
+            .args(profile)
+            .args(["--", "--headless", "--frames", "1000000"])
             .env("RUST_LOG", "info")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

@@ -1,0 +1,45 @@
+name: Hot reload
+
+# Hot reload loads code into a running game, which every system does its own way.
+# This runs the end-to-end test of it on both it knows, in release as Build & Run
+# builds a game. It builds a whole game on each, so it runs only by hand:
+#   gh workflow run "Hot reload" --ref <branch>
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hot-reload-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: hot reload (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-packages
+      - uses: ./.github/actions/setup-rust
+
+      # The test makes its project, and so the game's target directory, in the
+      # temporary folder. The runner's own is on the drive with the room.
+      - name: test
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+        run: cargo test --release --locked -p hot_reload --test patch_running_game -- --ignored --nocapture
