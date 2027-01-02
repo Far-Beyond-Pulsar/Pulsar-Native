@@ -41,6 +41,58 @@ fn with_db(project_root: &Path, edit: impl FnOnce(&mut ImportDb)) -> Result<(), 
     saved
 }
 
+/// Keep the records of `project_root` true after files or folders of it were
+/// renamed or moved, as (where it was, where it is now), so that the next
+/// import of a source writes its assets where they are by then. Reads and
+/// writes the database: call it off the UI thread.
+pub fn follow_moves(project_root: &Path, moves: &[(PathBuf, PathBuf)]) -> Result<(), String> {
+    let moves: Vec<(String, String)> = moves
+        .iter()
+        .map(|(from, to)| {
+            (
+                relative_key(project_root, from),
+                relative_key(project_root, to),
+            )
+        })
+        .collect();
+    // Most moves are of files no record names: those write nothing.
+    if !ImportDb::load(project_root).follow_moves(&moves) {
+        return Ok(());
+    }
+    with_db(project_root, |db| {
+        db.follow_moves(&moves);
+    })
+}
+
+/// Where importing again writes the asset of `record`, when that is not
+/// `usual`: the file it recorded, which may have been renamed or moved since.
+/// `None` for a source that became several files of that kind, which the
+/// importer pairs up itself, for another kind of asset, and for a file that
+/// another source's record names too.
+fn recorded_asset(
+    project_root: &Path,
+    db: &ImportDb,
+    record: &ImportRecord,
+    importer: &dyn Importer,
+    usual: &Path,
+) -> Option<PathBuf> {
+    let kind = usual.extension();
+    let asset = project_root.join(&record.asset);
+    let alone = record
+        .outputs
+        .iter()
+        .all(|output| Path::new(&output.path).extension() != kind);
+    let others = db.records.iter().filter(|r| r.source != record.source);
+    let mut others = others
+        .flat_map(|r| std::iter::once(&r.asset).chain(r.outputs.iter().map(|output| &output.path)));
+    (record.importer == importer.id()
+        && asset.extension() == kind
+        && alone
+        && others.all(|path| *path != record.asset)
+        && virtual_fs::exists(&asset).unwrap_or(false))
+    .then_some(asset)
+}
+
 /// What happens to the source file once its native asset is built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImportMode {
@@ -230,7 +282,7 @@ fn convert(
         )
     })?;
     let dir = source.parent().unwrap_or(project_root);
-    let asset = importer.asset_path(dir, source);
+    let usual = importer.asset_path(dir, source);
 
     task.report_progress(0.1, "Reading source");
     let (source_hash, source_size) = hash_file(source).map_err(|error| {
@@ -246,11 +298,16 @@ fn convert(
 
     task.report_progress(0.3, "Converting");
     // What an earlier import of this source wrote, so it keeps its ids.
-    let earlier_record = ImportDb::load(project_root).find_source(&key).cloned();
+    let db = ImportDb::load(project_root);
+    let earlier_record = db.find_source(&key).cloned();
     let earlier = earlier_record
         .as_ref()
         .map(|record| record.outputs.clone())
         .unwrap_or_default();
+    let asset = earlier_record
+        .as_ref()
+        .and_then(|record| recorded_asset(project_root, &db, record, importer, &usual))
+        .unwrap_or(usual);
     let ext = source.extension().and_then(|e| e.to_str()).unwrap_or("");
     let mut options = importer.stored_options(&asset, ext, Some(&request.options));
     importer.settle_options(&mut options, &asset, earlier_record.as_ref());
@@ -730,6 +787,59 @@ mod tests {
         assert!(error.starts_with("a.fbx: "), "{error}");
         assert!(error.contains(".pulsar"), "{error}");
         assert!(error.contains("os error"), "{error}");
+    }
+
+    /// Import `name` of `root` and wait for it; the files it wrote.
+    fn import(root: &Path, name: &str) -> Vec<String> {
+        let (tx, rx) = mpsc::channel();
+        submit(
+            request(root, &[name]),
+            Arc::new(move |outcome| tx.send(outcome).unwrap()),
+        );
+        let outcome: ImportOutcome = rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        outcome.result.unwrap().files
+    }
+
+    /// Move `from` to `to`, as the Files drawer does.
+    fn rename(root: &Path, from: &str, to: &str) {
+        let (from, to) = (root.join(from), root.join(to));
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::rename(&from, &to).unwrap();
+        follow_moves(root, &[(from, to)]).unwrap();
+    }
+
+    #[test]
+    fn importing_again_updates_a_renamed_or_moved_asset_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("a.fbx"), b"a").unwrap();
+        assert_eq!(import(root, "a.fbx"), ["a.mesh"]);
+
+        rename(root, "a.mesh", "props/Door.mesh");
+        std::fs::write(root.join("props/Door.mesh"), b"old").unwrap();
+        assert_eq!(import(root, "a.fbx"), ["props/Door.mesh"]);
+        assert_ne!(std::fs::read(root.join("props/Door.mesh")).unwrap(), b"old");
+        assert!(!root.join("a.mesh").exists());
+
+        // The source itself, and then the folder both are in.
+        rename(root, "a.fbx", "props/b.fbx");
+        assert_eq!(import(root, "props/b.fbx"), ["props/Door.mesh"]);
+        rename(root, "props", "kit");
+        assert_eq!(import(root, "kit/b.fbx"), ["kit/Door.mesh"]);
+        assert!(!root.join("kit/b.mesh").exists());
+        let records = ImportDb::load(root).records;
+        assert_eq!(records.len(), 1, "{records:?}");
+    }
+
+    #[test]
+    fn a_deleted_asset_is_made_again_under_its_usual_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("a.fbx"), b"a").unwrap();
+        import(root, "a.fbx");
+        // Renamed outside the editor: the record is not told.
+        std::fs::rename(root.join("a.mesh"), root.join("b.mesh")).unwrap();
+        assert_eq!(import(root, "a.fbx"), ["a.mesh"]);
     }
 
     #[test]

@@ -68,6 +68,7 @@ impl FileManagerDrawer {
         let items: Vec<PathBuf> = moves.iter().map(|(from, _)| from.clone()).collect();
         self.moving.extend(items.iter().cloned());
         let window = cx.active_window();
+        let project = root.clone();
         let (tx, rx) = smol::channel::bounded(1);
         editor_task_queue::global().submit(
             editor_task_queue::TaskDescription::new(
@@ -117,6 +118,7 @@ impl FileManagerDrawer {
                     }
                 };
                 let moved = go(drawer, cx);
+                follow_imports(project, &moved);
                 if let Some(found) = found.filter(|_| !moved.is_empty()) {
                     drawer.update_references(found, moved, window, cx);
                 }
@@ -185,6 +187,25 @@ impl FileManagerDrawer {
         })
         .detach();
     }
+}
+
+/// Have the import records of `project` name what was `moved` by its new path, so that
+/// the next import of a source updates its assets where they are now.
+fn follow_imports(project: PathBuf, moved: &[(PathBuf, PathBuf)]) {
+    if moved.is_empty() {
+        return;
+    }
+    let moved = moved.to_vec();
+    // Nothing waits for it: a failure is in the log.
+    drop(editor_task_queue::writes::write_to(
+        vec![asset_import::db::path(&project)],
+        "Update the import records of the moved files",
+        move || {
+            if let Err(error) = asset_import::follow_moves(&project, &moved) {
+                tracing::error!("the import records still name the old paths: {error}");
+            }
+        },
+    ));
 }
 
 /// Show `message` in `window`, unless it is closed or shows none.
