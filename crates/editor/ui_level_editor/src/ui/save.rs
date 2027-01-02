@@ -882,6 +882,7 @@ mod tests {
     fn concurrent_saves_to_one_path_never_overlap_and_leave_a_whole_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("c.level");
+        #[expect(clippy::needless_collect, reason = "built before any save starts")]
         let states: Vec<_> = (0..8)
             .map(|i| state_with_object(&format!("Obj{i}")))
             .collect();
