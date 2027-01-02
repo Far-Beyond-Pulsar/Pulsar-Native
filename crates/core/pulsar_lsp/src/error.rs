@@ -110,7 +110,10 @@ impl LspError {
     }
 
     /// The error and every cause under it, on one line.
-    pub(crate) fn chain(&self) -> String {
+    ///
+    /// Use this wherever a person or a log reads the error, instead of
+    /// `Display`, so the cause is not lost.
+    pub fn chain(&self) -> String {
         let mut text = self.to_string();
         let mut source = std::error::Error::source(self);
         while let Some(cause) = source {
@@ -237,5 +240,17 @@ mod tests {
     fn a_result_response_gives_the_result() {
         let response = json!({ "jsonrpc": "2.0", "id": 1, "result": { "x": 2 } });
         assert_eq!(response_result("m", &response).unwrap(), json!({ "x": 2 }));
+    }
+
+    #[test]
+    fn a_file_error_prints_its_cause() {
+        let error = LspError::file(
+            FileAction::Read,
+            Path::new("/tmp/a.rs"),
+            anyhow::anyhow!("permission denied"),
+        );
+        let text = error.chain();
+        assert!(text.contains("cannot read /tmp/a.rs"), "{text}");
+        assert!(text.contains("permission denied"), "{text}");
     }
 }
