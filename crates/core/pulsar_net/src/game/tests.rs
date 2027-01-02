@@ -106,7 +106,7 @@ fn many_threads_send_state_at_once() {
         Event::Connected(peer) => Some(*peer),
         _ => None,
     });
-    for peer in peers.collect::<Vec<_>>() {
+    for peer in peers {
         host.disconnect(peer, 0);
     }
     assert!(host.split(1).0.is_empty());

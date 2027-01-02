@@ -204,14 +204,13 @@ fn an_unchanged_set_writes_nothing_and_a_change_writes_only_itself() {
     let (patched, _) = pack(dir.path(), &files, small());
     assert_eq!((patched.written, patched.rewritten), (2, false));
     assert_eq!(patched.reused, files.len() - 2);
-    let new: Vec<_> = patched
+    let new = patched
         .containers
         .iter()
         .filter(|c| !first.containers.contains(c))
-        .collect();
+        .count();
     assert_eq!(
-        new.len(),
-        1,
+        new, 1,
         "the changes went to one new container: {:?}",
         patched.containers
     );

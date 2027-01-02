@@ -291,7 +291,7 @@ fn with_implementations(
         else {
             continue;
         };
-        let resolved: Vec<&str> = metadata["resolve"]["nodes"]
+        let resolved = metadata["resolve"]["nodes"]
             .as_array()
             .into_iter()
             .flatten()
@@ -300,8 +300,7 @@ fn with_implementations(
             .into_iter()
             .flatten()
             .filter_map(serde_json::Value::as_str)
-            .filter(|feature| features.contains(feature))
-            .collect();
+            .filter(|feature| features.contains(feature));
         let package = LINKED_PACKAGES
             .iter()
             .find(|(name, _)| linked && *name == implementation)
@@ -312,7 +311,7 @@ fn with_implementations(
         }
         if !features.is_empty() {
             dependency.insert("default-features".into(), false.into());
-            let resolved: Vec<Value> = resolved.into_iter().map(Into::into).collect();
+            let resolved: Vec<Value> = resolved.map(Into::into).collect();
             dependency.insert("features".into(), resolved.into());
         }
         made.entry("dependencies")

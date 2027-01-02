@@ -280,10 +280,7 @@ fn native(name: &str, params: Vec<Type>, ret: Type, args: Vec<Constant>) -> Valu
     let mut module = Module::new("native");
     module.imports.push(Import {
         name: name.into(),
-        sig: Signature::new(
-            params.iter().cloned().map(Param::new).collect::<Vec<_>>(),
-            ret.clone(),
-        ),
+        sig: Signature::new(params.iter().cloned().map(Param::new), ret.clone()),
     });
     let mut registers = params.clone();
     registers.push(ret.clone());
