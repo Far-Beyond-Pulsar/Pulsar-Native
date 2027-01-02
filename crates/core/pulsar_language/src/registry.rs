@@ -7,15 +7,17 @@
 //! plugin's language, class markers and server are gone from it. Nothing here
 //! names a language.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use crate::{extension_len, Language, LanguageServerSpec, ScriptLanguage};
+use crate::{extension_len, grammar, Grammar, Language, LanguageServerSpec, ScriptLanguage};
 
 /// The enabled languages, by id.
 #[derive(Clone, Default)]
 pub struct LanguageRegistry {
     languages: Vec<&'static Language>,
+    grammars: BTreeMap<&'static str, &'static Grammar>,
 }
 
 static CACHE: Mutex<Option<(u64, Arc<LanguageRegistry>)>> = Mutex::new(None);
@@ -35,9 +37,10 @@ impl LanguageRegistry {
         }
         // Built outside the lock: reading the registrations runs the linked
         // plugins' builds, which must not be able to deadlock on the cache.
-        let registry = Arc::new(Self::from_languages(
-            pulsar_plugins::registered::<Language>().collect(),
-        ));
+        let registry = Arc::new(
+            Self::from_languages(pulsar_plugins::registered::<Language>().collect())
+                .with_grammars(pulsar_plugins::registered::<Grammar>()),
+        );
         *CACHE.lock().unwrap_or_else(|poison| poison.into_inner()) =
             Some((generation, registry.clone()));
         registry
@@ -60,7 +63,28 @@ impl LanguageRegistry {
             }
             unique.push(language);
         }
-        Self { languages: unique }
+        Self {
+            languages: unique,
+            grammars: BTreeMap::new(),
+        }
+    }
+
+    /// Adds these grammars, one per language (see [`Grammar`]).
+    pub fn with_grammars(mut self, grammars: impl IntoIterator<Item = &'static Grammar>) -> Self {
+        self.grammars = grammar::by_language(grammars);
+        self
+    }
+
+    /// The grammar that colours `language` (a [`Language::id`]). `None`: no
+    /// enabled plugin brings one.
+    pub fn grammar(&self, language: &str) -> Option<&'static Grammar> {
+        self.grammars.get(language).copied()
+    }
+
+    /// Every language's grammar, for a highlighter that loads them together so
+    /// that one can include another.
+    pub fn grammars(&self) -> impl Iterator<Item = &'static Grammar> + '_ {
+        self.grammars.values().copied()
     }
 
     pub fn all(&self) -> &[&'static Language] {

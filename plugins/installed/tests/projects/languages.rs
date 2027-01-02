@@ -667,7 +667,11 @@ fn rust_server_settings_are_not_saved_as_rust_analyzer_toml() {
     let folder = project.path().join(".pulsar/plugin/pulsar.rust");
     let earlier = project.path().join(".pulsar/plugin/engine.pulsar_lsp");
     std::fs::create_dir_all(&earlier).unwrap();
-    std::fs::write(earlier.join("rust-analyzer.toml"), "path = \"/opt/ra\"\n").unwrap();
+    std::fs::write(
+        earlier.join("rust-analyzer.toml"),
+        "enabled = false\npath = \"/opt/ra\"\n",
+    )
+    .unwrap();
 
     pulsar_plugins::activate_project(
         project.path(),
@@ -682,8 +686,10 @@ fn rust_server_settings_are_not_saved_as_rust_analyzer_toml() {
     assert!(!earlier.join("rust-analyzer.toml").exists());
     let saved = std::fs::read_to_string(folder.join("rust-analyzer.server.toml")).unwrap();
     assert!(
-        saved.contains("messages") && saved.contains("/opt/ra"),
+        saved.contains("messages") && saved.contains("enabled = false"),
         "{saved}"
     );
+    // The program's path is the person's setting, so a project's is not kept.
+    assert!(!saved.contains("/opt/ra"), "{saved}");
     plugin_settings::activate(None);
 }

@@ -1157,6 +1157,8 @@ sha2 = "0.11"
 # engine only compiles the 128-bit hasher itself.
 twox-hash = { version = "2.1", default-features = false, features = ["std", "xxhash3_128"] }
 dirs = "6.0"
+# `.editorconfig`, for the code editor.
+ec4rs = "1.2"
 winapi = { version = "0.3", features = ["winuser"] }
 ui_gen_macros = { path = "crates/core/ui_gen_macros" }
 pulsar_macros = { path = "crates/core/pulsar_macros" }
@@ -1215,9 +1217,9 @@ ignore = "0.4"
 indexmap = "2"
 keyring = "4"
 live_edit_link = { path = "crates/core/live_edit_link" }
-mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
-mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
-mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
+mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "79a566d3985c654b91702291cde914281be3e539" }
+mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "79a566d3985c654b91702291cde914281be3e539" }
+mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "79a566d3985c654b91702291cde914281be3e539" }
 naga = "31"
 object = { version = "0.39", default-features = false }
 openxr = "0.21"
@@ -1283,8 +1285,8 @@ lz4_flex = { version = "0.11", default-features = false }
 meshopt = "=0.7.0"
 microfont = "3.7.8"
 miniz_oxide = "0.8"
-mockaco-diff = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
-mockaco-renderer = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb" }
+mockaco-diff = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "79a566d3985c654b91702291cde914281be3e539" }
+mockaco-renderer = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "79a566d3985c654b91702291cde914281be3e539" }
 nalgebra = { version = "0.35", default-features = false }
 nokhwa = { version = "0.10", default-features = false }
 npcs_api = { path = "plugins/vendor/npcs/api" }

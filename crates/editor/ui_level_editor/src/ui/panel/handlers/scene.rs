@@ -266,7 +266,7 @@ impl LevelEditorPanel {
             .current_scene
             .as_ref()
             .and_then(|path| path.parent().map(ToOwned::to_owned));
-        let picked = pick("Open Scene", options, cx);
+        let picked = pick(&t!("LevelEditor.Menu.OpenScene"), options, cx);
         cx.spawn(async move |this, cx| {
             if let Some(path) = picked.await.and_then(|paths| paths.into_iter().next()) {
                 cx.update(|cx| {

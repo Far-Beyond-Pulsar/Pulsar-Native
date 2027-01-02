@@ -23,6 +23,7 @@
 pub mod alternative;
 pub mod config_schema;
 pub mod describe;
+pub mod grammar;
 pub mod lsp_edits;
 pub mod native;
 pub mod registry;
@@ -35,7 +36,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use alternative::ServerAlternative;
-pub use describe::{DescribedServer, ServerFile};
+pub use describe::{DescribedServer, LanguagesFile, ServerFile};
+pub use grammar::Grammar;
 pub use native::{NativeLanguage, NativeRoot, NativeSources};
 pub use registry::LanguageRegistry;
 pub use script::{

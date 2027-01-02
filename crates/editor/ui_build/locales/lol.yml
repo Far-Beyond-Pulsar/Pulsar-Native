@@ -3,11 +3,7 @@
 # Build button
 Build.Button.Cancel: "STAHP Buildin"
 Build.Button.CancelTooltip: "Stahp teh build"
-Build.Button.NoConfiguration: "No config, srsly"
-Build.Button.NoConfigurationTooltip: "Pik a build config plz"
 Build.Button.ChooseTooltip: "Pik build config"
-Build.Button.StopGame: "STAHP"
-Build.Button.StopGameTooltip: "Stahp teh runnin gaem"
 
 # Picker
 Build.Picker.Empty: "No build configz yet."
@@ -96,7 +92,6 @@ Build.Steps.Summary.None: "No stepz"
 
 # Pipeline preview
 Build.Preview.Title: "PIPELINE PEEK"
-Build.Preview.Bootstrap: "maek or refreshz projekt filez"
 Build.Preview.Environment: "environmint: %{env}"
 
 # Cluster section
@@ -141,7 +136,6 @@ Build.Advanced.ExtraArgs: "Moar cargo argumintz"
 Build.Advanced.QuoteHint: "Put quotez round an argumint wif spacez: --config \"build.jobs=4\""
 
 # Steps as they run
-Build.Step.Bootstrap: "Preparin projekt"
 Build.Step.Update: "Updaetin dependenciez"
 Build.Step.Clean: "Cleenin build stuffz"
 Build.Step.Check: "Chekin"
@@ -189,7 +183,6 @@ Build.Failure.Close: "Cloez"
 
 # Running the game
 Build.Game.Title: "Run"
-Build.Game.LaunchFailed: "Cud not launch teh gaem: %{error}"
 Build.Game.NonZeroExit: "Teh gaem exitd wif a non-zero status code."
 Build.Game.Crashed: "Teh gaem crashd:\n%{output}"
 Build.Game.CrashedWithReport: "Teh gaem crashd.\nReport savd 2 %{path}\n\n%{output}"
