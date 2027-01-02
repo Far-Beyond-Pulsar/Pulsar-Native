@@ -27,6 +27,7 @@
 //! labelled ordering on one schedule.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use pulsar_events::EventHub;
 use pulsar_scenedb::World;
@@ -115,10 +116,10 @@ impl pulsar_plugins::Contribution for SystemRegistration {
     fn label(&self) -> String {
         let mut text = self.system.label.to_owned();
         if !self.system.after.is_empty() {
-            text.push_str(&format!(" (after {})", self.system.after.join(", ")));
+            let _ = write!(text, " (after {})", self.system.after.join(", "));
         }
         if !self.system.before.is_empty() {
-            text.push_str(&format!(" (before {})", self.system.before.join(", ")));
+            let _ = write!(text, " (before {})", self.system.before.join(", "));
         }
         text
     }

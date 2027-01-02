@@ -1,6 +1,7 @@
 //! The steps of [`PieHost::load`](super::PieHost::load): the ABI gate, symbol resolution, the init context and the game's event bus.
 
 use std::ffi::c_void;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -114,16 +115,19 @@ fn load_error_text(os_message: &str, absent: &[String], stale: &[MissingSymbols]
             [one] => format!(" of the crate {one}"),
             many => format!(" of the crates {}", many.join(", ")),
         };
-        out.push_str(&format!(
-            " It imports {} symbol(s){crates} that this editor's {} does not export (the first: {}).",
-            library.total, library.library, library.first[0],
-        ));
+        let _ = write!(
+            out,
+            " It imports {} symbol(s){crates} that this editor's {} does not export (the first: \
+             {}).",
+            library.total, library.library, library.first[0]
+        );
     }
     if !absent.is_empty() {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             " It imports {}, which is not beside the editor.",
             absent.join(", ")
-        ));
+        );
     }
     if !absent.is_empty() || !stale.is_empty() {
         out.push_str(
