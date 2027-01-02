@@ -1,4 +1,4 @@
-//! Compatibility foundation for the upstream GPUI component migration.
+//! Behaviour and interaction foundations that `wgpui-component` builds on.
 #![allow(missing_docs)]
 
 pub mod actions;
@@ -6,9 +6,8 @@ pub mod animation;
 pub mod component_traits;
 pub mod theme_tokens;
 
-// The editor core is enabled independently from the still-in-progress full
-// upstream component migration. This is the architectural replacement for the
-// legacy editor embedded in `ui`: buffer state, display mapping, folding,
+// The editor core is behind a feature. This is the architectural replacement for
+// the legacy editor embedded in `ui`: buffer state, display mapping, folding,
 // viewport layout, decorations, and language-service coordination live here.
 #[cfg(feature = "editor-core")]
 pub mod auto_scroll;
