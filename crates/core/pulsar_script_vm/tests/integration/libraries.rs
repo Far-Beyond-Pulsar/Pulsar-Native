@@ -215,13 +215,17 @@ static COUNTED_ALLOCS: AtomicUsize = AtomicUsize::new(0);
 static COUNTING: HostAllocator = {
     unsafe extern "C" fn alloc(size: usize, align: usize) -> *mut u8 {
         COUNTED_ALLOCS.fetch_add(1, Ordering::Relaxed);
+        // SAFETY: the caller's size and align, passed through to the host's own entry.
         unsafe { (HostAllocator::global().alloc)(size, align) }
     }
     unsafe extern "C" fn alloc_zeroed(size: usize, align: usize) -> *mut u8 {
         COUNTED_ALLOCS.fetch_add(1, Ordering::Relaxed);
+        // SAFETY: as in `alloc`.
         unsafe { (HostAllocator::global().alloc_zeroed)(size, align) }
     }
     unsafe extern "C" fn dealloc(ptr: *mut u8, size: usize, align: usize) {
+        // SAFETY: `ptr` came from the global allocator's entries, which the three others forward
+        // to.
         unsafe { (HostAllocator::global().dealloc)(ptr, size, align) }
     }
     unsafe extern "C" fn realloc(
@@ -231,6 +235,7 @@ static COUNTING: HostAllocator = {
         new_size: usize,
     ) -> *mut u8 {
         COUNTED_ALLOCS.fetch_add(1, Ordering::Relaxed);
+        // SAFETY: as in `dealloc`.
         unsafe { (HostAllocator::global().realloc)(ptr, size, align, new_size) }
     }
     HostAllocator {

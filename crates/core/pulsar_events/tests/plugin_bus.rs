@@ -47,7 +47,9 @@ fn plugin() -> &'static Mutex<Library> {
             .unwrap_or_else(|e| panic!("loading {}: {e}", path.display()));
         // Attach it to this process's host bus, as the plugin manager does.
         let attach: libloading::Symbol<host::AttachFn> =
+            // SAFETY: `ATTACH_SYMBOL` is `export_host_bus_attach!`'s, of type `AttachFn`.
             unsafe { lib.get(host::ATTACH_SYMBOL.as_bytes()) }.expect("the attach entry point");
+        // SAFETY: the fixture stays loaded in a `static`, and the bus is this process's own export.
         let status = unsafe { attach(host::export_host_bus().expect("the host exports its bus")) };
         assert_eq!(status, host::ATTACH_OK);
         Mutex::new(lib)
@@ -55,6 +57,7 @@ fn plugin() -> &'static Mutex<Library> {
 }
 
 fn call<R>(lib: &Library, name: &str) -> R {
+    // SAFETY: each caller names the return type the fixture function really has.
     unsafe { lib.get::<extern "C" fn() -> R>(name.as_bytes()).unwrap()() }
 }
 
@@ -96,7 +99,9 @@ fn plugin_events_reach_host_subscribers_through_the_engine_hub() {
     let hub = EventHub::new();
     hub.set_tap(true, 16);
     let attach: libloading::Symbol<unsafe extern "C" fn(RawBus) -> u32> =
+        // SAFETY: the fixture declares it with this signature.
         unsafe { lib.get(b"fixture_attach_hub") }.unwrap();
+    // SAFETY: a fresh `export_raw`, as `fixture_attach_hub` asks.
     assert_eq!(unsafe { attach(hub.export_raw()) }, 0);
     assert!(
         hub.descriptor_by_name("Plugin.Scored").is_some(),
@@ -129,8 +134,10 @@ fn plugin_events_reach_host_subscribers_through_the_engine_hub() {
         });
 
     let publish_hit: libloading::Symbol<extern "C" fn(u64, u64, f64) -> u32> =
+        // SAFETY: the fixture declares it with this signature.
         unsafe { lib.get(b"fixture_publish_hit") }.unwrap();
     let publish_scored: libloading::Symbol<extern "C" fn(u64, i64) -> u32> =
+        // SAFETY: the fixture declares it with this signature.
         unsafe { lib.get(b"fixture_publish_scored") }.unwrap();
     assert_eq!(publish_hit(7, 99, 2.5), 0);
     assert_eq!(publish_scored(7, 10), 0);

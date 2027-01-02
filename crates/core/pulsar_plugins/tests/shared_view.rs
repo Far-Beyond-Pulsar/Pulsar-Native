@@ -75,8 +75,8 @@ fn an_attached_copy_reads_the_hosts_registrations_installed_and_enabled_sets() {
     // The same table again is fine; another one is refused.
     // SAFETY: as above.
     unsafe { attach(host) }.unwrap();
-    // SAFETY: as above.
     assert_eq!(
+        // SAFETY: as above, a second leaked host.
         unsafe { attach(self::host()) },
         Err(AttachError::AlreadyAttached)
     );
