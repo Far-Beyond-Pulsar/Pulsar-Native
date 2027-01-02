@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
+use anyhow::Context as _;
 use engine_fs::virtual_fs;
 use level_files::SplitLevel;
 use parking_lot::{Mutex, RwLock};
@@ -90,25 +91,25 @@ impl Level {
     }
 
     /// The contents that are not in its file.
-    pub fn unsaved(&self) -> Result<Option<Vec<u8>>, String> {
-        let read = |file| virtual_fs::read_file(file).map_err(|error| error.to_string());
-        self.contents.as_deref().map(read).transpose()
+    pub fn unsaved(&self) -> anyhow::Result<Option<Vec<u8>>> {
+        self.contents.as_deref().map(read_kept).transpose()
     }
 
     /// What was known of the files of a split level when the contents were made.
-    pub fn known(&self) -> Result<Option<SplitLevel>, String> {
+    pub fn known(&self) -> anyhow::Result<Option<SplitLevel>> {
         let Some(file) = &self.known else {
             return Ok(None);
         };
-        let bytes = virtual_fs::read_file(file).map_err(|error| error.to_string())?;
-        let known = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+        let bytes = read_kept(file)?;
+        let known = serde_json::from_slice(&bytes)
+            .with_context(|| format!("reading {}", file.display()))?;
         Ok(Some(known))
     }
 }
 
 /// Write every open level's work into `folder`. Not on the UI thread: it waits for
 /// the viewports.
-pub fn write(folder: &Path) -> Result<(), String> {
+pub fn write(folder: &Path) -> anyhow::Result<()> {
     let mut levels = Vec::new();
     for (index, state) in crate::ai_sessions::open_editors().iter().enumerate() {
         let camera = crate::ai_tools::camera_of(state, CAMERA_WAIT);
@@ -120,9 +121,9 @@ pub fn write(folder: &Path) -> Result<(), String> {
         )?);
     }
     levels.extend(pass_on(&LEFT.lock(), folder)?);
-    let list = serde_json::to_vec_pretty(&levels).map_err(|error| error.to_string())?;
-    virtual_fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-    virtual_fs::save_file(&folder.join(LIST), &list).map_err(|error| error.to_string())
+    let list = serde_json::to_vec_pretty(&levels).context("listing the open levels")?;
+    make_folder(folder)?;
+    keep(&folder.join(LIST), &list)
 }
 
 /// `None` for an empty level nobody touched. `file` is for its unsaved changes.
@@ -131,7 +132,7 @@ pub(crate) fn write_level(
     camera: Option<LevelEditorCameraState>,
     file: &Path,
     kind: SaveKind,
-) -> Result<Option<Level>, String> {
+) -> anyhow::Result<Option<Level>> {
     let (path, unsaved, selection) = {
         let state = state.read();
         (
@@ -151,10 +152,10 @@ pub(crate) fn write_level(
         let scene = state.read().scene.shared_scene();
         for (id, bytes) in crate::extend::keep_edits(&scene) {
             if let Some(folder) = file.parent() {
-                virtual_fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+                make_folder(folder)?;
             }
             let beside = file.with_extension(format!("{id}.edits"));
-            virtual_fs::save_file(&beside, &bytes).map_err(|error| error.to_string())?;
+            keep(&beside, &bytes)?;
             edits.push((id.to_string(), beside));
         }
         // A save keeps what it does not know of the file it replaces.
@@ -163,19 +164,20 @@ pub(crate) fn write_level(
             .and_then(|path| level_files::read_text(path).ok());
         if let Some(saved) = saved {
             if let Some(folder) = file.parent() {
-                virtual_fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+                make_folder(folder)?;
             }
-            virtual_fs::save_file(file, saved.as_bytes()).map_err(|error| error.to_string())?;
+            keep(file, saved.as_bytes())?;
         }
-        let snapshot = snapshot(state, file, camera.clone(), kind)?;
+        let snapshot = snapshot(state, file, camera.clone(), kind).map_err(anyhow::Error::msg)?;
         let files = snapshot.copy_of.clone();
-        let files = files.as_ref().map(split_files::comparison).transpose()?;
-        level_io::write_level(snapshot, file)?;
+        let files = files.as_ref().map(split_files::comparison).transpose();
+        let files = files.map_err(anyhow::Error::msg)?;
+        level_io::write_level(snapshot, file).map_err(anyhow::Error::msg)?;
         if let Some(files) = files {
-            let text = serde_json::to_vec(&files);
-            let text = text.map_err(|error| error.to_string())?;
             let beside = file.with_extension("known.json");
-            virtual_fs::save_file(&beside, &text).map_err(|error| error.to_string())?;
+            let text = serde_json::to_vec(&files)
+                .with_context(|| format!("writing {}", beside.display()))?;
+            keep(&beside, &text)?;
             known = Some(beside);
         }
         // After the snapshot: what is deleted in between is then in both, and
@@ -201,23 +203,22 @@ pub(crate) fn write_level(
 
 /// Levels nobody opened again go to the editor after this one, with their contents:
 /// the folder they came in may be written over.
-fn pass_on(levels: &[Level], folder: &Path) -> Result<Vec<Level>, String> {
+fn pass_on(levels: &[Level], folder: &Path) -> anyhow::Result<Vec<Level>> {
     let mut passed = levels.to_vec();
     for (index, level) in passed.iter_mut().enumerate() {
         if let Some(contents) = level.unsaved()? {
             let file = folder.join(format!("left-{index}.level"));
-            virtual_fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-            virtual_fs::save_file(&file, &contents).map_err(|error| error.to_string())?;
+            make_folder(folder)?;
+            keep(&file, &contents)?;
             if let Some(known) = &level.known {
                 let beside = file.with_extension("known.json");
-                let known = virtual_fs::read_file(known).map_err(|error| error.to_string())?;
-                virtual_fs::save_file(&beside, &known).map_err(|error| error.to_string())?;
+                keep(&beside, &read_kept(known)?)?;
                 level.known = Some(beside);
             }
             for (id, kept) in &mut level.edits {
-                let bytes = virtual_fs::read_file(kept).map_err(|error| error.to_string())?;
+                let bytes = read_kept(kept)?;
                 let beside = file.with_extension(format!("{id}.edits"));
-                virtual_fs::save_file(&beside, &bytes).map_err(|error| error.to_string())?;
+                keep(&beside, &bytes)?;
                 *kept = beside;
             }
             level.contents = Some(file);
@@ -232,11 +233,26 @@ static LEFT: LazyLock<Mutex<Vec<Level>>> = LazyLock::new(|| {
     Mutex::new(folder.map(|folder| read(&folder)).unwrap_or_default())
 });
 
+fn make_folder(folder: &Path) -> anyhow::Result<()> {
+    virtual_fs::create_dir_all(folder)
+        .with_context(|| format!("creating the folder {}", folder.display()))
+}
+
+fn keep(file: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    virtual_fs::save_file(file, bytes).with_context(|| format!("writing {}", file.display()))
+}
+
+fn read_kept(file: &Path) -> anyhow::Result<Vec<u8>> {
+    virtual_fs::read_file(file).with_context(|| format!("reading {}", file.display()))
+}
+
 fn read(folder: &Path) -> Vec<Level> {
-    let list = virtual_fs::read_file(&folder.join(LIST)).map_err(|error| error.to_string());
-    let levels = list.and_then(|list| serde_json::from_slice(&list).map_err(|e| e.to_string()));
+    let list = folder.join(LIST);
+    let levels = read_kept(&list).and_then(|bytes| {
+        serde_json::from_slice(&bytes).with_context(|| format!("reading {}", list.display()))
+    });
     levels.unwrap_or_else(|error| {
-        tracing::error!(folder = %folder.display(), "The last editor's work was not read: {error}");
+        tracing::error!(folder = %folder.display(), "The last editor's work was not read: {error:#}");
         Vec::new()
     })
 }
@@ -316,7 +332,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(!clean.is_unsaved(), "the file has all of it");
-        assert_eq!(clean.unsaved(), Ok(None));
+        assert!(clean.unsaved().unwrap().is_none());
 
         add(&state, "Tower");
         let selected = state.read().scene.selected_objects();
@@ -457,7 +473,7 @@ mod tests {
 
         let passed = pass_on(&left, &second).unwrap();
         std::fs::remove_dir_all(&first).unwrap();
-        assert_eq!(passed[0].unsaved(), Ok(Some(b"unsaved".to_vec())));
+        assert_eq!(passed[0].unsaved().unwrap(), Some(b"unsaved".to_vec()));
         assert_eq!(passed[1], left[1]);
     }
 
@@ -466,6 +482,6 @@ mod tests {
         let state = Arc::new(RwLock::new(LevelEditorState::new()));
         state.write().scene.has_unsaved_changes = false;
         let written = write_level(&state, None, Path::new("unused.level"), SaveKind::Copy);
-        assert_eq!(written, Ok(None));
+        assert!(written.unwrap().is_none());
     }
 }

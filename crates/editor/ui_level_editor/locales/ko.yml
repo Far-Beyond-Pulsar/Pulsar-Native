@@ -60,6 +60,7 @@ LevelEditor.ToolMode.LevelEdit: "레벨 편집"
 LevelEditor.ToolMode.LevelEditDesc: "씬 오브젝트를 선택, 이동, 회전, 크기 조절합니다"
 LevelEditor.Common.None: "없음"
 
+Notification.Title.OpenSceneFailed: "레벨을 열 수 없습니다"
 Notification.Title.PlayInEditorBuildFailed: "에디터에서 실행 빌드 실패"
 Notification.Title.PlayInEditorDrawFailed: "게임을 그릴 수 없음"
 Notification.Title.PlayInEditor: "에디터에서 실행"

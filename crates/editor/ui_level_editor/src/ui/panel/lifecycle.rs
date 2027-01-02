@@ -225,16 +225,13 @@ impl LevelEditorPanel {
         cx.spawn(async move |this, cx| {
             let load_path = path.clone();
             let executor = cx.background_executor().clone();
-            let result: Result<
-                (
-                    crate::scene_edit::LevelEditorFileState,
-                    crate::world_settings_data::WorldSettingsData,
-                    Option<hand_over::Level>,
-                    Option<plugin_editor_api::undo::DocumentId>,
-                    Option<crate::recovery::Offer>,
-                ),
-                String,
-            > = cx
+            let result: anyhow::Result<(
+                crate::scene_edit::LevelEditorFileState,
+                crate::world_settings_data::WorldSettingsData,
+                Option<hand_over::Level>,
+                Option<plugin_editor_api::undo::DocumentId>,
+                Option<crate::recovery::Offer>,
+            )> = cx
                 .background_executor()
                 .spawn(async move {
                     use crate::scene_edit::level_io;
@@ -458,7 +455,10 @@ impl LevelEditorPanel {
                                 .select_objects(&continued.map(|level| level.selection).unwrap_or_default());
                             state.scene.bump_revision(false);
                         }
-                        Err(error) => tracing::error!(level = ?requested, "Open scene failed: {error}"),
+                        Err(error) => {
+                            tracing::error!(level = ?requested, "Open scene failed: {error:#}");
+                            panel.pending_load_error = Some(format!("{error:#}"));
+                        }
                     }
                     let again = {
                         let mut state = state_arc.write();
@@ -710,6 +710,7 @@ impl LevelEditorPanel {
             _main_loop_backstop: backstop,
             pending_static_drag_warning: None,
             pending_recovery: None,
+            pending_load_error: None,
             warned_static_drags: Default::default(),
         };
         panel.pump_main_loop(window, cx);

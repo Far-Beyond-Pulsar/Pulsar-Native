@@ -1,5 +1,6 @@
 //! `.level` file save/load, straight between the world and the file format.
 
+use anyhow::Context as _;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -362,7 +363,8 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
         )?),
         None => serde_json::to_string_pretty(&level_file),
     };
-    let json = json.map_err(|e| format!("Failed to serialize: {e}"))?;
+    let json =
+        json.map_err(|e| format!("Failed to serialize the level {}: {e}", path.display()))?;
     // Staged and renamed into place: a crash or a full disk mid-write must
     // not leave the level (the only copy of it) empty or truncated.
     super::one_file::save(file.as_ref(), path, json.as_bytes(), in_one_file)?;
@@ -417,12 +419,14 @@ fn keep_older_format(
     name.push(".bak");
     let backup = path.with_file_name(name);
     if virtual_fs::exists(&backup)
-        .map_err(|e| format!("Failed to look for a level backup: {e:#}"))?
+        .map_err(|e| format!("Failed to look for {}: {e:#}", backup.display()))?
     {
         return Ok(());
     }
-    virtual_fs::write_file_atomically(&backup, json.as_bytes())
-        .map_err(|e| format!("Failed to back up the level before rewriting it: {e:#}"))?;
+    virtual_fs::write_file_atomically(&backup, json.as_bytes()).map_err(|e| {
+        let (level, backup) = (path.display(), backup.display());
+        format!("Failed to back up {level} to {backup} before rewriting it: {e:#}")
+    })?;
     tracing::info!("Kept the level as it was in {}", backup.display());
     Ok(())
 }
@@ -504,7 +508,7 @@ pub(crate) fn log_record_migrations(
 }
 
 /// Load a scene from a JSON level file (replaces the current scene).
-pub fn load_from_file<P: AsRef<Path>>(world: &mut World, path: P) -> Result<(), String> {
+pub fn load_from_file<P: AsRef<Path>>(world: &mut World, path: P) -> anyhow::Result<()> {
     load_from_file_with_editor_camera(world, path).map(|_| ())
 }
 
@@ -512,7 +516,7 @@ pub fn load_from_file<P: AsRef<Path>>(world: &mut World, path: P) -> Result<(), 
 pub fn load_from_file_with_editor_camera<P: AsRef<Path>>(
     world: &mut World,
     path: P,
-) -> Result<Option<LevelEditorCameraState>, String> {
+) -> anyhow::Result<Option<LevelEditorCameraState>> {
     load_from_file_with_editor_camera_and_settings(world, path).map(|(camera, _)| camera)
 }
 
@@ -520,7 +524,7 @@ pub fn load_from_file_with_editor_camera<P: AsRef<Path>>(
 pub fn load_from_file_with_editor_camera_and_settings<P: AsRef<Path>>(
     world: &mut World,
     path: P,
-) -> Result<(Option<LevelEditorCameraState>, WorldSettingsData), String> {
+) -> anyhow::Result<(Option<LevelEditorCameraState>, WorldSettingsData)> {
     load_with_classes_and_settings(world, path, &project_registry())
 }
 
@@ -528,7 +532,7 @@ pub fn load_from_file_with_editor_camera_and_settings<P: AsRef<Path>>(
 pub fn load_from_file_with_editor_state<P: AsRef<Path>>(
     world: &mut World,
     path: P,
-) -> Result<(LevelEditorFileState, WorldSettingsData), String> {
+) -> anyhow::Result<(LevelEditorFileState, WorldSettingsData)> {
     load_with_classes_and_editor_state(world, path, &project_registry())
 }
 
@@ -542,7 +546,7 @@ pub(crate) fn load_with_classes<P: AsRef<Path>>(
     world: &mut World,
     path: P,
     registry: &ClassRegistry,
-) -> Result<Option<LevelEditorCameraState>, String> {
+) -> anyhow::Result<Option<LevelEditorCameraState>> {
     load_with_classes_and_settings(world, path, registry).map(|(camera, _)| camera)
 }
 
@@ -550,7 +554,7 @@ pub(crate) fn load_with_classes_and_settings<P: AsRef<Path>>(
     world: &mut World,
     path: P,
     registry: &ClassRegistry,
-) -> Result<(Option<LevelEditorCameraState>, WorldSettingsData), String> {
+) -> anyhow::Result<(Option<LevelEditorCameraState>, WorldSettingsData)> {
     load_with_classes_and_editor_state(world, path, registry)
         .map(|(editor, settings)| (editor.camera, settings))
 }
@@ -559,7 +563,7 @@ fn load_with_classes_and_editor_state<P: AsRef<Path>>(
     world: &mut World,
     path: P,
     registry: &ClassRegistry,
-) -> Result<(LevelEditorFileState, WorldSettingsData), String> {
+) -> anyhow::Result<(LevelEditorFileState, WorldSettingsData)> {
     load_with_classes_and_editor_state_progress(world, path, registry, &mut |_| {})
 }
 
@@ -568,7 +572,7 @@ fn load_with_classes_and_editor_state_progress<P: AsRef<Path>>(
     path: P,
     registry: &ClassRegistry,
     progress: &mut impl FnMut(f32),
-) -> Result<(LevelEditorFileState, WorldSettingsData), String> {
+) -> anyhow::Result<(LevelEditorFileState, WorldSettingsData)> {
     profiling::profile_scope!("scene_edit::load_from_file");
     let mut prepared = prepare_level_for_hydration_with_registry(path, registry)?;
     hydrate(world, &mut prepared, registry, progress);
@@ -761,7 +765,7 @@ pub(crate) fn prepare_level_in_part(
     path: &Path,
     closed: Option<&ClosedRegions>,
     cache: Option<&Path>,
-) -> Result<PreparedLevel, String> {
+) -> anyhow::Result<PreparedLevel> {
     let registry = project_registry();
     let read = closed.and_then(|it| super::split_files::open_in_part(path, it, cache));
     let read = read.and_then(|read| Some((closed_in(&read)?, read)));
@@ -803,7 +807,7 @@ fn closed_in(read: &level_files::ReadInPart) -> Option<BTreeMap<ObjectId, Closed
 fn prepare_level_for_hydration_with_registry<P: AsRef<Path>>(
     path: P,
     registry: &ClassRegistry,
-) -> Result<PreparedLevel, String> {
+) -> anyhow::Result<PreparedLevel> {
     let read = super::split_files::open(path.as_ref())?;
     let level = read.level;
     let mut prepared = match read.split {
@@ -829,7 +833,7 @@ fn prepare_level_for_hydration_with_registry<P: AsRef<Path>>(
 pub(crate) fn prepare_level_contents_for_hydration(
     contents: Vec<u8>,
     path: &Path,
-) -> Result<PreparedLevel, String> {
+) -> anyhow::Result<PreparedLevel> {
     let mut prepared = prepare_level_bytes_for_hydration(contents, path, &project_registry())?;
     // What the next save writes to.
     let read = super::split_files::open(path)?;
@@ -850,7 +854,7 @@ pub(crate) fn prepare_level_contents_for_hydration(
 pub(crate) fn prepare_new_level_for_hydration(
     embedded: Option<Vec<u8>>,
     split: bool,
-) -> Result<PreparedLevel, String> {
+) -> anyhow::Result<PreparedLevel> {
     let path = Path::new("Untitled.level");
     let embedded = match embedded {
         None if split => {
@@ -865,11 +869,10 @@ pub(crate) fn prepare_new_level_for_hydration(
     };
     match embedded {
         Some(bytes) => {
-            let mut level: serde_json::Value =
-                serde_json::from_slice(&bytes).map_err(|e| format!("Failed to parse JSON: {e}"))?;
+            let mut level: serde_json::Value = serde_json::from_slice(&bytes)
+                .context("reading the level handed over: it is not valid JSON")?;
             if split {
-                level_files::make_new_split(&mut level)
-                    .map_err(|e| format!("Failed to split the level: {e:#}"))?;
+                level_files::make_new_split(&mut level).context("splitting the level")?;
             }
             let mut prepared = prepare_level_value_for_hydration(level, path, &project_registry())?;
             if prepared.world_settings.is_split() {
@@ -941,10 +944,14 @@ fn prepare_level_bytes_for_hydration<P: AsRef<Path>>(
     bytes: Vec<u8>,
     path: P,
     registry: &ClassRegistry,
-) -> Result<PreparedLevel, String> {
-    let json = String::from_utf8(bytes).map_err(|e| format!("File is not valid UTF-8: {e}"))?;
-    let value: serde_json::Value =
-        serde_json::from_str(&json).map_err(|e| format!("Failed to parse JSON: {e}"))?;
+) -> anyhow::Result<PreparedLevel> {
+    let reading = || format!("reading the level {}", path.as_ref().display());
+    let json = String::from_utf8(bytes)
+        .context("the file is not valid UTF-8")
+        .with_context(reading)?;
+    let value: serde_json::Value = serde_json::from_str(&json)
+        .context("the file is not valid JSON")
+        .with_context(reading)?;
     prepare_level_value_for_hydration(value, path, registry)
 }
 
@@ -952,7 +959,7 @@ pub(super) fn prepare_level_value_for_hydration<P: AsRef<Path>>(
     mut value: serde_json::Value,
     path: P,
     registry: &ClassRegistry,
-) -> Result<PreparedLevel, String> {
+) -> anyhow::Result<PreparedLevel> {
     let report = pulsar_class::migrate::migrate_level_value(&mut value, registry);
     if report.changed() {
         tracing::info!(
@@ -966,16 +973,18 @@ pub(super) fn prepare_level_value_for_hydration<P: AsRef<Path>>(
     fill_kind_pipeline(&mut value, path.as_ref());
     WorldSettingsData::migrate_level(&mut value);
     let size = RegionSize::of(&value);
-    let level_file: LevelFile =
-        serde_json::from_value(value).map_err(|e| format!("Failed to parse JSON: {e}"))?;
+    let reading = || format!("reading the level {}", path.as_ref().display());
+    let level_file: LevelFile = serde_json::from_value(value).with_context(reading)?;
     engine_backend::scene::level_version::check_level_version(&level_file.version)
-        .map_err(|why| format!("Unsupported scene version: {why}"))?;
+        .map_err(|why| anyhow::anyhow!("unsupported scene version: {why}"))
+        .with_context(reading)?;
     let mut frames = engine_backend::scene::frames::FramesRead::default();
     let no_world = World::new();
     for object in &level_file.objects {
         frames
             .add(&no_world, &object.id, &object.name, &object.props)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| anyhow::anyhow!("{error}"))
+            .with_context(reading)?;
     }
     let world_settings = level_file.world_settings;
     Ok(PreparedLevel {
@@ -1006,9 +1015,9 @@ pub(crate) fn prepare_regions(
     open: &super::split_files::Handle,
     regions: &BTreeSet<level_files::Region>,
     registry: &ClassRegistry,
-) -> Result<PreparedLevel, String> {
+) -> anyhow::Result<PreparedLevel> {
     profiling::profile_scope!("scene_edit::prepare_regions");
-    let read = super::split_files::read_regions(open, regions)?;
+    let read = super::split_files::read_regions(open, regions).map_err(anyhow::Error::msg)?;
     let mut prepared = prepare_level_value_for_hydration(read.level, read.path, registry)?;
     prepared.from = read.from;
     prepared.object_ids = prepared.objects.iter().map(|it| it.id.clone()).collect();
