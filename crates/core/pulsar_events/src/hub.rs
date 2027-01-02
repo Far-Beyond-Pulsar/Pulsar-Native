@@ -79,7 +79,8 @@ pub enum EventCategory {
     Lifecycle,
     World,
     Input,
-    Physics,
+    /// What a simulating plugin reports: contacts, and the events of its own.
+    Simulation,
     Gameplay,
     /// Declared by a script class or a plugin; the string names the owner
     /// (a class name, a plugin id).
@@ -92,7 +93,7 @@ impl fmt::Display for EventCategory {
             Self::Lifecycle => f.write_str("Lifecycle"),
             Self::World => f.write_str("World"),
             Self::Input => f.write_str("Input"),
-            Self::Physics => f.write_str("Physics"),
+            Self::Simulation => f.write_str("Simulation"),
             Self::Gameplay => f.write_str("Gameplay"),
             Self::Custom(owner) if owner.is_empty() => f.write_str("Custom"),
             Self::Custom(owner) => write!(f, "Custom/{owner}"),
@@ -466,7 +467,7 @@ mod tests {
         let hub = EventHub::new();
         let events = hub.events();
         let hit = events.iter().find(|e| e.descriptor.name == "Hit").unwrap();
-        assert_eq!(hit.category, EventCategory::Physics);
+        assert_eq!(hit.category, EventCategory::Simulation);
         assert!(hit.builtin);
         assert!(hub.descriptor_by_name("LevelLoaded").is_some());
     }
@@ -566,7 +567,7 @@ mod tests {
             EventDescriptor::dynamic_in("physics", "Probe", [("by", FieldType::U64)]).unwrap();
         let (plain_id, physics_id) = (
             hub.register(plain, EventCategory::Gameplay).unwrap(),
-            hub.register(physics, EventCategory::Physics).unwrap(),
+            hub.register(physics, EventCategory::Simulation).unwrap(),
         );
         assert_ne!(plain_id, physics_id);
         assert_eq!(hub.descriptor_by_name("Probe").unwrap().id, plain_id);
@@ -640,7 +641,7 @@ mod tests {
         assert!(
             back.events
                 .iter()
-                .any(|e| e.name == "Hit" && e.category == "Physics")
+                .any(|e| e.name == "Hit" && e.category == "Simulation")
         );
         hub.set_tap(false, 0);
         assert!(hub.recent_events().is_empty());

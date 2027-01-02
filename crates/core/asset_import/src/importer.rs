@@ -140,7 +140,7 @@ pub trait Importer: Send + Sync {
     /// that slot where it has none (what the user assigned stays): import
     /// companions' outputs. An importer whose assets have no material slots
     /// keeps the default (nothing to assign).
-    fn assign_default_materials(
+    fn assign_default_slots(
         &self,
         _asset: &Path,
         _assignments: &[(u32, String)],

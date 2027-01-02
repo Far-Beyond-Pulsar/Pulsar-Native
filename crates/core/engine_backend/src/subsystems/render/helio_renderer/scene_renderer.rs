@@ -791,7 +791,7 @@ impl SceneRenderer {
         pulsar_world_registry::scene_settling(&self.scene.read_traced().world)
     }
 
-    /// The renderer's diagnostics lines (`PULSAR_VOXEL_STATS`).
+    /// The renderer's diagnostics lines (`PULSAR_SCENE_STATS`).
     pub fn diagnostics(&self) -> Vec<String> {
         self.renderer.diagnostics()
     }

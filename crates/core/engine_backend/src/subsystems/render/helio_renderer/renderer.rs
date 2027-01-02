@@ -61,7 +61,7 @@ impl TemporalSettling {
 }
 
 /// Where a frame's time went: milliseconds between successive marks, logged
-/// for slow frames (`VOXEL_FRAME_PHASES`).
+/// for slow frames (`FRAME_PHASES`).
 struct FramePhases {
     last: Instant,
     list: Vec<(&'static str, f32)>,
@@ -1065,14 +1065,14 @@ pub struct HelioRenderer {
     /// The ground under the camera (local vertical, height above it), from
     /// the last frame.
     camera_ground: CameraGround,
-    /// Log why the viewport is not idle (`PULSAR_VOXEL_ACTIVITY`).
+    /// Log why the viewport is not idle (`PULSAR_RENDER_ACTIVITY`).
     activity_log: bool,
     last_activity_log: Instant,
     /// Frames, and in how many of them each cause of activity held, since the
-    /// last `VOXEL_ACTIVITY` line.
+    /// last `RENDER_ACTIVITY` line.
     activity_frames: u32,
     activity_counts: [u32; 15],
-    /// `PULSAR_VOXEL_STATS`: log voxel streaming diagnostics twice a second.
+    /// `PULSAR_SCENE_STATS`: log the scene content's diagnostics twice a second.
     stats_log: bool,
     /// The last rendered frame's phases (`FramePhases`), for harnesses.
     last_phases: Vec<(&'static str, f32)>,
@@ -1304,11 +1304,11 @@ impl HelioRenderer {
             placement_rays: Default::default(),
             profiler_frame_counter: 0,
             camera_ground: CameraGround::default(),
-            activity_log: std::env::var_os("PULSAR_VOXEL_ACTIVITY").is_some(),
+            activity_log: std::env::var_os("PULSAR_RENDER_ACTIVITY").is_some(),
             last_activity_log: Instant::now(),
             activity_frames: 0,
             activity_counts: [0; 15],
-            stats_log: std::env::var_os("PULSAR_VOXEL_STATS").is_some(),
+            stats_log: std::env::var_os("PULSAR_SCENE_STATS").is_some(),
             last_phases: Vec::new(),
             last_stats_log: Instant::now(),
             stats_frames: (0, 0.0),
@@ -1473,7 +1473,7 @@ impl HelioRenderer {
         &self.last_phases
     }
 
-    /// The renderer's diagnostics lines (`PULSAR_VOXEL_STATS`), for
+    /// The renderer's diagnostics lines (`PULSAR_SCENE_STATS`), for
     /// harnesses.
     pub fn diagnostics(&self) -> Vec<String> {
         self.inner
