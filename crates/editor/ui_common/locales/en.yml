@@ -95,3 +95,8 @@ CanvasEdit.UpdatePins: "Update pins"
 FailedPanel.Title: "%{name} could not be opened"
 FailedPanel.Next: "The rest of the editor works. The error is in the log; restart the editor to try again."
 DocumentIo.ChangedOnDisk: "The file changed on disk. Save it in its tab to replace it."
+
+# A language server's managed install: the same question in the footer and on the plugin page
+LanguageServer.Install.Title: "Install?"
+LanguageServer.Install.Confirm: "Download and install"
+LanguageServer.Install.Cancel: "Cancel"

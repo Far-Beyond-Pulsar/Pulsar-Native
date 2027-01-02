@@ -225,6 +225,7 @@ fn a_missing_server_offers_its_install_and_runs_it_only_when_asked(cx: &mut gpui
         "starting never installs"
     );
     assert!(server.read_with(cx, |server, _| server.installer().is_some()));
+    assert!(server.read_with(cx, |server, _| server.install_failure().is_none()));
 
     // The person chooses Install; it fails: reported, and offered again.
     service.update(cx, |service, cx| {
@@ -239,6 +240,10 @@ fn a_missing_server_offers_its_install_and_runs_it_only_when_asked(cx: &mut gpui
         unreachable!()
     };
     assert!(message.contains("the network is offline"), "{message}");
+    assert_eq!(
+        server.read_with(cx, |server, _| server.install_failure().map(str::to_owned)),
+        Some(message.clone())
+    );
     assert_eq!(INSTALLS.load(Ordering::SeqCst), 1);
 
     // It works the second time: the server is started afterwards (here it
@@ -256,6 +261,7 @@ fn a_missing_server_offers_its_install_and_runs_it_only_when_asked(cx: &mut gpui
         |cx| matches!(status(cx), ServerStatus::Missing(m) if m == "The installable server is not installed."),
     );
     assert_eq!(INSTALLS.load(Ordering::SeqCst), 2);
+    assert!(server.read_with(cx, |server, _| server.install_failure().is_none()));
     // Disable before the successful result can reach the UI thread.
     server.update(cx, |server, cx| {
         server.install(cx);

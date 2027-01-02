@@ -121,6 +121,9 @@ pub struct LanguageServer {
     service: Option<editor_task_queue::ServiceHandle<()>>,
     /// The person-approved install in flight (see [`LanguageServer::install`]).
     installing: bool,
+    /// The message of the last install that failed, until another start or
+    /// install clears it.
+    install_failure: Option<String>,
     _install_pump: Option<Task<()>>,
     diagnostics: Entity<DiagnosticsStore>,
     capabilities: Value,
@@ -171,6 +174,7 @@ impl LanguageServer {
             child: Arc::new(Mutex::new(None)),
             service: None,
             installing: false,
+            install_failure: None,
             _install_pump: None,
             diagnostics,
             capabilities: Value::Null,
@@ -325,6 +329,7 @@ impl LanguageServer {
     /// Set the initial status for the footer's Added event. A probe is not
     /// a failed start, so it should not emit an error toast.
     pub(crate) fn mark_unavailable(&mut self) {
+        self.install_failure = None;
         self.session.missing(format!(
             "{} or its runtime was not found.",
             self.spec.display_name
@@ -375,6 +380,7 @@ impl LanguageServer {
         self.started_at = Some(Instant::now());
         self.prepared.clear();
         self.detail.clear();
+        self.install_failure = None;
         let events = self.session.starting();
         for event in events {
             cx.emit(event);
@@ -477,6 +483,7 @@ impl LanguageServer {
         // relaunch a server that has been stopped or disabled.
         self._install_pump = None;
         self.installing = false;
+        self.install_failure = None;
         let events = self.session.stopped(reason);
         self.emit_all(events, cx);
     }

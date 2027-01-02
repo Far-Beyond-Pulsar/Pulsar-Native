@@ -7,8 +7,9 @@
 //! `project` namespace at the top level, then a "Plugins" folder with one
 //! page per plugin: every project owner a plugin's registration added
 //! (`pulsar_settings::project::owner_origin`) and the plugin's own `plugin`
-//! namespace groups. The Editor Settings window has one page per owner of
-//! the `editor` namespace; plugins cannot add to it.
+//! namespace groups. The Editor Settings window has one page per engine owner
+//! of the `editor` namespace, then a "Plugins" folder with one page per plugin
+//! that registered editor settings.
 //!
 //! Nothing here touches GPUI: the model is built from the settings database
 //! and tested on its own.
@@ -432,9 +433,14 @@ fn plugin_editor_owners(from_plugins: &BTreeSet<String>) -> PluginOwners {
     by_plugin
 }
 
-/// One page per enabled plugin with project settings: the project owners its
-/// registrations added and its `plugin` namespace groups.
+/// One page per enabled plugin with project settings.
 fn plugin_pages() -> Vec<Page> {
+    grouped_by_plugin(plugin_project_owners())
+}
+
+/// The registered project owners of each plugin: those its registrations
+/// added and its `plugin` namespace groups.
+fn plugin_project_owners() -> PluginOwners {
     let cfg = global_config();
     let mut by_plugin = PluginOwners::new();
     for owner in cfg.list_owners(NS_PROJECT) {
@@ -454,7 +460,20 @@ fn plugin_pages() -> Vec<Page> {
                 .push((NS_PLUGIN, owner.join("/")));
         }
     }
-    grouped_by_plugin(by_plugin)
+    by_plugin
+}
+
+/// The title of the page that the window of `kind` has for plugin `id`, or
+/// `None` when the plugin has no setting there.
+pub fn plugin_page_title(kind: WindowKind, id: &str) -> Option<String> {
+    let mut by_plugin = match kind {
+        WindowKind::Editor => plugin_editor_owners(&pulsar_settings::plugin::editor_owners()),
+        WindowKind::Project => plugin_project_owners(),
+    };
+    let owners = by_plugin.remove(id)?;
+    grouped_by_plugin(PluginOwners::from([(id.to_owned(), owners)]))
+        .pop()
+        .map(|page| page.title)
 }
 
 /// One page per plugin of `by_plugin` that has a setting to show.
@@ -788,6 +807,24 @@ mod tests {
         assert!(pages
             .iter()
             .any(|page| page.title == pulsar_settings::editor::nebula::PAGE));
+    }
+
+    #[test]
+    fn a_plugin_has_a_page_only_where_it_registered_settings() {
+        use engine_state::{NamespaceSchema, SchemaEntry};
+
+        let schema = NamespaceSchema::new("Button test", "").setting(
+            "on",
+            SchemaEntry::new("On", false).field_type(FieldType::Checkbox),
+        );
+        global_config()
+            .register(NS_PLUGIN, "test.settings-button", schema)
+            .unwrap();
+        let title = |kind| plugin_page_title(kind, "test.settings-button");
+        assert_eq!(title(WindowKind::Project).as_deref(), Some("Button test"));
+        assert_eq!(title(WindowKind::Editor), None);
+        assert_eq!(plugin_page_title(WindowKind::Project, "test.none"), None);
+        assert_eq!(plugin_page_title(WindowKind::Editor, "test.none"), None);
     }
 
     #[test]

@@ -54,6 +54,7 @@ pub mod in_task;
 pub mod inspector;
 pub mod inspector_model;
 mod kernel_asset_paths;
+pub mod language_server_install;
 pub mod menu;
 pub mod panel;
 pub mod popout_decorations;

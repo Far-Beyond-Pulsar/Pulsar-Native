@@ -87,3 +87,8 @@ CanvasEdit.UpdatePins: "ピンを更新"
 FailedPanel.Title: "%{name}を開けませんでした"
 FailedPanel.Next: "エディターの他の部分は使えます。エラーはログに記録されています。もう一度試すにはエディターを再起動してください。"
 DocumentIo.ChangedOnDisk: "ディスク上のファイルが変更されています。置き換えるには、そのタブで保存してください。"
+
+# A language server's managed install: the same question in the footer and on the plugin page
+LanguageServer.Install.Title: "インストールしますか？"
+LanguageServer.Install.Confirm: "ダウンロードしてインストール"
+LanguageServer.Install.Cancel: "キャンセル"

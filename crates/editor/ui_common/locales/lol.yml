@@ -87,3 +87,8 @@ CanvasEdit.UpdatePins: "Refresh pinz"
 FailedPanel.Title: "%{name} NO OPEN"
 FailedPanel.Next: "REST OF EDITOR STILL WERKZ. ERROR IZ IN LOG. RESTART 2 TRY AGAIN."
 DocumentIo.ChangedOnDisk: "File changed on disk. Save it in its tab to stomp it."
+
+# A language server's managed install: the same question in the footer and on the plugin page
+LanguageServer.Install.Title: "INSTALL?"
+LanguageServer.Install.Confirm: "DOWNLOED N INSTALL"
+LanguageServer.Install.Cancel: "KANSEL"

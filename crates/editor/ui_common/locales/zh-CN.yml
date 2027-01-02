@@ -87,3 +87,8 @@ CanvasEdit.UpdatePins: "更新引脚"
 FailedPanel.Title: "无法打开 %{name}"
 FailedPanel.Next: "编辑器的其余部分可以正常使用。错误已记录在日志中；请重启编辑器后重试。"
 DocumentIo.ChangedOnDisk: "磁盘上的文件已更改。请在其标签页中保存以覆盖。"
+
+# A language server's managed install: the same question in the footer and on the plugin page
+LanguageServer.Install.Title: "安装？"
+LanguageServer.Install.Confirm: "下载并安装"
+LanguageServer.Install.Cancel: "取消"

@@ -6,6 +6,7 @@
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use pulsar_lsp::LanguageServers;
 use pulsar_project::external::State;
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -15,6 +16,7 @@ use ui::{
 };
 use ui_common::tokens;
 
+use super::plugin_actions::SettingsAction;
 use super::plugin_card::{plugin_image, render_plugin_icon};
 use crate::license_window::{megabytes, LicenseWindow, VendorFiles};
 use crate::model::{Entry, EntryKind, Extensions, Group, RowState};
@@ -77,12 +79,14 @@ pub fn detail_rows(entry: &Entry) -> Vec<DetailRow> {
 pub fn render_detail_row(
     entry: &Entry,
     model: &Extensions,
+    settings: &SettingsAction,
+    servers: &Entity<LanguageServers>,
     row: DetailRow,
     window: &mut Window,
     cx: &mut Context<PluginManagerWindow>,
 ) -> AnyElement {
     let body = match row {
-        DetailRow::Header => render_header(entry, cx).into_any_element(),
+        DetailRow::Header => render_header(entry, settings, servers, cx).into_any_element(),
         DetailRow::Description => div()
             .w_full()
             .text_sm()
@@ -211,7 +215,12 @@ pub fn render_detail_row(
         .into_any_element()
 }
 
-fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl IntoElement {
+fn render_header(
+    entry: &Entry,
+    settings: &SettingsAction,
+    servers: &Entity<LanguageServers>,
+    cx: &mut Context<PluginManagerWindow>,
+) -> impl IntoElement {
     let byline = match (&entry.version, &entry.author) {
         (Some(version), Some(author)) => Some(format!("{version} · by {author}")),
         (Some(version), None) => Some(version.clone()),
@@ -266,6 +275,10 @@ fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl I
                         .text_color(cx.theme().muted_foreground)
                         .child(format!("{} · {}", entry.id, entry.source)),
                 ),
+        )
+        .when_some(
+            super::plugin_actions::render(entry, settings, servers, cx),
+            |this, actions| this.child(actions),
         )
 }
 
