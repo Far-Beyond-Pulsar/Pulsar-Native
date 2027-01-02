@@ -18,6 +18,8 @@ fi
 if [ "$1" = lint ]; then
   cargo fmt "${crates[@]}" -- --check
   cargo clippy "${crates[@]}" "${features[@]}" --no-deps --all-targets -- -D warnings
+  # Unused dependencies. Not --locked: the plugin may change its own before Pulsar's lockfile follows.
+  cargo shear --deny-warnings "${crates[@]}"
 elif [ "$1" = build ]; then
   cargo build --release "${crates[@]}" "${features[@]}"
 else
