@@ -20,7 +20,6 @@ mod derive_into_plot;
 mod exec_pins;
 mod generics;
 mod icons;
-mod plugin_document;
 mod plugin_icon;
 mod script_native;
 mod script_types;
@@ -56,7 +55,7 @@ pub fn plugin_icon(input: TokenStream) -> TokenStream {
 /// directory, and the key (`"pulsar-plugin.toml", "readme"`).
 #[proc_macro]
 pub fn plugin_document(input: TokenStream) -> TokenStream {
-    plugin_document::expand(input)
+    plugin_icon::expand_document(input)
 }
 
 /// Generate an `IconName` enum and its `path()` method by scanning a directory of SVG files.
