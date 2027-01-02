@@ -54,6 +54,10 @@
 //! entry is a length, a hash and a way to load it ([`PakInput`]), and only
 //! the entries to write are loaded, a batch at a time.
 //!
+//! Compressing can be done apart from writing, on other machines:
+//! [`compress_blocks`] needs no key and no place in the set, and
+//! [`PakInput::compressed`] takes what it made.
+//!
 //! The key is not a secret from a determined user: the game holds it to read
 //! its own content. The encryption keeps content from being browsed, copied
 //! out or edited in place; [`ContentKey`] says where the key lives.
@@ -65,12 +69,14 @@ mod key;
 mod reader;
 mod writer;
 
-pub use input::PakInput;
+pub use input::{PackedBlock, PakInput};
 pub use key::{
     install_content_key, installed_content_key, ContentKey, ContentKeyError, CONTENT_KEY_FILE,
 };
 pub use reader::{PakFile, PakSet};
-pub use writer::{write_pak_set, write_pak_set_from, PackEvent, PackReport, PackSettings};
+pub use writer::{
+    compress_blocks, write_pak_set, write_pak_set_from, PackEvent, PackReport, PackSettings,
+};
 
 use std::io;
 

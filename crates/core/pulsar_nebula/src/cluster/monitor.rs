@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use nebula_client::Client;
-use nebula_proto::wire::{BuildStatus, CheckAnswer, ClusterStatus, Requirements};
+use nebula_proto::wire::{BuildStatus, CheckAnswer, ClusterStatus, LaneRun, Requirements};
 use nebula_proto::{BuildId, BuilderRef, Event, SetInfo};
 
 /// How long [`Monitor::events`] waits for the next event before it gives what
@@ -56,6 +56,15 @@ impl Monitor {
     pub fn status(&self) -> Result<ClusterStatus, String> {
         self.runtime
             .block_on(self.client.cluster())
+            .map_err(|e| e.to_string())
+    }
+
+    /// What ran on the lanes since `after`, which the last call gave, or all
+    /// that the cluster keeps for 0; and what to ask after next time. A run is
+    /// told again when it ends.
+    pub fn history(&self, after: u64) -> Result<(Vec<LaneRun>, u64), String> {
+        self.runtime
+            .block_on(self.client.history(after))
             .map_err(|e| e.to_string())
     }
 

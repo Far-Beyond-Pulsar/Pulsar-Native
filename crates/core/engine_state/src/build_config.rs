@@ -15,6 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
+pub use pulsar_nebula::{BuildPolicy, Fallback, Place, StepPlace};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{EngineContext, ResourceHandle};
@@ -462,6 +463,10 @@ pub struct BuildConfiguration {
     /// Extra arguments passed to every cargo command.
     #[serde(default)]
     pub extra_args: String,
+    /// What of the build runs on the build cluster. Where that cluster is, and
+    /// its key, are the editor's settings and never the project's.
+    #[serde(default)]
+    pub cluster: BuildPolicy,
 }
 
 impl BuildConfiguration {
@@ -475,6 +480,7 @@ impl BuildConfiguration {
             steps: BuildSteps::just_build(),
             features: String::new(),
             extra_args: String::new(),
+            cluster: BuildPolicy::default(),
         }
     }
 
@@ -943,6 +949,15 @@ mod tests {
             };
             c.features = "a, b".into();
             c.extra_args = "--locked".into();
+            c.cluster = BuildPolicy {
+                place: Place::Mixed,
+                compile: StepPlace::ThisPc,
+                link: StepPlace::Cluster,
+                fallback: Fallback::Fail,
+                wait_minutes: 3,
+                jobs: 24,
+                ..BuildPolicy::default()
+            };
         });
         store.save(&dir).unwrap();
 
@@ -983,6 +998,8 @@ platforms = ["LinuxX86_64Gnu", "QuantumToaster"]
             store.get("a").unwrap().platforms,
             vec![TargetPlatform::LinuxX86_64Gnu]
         );
+        // Nor does a file from before the cluster settings miss them.
+        assert_eq!(store.get("a").unwrap().cluster, BuildPolicy::default());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

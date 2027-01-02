@@ -28,6 +28,7 @@ pub mod process_tree;
 mod publish;
 mod reuse;
 pub mod session;
+mod units;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -339,14 +340,17 @@ fn start(
     let detail = Arc::new(Mutex::new(String::new()));
     let step_title = Arc::new(Mutex::new(t!("Build.Progress.Starting").to_string()));
     let cargo_pid = Arc::new(AtomicU32::new(0));
-    let progress =
-        Progress::new(Arc::clone(&pct), Arc::clone(&detail)).with_cargo_pid(Arc::clone(&cargo_pid));
+    let warnings = cargo::Warnings::default();
+    let progress = Progress::new(Arc::clone(&pct), Arc::clone(&detail))
+        .with_cargo_pid(Arc::clone(&cargo_pid))
+        .with_warnings(Arc::clone(&warnings));
     let session = Arc::new(session::BuildSession::new(
         name.clone(),
         Arc::clone(&pct),
         Arc::clone(&step_title),
         Arc::clone(&detail),
         cargo_pid,
+        warnings,
     ));
     session::begin(Arc::clone(&session));
 
@@ -904,6 +908,7 @@ fn execute(
     step_title: &Mutex<String>,
     reuse: bool,
 ) -> BuildResult {
+    let _policy = pulsar_nebula::set_policy(plan.cluster.clone());
     // The flag `cancel_build` raises; each cargo command watches it too.
     let cancel = build_cancel().read().0.clone();
     let platforms = check_platforms(plan, project_root, step_title)?;
@@ -1014,6 +1019,7 @@ fn execute(
         }
     }
     progress.slice((0, 100)).set(100);
+    warnings.extend(progress.warnings());
     Ok(Done {
         built: made,
         warnings,
@@ -1224,6 +1230,7 @@ mod tests {
         let of = |platform| Plan {
             profile: BuildProfile::Release,
             steps: vec![step(platform), step(platform)],
+            cluster: Default::default(),
             warnings: Vec::new(),
         };
         assert_eq!(compiled_platforms(&of(None), Some(host)), [host]);
@@ -1260,6 +1267,7 @@ mod tests {
         let plan = Plan {
             profile: BuildProfile::Release,
             steps: vec![Step::RegenerateCoreProjectFiles],
+            cluster: Default::default(),
             warnings: Vec::new(),
         };
         let progress = Progress::new(Default::default(), Default::default());
