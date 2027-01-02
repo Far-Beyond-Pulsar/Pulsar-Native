@@ -13,8 +13,8 @@
 //!
 //! Must not depend on: any UI crate (`ui_*`, `gpui`). Credentials come only
 //! from `pulsar_auth`; the UI layer depends on this crate, never the reverse.
-//! Network-free logic (URL normalisation, room keys, gist parsing) is unit
-//! tested; everything that talks to GitHub or a relay is not.
+//! Tests stand a local server in for GitHub and the relays; the notification
+//! WebSocket is not tested.
 
 pub mod friends_service;
 pub mod gist_storage;
@@ -22,6 +22,9 @@ pub mod mutual_detection;
 pub mod notification_listener;
 pub mod relay_integration;
 pub mod types;
+
+#[cfg(test)]
+mod tests;
 
 pub use friends_service::*;
 pub use gist_storage::normalize_relay_url;

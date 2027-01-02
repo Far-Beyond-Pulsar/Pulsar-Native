@@ -16,5 +16,9 @@ reqwest = { workspace = true, features = ["blocking", "json", "rustls-no-provide
 uuid = { workspace = true, features = ["v4"] }
 tracing = { workspace = true }
 
+[dev-dependencies]
+rustls = { workspace = true, features = ["aws_lc_rs", "std"] }
+wiremock = { workspace = true }
+
 [lints]
 workspace = true

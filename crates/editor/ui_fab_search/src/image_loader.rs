@@ -53,7 +53,9 @@ pub fn fetch_and_decode(url: &str) -> Result<Arc<RenderImage>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::decode_image_bytes;
+    use super::{decode_image_bytes, fetch_and_decode};
+    use wiremock::matchers::path;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     #[test]
     fn decode_image_bytes_preserves_rgba_channel_order() {
@@ -70,5 +72,35 @@ mod tests {
 
         let decoded = decode_image_bytes(&bytes).unwrap();
         assert_eq!(decoded.as_raw(), &[0x12, 0x34, 0x56, 0x78]);
+    }
+
+    #[test]
+    fn a_picture_is_downloaded_and_anything_else_is_an_error() {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let mut png = Vec::new();
+        image::DynamicImage::new_rgba8(2, 1)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let server = runtime.block_on(async {
+            let server = MockServer::start().await;
+            let picture = ResponseTemplate::new(200).set_body_bytes(png);
+            let page = ResponseTemplate::new(200).set_body_string("<html>");
+            for (at, answer) in [("/a.png", picture), ("/page", page)] {
+                Mock::given(path(at))
+                    .respond_with(answer)
+                    .expect(1)
+                    .mount(&server)
+                    .await;
+            }
+            server
+        });
+        let fetch = |at: &str| fetch_and_decode(&format!("{}{at}", server.uri()));
+
+        assert_eq!(fetch("/a.png").unwrap().size(0).width.0, 2);
+        let why = fetch("/page").unwrap_err();
+        assert!(why.starts_with("image decode"), "{why}");
+        let why = fetch("/missing").unwrap_err();
+        assert!(why.starts_with("HTTP 404"), "{why}");
     }
 }
