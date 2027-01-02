@@ -398,13 +398,7 @@ fn write_pack(
         on_event(&event);
     };
     let written = if pulsar_nebula::cluster_available() {
-        pack_job::on_cluster(
-            content_dir,
-            content,
-            key,
-            profile == BuildProfile::Shipping,
-            cancelled,
-        )
+        pack_job::on_cluster(content_dir, content, key, settings, cancelled)
     } else {
         pack_job::here(
             units,
@@ -598,29 +592,6 @@ fn log_pack_report(pack: &PackReport) {
     );
 }
 
-/// Put a pak set made elsewhere in place of what `content_dir` holds, the
-/// table of contents last.
-// std::fs allowed: see the module's entry in architecture/std-fs-allowed.txt
-#[expect(clippy::disallowed_methods)]
-fn write_pak_files(content_dir: &Path, files: &[(String, Vec<u8>)]) -> std::io::Result<()> {
-    // The names come from another machine: each must stay in the folder.
-    let plain = |name: &str| {
-        let mut parts = Path::new(name).components();
-        matches!(parts.next(), Some(std::path::Component::Normal(part)) if part == name)
-            && parts.next().is_none()
-    };
-    if !files.iter().all(|(name, _)| plain(name)) {
-        return Err(std::io::Error::other("the pak set names a file outside it"));
-    }
-    reset_output_dir(content_dir)?;
-    let mut files: Vec<_> = files.iter().collect();
-    files.sort_by_key(|(name, _)| name == pulsar_content::TOC_FILE_NAME);
-    for (name, bytes) in files {
-        std::fs::write(content_dir.join(name), bytes)?;
-    }
-    Ok(())
-}
-
 // std::fs allowed: the packaged game's output folder is the user's chosen real machine path,
 // not a project file (and not under the project's provider)
 #[expect(clippy::disallowed_methods)]
@@ -737,7 +708,7 @@ fn build_program(
     command
         .arg("build")
         // With a cluster configured, the game compiles on it.
-        .envs(pulsar_nebula::cargo_env())
+        .envs(pulsar_nebula::cargo_env().map_err(PackageError::Build)?)
         .args(release.then_some("--release"))
         .args(preparation.cargo_args())
         .args(paths_args)

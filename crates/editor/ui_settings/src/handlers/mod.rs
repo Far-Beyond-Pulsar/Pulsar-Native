@@ -66,12 +66,33 @@ fn layout_rows(screen: &mut SettingsScreen) {
     let (rows, headings) = match screen.current_page() {
         Some((_, page)) => {
             let advanced = screen.advanced_open.contains(&page.id) || screen.is_narrowed();
-            model::content_rows(page, advanced)
+            model::content_rows(page, shown_tab(screen).as_deref(), advanced)
         }
         None => (Vec::new(), Vec::new()),
     };
     screen.rows = rows;
     screen.headings = headings;
+}
+
+/// The tab the selected page shows; `None` when it has no tabs, or the pages
+/// are narrowed and show what is left of every tab.
+pub fn shown_tab(screen: &SettingsScreen) -> Option<String> {
+    if screen.is_narrowed() {
+        return None;
+    }
+    let (_, page) = screen.current_page()?;
+    let tabs = page.tabs();
+    let chosen = screen.selected_tab.as_deref();
+    let tab = chosen.filter(|tab| tabs.contains(tab));
+    tab.or(tabs.first().copied()).map(str::to_string)
+}
+
+/// Show the tab labelled `tab` of the selected page, from its top.
+pub fn select_tab(screen: &mut SettingsScreen, tab: String) {
+    screen.selected_tab = Some(tab);
+    screen.selected_section = None;
+    screen.pending_jump = None;
+    refresh_content(screen);
 }
 
 /// Show the selected page's advanced sections, leaving the scroll where it is.
@@ -146,20 +167,30 @@ fn select_page(screen: &mut SettingsScreen, ix: usize) {
         return;
     }
     screen.selected_page = Some(page.id.clone());
+    screen.selected_tab = None;
     screen.selected_section = None;
     screen.pending_jump = None;
     refresh_content(screen);
 }
 
 /// Show page `ix` scrolled so section `section`'s heading is at the top. On
-/// the page already shown it scrolls now; on another page it waits for the
-/// page's first layout, so the heading's position is measured, not guessed.
+/// the tab already shown it scrolls now; on another page or tab it waits for
+/// the first layout, so the heading's position is measured, not guessed.
 fn jump_to_section(screen: &mut SettingsScreen, ix: usize, section: usize) {
-    let same_page = screen
+    let mut laid_out = screen
         .pages
         .get(ix)
         .is_some_and(|page| screen.selected_page.as_deref() == Some(page.id.as_str()));
     select_page(screen, ix);
+    let tab = screen
+        .pages
+        .get(ix)
+        .and_then(|page| page.sections.get(section))
+        .map(|section| section.tab_label().to_string());
+    if let Some(tab) = tab.filter(|tab| shown_tab(screen).is_some_and(|shown| shown != *tab)) {
+        select_tab(screen, tab);
+        laid_out = false;
+    }
     screen.selected_section = Some(section);
     let advanced = screen
         .current_page()
@@ -171,7 +202,7 @@ fn jump_to_section(screen: &mut SettingsScreen, ix: usize, section: usize) {
     let Some(&row) = screen.headings.get(section) else {
         return;
     };
-    if same_page {
+    if laid_out {
         screen.content.scroll_to(ListOffset {
             item_ix: row,
             offset_in_item: px(0.0),

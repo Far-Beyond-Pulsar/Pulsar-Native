@@ -169,6 +169,12 @@ pub fn render_detail_row(
 }
 
 fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl IntoElement {
+    let byline = match (&entry.version, &entry.author) {
+        (Some(version), Some(author)) => Some(format!("{version} · by {author}")),
+        (Some(version), None) => Some(version.clone()),
+        (None, Some(author)) => Some(format!("by {author}")),
+        (None, None) => None,
+    };
     let state = match (entry.kind, entry.enabled) {
         (EntryKind::Engine, _) => "Always present",
         (EntryKind::Library, _) => "Loaded",
@@ -199,6 +205,14 @@ fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl I
                                 .text_color(cx.theme().foreground)
                                 .child(pulsar_plugins::translated(&entry.name)),
                         )
+                        .when_some(byline, |this, byline| {
+                            this.child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(byline),
+                            )
+                        })
                         .child(tag(&entry.kind.label(), cx))
                         .child(tag(state, cx)),
                 )

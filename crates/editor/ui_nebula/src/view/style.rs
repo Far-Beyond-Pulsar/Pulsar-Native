@@ -8,7 +8,7 @@ use ui::theme::Theme;
 use ui::PixelsExt as _;
 
 /// The colours job kinds are told apart by.
-const SERIES: [u32; 6] = [0x3987e5, 0x199e70, 0x9085e9, 0xd55181, 0xc98500, 0x2aa7b8];
+pub const SERIES: [u32; 6] = [0x3987e5, 0x199e70, 0x9085e9, 0xd55181, 0xc98500, 0x2aa7b8];
 
 pub fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
     let (a, b): (Rgba, Rgba) = (a.into(), b.into());
@@ -29,6 +29,26 @@ pub fn series_of(title: &str) -> Hsla {
         (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
     });
     rgb(SERIES[hash as usize % SERIES.len()]).into()
+}
+
+/// The colours of a load, from idle to full, and the share each stands for.
+const HEAT: [(f32, u32); 5] = [
+    (0.0, 0x1f28de),
+    (0.25, 0x67e8f0),
+    (0.5, 0x70e650),
+    (0.75, 0xf0e45a),
+    (1.0, 0xe0392b),
+];
+
+/// The colour of a load between 0 (idle) and 1 (full). Numbers on it are drawn
+/// with [`ink_on`], which reads on all of them.
+pub fn heat(load: f32) -> Hsla {
+    let load = load.clamp(0.0, 1.0);
+    let at = HEAT.iter().position(|stop| load <= stop.0).unwrap_or(4);
+    let (to, above) = HEAT[at.max(1)];
+    let (from, below) = HEAT[at.max(1) - 1];
+    let share = (load - from) / (to - from);
+    mix(rgb(below).into(), rgb(above).into(), share)
 }
 
 /// The name of the unit a job builds, as its bar says it: the title without
