@@ -948,6 +948,85 @@ fn a_new_package_passes_its_check_and_a_published_id_may_not_go() {
 }
 
 #[test]
+fn a_check_reads_what_a_commit_would_hold() {
+    let world = World::new();
+    let folder = world.temp.path().join("authoring");
+    package_manager::new_package(&folder, "acme.new").unwrap();
+    let repository = Repository::init(&folder).unwrap();
+    // A program that stays out of the repository is nobody else's.
+    std::fs::write(folder.join(".gitignore"), "target/\n").unwrap();
+    std::fs::create_dir_all(folder.join("content/target")).unwrap();
+    std::fs::write(folder.join("content/target/built.dll"), "MZ").unwrap();
+    let check = || world.with(|ctx| package_manager::check_package(ctx, &folder));
+    assert!(check().unwrap().problems.is_empty());
+
+    // One that git tracks all the same is published.
+    let mut index = repository.index().unwrap();
+    index
+        .add_path(Path::new("content/target/built.dll"))
+        .unwrap();
+    index.write().unwrap();
+    assert!(matches!(check(), Err(Error::Refused(why)) if why.contains("built.dll")));
+}
+
+#[test]
+fn a_renamed_content_folder_does_not_hide_a_lost_id() {
+    let world = World::new();
+    let folder = world.temp.path().join("authoring");
+    package_manager::new_package(&folder, "acme.new").unwrap();
+    let class = folder.join("content/Rock.class");
+    std::fs::create_dir_all(&class).unwrap();
+    std::fs::write(class.join("class.json"), "{\"class_id\":\"first\"}").unwrap();
+    let repository = Repository::init(&folder).unwrap();
+    let mut index = repository.index().unwrap();
+    index
+        .add_all(["*"], git2::IndexAddOption::DEFAULT, None)
+        .unwrap();
+    let tree = repository.find_tree(index.write_tree().unwrap()).unwrap();
+    let signature = Signature::now("t", "t@example.invalid").unwrap();
+    let commit = repository
+        .commit(Some("HEAD"), &signature, &signature, "one", &tree, &[])
+        .unwrap();
+    repository
+        .reference("refs/tags/v0.1.0", commit, false, "tag")
+        .unwrap();
+
+    std::fs::rename(folder.join("content"), folder.join("assets")).unwrap();
+    let manifest = folder.join("pulsar-package.toml");
+    let renamed = std::fs::read_to_string(&manifest)
+        .unwrap()
+        .replace("content = \"content\"", "content = \"assets\"");
+    std::fs::write(&manifest, renamed).unwrap();
+    let check = || world.with(|ctx| package_manager::check_package(ctx, &folder).unwrap());
+    assert_eq!(check().problems, Vec::<String>::new());
+    std::fs::remove_dir_all(folder.join("assets/Rock.class")).unwrap();
+    assert!(check().problems.iter().any(|p| p.contains("first")));
+}
+
+#[test]
+fn a_check_refuses_a_file_that_adding_would() {
+    let world = World::new();
+    let folder = world.temp.path().join("authoring");
+    package_manager::new_package(&folder, "acme.new").unwrap();
+    std::fs::write(folder.join("content/big.bin"), vec![0u8; 4096]).unwrap();
+    let checked = world.with(|ctx| {
+        let limits = Limits {
+            file_bytes: 1024,
+            ..ctx.limits
+        };
+        let ctx = Context {
+            remotes: world.remotes(),
+            engine: ctx.engine.clone(),
+            limits,
+            cancel: ctx.cancel,
+            progress: ctx.progress,
+        };
+        package_manager::check_package(&ctx, &folder)
+    });
+    assert!(matches!(checked, Err(Error::Refused(why)) if why.contains("big.bin")));
+}
+
+#[test]
 fn a_new_package_is_in_the_project_and_writable() {
     let world = World::new();
     let project = world.project();
