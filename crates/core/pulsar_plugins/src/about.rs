@@ -184,15 +184,13 @@ impl Facts {
                 .as_deref()
                 .is_none_or(|repository| bare(homepage) != bare(repository))
         });
-        let issues = descriptor
-            .issues
-            .clone()
-            .or_else(|| repository.as_deref().and_then(github_issues));
         let links = [
             ("Documentation", descriptor.documentation.clone()),
             ("Homepage", homepage),
             (Self::REPOSITORY, repository),
-            ("Report a problem", issues),
+            // Not guessed from the repository: its issues may be elsewhere or
+            // turned off.
+            ("Report a problem", descriptor.issues.clone()),
         ]
         .into_iter()
         .filter_map(|(label, url)| url.map(|url| Link { label, url }))
@@ -225,11 +223,6 @@ pub fn github_repository(url: &str) -> Option<(&str, &str)> {
     (!owner.is_empty() && !name.is_empty()).then_some((owner, name))
 }
 
-fn github_issues(repository: &str) -> Option<String> {
-    let (owner, name) = github_repository(repository)?;
-    Some(format!("https://github.com/{owner}/{name}/issues"))
-}
-
 /// The name in Cargo's `Name <email>`. An address alone is no name.
 fn name_of(author: &str) -> Option<String> {
     let name = author.split('<').next().unwrap_or_default().trim();
@@ -253,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn a_repository_alone_gives_a_place_to_report_a_problem() {
+    fn a_repository_alone_gives_no_place_to_report_a_problem() {
         let manifest: toml::Table = toml::from_str(
             "[package]\nversion = \"0.1.0\"\nlicense = \"MIT\"\n\
              authors = [\"Ada <ada@example.com>\", \"<b@example.com>\", \"c@example.com\"]\n\
@@ -267,10 +260,7 @@ mod tests {
         // The homepage is the repository, so it is not shown twice.
         assert_eq!(
             links(&facts),
-            [
-                ("Repository", "https://github.com/x/y.git"),
-                ("Report a problem", "https://github.com/x/y/issues"),
-            ]
+            [("Repository", "https://github.com/x/y.git")]
         );
     }
 
@@ -296,7 +286,7 @@ mod tests {
                 ("Report a problem", "https://example.com/bugs"),
             ]
         );
-        // No issue page is guessed for a repository elsewhere.
+        // Cargo's addresses are checked too.
         let elsewhere = Package {
             repository: "https://gitlab.com/x/y".into(),
             homepage: "file:///etc/passwd".into(),
