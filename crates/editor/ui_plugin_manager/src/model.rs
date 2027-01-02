@@ -337,6 +337,7 @@ impl Extensions {
             let wanted = listed
                 .says(&descriptor.id)
                 .unwrap_or(descriptor.enabled_by_default);
+            let facts = pulsar_plugins::Facts::new(descriptor, Some(&plugin.package));
             self.entries.push(Entry {
                 id: if taken {
                     plugin.dir.clone()
@@ -345,11 +346,8 @@ impl Extensions {
                 },
                 name: descriptor.name.clone(),
                 description: descriptor.description.clone(),
-                facts: pulsar_plugins::Facts::new(descriptor, Some(&plugin.package)),
-                readme: readme_of(
-                    plugin.readme.as_ref(),
-                    &pulsar_plugins::Facts::new(descriptor, Some(&plugin.package)),
-                ),
+                readme: readme_of(plugin.readme.as_ref(), &facts),
+                facts,
                 kind: EntryKind::Project,
                 enabled: wanted && allowed && !taken,
                 source: plugin.dir.clone(),
