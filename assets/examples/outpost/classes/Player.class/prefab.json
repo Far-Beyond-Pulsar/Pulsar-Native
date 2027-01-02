@@ -12,7 +12,7 @@
       "slot_id": "c4a82f17-6e3d-4b95-8a20-7d1b9e0c5f34",
       "class_name": "CharacterControllerComponent",
       "enabled": true,
-      "data": {}
+      "data": { "__version": 2 }
     },
     {
       "slot_id": "e07b5d93-1c48-4a6f-9e32-b8d6a2f4c015",

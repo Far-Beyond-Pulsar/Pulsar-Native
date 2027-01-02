@@ -1,10 +1,11 @@
 //! Keeping the folders of the machine that builds a Shipping game out of the
 //! program that players get.
 //!
-//! A path below the maker's home folder names them. The compiler writes such
-//! paths into a program (panic locations, `file!()`), so a Shipping build has it
-//! write other text in their place ([`keep_paths_out`]), and the program is then
-//! read for any that are left ([`maker_paths_in`]).
+//! A path below the maker's home folder names them. The compilers write such
+//! paths into a program (panic locations, `file!()`, `__FILE__` in the C code of
+//! dependencies), so a Shipping build has them write other text in their place
+//! ([`keep_paths_out`]), and the program is then read for any that are left
+//! ([`maker_paths_in`]).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -94,7 +95,9 @@ fn keep_paths_out_over(
     let Some(triple) = platform.triple() else {
         return Vec::new();
     };
-    let mut flags: Vec<String> = maker_folders(project_root, toolchain, &set)
+    let folders = maker_folders(project_root, toolchain, &set);
+    keep_paths_out_of_c(triple, &folders, envs, &set);
+    let mut flags: Vec<String> = folders
         .into_iter()
         .map(|(folder, instead)| format!("--remap-path-prefix={folder}={instead}"))
         .collect();
@@ -136,6 +139,62 @@ fn keep_paths_out_over(
                 serde_json::Value::from(flags)
             ),
         ],
+    }
+}
+
+/// The same for the C and C++ that build scripts compile, through the flags the
+/// `cc` crate reads for `triple`, added to any already given. MSVC cuts the
+/// folder off `__FILE__`; GCC and Clang write the other text instead.
+fn keep_paths_out_of_c(
+    triple: &str,
+    folders: &[(String, &'static str)],
+    envs: &mut Vec<(String, String)>,
+    set: &impl Fn(&str) -> Option<OsString>,
+) {
+    let flags: Vec<String> = folders
+        .iter()
+        .map(|(folder, instead)| {
+            if triple.ends_with("-msvc") {
+                format!(r"/d1trimfile:{folder}\")
+            } else {
+                format!("-ffile-prefix-map={folder}={instead}")
+            }
+        })
+        .collect();
+    if flags.is_empty() {
+        return;
+    }
+    // `cc` splits at spaces unless told to read the flags as a shell would, and
+    // then a backslash is literal only between single quotes.
+    let quoted = flags.iter().any(|flag| flag.contains(' '));
+    let flags: Vec<String> = flags
+        .into_iter()
+        .map(|flag| {
+            if quoted {
+                format!("'{}'", flag.replace('\'', r"'\''"))
+            } else {
+                flag
+            }
+        })
+        .collect();
+    let flags = flags.join(" ");
+    let target = triple.replace('-', "_");
+    for kind in ["CFLAGS", "CXXFLAGS"] {
+        let name = format!("{kind}_{target}");
+        let theirs = envs
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, value)| value.clone())
+            .or_else(|| set(&name).map(|value| value.to_string_lossy().into_owned()));
+        let all = match theirs {
+            Some(theirs) => format!("{theirs} {flags}"),
+            None => flags.clone(),
+        };
+        envs.retain(|(known, _)| *known != name);
+        envs.push((name, all));
+    }
+    if quoted {
+        envs.push(("CC_SHELL_ESCAPED_FLAGS".to_owned(), "1".to_owned()));
     }
 }
 
@@ -250,7 +309,7 @@ mod tests {
             &mut envs,
             environment,
         );
-        assert_eq!(envs, [(NO_SOURCE_PATHS.to_owned(), "1".to_owned())]);
+        assert_eq!(envs[0], (NO_SOURCE_PATHS.to_owned(), "1".to_owned()));
         assert_eq!(args[0], "--config");
         let list = args[1]
             .strip_prefix("target.x86_64-unknown-linux-gnu.rustflags=")
@@ -264,6 +323,46 @@ mod tests {
         assert!(flags.contains(&"--remap-path-prefix=/opt/tools/stable=toolchain".to_owned()));
         // The home folder first: the compiler takes the last that matches.
         assert!(flags.last().is_some_and(|flag| flag.ends_with("=cargo")));
+    }
+
+    fn value<'a>(envs: &'a [(String, String)], name: &str) -> Option<&'a str> {
+        let found = envs.iter().find(|(known, _)| known == name);
+        found.map(|(_, value)| value.as_str())
+    }
+
+    #[test]
+    fn the_c_compilers_are_told_too() {
+        let mut envs = vec![(
+            "CFLAGS_x86_64_unknown_linux_gnu".to_owned(),
+            "-O1".to_owned(),
+        )];
+        keep_paths_out_over(LINUX, Path::new("/work/star"), None, &mut envs, |_| None);
+        assert_eq!(
+            value(&envs, "CFLAGS_x86_64_unknown_linux_gnu"),
+            Some("-O1 -ffile-prefix-map=/work/star=game")
+        );
+        assert_eq!(
+            value(&envs, "CXXFLAGS_x86_64_unknown_linux_gnu"),
+            Some("-ffile-prefix-map=/work/star=game")
+        );
+        assert_eq!(value(&envs, "CC_SHELL_ESCAPED_FLAGS"), None);
+    }
+
+    #[test]
+    fn msvc_trims_the_folder_and_a_space_in_it_is_quoted() {
+        let mut envs = Vec::new();
+        keep_paths_out_over(
+            TargetPlatform::WindowsX86_64Msvc,
+            Path::new(r"C:\Users\Ann Smith\Star"),
+            None,
+            &mut envs,
+            |_| None,
+        );
+        assert_eq!(
+            value(&envs, "CFLAGS_x86_64_pc_windows_msvc"),
+            Some(r"'/d1trimfile:C:\Users\Ann Smith\Star\'")
+        );
+        assert_eq!(value(&envs, "CC_SHELL_ESCAPED_FLAGS"), Some("1"));
     }
 
     #[test]
