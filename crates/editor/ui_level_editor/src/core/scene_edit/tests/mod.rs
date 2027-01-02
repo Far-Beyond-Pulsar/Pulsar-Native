@@ -17,5 +17,6 @@ mod out_of_sync;
 mod outside;
 mod outside_undo;
 mod regions;
+mod sibling_order;
 mod split_files;
 mod wrong_data;
