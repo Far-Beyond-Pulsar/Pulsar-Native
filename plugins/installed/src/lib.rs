@@ -44,6 +44,8 @@ pub use geometry_plugin;
 pub use gi_plugin;
 pub use input_plugin;
 pub use join_codes_plugin;
+#[cfg(feature = "editor")]
+pub use json_plugin;
 pub use lens_plugin;
 pub use light2d_plugin;
 pub use lights_plugin;
@@ -82,8 +84,6 @@ pub use post_plugin;
 pub use publisher_steam_plugin;
 #[cfg(feature = "editor")]
 pub use render_bps_plugin;
-#[cfg(feature = "editor")]
-pub use json_plugin;
 #[cfg(feature = "editor")]
 pub use rust_plugin;
 #[cfg(feature = "editor")]

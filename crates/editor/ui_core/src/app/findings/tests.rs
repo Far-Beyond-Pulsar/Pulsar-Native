@@ -79,6 +79,8 @@ fn the_plugin_findings_wake_on_the_plugin_set_a_load_and_what_is_allowed() {
 
 #[test]
 fn the_project_collectors_wake_when_the_project_or_one_of_its_files_changes() {
+    // It opens a project, which the chat tests must not see change under them.
+    let _globals = crate::app::engine_globals();
     engine_state::EngineContext::new().set_global();
     let project = tempfile::tempdir().unwrap();
     let path = project.path().to_string_lossy().into_owned();

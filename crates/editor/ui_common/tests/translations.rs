@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 const NOT_SPELLED_OUT: &[(&str, &str)] = &[
     // Put together from the platform's saved id (`ui_build::text`).
     ("ui_build", "Build.Target."),
+    // Put together from `Build.Cluster.` and a name (`configurator/cluster.rs`).
+    ("ui_build", "Build.Cluster."),
     // Not used yet.
     ("ui_plugin_manager", "Packages.State.InProject"),
     ("ui_plugin_manager", "Packages.State.NotHere"),

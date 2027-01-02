@@ -14,6 +14,11 @@ fn native_chat_layout_keeps_the_stack_above_the_composer(cx: &mut TestAppContext
     engine_state::EngineContext::new().set_global();
     cx.update(ui::init);
     for width in [380., 1100.] {
+        // A project of its own for each panel. It keeps its chats in the open
+        // project, so one left open by an earlier test, or by the first width,
+        // would hand the panel a saved chat with no suggestions.
+        let project = tempfile::tempdir().expect("a project");
+        engine_state::set_project_path(project.path().display().to_string());
         let mut panel = None;
         let window = cx.update(|cx| {
             cx.open_window(
