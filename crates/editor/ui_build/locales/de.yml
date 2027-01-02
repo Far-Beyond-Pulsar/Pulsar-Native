@@ -3,11 +3,7 @@
 # Build button
 Build.Button.Cancel: "Build abbrechen"
 Build.Button.CancelTooltip: "Build stoppen"
-Build.Button.NoConfiguration: "Keine Konfiguration"
-Build.Button.NoConfigurationTooltip: "Build-Konfiguration auswählen"
 Build.Button.ChooseTooltip: "Build-Konfiguration auswählen"
-Build.Button.StopGame: "Stoppen"
-Build.Button.StopGameTooltip: "Laufendes Spiel beenden"
 
 # Picker
 Build.Picker.Empty: "Noch keine Build-Konfigurationen."
@@ -105,7 +101,6 @@ Build.Steps.Summary.None: "Keine Schritte"
 
 # Pipeline preview
 Build.Preview.Title: "PIPELINE-VORSCHAU"
-Build.Preview.Bootstrap: "Projektdateien erzeugen oder aktualisieren"
 Build.Preview.Environment: "Umgebung: %{env}"
 
 # Cluster section
@@ -150,7 +145,6 @@ Build.Advanced.ExtraArgs: "Zusätzliche Cargo-Argumente"
 Build.Advanced.QuoteHint: "Argumente mit Leerzeichen in Anführungszeichen setzen: --config \"build.jobs=4\""
 
 # Steps as they run
-Build.Step.Bootstrap: "Projekt wird vorbereitet"
 Build.Step.Update: "Abhängigkeiten werden aktualisiert"
 Build.Step.Clean: "Build-Artefakte werden bereinigt"
 Build.Step.Check: "Prüfung läuft"
@@ -198,7 +192,6 @@ Build.Failure.Close: "Schließen"
 
 # Running the game
 Build.Game.Title: "Ausführen"
-Build.Game.LaunchFailed: "Das Spiel konnte nicht gestartet werden: %{error}"
 Build.Game.NonZeroExit: "Das Spiel wurde mit einem Fehlercode beendet."
 Build.Game.Crashed: "Das Spiel ist abgestürzt:\n%{output}"
 Build.Game.CrashedWithReport: "Das Spiel ist abgestürzt.\nBericht gespeichert unter %{path}\n\n%{output}"
