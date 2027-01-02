@@ -221,7 +221,7 @@ impl SceneDomain {
                 history.undo_entries().next_back()
             };
             match next {
-                None => return BTreeSet::new(),
+                None | Some(SceneEdit::Settings(_)) => return BTreeSet::new(),
                 Some(SceneEdit::Extension(_)) => None,
                 Some(SceneEdit::Scene(delta)) => Some(delta.needs()),
             }

@@ -221,6 +221,9 @@ fn main() {
     let parsed = args::parse_args();
     let project_path = parsed.project_path.clone();
     let skip_notice = parsed.skip_compatibility_notice;
+    if let Some(path) = project_path.as_ref().filter(|_| parsed.trust_project) {
+        ui_loading_screen::trust_for_this_run(path.clone());
+    }
 
     // Create initialization context
     let mut init_ctx = InitContext::new(parsed);
@@ -308,6 +311,10 @@ fn main() {
 
 /// Process-wide setup that must happen before anything else in `main`: TLS
 /// provider, the dialog helper, the DXC requirement and the startup hint.
+#[expect(
+    clippy::print_stdout,
+    reason = "said to whoever started the editor from a terminal"
+)]
 fn prepare_process() {
     // First: nothing else runs yet.
     add_cargo_to_path();

@@ -9,7 +9,7 @@ use crate::builtin::BuiltinEditorProvider;
 use plugin_editor_api::*;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 use tracing::debug;
@@ -50,6 +50,20 @@ fn warn_taken(name: &str, kept: &PluginId, left_out: &PluginId) {
     }
 }
 
+/// The path a host passes to a tool when its caller named no file. It is inside
+/// `project`, so that the bridge's file system check allows it, and no file is
+/// made there: a tool that takes a path can tell it from a file that was named.
+/// It is a full path also when the editor was given a relative one for
+/// `project`, so nobody reads it as a path in the project. The path of a cloud
+/// project is full as it is.
+pub fn no_file_named(project: &Path) -> PathBuf {
+    let path = project.join(".pulsar").join("mcp-call");
+    if engine_fs::virtual_fs::is_cloud_path(project) {
+        return path;
+    }
+    std::path::absolute(&path).unwrap_or(path)
+}
+
 /// Bridges between plugin system and AI tool system
 pub struct PluginToolBridge {
     /// Cached tools from all plugins, by name. A name belongs to the first
@@ -75,11 +89,6 @@ impl PluginToolBridge {
     /// Set the filesystem access context for sandboxing tool execution.
     pub fn set_fs_context(&mut self, context: FsContext) {
         self.fs_context = Some(context);
-    }
-
-    /// Get the current filesystem context, if any.
-    pub fn fs_context(&self) -> Option<&FsContext> {
-        self.fs_context.as_ref()
     }
 
     /// Offer `tool` under its name. The first provider of a name keeps it: a
@@ -225,29 +234,6 @@ impl PluginToolBridge {
         self.tools.values().cloned().collect()
     }
 
-    /// Get tools for a specific file
-    pub fn tools_for_file(&self, file_path: &Path) -> Vec<AvailableTool> {
-        self.tools
-            .values()
-            .filter(|tool| {
-                // If no file types specified, tool applies to all files
-                if tool.file_types.is_empty() {
-                    return true;
-                }
-
-                // Check if file extension matches
-                if let Some(ext) = file_path.extension() {
-                    if let Some(ext_str) = ext.to_str() {
-                        return tool.file_types.contains(&ext_str.to_string());
-                    }
-                }
-
-                false
-            })
-            .cloned()
-            .collect()
-    }
-
     /// Get a specific tool by name
     pub fn tool(&self, tool_name: &str) -> Option<&AvailableTool> {
         self.tools.get(tool_name)
@@ -263,22 +249,9 @@ impl PluginToolBridge {
         self.tools.get(tool_name).map(|tool| tool.plugin_id.clone())
     }
 
-    /// Execute a tool (requires having a reference to the plugin)
-    ///
-    /// This method is low-level. In practice, call through PluginManager which
-    /// has access to the actual plugin instances.
-    pub fn execute_tool_with_plugin(
-        &self,
-        tool_name: &str,
-        tool_args: serde_json::Value,
-        plugin: &dyn EditorPluginFull,
-        file_path: &Path,
-    ) -> Result<serde_json::Value, PluginError> {
-        plugin.execute_ai_tool(file_path, tool_name, tool_args)
-    }
-
     /// Execute using the closure captured during discovery, if available.
-    /// If an FsContext is set, the file path is checked for access permissions first.
+    /// If an FsContext is set, the file path is checked for access permissions first,
+    /// and the tool gets the path that was checked.
     pub fn execute_tool_direct(
         &self,
         tool_name: &str,
@@ -289,14 +262,14 @@ impl PluginToolBridge {
         let exec = tool.execute.as_ref()?;
 
         // Check filesystem access permissions if FsContext is set.
-        if let Some(ctx) = &self.fs_context {
-            if !ctx.is_allowed(file_path) {
-                return Some(Err(PluginError::AccessDenied(format!(
-                    "Filesystem access denied for '{}': not within allowed root or extension not permitted",
-                    file_path.display()
-                ))));
-            }
-        }
+        let checked = match &self.fs_context {
+            Some(ctx) => match ctx.checked(file_path) {
+                Ok(checked) => checked,
+                Err(why) => return Some(Err(PluginError::AccessDenied(why))),
+            },
+            None => file_path.to_path_buf(),
+        };
+        let file_path = checked.as_path();
 
         let started_at = Instant::now();
         debug!(tool = tool_name, plugin_id = %tool.plugin_id, file = %file_path.display(), "bridge direct execute start");
@@ -308,15 +281,6 @@ impl PluginToolBridge {
     /// Clear all cached tools
     pub fn clear(&mut self) {
         self.tools.clear();
-    }
-
-    /// Refresh tools from a plugin
-    pub fn refresh_plugin(&mut self, plugin_id: &PluginId, plugin: &'static dyn EditorPluginFull) {
-        // Remove old tools from this plugin
-        self.tools.retain(|_, tool| tool.plugin_id != *plugin_id);
-
-        // Rediscover tools
-        self.discover_plugin_tools(plugin_id.clone(), plugin);
     }
 }
 
@@ -341,6 +305,20 @@ mod tests {
             file_types: vec![],
             execute: None,
         }
+    }
+
+    #[test]
+    fn a_call_without_a_file_has_a_full_path_in_a_relative_project() {
+        let relative = no_file_named(Path::new("demo"));
+        assert!(relative.is_absolute());
+        let full = std::env::current_dir().unwrap().join("demo");
+        assert_eq!(relative, no_file_named(&full));
+    }
+
+    #[test]
+    fn a_call_without_a_file_stays_in_a_cloud_project() {
+        let project = Path::new("cloud+pulsar://host/workspace/environment");
+        assert!(no_file_named(project).starts_with(project));
     }
 
     #[test]

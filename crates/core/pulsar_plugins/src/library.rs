@@ -79,6 +79,8 @@ macro_rules! importer {
             $crate::library::Importer {
                 category: <$ty as $crate::Contribution>::CATEGORY,
                 fingerprint: $crate::library::fingerprint::<$ty>,
+                // SAFETY: `Importer::import`'s contract (a value of `$ty`'s
+                // layout that lives for the process) is `add_foreign`'s.
                 import: |builder, value| unsafe { $crate::add_foreign::<$ty>(builder, value) },
             }
         }
@@ -197,7 +199,9 @@ macro_rules! export_library {
 pub fn linked_descriptor() -> Option<PluginDescriptor> {
     inventory::iter::<crate::InstalledPlugin>
         .into_iter()
-        .find_map(|linked| PluginDescriptor::parse(linked.descriptor).ok())
+        .find_map(|linked| {
+            PluginDescriptor::parse_with_cargo(linked.descriptor, &linked.cargo).ok()
+        })
 }
 
 /// This copy's linked plugin roots, built, as a library exports them. The
@@ -218,8 +222,10 @@ pub fn exported() -> FfiLibrary {
                 })
                 .collect();
             let entries: &'static [FfiEntry] = Box::leak(entries.into_boxed_slice());
+            let descriptor = PluginDescriptor::source_with_cargo(linked.descriptor, &linked.cargo);
+            let descriptor: &'static str = Box::leak(descriptor.into_boxed_str());
             Some(FfiPlugin {
-                descriptor: FfiStr::of(linked.descriptor),
+                descriptor: FfiStr::of(descriptor),
                 root: FfiStr::of(linked.root),
                 entries: entries.as_ptr(),
                 len: entries.len(),

@@ -29,8 +29,9 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::time::Duration;
 
 use pulsar_findings::{Action, Category, Finding, FindingSource, Location, Severity};
 use pulsar_scenedb::gpu::TextureStore;
@@ -99,6 +100,15 @@ fn ledgers() -> &'static Mutex<HashMap<usize, Ledger>> {
 /// the ledger altogether.
 static UNBOUND_ANY: AtomicUsize = AtomicUsize::new(0);
 
+/// Announced when a table's use or its refused images may have changed.
+static CHANGED: pulsar_plugins::Listeners = pulsar_plugins::Listeners::new();
+
+/// Whether the last [`slot_use`] saw a table it could not read, or one with a
+/// problem. What ends a problem (textures released) and the frame thread's
+/// hold on a table tell nobody, so the check is then run again later.
+static RECHECK: AtomicBool = AtomicBool::new(false);
+const RECHECK_EVERY: Duration = Duration::from_secs(5);
+
 fn recount(ledgers: &HashMap<usize, Ledger>) {
     UNBOUND_ANY.store(
         ledgers.values().map(|ledger| ledger.unbound.len()).sum(),
@@ -134,6 +144,8 @@ pub(crate) fn note_store(store: &Arc<RwLock<TextureStore>>) {
         recount(&ledgers);
     }
     ledgers.entry(key).or_insert_with(|| fresh(store));
+    drop(ledgers);
+    CHANGED.announce();
 }
 
 /// An attempt to give the image at `source` a slot found `store`'s table full.
@@ -176,6 +188,8 @@ pub(crate) fn note_exhausted(
         );
     }
     recount(&ledgers);
+    drop(ledgers);
+    CHANGED.announce();
 }
 
 /// The image at `source` got a slot (or has one): it is no longer one that
@@ -191,8 +205,10 @@ pub(crate) fn note_bound(store_address: usize, source: &str) {
         && ledger.unbound.remove(source).is_some()
     {
         ledger.recent.retain(|path| path != source);
+        recount(&ledgers);
+        drop(ledgers);
+        CHANGED.announce();
     }
-    recount(&ledgers);
 }
 
 /// `(physical slots held, physical slots the table has, ids held)` of a store, as the
@@ -239,12 +255,14 @@ pub fn slot_use() -> Vec<SlotUse> {
         ledger.recent.retain(|path| unbound.contains_key(path));
     }
     recount(&ledgers);
+    let mut recheck = false;
     let mut out = Vec::new();
     for (key, ledger) in ledgers.iter_mut() {
         let Some(store) = ledger.store.upgrade() else {
             continue;
         };
         let Some((in_use, capacity, ids)) = table_use(&store) else {
+            recheck = true;
             continue;
         };
         let use_ = SlotUse {
@@ -282,8 +300,10 @@ pub fn slot_use() -> Vec<SlotUse> {
             }
             ledger.level = level;
         }
+        recheck |= level != Level::Fine;
         out.push(use_);
     }
+    RECHECK.store(recheck, Ordering::Release);
     out.sort_by_key(|use_| std::cmp::Reverse(use_.in_use));
     out
 }
@@ -396,6 +416,8 @@ inventory::submit! {
         id: "texture_slots",
         label: "Texture slots",
         collect,
+        changes: &CHANGED,
+        recheck: || RECHECK.load(Ordering::Acquire).then_some(RECHECK_EVERY),
     }
 }
 
@@ -443,6 +465,28 @@ mod tests {
         assert!(b.detail.contains("16 of 16 physical slots") && b.detail.contains("2 attempts"));
         assert_eq!(b.metric.as_deref(), Some("16 / 16 slots"));
         assert!(!b.actions.is_empty(), "it says what to do");
+    }
+
+    #[test]
+    fn a_table_and_a_refused_image_are_announced() {
+        static TOLD: AtomicUsize = AtomicUsize::new(0);
+        let _subscription = CHANGED.subscribe(|| {
+            TOLD.fetch_add(1, Ordering::Relaxed);
+        });
+        // Other tests announce too, so at least one more each time.
+        let mut last = 0;
+        let mut expect_more = |what: &str| {
+            let now = TOLD.load(Ordering::Relaxed);
+            assert!(now > last, "{what}");
+            last = now;
+        };
+        let store = Arc::new(RwLock::new(TextureStore::with_reserved_slots(6, 1)));
+        note_store(&store);
+        expect_more("a table");
+        note_exhausted(&store, "announced", Box::new(|| true));
+        expect_more("a refused image");
+        note_bound(address(&store), "announced");
+        expect_more("it got a slot");
     }
 
     #[test]

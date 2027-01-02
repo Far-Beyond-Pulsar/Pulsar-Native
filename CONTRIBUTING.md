@@ -20,6 +20,10 @@ Install [just](https://github.com/casey/just). The Rust toolchain is pinned in
 `rust-toolchain.toml`. On Linux, `scripts/install-linux-deps` installs the
 system packages (written for Ubuntu 24.04).
 
+To compile faster with sccache, and to free disk space, see
+`docs/public/docs/engine-dev/building-from-source.md`. Before you add a
+dependency, read `docs/public/docs/engine-dev/building/dependencies.md`.
+
 ## The `just` gates
 
 | Command | What it does |
@@ -33,9 +37,18 @@ system packages (written for Ubuntu 24.04).
 | `just fmt-check` | check formatting in Pulsar-Native's own crates, excluding submodules |
 | `just fmt` | apply the same formatting changes |
 | `just style` | check the style baseline (`--report` for totals) |
+| `just spelling` | check spelling, as CI does (needs [typos](https://github.com/crate-ci/typos)) |
 
 Run `just --list` for the rest. CI also runs `scripts/fmt-check.sh` (rustfmt)
 and `todo_check` (TODOs need an issue reference).
+
+### Git hooks (optional)
+
+[hk](https://hk.jdx.dev) can run some of the gates from Git hooks (`hk.pkl`):
+`just fmt-check` before a commit that changes Rust, and `just arbitre` (when the
+push changes `.github/`) and `just spelling` before a push. With `hk`, `just`,
+`typos`, [arbitre](https://github.com/jdx/arbitre) and `shellcheck` installed,
+run `hk install` once in your clone.
 
 ### Checks on Windows
 
@@ -78,6 +91,8 @@ A fix for `staging` or `prod` may instead pin a `release/<version>` branch of th
 dependency that holds only the fix, made after the fix is in its main.
 
 Details: "Submodule pins" in `docs/public/docs/engine-dev/foundations/crates.md`.
+Plugin checks and the shared CI actions are in
+`docs/public/docs/engine-dev/building/ci.md`.
 
 ## Where things live
 

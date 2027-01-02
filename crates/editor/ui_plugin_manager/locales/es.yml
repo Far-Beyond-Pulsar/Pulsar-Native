@@ -193,3 +193,10 @@ Packages.Browse.Empty: "Todavía no hay paquetes en la lista. Uno que no esté e
 Packages.Browse.NothingFound: "Ningún paquete de la lista tiene esas palabras."
 Packages.Browse.More: "%{count} más. Escribe para encontrarlos."
 Packages.Browse.InProject: "en este proyecto"
+
+# Extensions window: plugin actions
+PluginActions.Settings: "Ajustes"
+PluginActions.EditorSettings: "Ajustes del editor"
+PluginActions.ProjectSettings: "Ajustes del proyecto"
+PluginActions.Install: "Instalar"
+PluginActions.TryAgain: "Reintentar"

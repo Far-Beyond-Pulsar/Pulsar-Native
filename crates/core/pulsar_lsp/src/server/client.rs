@@ -3,29 +3,36 @@
 use std::path::Path;
 use std::time::Instant;
 
-use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 
 use crate::code_actions;
 use crate::documents::Notifications;
 use crate::path_utils::path_to_uri;
+use crate::{LspError, Result};
 
 use super::*;
 
 impl LanguageServer {
+    fn not_running(&self) -> LspError {
+        LspError::NotRunning {
+            server: self.spec.display_name.to_string(),
+        }
+    }
+
     pub(super) fn notify(&self, method: &str, params: Value) -> Result<()> {
-        let connection = self
-            .connection
-            .as_ref()
-            .ok_or_else(|| anyhow!("{} is not running", self.spec.display_name))?;
-        connection.notify(method, params)?;
-        Ok(())
+        let connection = self.connection.as_ref().ok_or_else(|| self.not_running())?;
+        connection
+            .notify(method, params)
+            .map_err(|error| match error {
+                LspError::NotRunning { .. } => self.not_running(),
+                other => other,
+            })
     }
 
     pub(super) fn send_all(&self, notifications: Notifications) {
         for (method, params) in notifications.0 {
             if let Err(error) = self.notify(method, params) {
-                tracing::debug!("[{}] {method} not sent: {error}", self.id.server);
+                tracing::debug!("[{}] {method} not sent: {}", self.id.server, error.chain());
             }
         }
     }
@@ -35,13 +42,12 @@ impl LanguageServer {
     /// is held and sent when it has.
     pub fn did_open_file(&self, path: &Path, content: &str, language_id: &str) -> Result<()> {
         if !self.is_running() {
-            return Err(anyhow!("{} is not running", self.spec.display_name));
+            return Err(self.not_running());
         }
-        let notifications = self
-            .documents
-            .lock()
-            .map_err(|_| anyhow!("documents lock poisoned"))?
-            .open(path, content, language_id, self.is_initialized());
+        let notifications =
+            self.documents
+                .lock()
+                .open(path, content, language_id, self.is_initialized());
         self.send_all(notifications);
         Ok(())
     }
@@ -58,11 +64,7 @@ impl LanguageServer {
         if !self.is_running() {
             return Ok(());
         }
-        let notifications = self
-            .documents
-            .lock()
-            .map_err(|_| anyhow!("documents lock poisoned"))?
-            .change_full(path, content, version);
+        let notifications = self.documents.lock().change_full(path, content, version);
         self.send_all(notifications);
         Ok(())
     }
@@ -81,14 +83,17 @@ impl LanguageServer {
             return Ok(());
         }
         if !self.supports_incremental_sync() {
-            return Err(anyhow!("the server takes full-text changes only"));
+            return Err(LspError::FullTextOnly {
+                server: self.spec.display_name.to_string(),
+            });
         }
         let notifications = self
             .documents
             .lock()
-            .map_err(|_| anyhow!("documents lock poisoned"))?
             .change_incremental(path, version, changes)
-            .ok_or_else(|| anyhow!("the server has not been told of this document yet"))?;
+            .ok_or_else(|| LspError::DocumentNotAnnounced {
+                path: path.to_path_buf(),
+            })?;
         self.send_all(notifications);
         Ok(())
     }
@@ -97,40 +102,26 @@ impl LanguageServer {
         if !self.is_running() {
             return Ok(());
         }
-        let notifications = self
-            .documents
-            .lock()
-            .map_err(|_| anyhow!("documents lock poisoned"))?
-            .saved(path, content);
+        let notifications = self.documents.lock().saved(path, content);
         self.send_all(notifications);
         Ok(())
     }
 
     pub fn did_close_file(&self, path: &Path) -> Result<()> {
-        let notifications = self
-            .documents
-            .lock()
-            .map_err(|_| anyhow!("documents lock poisoned"))?
-            .close(path);
+        let notifications = self.documents.lock().close(path);
         self.send_all(notifications);
         Ok(())
     }
 
     /// Whether an editor has `path` open here.
     pub fn is_document_open(&self, path: &Path) -> bool {
-        self.documents
-            .lock()
-            .map(|docs| docs.is_open(path))
-            .unwrap_or(false)
+        self.documents.lock().is_open(path)
     }
 
     /// Whether the server has been told of `path` (so requests about it are
     /// meaningful).
     pub fn is_document_announced(&self, path: &Path) -> bool {
-        self.documents
-            .lock()
-            .map(|docs| docs.is_announced(path))
-            .unwrap_or(false)
+        self.documents.lock().is_announced(path)
     }
 
     /// Record that editors are active (resets the idle clock).
@@ -148,13 +139,10 @@ impl LanguageServer {
         params: Value,
     ) -> Result<flume::Receiver<Value>> {
         if !self.is_initialized() {
-            return Err(anyhow!("{} is not running", self.spec.display_name));
+            return Err(self.not_running());
         }
-        let connection = self
-            .connection
-            .as_ref()
-            .ok_or_else(|| anyhow!("{} is not running", self.spec.display_name))?;
-        Ok(connection.request(method, params)?)
+        let connection = self.connection.as_ref().ok_or_else(|| self.not_running())?;
+        connection.request(method, params)
     }
 
     /// Code actions for a diagnostic, using the raw diagnostic the server

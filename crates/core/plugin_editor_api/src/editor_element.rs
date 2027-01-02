@@ -44,6 +44,10 @@ pub struct EditorServices {
     /// The host's undo histories, one per document.
     /// The host makes one and hands the same to every editor.
     pub undo: crate::undo::UndoService,
+    /// How an editor hears that another program wrote a file: the host's
+    /// [`engine_fs::watchers::watch_file_boxed`]. A plugin library's own copy
+    /// of `engine_fs` has no watcher thread.
+    pub watch_file: Option<engine_fs::watchers::WatchFile>,
 }
 
 impl EditorServices {
@@ -52,6 +56,7 @@ impl EditorServices {
         WeakEditorServices {
             language_servers: self.language_servers.as_ref().map(Entity::downgrade),
             undo: self.undo.clone(),
+            watch_file: self.watch_file,
         }
     }
 }
@@ -64,6 +69,7 @@ pub struct WeakEditorServices {
     language_servers: Option<WeakEntity<LanguageServers>>,
     /// Holds only the registry; each history lives with its views.
     undo: crate::undo::UndoService,
+    watch_file: Option<engine_fs::watchers::WatchFile>,
 }
 
 impl WeakEditorServices {
@@ -72,6 +78,7 @@ impl WeakEditorServices {
         EditorServices {
             language_servers: self.language_servers.as_ref().and_then(WeakEntity::upgrade),
             undo: self.undo.clone(),
+            watch_file: self.watch_file,
         }
     }
 }

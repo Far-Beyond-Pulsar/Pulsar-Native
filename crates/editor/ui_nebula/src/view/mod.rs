@@ -51,6 +51,9 @@ use queries::{Details, JobRef, Load, Model};
 use style::{local_x, Palette};
 use time::{count, duration, Window as TimeWindow};
 
+/// What the lanes show until the view is moved or a build is chosen: this
+/// long up to the latest thing that happened.
+const RECENT_NS: u64 = 30 * 60 * 1_000_000_000;
 /// Chunks one loader task reads before the view paints again.
 const LOAD_BATCH: usize = 96;
 /// The parts the load strip divides its range into.
@@ -78,12 +81,12 @@ pub(crate) enum Tab {
     Log,
 }
 
-const TABS: [(Tab, &str); 5] = [
-    (Tab::Overview, "Overview"),
-    (Tab::Lanes, "Build lanes"),
-    (Tab::Statistics, "Statistics"),
-    (Tab::Alerts, "Alerts"),
-    (Tab::Log, "Log"),
+const TABS: [(Tab, &str, IconName); 5] = [
+    (Tab::Overview, "Overview", IconName::LayoutDashboard),
+    (Tab::Lanes, "Build lanes", IconName::AlignLeft),
+    (Tab::Statistics, "Statistics", IconName::GraphUp),
+    (Tab::Alerts, "Alerts", IconName::TriangleAlert),
+    (Tab::Log, "Log", IconName::Journal),
 ];
 
 /// The job the side panel describes.
@@ -125,6 +128,8 @@ pub(crate) struct SessionView {
     time: TimeWindow,
     /// The window follows what it was fitted to until it is moved.
     following: bool,
+    /// The whole recording was asked for, not just its latest.
+    whole: bool,
     scroll_y: f32,
     selected: Option<Selected>,
     hover: Option<Hover>,
@@ -146,6 +151,10 @@ pub(crate) struct SessionView {
     /// The editor's recorder, while it writes this recording.
     live: Option<Arc<Recorder>>,
     running: Rc<Vec<RunningJob>>,
+    /// The lanes of this machine and the cluster together, while this editor
+    /// records the session and has a cluster.
+    #[cfg(feature = "cluster")]
+    cluster_lanes: Option<Entity<crate::cluster::ClusterView>>,
     _poll: Option<Task<()>>,
     builds_scroll: UniformListScrollHandle,
     builds_scrollbar: ScrollbarState,
@@ -165,14 +174,30 @@ impl Focusable for SessionView {
 }
 
 /// A tab of the toolbar, with how many things it has to say.
-pub(crate) fn tab_button(title: &'static str, selected: bool, says: Option<usize>) -> Button {
+pub(crate) fn tab_button(
+    (title, icon): (&'static str, IconName),
+    selected: bool,
+    says: Option<usize>,
+    cx: &App,
+) -> Button {
+    let theme = cx.theme();
+    let (fill, ink) = (theme.danger, theme.danger_foreground);
     Button::new(title)
         .small()
         .ghost()
+        .icon(icon)
         .selected(selected)
-        .label(match says {
-            Some(n) => format!("{title} ({})", count(n as u64)),
-            None => title.to_owned(),
+        .label(title)
+        .when_some(says, |tab, n| {
+            tab.child(
+                div()
+                    .px_1()
+                    .rounded_full()
+                    .bg(fill)
+                    .text_color(ink)
+                    .text_xs()
+                    .child(count(n as u64)),
+            )
         })
 }
 

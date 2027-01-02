@@ -1,6 +1,5 @@
 //! Managed install of a language server's executable.
 
-use anyhow::Result;
 use futures::{select_biased, FutureExt as _};
 use gpui::Context;
 
@@ -20,11 +19,17 @@ impl LanguageServer {
         self.installing
     }
 
+    /// Why the last managed install failed, until another install or start.
+    pub fn install_failure(&self) -> Option<&str> {
+        self.install_failure.as_deref()
+    }
+
     /// Run the spec's managed install, then start the server. Only ever called
-    /// for a person's explicit action (the footer's Install item): the host
-    /// never installs on its own. The install is an editor task (Tasks window,
-    /// its own log); the footer shows what it reports. A failure is the
-    /// server's error status, with the install's message.
+    /// for a person's explicit action (the footer's or the plugin page's
+    /// Install button): the host never installs on its own. The install is an
+    /// editor task (Tasks window, its own log); the footer and the page show
+    /// what it reports. A failure is the server's error status, with the
+    /// install's message.
     pub fn install(&mut self, cx: &mut Context<Self>) {
         let Some(installer) = self.spec.installer else {
             return;
@@ -34,6 +39,8 @@ impl LanguageServer {
         }
         self.installing = true;
         self.generation += 1;
+        self.detail.clear();
+        self.install_failure = None;
         let events = self.session.starting();
         for event in events {
             cx.emit(event);
@@ -101,16 +108,19 @@ impl LanguageServer {
         self.installing = false;
         match result {
             Ok(()) => {
+                self.install_failure = None;
                 // Not running yet: the status is still the install's "Starting".
                 self.session = Session::new(self.spec);
                 self.start(cx);
             }
             Err(error) => {
                 // Still not installed: the install is offered again.
-                let events = self.session.missing(format!(
+                let message = format!(
                     "The install of {} failed: {}",
                     self.spec.display_name, error.message
-                ));
+                );
+                self.install_failure = Some(message.clone());
+                let events = self.session.missing(message);
                 self.emit_all(events, cx);
             }
         }

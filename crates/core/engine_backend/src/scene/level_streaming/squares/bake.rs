@@ -11,6 +11,7 @@
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -559,7 +560,7 @@ impl MissingSquares {
         let mut name = format!("the far square of {side} m from {:?}", cube.min);
         for (what, of) in [(" in the space of", frame), (" of the layer", layer)] {
             if let Some(of) = of {
-                name.push_str(&format!("{what} `{of}`"));
+                let _ = write!(name, "{what} `{of}`");
             }
         }
         name

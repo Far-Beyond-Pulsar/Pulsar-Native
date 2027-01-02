@@ -33,6 +33,7 @@ pub mod editor;
 mod held;
 pub mod hierarchy;
 pub(crate) mod level_cameras;
+pub(crate) mod moving;
 pub(crate) mod outside;
 pub mod overlays;
 pub mod play;
@@ -44,7 +45,10 @@ pub use editor::EditorDomain;
 pub(crate) use editor::{next_gizmo_pivot, next_gizmo_space};
 pub use hierarchy::HierarchyDomain;
 pub use overlays::OverlayDomain;
-pub use play::{GameScreenshotRequest, PieControl, PieStartRequest, PlayDomain, MAX_PIE_PROBLEMS};
+pub use play::{
+    GameScreenshotRequest, PieControl, PieStartRequest, PlayCall, PlayDomain, PlayInput,
+    PlayInputOutcome, PlayInspect, PlayStep, MAX_PIE_PROBLEMS,
+};
 pub use scene::{SceneDomain, SceneEdit};
 
 use engine_backend::subsystems::render::BuildSnapshot;
@@ -93,6 +97,9 @@ pub struct LevelEditorState {
 
     /// Where the user looks, while a create action runs that names no place.
     pub(crate) pending_view_point: Option<[f64; 3]>,
+
+    /// Where a person may be moving something ([`moving::person_moving`]).
+    pub(crate) pointers: moving::Pointers,
 }
 
 #[derive(Clone, Default)]
@@ -237,6 +244,7 @@ impl LevelEditorState {
             editor_loading: self.editor_loading.clone(),
             pending_create_position: None,
             pending_view_point: None,
+            pointers: self.pointers.clone(),
         }
     }
 }

@@ -182,7 +182,7 @@ impl Render for CompatibilityNotice {
         let entity = cx.entity();
         let backend_alternatives = self.backend_alternatives.clone();
         let backend_dropdown = self.backend_dropdown.clone();
-        let switch_entity = entity.clone();
+        let switch_entity = entity;
         let switch_backend = Button::new("compatibility-switch-backend")
             .primary()
             .label("Switch and restart")
@@ -402,12 +402,12 @@ mod tests {
     #[gpui::test]
     fn continue_keeps_a_window_open_until_the_next_one(cx: &mut TestAppContext) {
         let project = tempfile::tempdir().expect("temporary directory");
-        std::fs::write(
-            project.path().join("Pulsar.toml"),
-            "[project]\nname = \"p\"\n",
+        engine_fs::virtual_fs::write_file(
+            &project.path().join("Pulsar.toml"),
+            b"[project]\nname = \"p\"\n",
         )
         .expect("project file");
-        // Another engine opened it last, so the backup question comes next.
+        // Nothing trusts a folder made just now, so that question comes next.
         pulsar_project::engine_record::record(project.path(), &"0.0.1".parse().unwrap())
             .expect("engine record");
         cx.update(|cx| {

@@ -235,7 +235,7 @@ impl ExternalStore {
         };
         let dir = self.dir(plugin, external);
         let mut done = 0;
-        for file in self.missing(plugin, external, os).collect::<Vec<_>>() {
+        for file in self.missing(plugin, external, os) {
             let bytes = verified(external, file, fetch, &mut |got| {
                 progress(done + got.min(file.size), total)
             })?;

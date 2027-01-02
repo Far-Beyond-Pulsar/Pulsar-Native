@@ -9,6 +9,7 @@
 //!   plugin that provides files, and the engine's `plugins/pulsar/`; only
 //!   their owner changes them).
 //! - [`providers`]: the provider trait and its implementations.
+//! - [`project_path`]: whether a path that a caller names is in the project.
 //! - [`events`]: change notifications for what the editor wrote.
 //! - [`format_version`]: refusing files a newer engine wrote.
 //! - [`file_index`]: the persistent, disposable SQLite index of a local
@@ -44,6 +45,7 @@ pub mod import_options;
 mod level_folders;
 pub mod picker;
 pub mod private_paths;
+pub mod project_path;
 pub mod project_temp;
 pub mod providers;
 pub mod read_ahead;
@@ -56,9 +58,9 @@ pub mod watchers;
 pub use asset_lookup::{asset_file_for_id, asset_path_for_id};
 pub use file_index::{
     asset_id_manifest, asset_link_generation, first_unresolved, move_open_project_file_indexes,
-    open_project_file_index, project_file_index_for_path, update_open_project_file_indexes,
-    AssetDep, AssetDependent, FileIndexQuery, FileIndexSort, FileTypeClassifier, IndexedFile,
-    ProjectFileIndex, ASSET_ID_MANIFEST,
+    normalize_absolute_path, open_project_file_index, project_file_index_for_path,
+    update_open_project_file_indexes, AssetDep, AssetDependent, FileIndexQuery, FileIndexSort,
+    FileTypeClassifier, IndexedFile, ProjectFileIndex, ASSET_ID_MANIFEST,
 };
 pub use level_folders::is_objects_folder;
 #[cfg(target_arch = "wasm32")]

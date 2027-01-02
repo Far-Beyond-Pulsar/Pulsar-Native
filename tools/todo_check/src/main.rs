@@ -1,6 +1,11 @@
 //! Scans the files `git ls-files` lists for `TODO` comments with no issue reference and
 //! exits with status 1 if it finds any (2 if the scan itself fails).
 
+#![expect(
+    clippy::print_stderr,
+    reason = "a command line tool: what it prints is its interface"
+)]
+
 use std::error::Error;
 use std::path::Path;
 use std::process::Command;

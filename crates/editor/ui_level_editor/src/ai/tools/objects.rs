@@ -2,7 +2,12 @@
 //! show/hide/lock, select and rearrange the hierarchy.
 
 use super::*;
+use crate::commands::{NewObject, NewParent, TransformField, TransformOnMany};
+use crate::scene_edit::clipboard::Clipboard;
 use crate::scene_edit::Transform;
+use engine_backend::scene::level_rules;
+use std::collections::HashSet;
+use std::path::Path;
 use tool_registry_macros::tool;
 
 // ── Spawning ─────────────────────────────────────────────────────────────────
@@ -101,6 +106,166 @@ fn spawn(state: &mut LevelEditorState, spec: SpawnSpec) -> Result<String> {
         .ok_or_else(|| anyhow!("Object could not be added: {}", result.no_op_reason))
 }
 
+// ── Several objects at once ──────────────────────────────────────────────────
+//
+// A bulk tool checks every object first and then runs one command: one undo
+// step, one record for a shared session, and a call that fails changes nothing.
+
+/// Refuse the call while no command would run.
+fn require_editable(state: &mut LevelEditorState) -> Result<()> {
+    if state.scene.refuses_edits() {
+        bail!("Nothing was changed: the level loads, is being converted, or its regions open. Try again shortly.");
+    }
+    Ok(())
+}
+
+/// What an object that is added or deleted counts as for
+/// [`require_shareable`]: taking it back creates it again and puts it in its
+/// place among its siblings.
+const CHANGES_PER_OBJECT: usize = 2;
+
+/// A shared session sends one undo step as one operation, which holds so many
+/// changes. A larger step would reach nobody or could not be undone, so the
+/// call is refused.
+fn require_shareable(state: &LevelEditorState, changes: usize) -> Result<()> {
+    let max = engine_collaboration::ops::MAX_EDITS;
+    if state.scene.collab.is_some() && changes > max {
+        bail!(
+            "Nothing was changed: a shared session takes at most {max} changes in one undo \
+             step (an added or deleted object is {CHANGES_PER_OBJECT}) and this call makes \
+             {changes}. Split it into smaller calls."
+        );
+    }
+    Ok(())
+}
+
+/// How many objects `roots` and everything under them are to a shared session:
+/// what a class generates and what a sublevel shows is not shared.
+fn shared_objects(world: &World, roots: &[String]) -> usize {
+    roots
+        .iter()
+        .filter_map(|id| world.entity_for(id))
+        .map(|entity| {
+            let under = world
+                .descendants_of(Some(entity))
+                .into_iter()
+                .filter(|&it| {
+                    !pulsar_class::world::is_generated_child(world, it)
+                        && !engine_backend::scene::level_instances::is_member(world, it)
+                })
+                .count();
+            1 + under
+        })
+        .sum()
+}
+
+/// [`target_ids`] without what a filter picked of a sublevel's content: a
+/// filter cannot leave it out, and it is not this level's to change. Naming one
+/// in `ids` still fails the call.
+fn bulk_targets(
+    world: &World,
+    ids: Option<Vec<String>>,
+    filter: Option<Value>,
+) -> Result<Vec<String>> {
+    let picked = filter.is_some();
+    let mut ids = target_ids(world, ids, filter)?;
+    if picked {
+        ids.retain(|id| !scene_edit::objects::is_instance_member(world, id));
+    }
+    Ok(ids)
+}
+
+/// Each of `ids` is an object of this level's own.
+fn require_own_objects(world: &World, ids: &[String]) -> Result<()> {
+    for id in ids {
+        if world.entity_for(id).is_none() {
+            bail!("Nothing was changed: no object with id '{id}'. Use level_editor_list_objects to find ids.");
+        }
+        if scene_edit::objects::is_instance_member(world, id) {
+            bail!("Nothing was changed: '{id}' belongs to a sublevel and is edited in the sublevel's own level.");
+        }
+    }
+    Ok(())
+}
+
+/// [`require_own_objects`], none of them locked.
+fn require_unlocked(world: &World, ids: &[String]) -> Result<()> {
+    require_own_objects(world, ids)?;
+    for id in ids {
+        if scene_edit::objects::get_object_visibility(world, id).is_some_and(|(_, locked)| locked) {
+            bail!("Nothing was changed: '{id}' is locked. Unlock it with level_editor_set_object_flags first.");
+        }
+    }
+    Ok(())
+}
+
+/// The entries of a spawn call, every one checked.
+fn new_objects(world: &World, entries: Vec<Value>) -> Result<Vec<NewObject>> {
+    let mut objects: Vec<NewObject> = Vec::with_capacity(entries.len());
+    for (index, entry) in entries.into_iter().enumerate() {
+        let object = new_object(world, index, entry)
+            .map_err(|error| anyhow!("Nothing was created: entry {index}: {error}"))?;
+        objects.push(object);
+    }
+    // What a level holds only one of is counted over the whole call.
+    let planned: Vec<(usize, level_rules::NewComponent<'_>)> = objects
+        .iter()
+        .enumerate()
+        .flat_map(|(index, object)| {
+            object.components.iter().map(move |component| {
+                let value = component.value.as_ref() as &dyn std::any::Any;
+                let new = level_rules::NewComponent {
+                    class_name: &component.class_name,
+                    value: Some(value),
+                    enabled: component.enabled,
+                };
+                (index, new)
+            })
+        })
+        .collect();
+    let (entry_of, planned): (Vec<_>, Vec<_>) = planned.into_iter().unzip();
+    if let Err(reason) = level_rules::check_new_components(world, &planned) {
+        // The first entry the level cannot take.
+        let at = (1..=planned.len())
+            .find(|&count| level_rules::check_new_components(world, &planned[..count]).is_err())
+            .and_then(|count| entry_of.get(count - 1))
+            .copied()
+            .unwrap_or_default();
+        bail!(
+            "Nothing was created: entry {at} ('{}'): {reason}",
+            objects[at].data.name
+        );
+    }
+    drop(planned);
+    Ok(objects)
+}
+
+fn new_object(world: &World, index: usize, entry: Value) -> Result<NewObject> {
+    let mut spec: SpawnSpec = serde_json::from_value(entry)?;
+    let name = spec.name.clone();
+    let named = |error: anyhow::Error| anyhow!("('{name}') {error}");
+    let mut parent = None;
+    if let Some(reference) = spec.parent_id.as_deref().and_then(|p| p.strip_prefix('$')) {
+        let earlier = reference
+            .parse::<usize>()
+            .ok()
+            .filter(|&earlier| earlier < index)
+            .ok_or_else(|| named(anyhow!("parent ${reference} is not an earlier entry")))?;
+        parent = Some(NewParent::Earlier(earlier));
+        spec.parent_id = None;
+    } else if let Some(id) = &spec.parent_id {
+        require_own_objects(world, std::slice::from_ref(id)).map_err(named)?;
+        parent = Some(NewParent::Existing(id.clone()));
+    }
+    let (data, _, components) = spawn_data(spec).map_err(named)?;
+    scene_edit::objects::validate_transform(&data.transform).map_err(|e| named(anyhow!(e)))?;
+    Ok(NewObject {
+        data,
+        parent,
+        components,
+    })
+}
+
 /// Create a new object, optionally with components, in one undoable step.
 ///
 /// An object's appearance and behaviour come from its components. For
@@ -125,7 +290,7 @@ fn spawn(state: &mut LevelEditorState, spec: SpawnSpec) -> Result<String> {
 ///   come from level_editor_describe_component_class (call it first). A red
 ///   point light: `[{"class_name": "LightComponent", "properties":
 ///   {"color.color": [1.0, 0.1, 0.1, 1.0], "intensity.intensity": 2000.0}}]`.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_spawn_object(
     ctx: &ToolContext,
     name: String,
@@ -167,45 +332,31 @@ pub fn level_editor_spawn_object(
 ///
 /// Each entry takes the same fields as level_editor_spawn_object. An entry
 /// may name a parent created earlier in the same call by referring to it as
-/// `"$<index>"` (e.g. `"parent_id": "$0"`). Failed entries are reported and
-/// the rest still get created.
+/// `"$<index>"` (e.g. `"parent_id": "$0"`). The call is one undo step. If one
+/// entry is wrong, nothing is created and the error names the entry.
 ///
 /// # Arguments
 /// * `objects` - List of `{name, kind?, parent_id?, position?, rotation?,
 ///   scale?, visible?, locked?, components?}`.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_spawn_objects(ctx: &ToolContext, objects: Vec<Value>) -> Result<Value> {
     let state_arc = edit_scene(ctx)?;
     let mut state = state_arc.write();
-    let mut created: Vec<Option<String>> = Vec::with_capacity(objects.len());
-    let mut errors = Vec::new();
-    for (index, entry) in objects.into_iter().enumerate() {
-        let outcome = serde_json::from_value::<SpawnSpec>(entry)
-            .map_err(|e| anyhow!("{e}"))
-            .and_then(|mut spec| {
-                if let Some(reference) = spec.parent_id.as_deref().and_then(|p| p.strip_prefix('$'))
-                {
-                    let parent = reference
-                        .parse::<usize>()
-                        .ok()
-                        .and_then(|i| created.get(i).cloned().flatten())
-                        .ok_or_else(|| anyhow!("parent ${reference} was not created"))?;
-                    spec.parent_id = Some(parent);
-                }
-                spawn(&mut state, spec)
-            });
-        match outcome {
-            Ok(id) => created.push(Some(id)),
-            Err(error) => {
-                errors.push(json!({ "index": index, "error": error.to_string() }));
-                created.push(None);
-            }
+    require_editable(&mut state)?;
+    let objects = new_objects(&state.scene.world(), objects)?;
+    require_shareable(&state, objects.len() * CHANGES_PER_OBJECT)?;
+    let mut created = Vec::new();
+    if !objects.is_empty() {
+        let result = execute_command(&mut state, SceneCommand::AddObjects { objects });
+        if !result.changed {
+            bail!("Nothing was created: {}", result.no_op_reason);
         }
+        created = result.affected_ids;
     }
     Ok(json!({
         "created_ids": created,
-        "created_count": created.iter().flatten().count(),
-        "errors": errors,
+        "created_count": created.len(),
+        "errors": [],
     }))
 }
 
@@ -220,7 +371,7 @@ pub fn level_editor_spawn_objects(ctx: &ToolContext, objects: Vec<Value>) -> Res
 ///   (id; whole subtree), visible, locked.
 /// * `offset` - Skip this many matches. Default 0.
 /// * `limit` - Maximum results. Default 100, max 1000.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "read_only")]
 pub fn level_editor_list_objects(
     ctx: &ToolContext,
     filter: Option<Value>,
@@ -248,7 +399,7 @@ pub fn level_editor_list_objects(
 ///
 /// # Arguments
 /// * `id` - Object id.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "read_only")]
 pub fn level_editor_get_object(ctx: &ToolContext, id: String) -> Result<Value> {
     let state_arc = open_scene(ctx)?;
     let state = state_arc.read();
@@ -302,7 +453,7 @@ fn hierarchy_node(world: &World, id: &str, depth: usize, max_depth: usize) -> Va
 /// # Arguments
 /// * `root_id` - Start from this object; omit for the whole level.
 /// * `max_depth` - Levels to expand. Default 4.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "read_only")]
 pub fn level_editor_get_hierarchy(
     ctx: &ToolContext,
     root_id: Option<String>,
@@ -335,7 +486,7 @@ pub fn level_editor_get_hierarchy(
 /// * `position` - `[x, y, z]` in metres.
 /// * `rotation` - Euler angles `[pitch, yaw, roll]` in degrees.
 /// * `scale` - `[x, y, z]` scale factors.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_set_transform(
     ctx: &ToolContext,
     id: String,
@@ -359,7 +510,8 @@ pub fn level_editor_set_transform(
 }
 
 /// Move, rotate and/or scale several objects relative to where they are
-/// now (e.g. "raise all the lamps by 2 m").
+/// now (e.g. "raise all the lamps by 2 m"). If one object named or picked
+/// is locked, the whole call fails and nothing moves.
 ///
 /// # Arguments
 /// * `ids` - Objects to change. Give this or `filter`.
@@ -367,7 +519,7 @@ pub fn level_editor_set_transform(
 /// * `translate` - `[x, y, z]` metres added to the position.
 /// * `rotate` - `[pitch, yaw, roll]` degrees added to the rotation.
 /// * `scale_by` - `[x, y, z]` factors multiplied into the scale.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_move_objects(
     ctx: &ToolContext,
     ids: Option<Vec<String>>,
@@ -378,31 +530,93 @@ pub fn level_editor_move_objects(
 ) -> Result<Value> {
     let state_arc = edit_scene(ctx)?;
     let mut state = state_arc.write();
-    let ids = target_ids(&state.scene.world(), ids, filter)?;
-    let add = |a: [f32; 3], b: [f32; 3]| [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-    let add_f64 = |a: [f64; 3], b: [f64; 3]| [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-    let mut changed = Vec::new();
-    let mut errors = Vec::new();
-    for id in ids {
-        let Some(object) = scene_edit::objects::get_object(&state.scene.world(), &id) else {
-            errors.push(json!({ "id": id, "error": "not found" }));
+    require_editable(&mut state)?;
+    let ids = bulk_targets(&state.scene.world(), ids, filter)?;
+    require_unlocked(&state.scene.world(), &ids)?;
+    // An object under another of them follows it: moving it too would apply
+    // the change twice.
+    let roots = scene_edit::objects::top_level(&state.scene.world(), &ids);
+    let mut transforms = Vec::new();
+    let mut moved = HashSet::new();
+    let mut changes = 0;
+    for id in &roots {
+        let Some(t) = scene_edit::objects::get_object_transform(&state.scene.world(), id) else {
             continue;
         };
-        let t = object.transform;
-        let result = execute_command(
-            &mut state,
-            SceneCommand::SetTransform {
-                id: id.clone(),
-                position: translate.map(|d| add_f64(t.position, d)),
-                rotation: rotate.map(|d| add(t.rotation, d)),
-                scale: scale_by.map(|f| [t.scale[0] * f[0], t.scale[1] * f[1], t.scale[2] * f[2]]),
-            },
-        );
-        if result.changed {
-            changed.push(id);
+        let wide = |v: [f32; 3]| v.map(f64::from);
+        let fields = [
+            translate.map(|d| {
+                let to = std::array::from_fn(|i| t.position[i] + d[i]);
+                (TransformField::Position, t.position, to)
+            }),
+            rotate.map(|d| {
+                let to = std::array::from_fn(|i| t.rotation[i] + d[i]);
+                (TransformField::Rotation, wide(t.rotation), wide(to))
+            }),
+            scale_by.map(|f| {
+                let to = std::array::from_fn(|i| t.scale[i] * f[i]);
+                (TransformField::Scale, wide(t.scale), wide(to))
+            }),
+        ];
+        for (field, from, to) in fields.into_iter().flatten() {
+            let to: [f64; 3] = to;
+            if !to.iter().all(|v| v.is_finite()) {
+                bail!("Nothing was changed: '{id}' would get a {field:?} that is not finite.");
+            }
+            if from == to {
+                continue;
+            }
+            changes += 1;
+            moved.insert(id.clone());
+            for axis in (0..3).filter(|&axis| from[axis] != to[axis]) {
+                transforms.push(TransformOnMany {
+                    ids: vec![id.clone()],
+                    field,
+                    axis,
+                    value: to[axis],
+                });
+            }
         }
     }
-    Ok(json!({ "changed_ids": changed, "errors": errors }))
+    require_shareable(&state, changes)?;
+    // Named objects that moved, themselves or with one above them.
+    let changed: Vec<String> = {
+        let world = state.scene.world();
+        let mut seen = HashSet::new();
+        ids.iter()
+            .filter(|id| seen.insert(id.as_str()))
+            .filter(|id| moves_with(&world, id, &moved))
+            .cloned()
+            .collect()
+    };
+    if !transforms.is_empty() {
+        let result = execute_command(
+            &mut state,
+            SceneCommand::ApplyToMany {
+                transforms,
+                properties: Vec::new(),
+            },
+        );
+        if !result.changed {
+            bail!("Nothing was changed: {}", result.no_op_reason);
+        }
+    }
+    Ok(json!({ "changed_ids": changed, "errors": [] }))
+}
+
+/// Whether `id` or an object above it is one of `moved`.
+fn moves_with(world: &World, id: &str, moved: &HashSet<String>) -> bool {
+    let mut at = world.entity_for(id);
+    while let Some(entity) = at {
+        if world
+            .stable_id_of(entity)
+            .is_some_and(|id| moved.contains(id))
+        {
+            return true;
+        }
+        at = world.parent_of(entity);
+    }
+    false
 }
 
 /// Rename an object.
@@ -410,7 +624,7 @@ pub fn level_editor_move_objects(
 /// # Arguments
 /// * `id` - Object id.
 /// * `name` - New display name.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_rename_object(ctx: &ToolContext, id: String, name: String) -> Result<Value> {
     let state_arc = edit_scene(ctx)?;
     let mut state = state_arc.write();
@@ -428,7 +642,7 @@ pub fn level_editor_rename_object(ctx: &ToolContext, id: String, name: String) -
 /// * `filter` - Select objects instead (same keys as level_editor_list_objects).
 /// * `visible` - Show (true) or hide (false).
 /// * `locked` - Lock (true) prevents picking in the viewport.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_set_object_flags(
     ctx: &ToolContext,
     ids: Option<Vec<String>>,
@@ -441,21 +655,37 @@ pub fn level_editor_set_object_flags(
     }
     let state_arc = edit_scene(ctx)?;
     let mut state = state_arc.write();
-    let ids = target_ids(&state.scene.world(), ids, filter)?;
-    let changed: Vec<String> = ids
-        .into_iter()
-        .filter(|id| {
-            execute_command(
-                &mut state,
-                SceneCommand::SetVisibility {
-                    id: id.clone(),
-                    visible,
-                    locked,
-                },
-            )
-            .changed
-        })
-        .collect();
+    require_editable(&mut state)?;
+    let mut ids = bulk_targets(&state.scene.world(), ids, filter)?;
+    require_own_objects(&state.scene.world(), &ids)?;
+    let mut seen = HashSet::new();
+    ids.retain(|id| seen.insert(id.clone()));
+    let changes = {
+        let world = state.scene.world();
+        ids.iter()
+            .filter_map(|id| scene_edit::objects::get_object_visibility(&world, id))
+            .map(|(shown, held)| {
+                usize::from(visible.is_some_and(|v| v != shown))
+                    + usize::from(locked.is_some_and(|l| l != held))
+            })
+            .sum()
+    };
+    require_shareable(&state, changes)?;
+    let mut changed = Vec::new();
+    if !ids.is_empty() {
+        let result = execute_command(
+            &mut state,
+            SceneCommand::SetVisibilityOnMany {
+                ids,
+                visible,
+                locked,
+            },
+        );
+        if !result.changed {
+            bail!("Nothing was changed: {}", result.no_op_reason);
+        }
+        changed = result.affected_ids;
+    }
     Ok(json!({ "changed_ids": changed }))
 }
 
@@ -467,7 +697,7 @@ pub fn level_editor_set_object_flags(
 /// * `count` - Number of copies. Default 1, max 500.
 /// * `offset` - `[x, y, z]` metres between successive copies: copy n is
 ///   placed at the original position + n × offset. Great for rows and stacks.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_duplicate_object(
     ctx: &ToolContext,
     id: String,
@@ -488,12 +718,111 @@ pub fn level_editor_duplicate_object(
     Ok(command_json(&result))
 }
 
-/// Delete objects. Deleting an object also deletes everything under it.
+/// Copy objects of one open level into another, with everything under them, as
+/// Copy and Paste in the editor do. It is one undo step in the level that
+/// receives them, which is the one `file_path` names; `from_level` is not
+/// changed, and neither the user's clipboard nor the selection is. A copy goes
+/// to the top level, at the same place in the world. Within one level it stays
+/// under its parent and is named "<name> (Copy)". A component that the
+/// receiving level cannot take a second of is left out, and `left_out` says why.
+/// Both levels must be open: open one with editor_open_file.
+///
+/// # Arguments
+/// * `from_level` - Path of the open level to copy from, absolute or relative to the project.
+/// * `ids` - Objects of `from_level` to copy. Give this or `filter`.
+/// * `filter` - Select objects of `from_level` instead (same keys as level_editor_list_objects).
+#[tool(category = "level_editor", effect = "writes")]
+pub fn level_editor_copy_objects(
+    ctx: &ToolContext,
+    from_level: String,
+    ids: Option<Vec<String>>,
+    filter: Option<Value>,
+) -> Result<Value> {
+    let target = edit_scene(ctx)?;
+    if from_level.trim().is_empty() {
+        bail!("Nothing was changed: `from_level` is the path of the level to copy from.");
+    }
+    let source = sessions::find_editor(Some(Path::new(&from_level)))
+        .map_err(|error| anyhow!("Nothing was changed: {error}"))?;
+    // A drag there is not over: its objects may go back.
+    super::refuse_while_moving(&source)?;
+    // Read and let go before the other level is locked: they may be one.
+    let (copied, count) = {
+        let state = source.read();
+        if !state.scene.is_edit_mode() {
+            bail!("Nothing was changed: {from_level} is being played, so its objects are where the game has them. Stop Play first.");
+        }
+        if state.scene.is_loading() {
+            bail!("Nothing was changed: {from_level} is still loading. Try again shortly.");
+        }
+        let world = state.scene.world();
+        let roots = copy_roots(&world, ids, filter)?;
+        let count = shared_objects(&world, &roots);
+        let origin = state.scene.clipboard_origin();
+        (Clipboard::copy(&world, &roots, origin), count)
+    };
+    let Some(copied) = copied else {
+        return Ok(json!({ "changed": false, "reason": "No objects to copy" }));
+    };
+    let mut state = target.write();
+    require_editable(&mut state)?;
+    require_shareable(&state, count * CHANGES_PER_OBJECT)?;
+    // What the paste leaves out it says in a notice to the user.
+    let earlier = state.scene.pending_notice.take();
+    let result = execute_command(
+        &mut state,
+        SceneCommand::PasteObjects {
+            clipboard: Box::new(copied),
+        },
+    );
+    let left_out = state.scene.pending_notice.clone();
+    if left_out.is_none() {
+        state.scene.pending_notice = earlier;
+    }
+    let mut answer = command_json(&result);
+    if let Some(left_out) = left_out {
+        answer["left_out"] = json!(left_out);
+    }
+    Ok(answer)
+}
+
+/// The objects a copy takes, in the order of the hierarchy and without those
+/// under another of them. A placed class's own children and a sublevel's
+/// objects are not copied on their own, as for the user.
+fn copy_roots(
+    world: &World,
+    ids: Option<Vec<String>>,
+    filter: Option<Value>,
+) -> Result<Vec<String>> {
+    let picked = filter.is_some();
+    let mut ids = bulk_targets(world, ids, filter)?;
+    if picked {
+        ids.retain(|id| !scene_edit::classes::is_generated_child(world, id));
+    }
+    require_own_objects(world, &ids)?;
+    if let Some(id) = ids
+        .iter()
+        .find(|id| scene_edit::classes::is_generated_child(world, id))
+    {
+        bail!("Nothing was changed: '{id}' is part of a placed class and is copied with it. Name the placed object.");
+    }
+    let chosen: HashSet<&String> = ids.iter().collect();
+    let in_order: Vec<String> = scene_edit::objects::get_all_objects(world)
+        .into_iter()
+        .map(|object| object.id)
+        .filter(|id| chosen.contains(id))
+        .collect();
+    Ok(scene_edit::objects::top_level(world, &in_order))
+}
+
+/// Delete objects. Deleting an object also deletes everything under it. If
+/// one object named or picked is locked, the whole call fails and nothing is
+/// deleted.
 ///
 /// # Arguments
 /// * `ids` - Objects to delete. Give this or `filter`.
 /// * `filter` - Select objects instead (same keys as level_editor_list_objects).
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "destructive")]
 pub fn level_editor_delete_objects(
     ctx: &ToolContext,
     ids: Option<Vec<String>>,
@@ -501,20 +830,27 @@ pub fn level_editor_delete_objects(
 ) -> Result<Value> {
     let state_arc = edit_scene(ctx)?;
     let mut state = state_arc.write();
-    let ids = target_ids(&state.scene.world(), ids, filter)?;
+    require_editable(&mut state)?;
+    let ids = bulk_targets(&state.scene.world(), ids, filter)?;
+    require_unlocked(&state.scene.world(), &ids)?;
+    let roots = scene_edit::objects::top_level(&state.scene.world(), &ids);
+    let removed = shared_objects(&state.scene.world(), &roots);
+    require_shareable(&state, removed * CHANGES_PER_OBJECT)?;
+    // Named again, or gone with an object above it.
+    let mut listed: HashSet<&String> = roots.iter().collect();
+    let covered: Vec<&String> = ids.iter().filter(|id| !listed.remove(id)).collect();
     let mut deleted = Vec::new();
-    let mut not_found = Vec::new();
-    for id in ids {
-        if scene_edit::objects::get_object(&state.scene.world(), &id).is_none() {
-            // Either unknown, or already gone with a deleted ancestor.
-            not_found.push(id);
-            continue;
+    if !roots.is_empty() {
+        let result = execute_command(
+            &mut state,
+            SceneCommand::RemoveObjects { ids: roots.clone() },
+        );
+        if !result.changed {
+            bail!("Nothing was changed: {}", result.no_op_reason);
         }
-        if execute_command(&mut state, SceneCommand::RemoveObject { id: id.clone() }).changed {
-            deleted.push(id);
-        }
+        deleted = result.affected_ids;
     }
-    Ok(json!({ "deleted_ids": deleted, "not_found_or_already_deleted": not_found }))
+    Ok(json!({ "deleted_ids": deleted, "not_found_or_already_deleted": covered }))
 }
 
 /// Select an object in the editor (or clear the selection), so the user
@@ -522,9 +858,11 @@ pub fn level_editor_delete_objects(
 ///
 /// # Arguments
 /// * `id` - Object to select; omit or null to clear the selection.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_select_object(ctx: &ToolContext, id: Option<String>) -> Result<Value> {
     let state_arc = open_scene(ctx)?;
+    // Another selection ends the drag the user holds.
+    super::refuse_while_moving(&state_arc)?;
     let mut state = state_arc.write();
     if let Some(id) = &id {
         require_object(&state, id)?;
@@ -541,7 +879,7 @@ pub fn level_editor_select_object(ctx: &ToolContext, id: Option<String>) -> Resu
 /// # Arguments
 /// * `id` - Object to move.
 /// * `new_parent_id` - New parent's id; omit or null for the root.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_reparent_object(
     ctx: &ToolContext,
     id: String,
@@ -571,7 +909,7 @@ pub fn level_editor_reparent_object(
 /// * `id` - Object to move.
 /// * `direction` - `up` or `down` one step, or `swap` with `target_id`.
 /// * `target_id` - Sibling to swap places with (for `swap`).
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_reorder_object(
     ctx: &ToolContext,
     id: String,

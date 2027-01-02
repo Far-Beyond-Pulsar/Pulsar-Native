@@ -8,6 +8,7 @@
 //! separators), naming every file to fetch.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::future::Future;
 use std::io::Cursor;
 use std::path::{Component, Path, PathBuf};
@@ -133,7 +134,7 @@ fn encoded(rel: &str) -> String {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/') {
             url.push(char::from(byte));
         } else {
-            url.push_str(&format!("%{byte:02X}"));
+            let _ = write!(url, "%{byte:02X}");
         }
     }
     url

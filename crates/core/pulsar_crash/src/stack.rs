@@ -1,6 +1,7 @@
 //! The code a thread was in, as addresses.
 
 use std::fmt;
+use std::fmt::Write as _;
 
 /// The most calls a [`Stack`] holds, from the innermost out.
 pub const MAX_FRAMES: usize = 64;
@@ -65,7 +66,7 @@ impl Stack {
         }
         let mut text = format!("Where in the code\n\n{self}\nThe builds these are from\n\n");
         for module in self.modules() {
-            text.push_str(&format!("{}: {}\n", module.name, module.build_name()));
+            let _ = writeln!(text, "{}: {}", module.name, module.build_name());
         }
         text
     }

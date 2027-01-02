@@ -2,6 +2,7 @@
 //! controls for every server, registered as plugin settings
 //! (`pulsar_settings::plugin`) and read back here as [`ServerSettings`].
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use pulsar_config::{DropdownOption, FieldType, NamespaceSchema, SchemaEntry, Validator};
@@ -138,23 +139,27 @@ pub fn split_args(text: &str) -> Vec<String> {
 }
 
 impl ServerSettings {
-    /// Read the group `origin`/`id` registered; the defaults while it is not
-    /// registered (the plugin is disabled, or nothing registered it).
+    /// Read the groups `origin`/`id` registered; the defaults while they are
+    /// not registered (the plugin is disabled, or nothing registered them).
+    ///
+    /// What is launched (`path`, `args`, `initialization_options`) comes from
+    /// the person's editor settings alone, so a project cannot set it.
     pub fn read(origin: &'static str, id: &str) -> Self {
-        let Some(handle) = pulsar_settings::plugin::handle(origin, id) else {
+        let Some(project) = pulsar_settings::plugin::handle(origin, id) else {
             return Self::default();
         };
-        let value = |key: &str| handle.value(key);
-        let mut settings = Self::from_values(value);
-        settings.choose_alternative(alternatives_of(origin, id), value);
-        if settings.alternative.is_none() {
-            settings.initialization_options = config_schema::initialization_options(
-                origin,
-                id,
-                value,
-                settings.initialization_options.take(),
-            );
-        }
+        let editor = pulsar_settings::plugin::editor_handle(origin, id);
+        let value = |key: &str| project.value(key);
+        let launch = |key: &str| editor.as_ref().and_then(|handle| handle.value(key));
+        let mut settings = Self::from_values(value, launch);
+        settings.choose_alternative(alternatives_of(origin, id), value, launch);
+        settings.initialization_options = config_schema::initialization_options(
+            origin,
+            id,
+            settings.alternative,
+            launch,
+            settings.initialization_options.take(),
+        );
         settings
     }
 
@@ -165,6 +170,7 @@ impl ServerSettings {
         &mut self,
         alternatives: impl IntoIterator<Item = &'a ServerAlternative>,
         value: impl Fn(&str) -> Option<pulsar_config::ConfigValue>,
+        launch: impl Fn(&str) -> Option<pulsar_config::ConfigValue>,
     ) {
         let chosen = text_of(&value, SERVER_KEY);
         let Some(alternative) = alternatives
@@ -174,7 +180,7 @@ impl ServerSettings {
             return;
         };
         self.alternative = Some(alternative.name);
-        self.read_launch(&value, &launch_prefix(alternative));
+        self.read_launch(&launch, &launch_prefix(alternative));
     }
 
     /// The settings that say how one server is launched, under `prefix`.
@@ -207,8 +213,12 @@ impl ServerSettings {
             .map_or(base, |alternative| alternative.spec)
     }
 
-    /// Build from a key lookup (what the tests drive).
-    pub fn from_values(value: impl Fn(&str) -> Option<pulsar_config::ConfigValue>) -> Self {
+    /// Build from the key lookups of the two groups (what the tests drive):
+    /// `value` is the project's, `launch` the person's.
+    pub fn from_values(
+        value: impl Fn(&str) -> Option<pulsar_config::ConfigValue>,
+        launch: impl Fn(&str) -> Option<pulsar_config::ConfigValue>,
+    ) -> Self {
         let mut settings = Self {
             enabled: value("enabled")
                 .and_then(|v| v.as_bool().ok())
@@ -221,7 +231,7 @@ impl ServerSettings {
                 .clamp(0, 24 * 60) as u32,
             ..Self::default()
         };
-        settings.read_launch(&value, "");
+        settings.read_launch(&launch, "");
         settings
     }
 
@@ -248,11 +258,18 @@ fn launch_prefix(alternative: &ServerAlternative) -> String {
     format!("{}_", alternative.name)
 }
 
+/// The heading and the tab of the settings Pulsar gives every server. The
+/// server's own settings come before them, on the page's first tab.
+const PAGE: &str = "Language server";
+
+fn tab() -> String {
+    format!("{}{PAGE}", pulsar_settings::project::TAB_PREFIX)
+}
+
 /// The settings that say how one server is launched: its executable, its
 /// arguments and its initialization options, keyed under `prefix`. `server`
 /// names it in the labels when the group configures more than one.
 fn launch_settings(schema: NamespaceSchema, prefix: &str, server: Option<&str>) -> NamespaceSchema {
-    let page = "Language server";
     let label = |text: &str| match server {
         Some(server) => format!("{server}: {}", text.to_lowercase()),
         None => text.to_string(),
@@ -265,7 +282,8 @@ fn launch_settings(schema: NamespaceSchema, prefix: &str, server: Option<&str>) 
                 "",
             )
             .label(label("Executable path"))
-            .page(page)
+            .page(PAGE)
+            .tag(tab())
             .field_type(FieldType::PathSelector { directory: false })
             .requires_restart(),
         )
@@ -273,7 +291,9 @@ fn launch_settings(schema: NamespaceSchema, prefix: &str, server: Option<&str>) 
             format!("{prefix}args"),
             SchemaEntry::new("Extra command-line arguments", "")
                 .label(label("Arguments"))
-                .page(page)
+                .tag(pulsar_settings::project::TAG_SECRET)
+                .page(PAGE)
+                .tag(tab())
                 .field_type(FieldType::TextInput {
                     placeholder: Some("--flag value".into()),
                     multiline: false,
@@ -286,7 +306,9 @@ fn launch_settings(schema: NamespaceSchema, prefix: &str, server: Option<&str>) 
                 "",
             )
             .label(label("Initialization options"))
-            .page(page)
+            .tag(pulsar_settings::project::TAG_SECRET)
+            .page(PAGE)
+            .tag(tab())
             .field_type(FieldType::TextInput {
                 placeholder: Some("{ \"key\": \"value\" }".into()),
                 multiline: true,
@@ -310,10 +332,11 @@ fn launch_settings(schema: NamespaceSchema, prefix: &str, server: Option<&str>) 
 fn server_choice(own: &str, alternatives: &[&ServerAlternative]) -> SchemaEntry {
     let mut description = format!("Which server runs ({own} is the default).");
     for alternative in alternatives {
-        description.push_str(&format!(
+        let _ = write!(
+            description,
             " {}: {}",
             alternative.label, alternative.description
-        ));
+        );
     }
     let options = std::iter::once(DropdownOption::new(own, ""))
         .chain(
@@ -327,33 +350,26 @@ fn server_choice(own: &str, alternatives: &[&ServerAlternative]) -> SchemaEntry 
         .collect();
     SchemaEntry::new(description, "")
         .label("Server")
-        .page("Language server")
+        .page(PAGE)
+        .tag(tab())
         .field_type(FieldType::Dropdown { options })
         .validator(Validator::string_one_of(names))
         .requires_restart()
 }
 
-/// The standard group: every server exposes the same controls. A server with
-/// `alternatives` also gets the dropdown that chooses between them, and launch
-/// settings for each.
-pub fn server_settings_schema(
+/// The launch settings of a server, and of each of `alternatives`: the
+/// person's own, registered as editor settings.
+pub fn server_launch_schema(
     display_name: &str,
     description: &str,
     alternatives: &[&ServerAlternative],
 ) -> NamespaceSchema {
-    let page = "Language server";
-    let mut schema = NamespaceSchema::new(display_name, description).setting(
-        "enabled",
-        SchemaEntry::new("Run this language server", true)
-            .label("Enabled")
-            .page(page)
-            .field_type(FieldType::Checkbox),
-    );
     let several = !alternatives.is_empty();
-    if several {
-        schema = schema.setting(SERVER_KEY, server_choice(display_name, alternatives));
-    }
-    schema = launch_settings(schema, "", several.then_some(display_name));
+    let mut schema = launch_settings(
+        NamespaceSchema::new(display_name, description),
+        "",
+        several.then_some(display_name),
+    );
     for alternative in alternatives {
         schema = launch_settings(
             schema,
@@ -362,11 +378,35 @@ pub fn server_settings_schema(
         );
     }
     schema
+}
+
+/// The project's group: every server exposes the same controls. A server with
+/// `alternatives` also gets the dropdown that chooses between them. How a
+/// server is launched is not here ([`server_launch_schema`]).
+pub fn server_settings_schema(
+    display_name: &str,
+    description: &str,
+    alternatives: &[&ServerAlternative],
+) -> NamespaceSchema {
+    let mut schema = NamespaceSchema::new(display_name, description).setting(
+        "enabled",
+        SchemaEntry::new("Run this language server", true)
+            .label("Enabled")
+            .page(PAGE)
+            .tag(tab())
+            .field_type(FieldType::Checkbox),
+    );
+    let several = !alternatives.is_empty();
+    if several {
+        schema = schema.setting(SERVER_KEY, server_choice(display_name, alternatives));
+    }
+    schema
         .setting(
             "trace",
             SchemaEntry::new("How much of the protocol conversation is logged", "off")
                 .label("Trace")
-                .page(page)
+                .page(PAGE)
+                .tag(tab())
                 .field_type(FieldType::Dropdown {
                     options: vec![
                         DropdownOption::new("Off", "off"),
@@ -380,7 +420,8 @@ pub fn server_settings_schema(
             "start",
             SchemaEntry::new("When the server starts", "auto")
                 .label("Start")
-                .page(page)
+                .page(PAGE)
+                .tag(tab())
                 .field_type(FieldType::Dropdown {
                     options: vec![
                         DropdownOption::new("Automatic (the language decides)", "auto"),
@@ -397,7 +438,8 @@ pub fn server_settings_schema(
                 0_i64,
             )
             .label("Stop when idle (minutes)")
-            .page(page)
+            .page(PAGE)
+            .tag(tab())
             .field_type(FieldType::NumberInput {
                 min: Some(0.0),
                 max: Some(1440.0),
@@ -414,13 +456,39 @@ mod tests {
 
     fn settings_with(entries: &[(&str, ConfigValue)]) -> ServerSettings {
         let cfg = ConfigManager::new();
-        let handle = cfg
+        let project = cfg
             .register("plugin", "t", server_settings_schema("T", "", &[]))
             .unwrap();
+        let editor = cfg
+            .register("editor", "t", server_launch_schema("T", "", &[]))
+            .unwrap();
         for (key, value) in entries {
-            handle.set(key, value.clone()).unwrap();
+            if project.set(key, value.clone()).is_err() {
+                editor.set(key, value.clone()).unwrap();
+            }
         }
-        ServerSettings::from_values(|key| handle.get(key).ok())
+        ServerSettings::from_values(|key| project.get(key).ok(), |key| editor.get(key).ok())
+    }
+
+    #[test]
+    fn the_launch_settings_are_in_the_persons_group_alone() {
+        let cfg = ConfigManager::new();
+        let project = cfg
+            .register(
+                "plugin",
+                "t",
+                server_settings_schema("T", "", &[&ALTERNATIVE]),
+            )
+            .unwrap();
+        for key in ["path", "args", "initialization_options", "other_path"] {
+            assert!(project.get(key).is_err(), "{key}");
+        }
+        // They are read from the second lookup only.
+        let settings = ServerSettings::from_values(
+            |key| (key == "path").then(|| ConfigValue::String("tool".into())),
+            |_| None,
+        );
+        assert_eq!(settings.path, None);
     }
 
     #[test]
@@ -458,7 +526,7 @@ mod tests {
     fn invalid_initialization_options_are_refused_by_the_schema() {
         let cfg = ConfigManager::new();
         let handle = cfg
-            .register("plugin", "t", server_settings_schema("T", "", &[]))
+            .register("editor", "t", server_launch_schema("T", "", &[]))
             .unwrap();
         assert!(handle.set("initialization_options", "{ not json").is_err());
         assert!(handle.set("initialization_options", "[1]").is_err());
@@ -496,11 +564,15 @@ mod tests {
         let cfg = ConfigManager::new();
         let schema = server_settings_schema("T", "", &[&ALTERNATIVE]);
         let handle = cfg.register("plugin", "t", schema).unwrap();
-        handle.set("path", "C:/tools/own.exe").unwrap();
-        handle.set("other_args", "--other").unwrap();
+        let schema = server_launch_schema("T", "", &[&ALTERNATIVE]);
+        let editor = cfg.register("editor", "t", schema).unwrap();
+        editor.set("path", "C:/tools/own.exe").unwrap();
+        editor.set("other_args", "--other").unwrap();
         let read = || {
-            let mut settings = ServerSettings::from_values(|key| handle.get(key).ok());
-            settings.choose_alternative([&ALTERNATIVE], |key| handle.get(key).ok());
+            let value = |key: &str| handle.get(key).ok();
+            let launch = |key: &str| editor.get(key).ok();
+            let mut settings = ServerSettings::from_values(value, launch);
+            settings.choose_alternative([&ALTERNATIVE], value, launch);
             settings
         };
         let own = read();
@@ -515,6 +587,21 @@ mod tests {
         assert_eq!(other.path, None, "the other server's path does not apply");
         assert_eq!(other.args, ["--other"]);
         assert!(own.needs_restart(&other));
+    }
+
+    #[test]
+    fn what_every_server_has_is_on_a_tab_of_its_own() {
+        let cfg = ConfigManager::new();
+        for (ns, schema) in [
+            ("plugin", server_settings_schema("T", "", &[&ALTERNATIVE])),
+            ("editor", server_launch_schema("T", "", &[&ALTERNATIVE])),
+        ] {
+            cfg.register(ns, "t", schema).unwrap();
+            for info in cfg.list_settings(ns, "t").unwrap() {
+                let tab = pulsar_settings::project::tab_of(&info.tags);
+                assert_eq!(tab, Some("Language server"), "{}", info.key);
+            }
+        }
     }
 
     #[test]

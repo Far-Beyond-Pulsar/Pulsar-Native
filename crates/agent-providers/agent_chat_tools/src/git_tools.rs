@@ -15,6 +15,7 @@
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
+use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use tool_registry::{PluginToolRegistry, ToolRegistry};
@@ -316,9 +317,7 @@ fn render_patch(diff: &git2::Diff) -> Result<(String, bool)> {
     }
 
     if truncated {
-        out.push_str(&format!(
-            "\n... [diff truncated at {MAX_DIFF_BYTES} bytes]\n"
-        ));
+        let _ = write!(out, "\n... [diff truncated at {MAX_DIFF_BYTES} bytes]\n");
     }
     Ok((out, truncated))
 }

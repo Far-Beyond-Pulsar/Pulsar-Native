@@ -59,14 +59,20 @@ impl Builtin for Engine {
     }
 }
 
-/// The builds seen, and the machine that started each of their jobs.
+/// The builds seen, and the machine that started each of their builder jobs.
+/// Other tests of this process package on the same executor at the same time:
+/// their jobs are closures, which no builder runs.
 #[derive(Default)]
 struct Seen(Mutex<Vec<(BuildId, u32)>>);
 
 impl Observer for Seen {
-    fn event(&self, build: BuildId, _: &Graph, event: &Event) {
-        if let EventKind::Started { machine, .. } = event.kind {
-            self.0.lock().unwrap().push((build, machine.0));
+    fn event(&self, build: BuildId, graph: &Graph, event: &Event) {
+        let builder = graph.jobs()[event.job.0 as usize].version != 0;
+        match event.kind {
+            EventKind::Started { machine, .. } if builder => {
+                self.0.lock().unwrap().push((build, machine.0));
+            }
+            _ => {}
         }
     }
 }
@@ -122,7 +128,7 @@ fn swarm() -> (Swarm, ClusterConfig) {
     agent.min_free_memory = 0;
     agent.builtins = vec![
         Arc::new(Engine(&pulsar_cook_builders::TEXTURE)),
-        Arc::new(Engine(&pulsar_cook_builders::PACK)),
+        Arc::new(Engine(&pulsar_cook_builders::COMPRESS)),
     ];
     let stop_agent = Arc::new(tokio::sync::Notify::new());
     let stop = stop_agent.clone();
@@ -253,7 +259,8 @@ fn a_cook_and_a_pack_run_on_the_cluster() {
     let before = seen.machines().len();
     let out = tempfile::tempdir().unwrap();
     let key = ContentKey([7; 32]);
-    let report = match pack_job::on_cluster(out.path(), &content, key, false, &|| false) {
+    let report = match pack_job::on_cluster(out.path(), &content, key, PackSettings::DEV, &|| false)
+    {
         Ok(report) => report,
         Err(pack_job::Failed::Write(why)) => panic!("{why}"),
         Err(_) => panic!("the pack did not run"),
@@ -265,9 +272,10 @@ fn a_cook_and_a_pack_run_on_the_cluster() {
         assert_eq!(set.read(path).unwrap(), &*file.load().unwrap(), "{path}");
     }
 
-    // The same content packed here reads the same.
+    // The same content packed here is the same set, byte for byte.
     let local = tempfile::tempdir().unwrap();
     assert!(pack_job::here(
+        &crate::units::open(),
         local.path(),
         &content,
         key,
@@ -276,6 +284,14 @@ fn a_cook_and_a_pack_run_on_the_cluster() {
         &|| false
     )
     .is_ok());
+    for entry in virtual_fs::list_dir(local.path()).unwrap() {
+        assert_eq!(
+            virtual_fs::read_file(&out.path().join(&entry.name)).unwrap(),
+            virtual_fs::read_file(&local.path().join(&entry.name)).unwrap(),
+            "{}",
+            entry.name
+        );
+    }
 
     if let Some(mut swarm) = swarm {
         assert!(swarm.coordinators.iter().any(Option::is_none));

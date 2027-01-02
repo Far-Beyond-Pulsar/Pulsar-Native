@@ -3,6 +3,7 @@
 //! viewport's Performance and Render Stats overlays read the same feeds). The
 //! command line's `pulsar show performance` runs it.
 
+use std::fmt::Write as _;
 use std::time::Duration;
 
 use engine_backend::scene::lock::{self, SceneLockSite, SceneLockTotals};
@@ -139,8 +140,9 @@ impl SceneLocks {
             ms(totals.write_hold),
         );
         for site in &self.sites {
-            text.push_str(&format!(
-                "  {} {}:{}  waits {} ({:.2} ms), holds {} ({:.2} ms){}\n",
+            let _ = writeln!(
+                text,
+                "  {} {}:{}  waits {} ({:.2} ms), holds {} ({:.2} ms){}",
                 if site.write { "write" } else { "read " },
                 site.file,
                 site.line,
@@ -150,8 +152,8 @@ impl SceneLocks {
                 ms(site.hold),
                 site.blocked_by
                     .as_deref()
-                    .map_or_else(String::new, |by| format!(", blocked by {by}")),
-            ));
+                    .map_or_else(String::new, |by| format!(", blocked by {by}"))
+            );
         }
         text
     }
@@ -217,29 +219,24 @@ fn line(runtime: &RuntimePerformance) -> String {
         runtime.frames,
     );
     if let Some(bytes) = runtime.gpu_memory_bytes {
-        text.push_str(&format!(
-            "  gpu memory   {:.0} MB\n",
-            bytes as f64 / 1_048_576.0
-        ));
+        let _ = writeln!(text, "  gpu memory   {:.0} MB", bytes as f64 / 1_048_576.0);
     }
     if let Some(resolution) = runtime.resolution {
         let ([width, height], [out_width, out_height]) = (resolution.internal, resolution.output);
-        text.push_str(&format!(
-            "  resolution   {width}x{height} drawn, {out_width}x{out_height} output, upscaling {}\n",
+        let _ = writeln!(
+            text,
+            "  resolution   {width}x{height} drawn, {out_width}x{out_height} output, upscaling {}",
             resolution.upscaling
-        ));
+        );
     }
     for (name, ms) in &runtime.passes {
-        text.push_str(&format!(
-            "  pass {name:<34}{ms:.2} ms
-"
-        ));
+        let _ = writeln!(text, "  pass {name:<34}{ms:.2} ms");
     }
     for (name, value) in &runtime.stats {
-        text.push_str(&format!("  {name:<22}{value}\n"));
+        let _ = writeln!(text, "  {name:<22}{value}");
     }
     for warning in &runtime.warnings {
-        text.push_str(&format!("  warning: {warning}\n"));
+        let _ = writeln!(text, "  warning: {warning}");
     }
     text
 }

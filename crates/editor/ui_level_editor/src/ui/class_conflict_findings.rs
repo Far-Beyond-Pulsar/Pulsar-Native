@@ -66,20 +66,19 @@ pub(crate) fn findings(path: &Path, level: &PreparedLevelFile) -> Vec<Finding> {
     );
     let more = found.len().saturating_sub(LISTED);
     let name = |id: &str| level.object_name(id).unwrap_or(id).to_owned();
-    let mut findings: Vec<Finding> = found
+    let listed = found
         .into_iter()
         .take(LISTED)
-        .map(|((class, id), objects)| describe(path, &class, id, &objects, name))
-        .collect();
-    if more > 0 {
-        findings.push(Finding::new(
+        .map(|((class, id), objects)| describe(path, &class, id, &objects, name));
+    let rest = (more > 0).then(|| {
+        Finding::new(
             "more",
             Category::Project,
             Severity::Warning,
             format!("Objects of {more} more classes have values that no longer fit"),
-        ));
-    }
-    let all = findings.into_iter();
+        )
+    });
+    let all = listed.chain(rest);
     all.map(|finding| finding.subject(subject.clone()))
         .collect()
 }

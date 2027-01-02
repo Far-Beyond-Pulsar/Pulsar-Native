@@ -11,6 +11,7 @@ use crate::path_utils::{path_to_uri, uri_to_path};
 use crate::protocol::{Connection, Handler, RequestOutcome, METHOD_NOT_FOUND};
 use pulsar_language::spec::{section_of, LanguageServerSpec, ProgressKind, ServerContext};
 
+use super::watched_files::WatchedFiles;
 use super::*;
 
 /// What the reader thread does with what the server sends.
@@ -21,6 +22,7 @@ pub(super) struct ServerHandler {
     pub(super) connection: Arc<Connection>,
     pub(super) task: editor_task_queue::TaskContext,
     pub(super) label: String,
+    pub(super) watched: WatchedFiles,
 }
 
 impl Handler for ServerHandler {
@@ -28,10 +30,16 @@ impl Handler for ServerHandler {
         self.task.set_idle(false);
         self.task.heartbeat();
         let outcome = match method {
+            "client/registerCapability" => {
+                self.watched.register(params);
+                RequestOutcome::Reply(Value::Null)
+            }
+            "client/unregisterCapability" => {
+                self.watched.unregister(params);
+                RequestOutcome::Reply(Value::Null)
+            }
             // Nothing to do but acknowledge: tsserver and others wait for it.
-            "client/registerCapability"
-            | "client/unregisterCapability"
-            | "window/workDoneProgress/create"
+            "window/workDoneProgress/create"
             | "window/showMessageRequest"
             | "workspace/semanticTokens/refresh"
             | "workspace/inlayHint/refresh"
@@ -91,9 +99,7 @@ impl Handler for ServerHandler {
                 }
             }
             "textDocument/publishDiagnostics" => {
-                if let Some((path, diagnostics)) =
-                    parse_publish(&params, self.spec.id, &self.spec.hooks)
-                {
+                if let Some((path, diagnostics)) = parse_publish(&params, self.spec.id) {
                     let _ = self.tx.send(Msg::Diagnostics { path, diagnostics });
                 }
             }

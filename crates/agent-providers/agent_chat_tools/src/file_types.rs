@@ -6,12 +6,13 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{anyhow, Context as _};
+use anyhow::anyhow;
+use engine_fs::project_path::Access;
 use engine_fs::virtual_fs;
 use plugin_editor_api::{strip_verbatim, FileTypeDefinition};
 use serde_json::{json, Value};
 
-use crate::workspace_paths::resolve_workspace_path_soft;
+use crate::workspace_paths::{checked, full_root, resolve_workspace_path_soft};
 
 /// Every file type the installed plugins and editors registered.
 pub fn available() -> anyhow::Result<Value> {
@@ -76,6 +77,7 @@ fn create_of(
     if let Some(name) = name {
         check_name(name)?;
     }
+    let root = &full_root(root);
     let selected = match folder {
         Some(folder) => resolve_workspace_path_soft(root, folder)?,
         None => root.to_path_buf(),
@@ -121,20 +123,11 @@ fn check_name(name: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// `folder`, refused when it is outside `root`. A folder that is not there yet
-/// is judged by the nearest one above it that is, so that a link inside the
-/// project does not lead out of it.
+/// `folder`, refused when a file cannot be made there: outside `root`, or in a
+/// read-only folder under `plugins/`.
 fn inside(root: &Path, folder: &Path) -> anyhow::Result<PathBuf> {
-    let folder = resolve_workspace_path_soft(root, &folder.display().to_string())?;
-    let real_root = virtual_fs::canonicalize(root)
-        .with_context(|| format!("Workspace root missing: {}", root.display()))?;
-    let real = folder
-        .ancestors()
-        .find_map(|above| virtual_fs::canonicalize(above).ok());
-    match real {
-        Some(real) if real.starts_with(&real_root) => Ok(folder),
-        _ => Err(anyhow!("Path escapes workspace root")),
-    }
+    let folder = checked(root, &folder.display().to_string(), Access::Write)?;
+    Ok(virtual_fs::canonicalize(&folder).unwrap_or(folder))
 }
 
 #[cfg(test)]
@@ -174,6 +167,10 @@ mod tests {
     fn creations_at_once_each_get_a_file() {
         let project = tempfile::tempdir().unwrap();
         let paths: std::collections::BTreeSet<PathBuf> = std::thread::scope(|scope| {
+            #[expect(
+                clippy::needless_collect,
+                reason = "every call starts before the first is waited for"
+            )]
             let calls: Vec<_> = (0..8)
                 .map(|_| scope.spawn(|| create_of(note(), project.path(), None, None).unwrap()))
                 .collect();

@@ -82,6 +82,16 @@ impl LocalFsProvider {
         Ok(())
     }
 
+    /// Where the link or junction at `path` on this machine leads, as it is
+    /// written in it; `None` for anything else that is there. Does not follow
+    /// it.
+    pub(crate) fn link_target(path: &Path) -> std::io::Result<Option<PathBuf>> {
+        if std::fs::symlink_metadata(path)?.file_type().is_symlink() {
+            return std::fs::read_link(path).map(Some);
+        }
+        Ok(None)
+    }
+
     // ── helpers ───────────────────────────────────────────────────────────
 
     /// Validate that `path` sits inside the optional root.
@@ -649,6 +659,7 @@ fn move_file_ex(
     // A read-only destination is refused with the same code and stays so.
     let mut pause = Duration::from_millis(1);
     loop {
+        // SAFETY: both paths are NUL-terminated UTF-16 (`encode_path`) and live across the call.
         let result = unsafe { move_file_ex_w(staged_path.as_ptr(), destination.as_ptr(), flags) };
         if result != 0 {
             return Ok(());

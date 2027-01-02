@@ -21,7 +21,7 @@ use super::field_bindings::{
 use engine_backend::scene::SharedScene;
 
 /// A new typing run.
-fn next_run() -> u64 {
+pub(crate) fn next_run() -> u64 {
     static RUNS: AtomicU64 = AtomicU64::new(1);
     RUNS.fetch_add(1, Ordering::Relaxed)
 }

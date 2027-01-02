@@ -284,6 +284,43 @@ fn an_open_document_that_uses_a_file_holds_its_name(cx: &mut TestAppContext) {
     assert!(refused(cx, door[1]).is_some(), "its class is open");
 }
 
+#[gpui::test]
+fn a_tab_that_was_not_shown_yet_keeps_its_file_from_a_delete(cx: &mut TestAppContext) {
+    let _globals = crate::app::engine_globals();
+    let editor = Editor::open(cx, &["ui/a.widget", "ui/b.widget"]);
+    editor.add_sleeping(cx, "ui/a.widget");
+    for path in ["ui/a.widget", "ui"] {
+        let path = editor.path(path);
+        let refused = cx.read(|cx| super::DockTabs.delete_refused(&path, cx));
+        let refused = refused.expect("its tab holds it");
+        assert!(refused.contains("a.widget"), "{refused}");
+        // It would follow a rename.
+        assert_eq!(
+            cx.read(|cx| super::DockTabs.rename_refused(&path, cx)),
+            None
+        );
+    }
+    let other = editor.path("ui/b.widget");
+    assert_eq!(
+        cx.read(|cx| super::DockTabs.delete_refused(&other, cx)),
+        None
+    );
+}
+
+#[gpui::test]
+fn an_open_class_keeps_every_file_in_it(cx: &mut TestAppContext) {
+    let _globals = crate::app::engine_globals();
+    let files = ["Door.class/class.json", "Door.class/prefab.json", "a.mat"];
+    let editor = Editor::open(cx, &files);
+    let file = editor.path(files[0]);
+    editor.add(cx, |page| page.file = Some(file));
+    let inner = editor.path(files[1]);
+    assert!(cx.read(|cx| super::DockTabs.delete_refused(&inner, cx)).is_some());
+    assert!(cx.read(|cx| super::DockTabs.rename_refused(&inner, cx)).is_some());
+    let other = editor.path(files[2]);
+    assert_eq!(cx.read(|cx| super::DockTabs.delete_refused(&other, cx)), None);
+}
+
 /// They keep their text and history: the code editor moves them itself.
 #[gpui::test]
 fn a_code_editor_tab_is_not_built_again(cx: &mut TestAppContext) {

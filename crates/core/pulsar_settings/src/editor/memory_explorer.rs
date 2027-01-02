@@ -246,14 +246,9 @@ mod tests {
             }),
         ];
         let manager = registered();
-        let keys_registered: Vec<String> = manager
-            .list_settings(NS, OWNER)
-            .unwrap()
-            .into_iter()
-            .map(|info| info.key)
-            .collect();
+        let keys_registered = manager.list_settings(NS, OWNER).unwrap().len();
         assert_eq!(
-            keys_registered.len(),
+            keys_registered,
             cases.len(),
             "a key with no case reads nothing"
         );

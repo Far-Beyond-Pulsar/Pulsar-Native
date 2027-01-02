@@ -92,7 +92,7 @@ fn a_job_that_was_skipped_is_recorded_and_the_build_is_on_disk_at_its_end() {
     let lanes = Lanes { cpu: 1, gpu: 1 };
     let recorder = Arc::new(Recorder::create(lanes, &path));
     let executor = Local::new(lanes);
-    executor.observe(recorder.clone());
+    executor.observe(recorder);
     assert!(Recording::open(&path).is_err(), "nothing is built yet");
     let mut build = one_job(Err("no".to_owned()));
     let opened = path.clone();
@@ -118,6 +118,34 @@ fn a_job_that_was_skipped_is_recorded_and_the_build_is_on_disk_at_its_end() {
     let job: JobRecord = serde_json::from_str(&skipped[0].1).unwrap();
     assert_eq!(job.outcome, Outcome::Skipped);
     assert_eq!(job.needs, [JobId(0)]);
+}
+
+#[test]
+fn an_open_build_records_every_job_it_gains() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("build.pprec");
+    let lanes = Lanes { cpu: 1, gpu: 1 };
+    let recorder = Arc::new(Recorder::create(lanes, &path));
+    let executor = Local::new(lanes);
+    executor.observe(recorder);
+    let id = BuildId::new();
+    let live = executor.open(id);
+    let first = live.run(JobSpec::new("First", "test", LaneKind::Cpu), |_| {
+        Ok(Status::Done)
+    });
+    let second = live.run(JobSpec::new("Second", "test", LaneKind::Cpu), |job| {
+        job.log("half way");
+        Err("no".to_owned())
+    });
+    drop(live);
+    assert_eq!(first, Outcome::Succeeded);
+    assert_eq!(second, Outcome::Failed("no".to_owned()));
+    let report = executor.run(Build::new(id));
+    assert_eq!(report.outcomes, [first, second]);
+    let recording = Recording::open(&path).unwrap();
+    let builds = scopes(&recording, BUILD_THREAD_ID);
+    let last: BuildRecord = serde_json::from_str(&builds.last().unwrap().1).unwrap();
+    assert_eq!((last.build, last.jobs), (id, 2));
 }
 
 #[test]

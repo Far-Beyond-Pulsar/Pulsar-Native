@@ -1,5 +1,5 @@
 //! The game Play is running, however it is hosted: in the editor's own
-//! process ([`InEditorGame`], a project whose gameplay is scripts) or as the
+//! process ([`EditorGame`], a project whose gameplay is scripts) or as the
 //! project's compiled library ([`PieHost`], native gameplay). It is made,
 //! used and dropped on its own thread (`game_thread`).
 //!
@@ -11,8 +11,9 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use engine_backend::services::PieHost;
 use engine_backend::subsystems::render::camera_flight::CameraFlight;
 use pulsar_events::gamma::ffi::ForeignBus;
-use pulsar_game::embed::InEditorGame;
 use pulsar_pie_abi::{control, InputEvent};
+
+use crate::play_game::EditorGame;
 
 pub(super) enum RunningGame {
     Library(Box<PieHost>),
@@ -22,12 +23,12 @@ pub(super) enum RunningGame {
 /// An in-editor game with its event hub published for editor plugins.
 pub(super) struct EditorHosted {
     /// `None` once it panicked.
-    game: Option<InEditorGame>,
+    game: Option<Box<dyn EditorGame>>,
     session_bus: Option<ForeignBus>,
 }
 
 impl EditorHosted {
-    pub(super) fn new(game: InEditorGame) -> Self {
+    pub(super) fn new(game: Box<dyn EditorGame>) -> Self {
         // SAFETY: a fresh export of the game's hub, whose reference is ours.
         let session_bus = match unsafe { ForeignBus::from_raw(game.export_event_bus()) } {
             Ok(bus) => {
@@ -46,9 +47,9 @@ impl EditorHosted {
     }
 
     /// Run `work` on the game; a panic ends the game.
-    fn with<T>(&mut self, what: &str, work: impl FnOnce(&mut InEditorGame) -> T) -> Option<T> {
+    fn with<T>(&mut self, what: &str, work: impl FnOnce(&mut dyn EditorGame) -> T) -> Option<T> {
         let game = self.game.as_mut()?;
-        let value = contained(what, || work(game));
+        let value = contained(what, || work(game.as_mut()));
         if value.is_none() {
             self.stop();
         }
@@ -99,7 +100,7 @@ impl RunningGame {
             Self::Library(host) => host.tick(dt),
             // The game's tick loop keeps its own clock.
             Self::Editor(host) => {
-                host.with("a frame", InEditorGame::tick);
+                host.with("a frame", |game| game.tick());
             }
         }
     }
@@ -202,7 +203,7 @@ impl RunningGame {
     pub(super) fn is_paused(&self) -> Option<bool> {
         match self {
             Self::Library(host) => host.is_paused(),
-            Self::Editor(host) => host.game.as_ref().map(InEditorGame::is_paused),
+            Self::Editor(host) => host.game.as_ref().map(|game| game.is_paused()),
         }
     }
 
@@ -210,7 +211,7 @@ impl RunningGame {
     pub(super) fn quit_requested(&self) -> bool {
         match self {
             Self::Library(host) => host.quit_requested(),
-            Self::Editor(host) => host.game.as_ref().is_none_or(InEditorGame::quit_requested),
+            Self::Editor(host) => host.game.as_ref().is_none_or(|game| game.quit_requested()),
         }
     }
 
@@ -219,8 +220,37 @@ impl RunningGame {
     pub(super) fn draw_failure(&self) -> Option<String> {
         match self {
             Self::Library(_) => None,
-            Self::Editor(host) => host.game.as_ref().and_then(InEditorGame::draw_failure),
+            Self::Editor(host) => host.game.as_ref().and_then(|game| game.draw_failure()),
         }
+    }
+
+    /// Ask the game a [`pulsar_game_link::query::Request`] in JSON. A panic of
+    /// the request fails it, not the game: a read changes nothing, and a
+    /// method's own panic is caught where it is called, as a script's is.
+    pub(super) fn request(&self, request: &str) -> Result<serde_json::Value, String> {
+        let answer = match self {
+            Self::Library(host) => host.request(request).ok_or(
+                "the game did not answer: the request failed (see logs_query; a method that \
+                 was called may have run), or the game was built before it could be asked \
+                 (press Stop, then Play)",
+            )?,
+            Self::Editor(host) => {
+                let game = host.game.as_ref().ok_or("the game has ended")?;
+                catch_unwind(AssertUnwindSafe(|| game.request(request)))
+                    .map_err(|_| "asking the game failed (a method that was called may have run)")?
+            }
+        };
+        let mut answer: serde_json::Value = serde_json::from_str(&answer)
+            .map_err(|error| format!("the game's answer is unreadable: {error}"))?;
+        match answer.get("error").and_then(serde_json::Value::as_str) {
+            Some(error) => Err(error.to_owned()),
+            None => Ok(answer["ok"].take()),
+        }
+    }
+
+    /// An in-editor game that panicked and was stopped.
+    pub(super) fn has_crashed(&self) -> bool {
+        matches!(self, Self::Editor(host) if host.game.is_none())
     }
 
     pub(super) fn has_simulation_control(&self) -> bool {
@@ -234,7 +264,7 @@ impl RunningGame {
         match self {
             Self::Library(host) => host.take_problems(),
             Self::Editor(host) => host
-                .with("reporting problems", InEditorGame::take_problems)
+                .with("reporting problems", |game| game.take_problems())
                 .unwrap_or_default(),
         }
     }
@@ -242,7 +272,7 @@ impl RunningGame {
     pub(super) fn events_snapshot(&self) -> Option<pulsar_events::EventsSnapshot> {
         match self {
             Self::Library(host) => host.events_snapshot(),
-            Self::Editor(host) => host.game.as_ref().map(InEditorGame::events_snapshot),
+            Self::Editor(host) => host.game.as_ref().map(|game| game.events_snapshot()),
         }
     }
 
@@ -250,7 +280,7 @@ impl RunningGame {
     pub(super) fn has_picture(&self) -> bool {
         match self {
             Self::Library(_) => true,
-            Self::Editor(host) => host.game.as_ref().is_none_or(InEditorGame::has_picture),
+            Self::Editor(host) => host.game.as_ref().is_none_or(|game| game.has_picture()),
         }
     }
 
@@ -262,7 +292,7 @@ impl RunningGame {
             // stays mapped while `self` is borrowed (`stop` and drop need
             // `&mut` or ownership).
             Self::Library(host) => unsafe { host.out_texture() }.cloned(),
-            Self::Editor(host) => host.game.as_ref().map(InEditorGame::out_texture),
+            Self::Editor(host) => host.game.as_ref().map(|game| game.out_texture()),
         }
     }
 }

@@ -2,6 +2,7 @@
 //! zoom, so the number of rectangles follows the pixels, not the jobs. Data
 //! that is not in memory yet is drawn from a coarser level and asked for.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -15,7 +16,7 @@ use ui_gpu_canvas::DrawList;
 
 use super::layout::{LaneRow, Layout, Row, RowKind, LANE};
 use super::queries::{Load, Model};
-use super::style::{ink_on, mix, rect, series_of, Palette};
+use super::style::{heat, ink_on, mix, rect, series_of, unit_of, Palette};
 use super::time::{duration, percent, Window as TimeWindow};
 
 /// The width of the lane-label column.
@@ -30,7 +31,7 @@ const PAD: f32 = 4.0;
 const STEPS: f32 = 5.0;
 /// Items narrower than this many pixels merge with their neighbours.
 const MIN_ITEM_PX: f64 = 2.5;
-const LABEL_MIN_PX: f32 = 30.0;
+const LABEL_MIN_PX: f32 = 18.0;
 
 /// What can be under the pointer.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -138,8 +139,35 @@ fn draw_bar(scene: &Scene, g: &mut DrawList, bar: Bar, left: f32) {
         let ink = ink_on(mix(p.background, shown, bar.fill.a));
         g.clip(rect(bar.x, bar.y, bar.width, height), |g| {
             // A bar running off the left keeps its name in view.
-            g.text(bar.title, bar.x.max(left) + 4.0, bar.y + 3.0, ink, false);
+            let x = bar.x.max(left);
+            let room = bar.x + bar.width - x - 6.0;
+            let name = shortened(unit_of(bar.title), room, |text| g.text_width(text));
+            g.text(&name, x + 4.0, bar.y + 3.0, ink, false);
         });
+    }
+}
+
+/// `name`, or as much of its start as fits in `room` with an ellipsis.
+fn shortened(name: &str, room: f32, mut width: impl FnMut(&str) -> f32) -> Cow<'_, str> {
+    if width(name) <= room {
+        return name.into();
+    }
+    // The most characters that fit, found by halving.
+    let ends: Vec<usize> = name.char_indices().map(|(at, _)| at).collect();
+    let cut = |n: usize| format!("{}…", &name[..ends[n]]);
+    let (mut fits, mut too_long) = (0, ends.len());
+    while fits + 1 < too_long {
+        let n = (fits + too_long) / 2;
+        if width(&cut(n)) <= room {
+            fits = n;
+        } else {
+            too_long = n;
+        }
+    }
+    if ends.is_empty() {
+        "".into()
+    } else {
+        cut(fits).into()
     }
 }
 
@@ -268,7 +296,7 @@ fn machine_row(scene: &Scene, g: &mut DrawList, row: &Row, left: f32, y: f32, wi
 /// The lane's name, in a box coloured by how busy it is in the window.
 fn label(g: &mut DrawList, scene: &Scene, lane: &LaneRow, busy: f32, left: f32, y: f32) {
     let p = scene.palette;
-    let fill = p.usage(busy);
+    let fill = heat(busy);
     g.fill_rect(left, y, GUTTER, LANE, p.background);
     if lane.tinted {
         g.fill_rect(left, y, GUTTER, LANE, p.foreground.opacity(0.045));
@@ -479,4 +507,19 @@ fn draw_ruler(scene: &Scene, g: &mut DrawList, left: f32, top: f32, width: f32, 
         t += step;
     }
     g.fill_rect(left, top + RULER - 1.0, width, 1.0, p.border);
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: gpui brings a `test` attribute of its own.
+    use super::shortened;
+
+    #[test]
+    fn a_name_is_cut_to_the_room_of_its_bar() {
+        let width = |text: &str| text.chars().count() as f32;
+        assert_eq!(shortened("serde", 5.0, width), "serde");
+        assert_eq!(shortened("serde_json", 5.0, width), "serd…");
+        assert_eq!(shortened("éàü", 2.0, width), "é…");
+        assert_eq!(shortened("serde", 0.0, width), "…");
+    }
 }

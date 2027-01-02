@@ -31,6 +31,7 @@ impl SessionView {
             tab: Tab::Overview,
             build: None,
             following: true,
+            whole: false,
             scroll_y: 0.0,
             selected: None,
             hover: None,
@@ -46,6 +47,8 @@ impl SessionView {
             reading: None,
             live,
             running: Rc::default(),
+            #[cfg(feature = "cluster")]
+            cluster_lanes: None,
             _poll: poll,
             builds_scroll: UniformListScrollHandle::new(),
             builds_scrollbar: ScrollbarState::default(),
@@ -193,7 +196,19 @@ impl SessionView {
 
     pub(super) fn fit(&mut self) {
         let (a, b) = self.range();
-        self.time = TimeWindow::around(a, b);
+        self.time = if self.build.is_none() && !self.whole {
+            TimeWindow::new(b.saturating_sub(RECENT_NS), b)
+        } else {
+            TimeWindow::around(a, b)
+        };
+    }
+
+    /// Show all of the shown build, or of the recording, and follow it.
+    pub(super) fn show_all(&mut self, cx: &mut Context<Self>) {
+        self.following = true;
+        self.whole = true;
+        self.fit();
+        cx.notify();
     }
 
     /// The build the side panel and the statistics describe: the shown one,
@@ -208,9 +223,41 @@ impl SessionView {
     pub(super) fn show_build(&mut self, build: Option<BuildId>, cx: &mut Context<Self>) {
         self.build = build;
         self.following = true;
+        self.whole = false;
         self.fit();
         self.refresh_queries(cx);
+        #[cfg(feature = "cluster")]
+        if let Some(lanes) = &self.cluster_lanes {
+            lanes.update(cx, |lanes, cx| lanes.show_build(build, cx));
+        }
         cx.notify();
+    }
+
+    /// The lanes are those of this machine and the cluster together, which have
+    /// controls of their own.
+    pub(super) fn has_cluster_lanes(&self) -> bool {
+        #[cfg(feature = "cluster")]
+        let has = self.cluster_lanes.is_some();
+        #[cfg(not(feature = "cluster"))]
+        let has = false;
+        has
+    }
+
+    /// The lanes of this machine and the cluster together, when this editor is
+    /// recording the session and has a cluster.
+    #[cfg(feature = "cluster")]
+    pub(super) fn cluster_lanes(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.live.is_none() || !pulsar_nebula::cluster_available() {
+            self.cluster_lanes = None;
+            return None;
+        }
+        let build = self.build;
+        let lanes = self.cluster_lanes.get_or_insert_with(|| {
+            let lanes = cx.new(crate::cluster::ClusterView::lanes_only);
+            lanes.update(cx, |lanes, cx| lanes.show_build(build, cx));
+            lanes
+        });
+        Some(lanes.clone().into_any_element())
     }
 
     pub(super) fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {

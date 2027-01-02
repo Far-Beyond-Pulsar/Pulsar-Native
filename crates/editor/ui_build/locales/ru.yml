@@ -3,11 +3,7 @@
 # Build button
 Build.Button.Cancel: "Отменить сборку"
 Build.Button.CancelTooltip: "Остановить сборку"
-Build.Button.NoConfiguration: "Нет конфигурации"
-Build.Button.NoConfigurationTooltip: "Выберите конфигурацию сборки"
 Build.Button.ChooseTooltip: "Выбрать конфигурацию сборки"
-Build.Button.StopGame: "Остановить"
-Build.Button.StopGameTooltip: "Остановить запущенную игру"
 
 # Picker
 Build.Picker.Empty: "Конфигураций сборки пока нет."
@@ -105,8 +101,41 @@ Build.Steps.Summary.None: "Нет шагов"
 
 # Pipeline preview
 Build.Preview.Title: "ПРЕДПРОСМОТР КОНВЕЙЕРА"
-Build.Preview.Bootstrap: "создать или обновить файлы проекта"
 Build.Preview.Environment: "окружение: %{env}"
+
+# Cluster section
+Build.Cluster.Title: "Кластер сборки"
+Build.Cluster.Description: "Где выполняется работа этой конфигурации."
+Build.Cluster.Notice.NotSetUp: "Кластер сборки не настроен, поэтому всё выполняется на этом ПК. Чтобы использовать кластер, укажите его координаторы и ключ отправки в Editor Settings > Build Cluster."
+Build.Cluster.Notice.NotSetUpFails: "Кластер сборки не настроен, а эта конфигурация не разрешает выполнять работу на этом ПК, поэтому её сборки завершаются ошибкой. Укажите координаторы и ключ отправки в Editor Settings > Build Cluster."
+Build.Cluster.Notice.NoSupport: "Кластер сборки настроен, но этот редактор собран без поддержки кластера, поэтому контент готовится и упаковывается на этом ПК."
+Build.Cluster.OpenSettings: "Открыть настройки"
+Build.Cluster.Place.Cluster.Label: "Кластер"
+Build.Cluster.Place.Cluster.Summary: "Всё, что может выполняться на другой машине, выполняется там."
+Build.Cluster.Place.Mixed.Label: "Смешанно"
+Build.Cluster.Place.Mixed.Summary: "Вы выбираете для каждого шага."
+Build.Cluster.Place.ThisPc.Label: "Этот ПК"
+Build.Cluster.Place.ThisPc.Summary: "В кластер ничего не отправляется."
+Build.Cluster.Step.Compile: "Компиляция библиотек"
+Build.Cluster.Step.Link: "Компоновка программ"
+Build.Cluster.Step.Cook: "Подготовка контента"
+Build.Cluster.Step.Pack: "Сжатие пакета"
+Build.Cluster.Step.LinkNeedsCompile: "Компоновка выполняется в кластере, только если там же выполняется компиляция."
+Build.Cluster.Fallback.Title: "Если кластер не может выполнить задание"
+Build.Cluster.Fallback.RunHere.Label: "Выполнить на этом ПК"
+Build.Cluster.Fallback.RunHere.Summary: "Причина указана в журнале задания."
+Build.Cluster.Fallback.Fail.Label: "Завершить сборку ошибкой"
+Build.Cluster.Fallback.Fail.Summary: "Причина указана в ошибке. Ничто предназначенное для кластера здесь не выполняется."
+Build.Cluster.WaitMinutes.Label: "Сколько минут ждать свободную машину"
+Build.Cluster.WaitMinutes.Hint: "После этого считается, что кластер не может выполнить работу."
+Build.Cluster.Jobs.Label: "Одновременных компиляций"
+Build.Cluster.Jobs.Hint: "Сколько компиляций cargo запускает одновременно. 0 — автоматический выбор."
+Build.Cluster.MaxInputMb.Label: "Самая большая отправляемая компиляция (МБ)"
+Build.Cluster.MaxInputMb.Hint: "Компиляция, которая читает больше, выполняется на этом ПК."
+Build.Cluster.MinSourceKb.Label: "Самый маленький отправляемый крейт (КБ исходного кода Rust)"
+Build.Cluster.MinSourceKb.Hint: "Крейт меньшего размера компилируется на этом ПК. 0 — отправлять крейты любого размера."
+Build.Cluster.Note.Incremental: "Отправленное в кластер компилируется без инкрементальной компиляции, поэтому небольшая правка заново компилирует крейты целиком."
+Build.Cluster.Note.OneMachine: "Кластер, все агенты которого работают на одном ПК, не быстрее этого ПК."
 
 # Advanced section
 Build.Advanced.Title: "Дополнительно"
@@ -116,7 +145,6 @@ Build.Advanced.ExtraArgs: "Дополнительные аргументы cargo
 Build.Advanced.QuoteHint: "Заключите в кавычки аргумент с пробелами: --config \"build.jobs=4\""
 
 # Steps as they run
-Build.Step.Bootstrap: "Подготовка проекта"
 Build.Step.Update: "Обновление зависимостей"
 Build.Step.Clean: "Очистка артефактов сборки"
 Build.Step.Check: "Проверка"
@@ -135,6 +163,7 @@ Build.Plan.RunSkipped: "Запуск пропущен: ни одна из выб
 Build.Progress.Starting: "Запуск"
 Build.Progress.Resolving: "Разрешение зависимостей"
 Build.Progress.Compiling: "Компиляция %{name}"
+Build.Progress.CompilingOf: "Компиляция %{name} (%{done}/%{total} · cluster %{cluster})"
 Build.Progress.Updating: "Обновление %{what}"
 Build.Task.Title: "Сборка: %{name}"
 Build.Task.Starting: "Запуск сборки"
@@ -163,7 +192,6 @@ Build.Failure.Close: "Закрыть"
 
 # Running the game
 Build.Game.Title: "Запуск"
-Build.Game.LaunchFailed: "Не удалось запустить игру: %{error}"
 Build.Game.NonZeroExit: "Игра завершилась с кодом ошибки."
 Build.Game.Crashed: "Игра аварийно завершилась:\n%{output}"
 Build.Game.CrashedWithReport: "Игра аварийно завершилась.\nОтчёт сохранён в %{path}\n\n%{output}"

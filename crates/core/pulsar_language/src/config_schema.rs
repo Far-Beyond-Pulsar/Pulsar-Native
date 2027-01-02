@@ -11,6 +11,12 @@ pub struct ServerConfigSchema {
     /// The `id` of the server's spec.
     pub server: &'static str,
     pub schema: &'static str,
+    /// The VS Code section prefix in setting names (`rust-analyzer.`), empty if none.
+    pub section: &'static str,
+    /// Options the plugin always sends: values here become setting defaults.
+    pub starting: Value,
+    /// The alternative server this belongs to (`None`: the server itself).
+    pub alternative: Option<&'static str>,
 }
 
 impl pulsar_plugins::Contribution for ServerConfigSchema {
@@ -21,7 +27,11 @@ impl pulsar_plugins::Contribution for ServerConfigSchema {
     }
 
     fn id(&self) -> String {
-        format!("{}.{}", self.origin, self.server)
+        let alternative = self
+            .alternative
+            .map(|name| format!(".{name}"))
+            .unwrap_or_default();
+        format!("{}.{}{}", self.origin, self.server, alternative)
     }
 
     fn label(&self) -> String {
@@ -35,21 +45,40 @@ pulsar_plugins::registration!(ServerConfigSchema);
 const OPTIONS_PREFIX: &str = "options.";
 
 impl ServerConfigSchema {
-    pub(crate) fn of(origin: &str, server: &str) -> Option<&'static Self> {
+    pub(crate) fn for_server<'a>(
+        origin: &'a str,
+        server: &'a str,
+    ) -> impl Iterator<Item = &'static Self> + 'a {
         pulsar_plugins::all_registered::<Self>()
-            .find(|schema| schema.origin == origin && schema.server == server)
+            .filter(move |schema| schema.origin == origin && schema.server == server)
+    }
+
+    pub(crate) fn of(
+        origin: &str,
+        server: &str,
+        alternative: Option<&str>,
+    ) -> Option<&'static Self> {
+        Self::for_server(origin, server).find(|schema| schema.alternative == alternative)
+    }
+
+    fn key_prefix(&self) -> String {
+        let alternative = self
+            .alternative
+            .map_or(String::new(), |name| format!("{name}_"));
+        format!("{alternative}{OPTIONS_PREFIX}")
     }
 
     pub(crate) fn settings(&self) -> Vec<(String, SchemaEntry)> {
+        let prefix = self.key_prefix();
         self.declared()
             .into_iter()
-            .map(|(key, entry)| (format!("{OPTIONS_PREFIX}{key}"), entry))
+            .map(|(key, entry)| (format!("{prefix}{key}"), entry))
             .collect()
     }
 
     fn declared(&self) -> Vec<(String, SchemaEntry)> {
         serde_json::from_str(self.schema)
-            .map(|value| settings_from_schema(&value))
+            .map(|value| parse_schema(&value, self.section, &self.starting))
             .unwrap_or_else(|error| {
                 tracing::warn!(
                     server = self.server,
@@ -66,14 +95,16 @@ impl ServerConfigSchema {
 pub(crate) fn initialization_options(
     origin: &str,
     server: &str,
+    alternative: Option<&str>,
     value: impl Fn(&str) -> Option<ConfigValue>,
     raw: Option<Value>,
 ) -> Option<Value> {
-    let Some(registration) = ServerConfigSchema::of(origin, server) else {
+    let Some(registration) = ServerConfigSchema::of(origin, server, alternative) else {
         return raw;
     };
+    let prefix = registration.key_prefix();
     let mut changed = changed_options(&registration.declared(), |key| {
-        value(&format!("{OPTIONS_PREFIX}{key}"))
+        value(&format!("{prefix}{key}"))
     });
     if changed
         .as_object()
@@ -89,9 +120,20 @@ pub(crate) fn initialization_options(
 }
 
 /// The settings a language server's JSON Schema describes, by dotted name (`format.mode`).
+#[cfg(test)]
 fn settings_from_schema(schema: &Value) -> Vec<(String, SchemaEntry)> {
+    parse_schema(schema, "", &Value::Null)
+}
+
+fn parse_schema(schema: &Value, section: &str, starting: &Value) -> Vec<(String, SchemaEntry)> {
     let mut settings = Vec::new();
-    collect(schema, "", &mut settings);
+    let parts = match schema {
+        Value::Array(parts) => parts.as_slice(),
+        _ => std::slice::from_ref(schema),
+    };
+    for part in parts {
+        collect(part, "", section, starting, &mut settings);
+    }
     settings
 }
 
@@ -122,7 +164,13 @@ pub(crate) fn changed_options(
     options
 }
 
-fn collect(schema: &Value, prefix: &str, settings: &mut Vec<(String, SchemaEntry)>) {
+fn collect(
+    schema: &Value,
+    prefix: &str,
+    section: &str,
+    starting: &Value,
+    settings: &mut Vec<(String, SchemaEntry)>,
+) {
     let Some(properties) = schema.get("properties").and_then(Value::as_object) else {
         return;
     };
@@ -133,35 +181,79 @@ fn collect(schema: &Value, prefix: &str, settings: &mut Vec<(String, SchemaEntry
             format!("{prefix}.{name}")
         };
         if property.get("properties").is_some_and(Value::is_object) {
-            collect(property, &path, settings);
-        } else if let Some(entry) = entry(property, &path) {
-            settings.push((path, entry));
+            collect(property, &path, section, starting, settings);
+        } else if let Some(path) = after_section(&path, section) {
+            if let Some(entry) = entry(property, path, starting, section) {
+                settings.push((path.to_string(), entry));
+            }
         }
     }
 }
 
-fn entry(property: &Value, path: &str) -> Option<SchemaEntry> {
+fn after_section<'a>(path: &'a str, section: &str) -> Option<&'a str> {
+    if section.is_empty() {
+        return Some(path);
+    }
+    path.strip_prefix(section)?.strip_prefix('.')
+}
+
+fn starting_at<'a>(starting: &'a Value, path: &str) -> Option<&'a Value> {
+    path.split('.')
+        .try_fold(starting, |value, key| value.get(key))
+}
+
+fn default_value<T>(
+    path: &str,
+    starting: Option<&Value>,
+    schema_default: Option<&Value>,
+    read: impl Fn(&Value) -> Option<T>,
+) -> Option<T> {
+    if let Some(value) = starting {
+        if let Some(value) = read(value) {
+            return Some(value);
+        }
+        tracing::warn!(
+            setting = path,
+            ?value,
+            "server starting value is invalid for this setting"
+        );
+    }
+    schema_default.and_then(read)
+}
+
+fn entry(property: &Value, path: &str, starting: &Value, section: &str) -> Option<SchemaEntry> {
     let text = |key: &str| property.get(key).and_then(Value::as_str);
-    let description = text("description").unwrap_or("");
+    let description = text("description")
+        .or_else(|| text("markdownDescription"))
+        .unwrap_or("");
     let mut parts = path.rsplitn(2, '.');
     let name = parts.next()?;
     let page = parts.next().map_or_else(
         || "Settings".to_string(),
         |group| group.split('.').map(words).collect::<Vec<_>>().join(" "),
     );
+    let page = if section.is_empty() {
+        page
+    } else {
+        format!("{section}: {page}")
+    };
     let kind = text("type")?;
-    let default = property.get("default")?;
+    let schema_default = property.get("default");
+    let starting = starting_at(starting, path);
     let entry = match kind {
-        "boolean" => {
-            SchemaEntry::new(description, default.as_bool()?).field_type(FieldType::Checkbox)
-        }
+        "boolean" => SchemaEntry::new(
+            description,
+            default_value(path, starting, schema_default, Value::as_bool)?,
+        )
+        .field_type(FieldType::Checkbox),
         "integer" => {
-            let value = default.as_i64()?;
             let min = property.get("minimum").and_then(Value::as_i64);
             let max = property.get("maximum").and_then(Value::as_i64);
-            if min.is_some_and(|m| value < m) || max.is_some_and(|m| value > m) {
-                return None;
-            }
+            let allowed =
+                |value: i64| min.is_none_or(|m| value >= m) && max.is_none_or(|m| value <= m);
+            let value = default_value(path, starting, schema_default, |v| {
+                v.as_i64().filter(|v| allowed(*v))
+            })?;
             SchemaEntry::new(description, value)
                 .field_type(FieldType::NumberInput {
                     min: min.map(|v| v as f64),
@@ -173,39 +265,41 @@ fn entry(property: &Value, path: &str) -> Option<SchemaEntry> {
                     max.unwrap_or(i64::MAX),
                 ))
         }
-        "string" => {
-            let value = default.as_str()?;
-            match property.get("enum").and_then(Value::as_array) {
-                Some(values) => {
-                    let mut names = Vec::new();
-                    for choice in values {
-                        names.push(choice.as_str()?);
-                    }
-                    if !names.contains(&value) {
-                        return None;
-                    }
-                    let described = property.get("enumDescriptions").and_then(Value::as_array);
-                    let options = names
-                        .iter()
-                        .enumerate()
-                        .map(|(i, &value)| {
-                            let label = described
-                                .and_then(|d| d.get(i))
-                                .and_then(Value::as_str)
-                                .unwrap_or(value);
-                            DropdownOption::new(label, value)
-                        })
-                        .collect();
-                    SchemaEntry::new(description, value)
-                        .field_type(FieldType::Dropdown { options })
-                        .validator(Validator::string_one_of(names))
+        "string" => match property.get("enum").and_then(Value::as_array) {
+            Some(values) => {
+                let mut names = Vec::new();
+                for choice in values {
+                    names.push(choice.as_str()?);
                 }
-                None => SchemaEntry::new(description, value).field_type(FieldType::TextInput {
+                let value = default_value(path, starting, schema_default, |v| {
+                    v.as_str().filter(|v| names.contains(v)).map(str::to_owned)
+                })?;
+                let described = property.get("enumDescriptions").and_then(Value::as_array);
+                let options = names
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &value)| {
+                        let label = described
+                            .and_then(|d| d.get(i))
+                            .and_then(Value::as_str)
+                            .unwrap_or(value);
+                        DropdownOption::new(label, value)
+                    })
+                    .collect();
+                SchemaEntry::new(description, value)
+                    .field_type(FieldType::Dropdown { options })
+                    .validator(Validator::string_one_of(names))
+            }
+            None => {
+                let value = default_value(path, starting, schema_default, |v| {
+                    v.as_str().map(str::to_owned)
+                })?;
+                SchemaEntry::new(description, value).field_type(FieldType::TextInput {
                     placeholder: None,
                     multiline: false,
-                }),
+                })
             }
-        }
+        },
         _ => return None,
     };
     Some(entry.label(words(name)).page(page))
@@ -331,6 +425,91 @@ mod tests {
             }
         });
         assert!(settings_from_schema(&schema).is_empty());
+    }
+
+    #[test]
+    fn vscode_schema_shapes_and_sections_are_read() {
+        let object = ServerConfigSchema {
+            origin: "test",
+            server: "glancer",
+            schema: r#"{"type":"object","properties":{
+                "glancer.diagnostics.onSave":{"type":"boolean","default":false,"description":"Save"},
+                "glancer.inlayHints.maxLength":{"type":"integer","minimum":0,"default":25,"markdownDescription":"Max"},
+                "glancer.ignored":{"type":["string","null"],"default":null},
+                "other.setting":{"type":"boolean","default":true},
+                "glancer.path":{"type":"string","default":"x"}
+            }}"#,
+            section: "glancer",
+            starting: Value::Null,
+            alternative: None,
+        };
+        let entries = object.declared();
+        let mut names: Vec<&str> = entries.iter().map(|(name, _)| name.as_str()).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["diagnostics.onSave", "inlayHints.maxLength", "path"]
+        );
+        let on_save = lookup(&entries, "diagnostics.onSave");
+        assert_eq!(on_save.page.as_deref(), Some("glancer: Diagnostics"));
+        assert_eq!(on_save.description, "Save");
+        let max = lookup(&entries, "inlayHints.maxLength");
+        assert_eq!(max.description, "Max");
+        assert_eq!(max.label.as_deref(), Some("Max length"));
+
+        let list = ServerConfigSchema {
+            origin: "test",
+            server: "ra",
+            schema: r#"[
+                {"title":"Assist","properties":{"ra.assist.emitMustUse":{"type":"boolean","default":false,"markdownDescription":"Insert"}}},
+                {"title":"Check","properties":{"ra.check.command":{"type":"string","enum":["a","b"],"enumDescriptions":["A","B"],"default":"a"}}}
+            ]"#,
+            section: "ra",
+            starting: Value::Null,
+            alternative: None,
+        };
+        let entries = list.declared();
+        let mut names: Vec<&str> = entries.iter().map(|(name, _)| name.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["assist.emitMustUse", "check.command"]);
+        assert_eq!(lookup(&entries, "assist.emitMustUse").description, "Insert");
+        let FieldType::Dropdown { options } = lookup(&entries, "check.command")
+            .field_type
+            .as_ref()
+            .unwrap()
+        else {
+            panic!("expected dropdown");
+        };
+        assert_eq!(
+            options,
+            &[DropdownOption::new("A", "a"), DropdownOption::new("B", "b")]
+        );
+    }
+
+    #[test]
+    fn starting_values_become_defaults_and_changed_values_are_sent() {
+        let registration = ServerConfigSchema {
+            origin: "test",
+            server: "glancer",
+            schema: r#"{"type":"object","properties":{
+                "rust-glancer.cargo.allFeatures":{"type":"boolean","default":false}
+            }}"#,
+            section: "rust-glancer",
+            starting: serde_json::json!({"cargo": {"allFeatures": true}}),
+            alternative: None,
+        };
+        let entries = registration.declared();
+        assert_eq!(
+            lookup(&entries, "cargo.allFeatures").default,
+            ConfigValue::Bool(true)
+        );
+        let changed = changed_options(&entries, |key| {
+            (key == "cargo.allFeatures").then_some(ConfigValue::Bool(false))
+        });
+        assert_eq!(
+            changed,
+            serde_json::json!({"cargo": {"allFeatures": false}})
+        );
     }
 
     #[test]

@@ -31,6 +31,8 @@ type Layer = BTreeMap<String, BTreeMap<String, ConfigValue>>;
 #[derive(Default)]
 struct State {
     project: Layer,
+    /// Raw TOML values `read_layer` skipped, by owner.
+    raw: BTreeMap<String, toml::Table>,
     /// `<project>/.pulsar`, while a project is open.
     project_root: Option<PathBuf>,
     /// Owners whose layer changed since the last save.
@@ -323,14 +325,18 @@ pub fn activate(project: Option<&Path>) {
     report_retired_user_layer(&owners);
     let mut state = STATE.lock();
     state.project.clear();
+    state.raw.clear();
     state.dirty.clear();
     state.watches.clear();
     if let (Some(root), Some(watched)) = (&project_dir, &watched) {
         for owner in &owners {
             state.watches.push(reload::watch(root, watched, owner));
-            let layer = typed_layer(root, owner);
+            let (layer, raw) = typed_layer(root, owner);
             if !layer.is_empty() {
                 state.project.insert(owner.clone(), layer);
+            }
+            if !raw.is_empty() {
+                state.raw.insert(owner.clone(), raw);
             }
         }
     }
@@ -382,11 +388,21 @@ pub fn set(owner: &str, key: &str, value: ConfigValue) -> anyhow::Result<()> {
         .entry(owner.to_string())
         .or_default()
         .insert(key.to_string(), value);
+    remove_raw(state, owner, key);
     if !state.dirty.iter().any(|d| d == owner) {
         state.dirty.push(owner.to_string());
     }
     commit(guard, [owner.to_owned()]);
     Ok(())
+}
+
+fn remove_raw(state: &mut State, owner: &str, key: &str) -> bool {
+    let mut raw = state.raw.get_mut(owner);
+    let removed = raw.as_mut().is_some_and(|raw| raw.remove(key).is_some());
+    if raw.is_some_and(|raw| raw.is_empty()) {
+        state.raw.remove(owner);
+    }
+    removed
 }
 
 /// Remove the project's override of `owner.key` (the setting falls back to
@@ -402,7 +418,8 @@ pub fn reset(owner: &str, key: &str) {
     if state.project.get(owner).is_some_and(BTreeMap::is_empty) {
         state.project.remove(owner);
     }
-    if removed && !state.dirty.iter().any(|d| d == owner) {
+    let removed_raw = remove_raw(state, owner, key);
+    if (removed || removed_raw) && !state.dirty.iter().any(|d| d == owner) {
         state.dirty.push(owner.to_string());
     }
     commit(guard, [owner.to_owned()]);
@@ -412,8 +429,22 @@ fn write_layer(
     root: &Path,
     owner: &str,
     layer: Option<&BTreeMap<String, ConfigValue>>,
+    raw: Option<&toml::Table>,
 ) -> anyhow::Result<()> {
-    if layer.is_some_and(|layer| !layer.is_empty()) {
+    let mut table = raw.cloned().unwrap_or_default();
+    if let Some(layer) = layer {
+        table.extend(
+            layer
+                .iter()
+                .map(|(key, value)| (key.clone(), crate::settings::config_value_to_toml(value))),
+        );
+    }
+    write_table(root, owner, &table)
+}
+
+/// Write `table` as `owner`'s file, or remove the file when it is empty.
+fn write_table(root: &Path, owner: &str, table: &toml::Table) -> anyhow::Result<()> {
+    if !table.is_empty() {
         engine_fs::virtual_fs::create_dir_all(root)
             .with_context(|| format!("cannot create {}", root.display()))?;
     } else if !engine_fs::virtual_fs::exists(root).unwrap_or(false) {
@@ -422,27 +453,60 @@ fn write_layer(
     let provider = LocalFsProvider::with_root(root.to_path_buf())
         .with_context(|| format!("cannot access {}", root.display()))?;
     let path = layer_file(root, owner);
-    match layer {
-        Some(layer) if !layer.is_empty() => {
-            let mut table = toml::Table::new();
-            for (key, value) in layer {
-                table.insert(key.clone(), crate::settings::config_value_to_toml(value));
-            }
-            let header = format!(
-                "# PulsarConfig - {NS}/{owner}\n# Only the settings this project overrides are listed.\n\n"
-            );
-            let body = toml::to_string(&table).context("failed to serialize plugin settings")?;
-            provider
-                .write_file_atomically(&path, format!("{header}{body}").as_bytes())
-                .with_context(|| format!("failed to write {}", path.display()))
-        }
-        _ => match provider.exists(&path) {
+    if table.is_empty() {
+        return match provider.exists(&path) {
             Ok(true) => provider
                 .delete_path(&path)
                 .with_context(|| format!("failed to remove {}", path.display())),
             _ => Ok(()),
-        },
+        };
     }
+    let header = format!(
+        "# PulsarConfig - {NS}/{owner}\n# Only the settings this project overrides are listed.\n\n"
+    );
+    let body = toml::to_string(table).context("failed to serialize plugin settings")?;
+    provider
+        .write_file_atomically(&path, format!("{header}{body}").as_bytes())
+        .with_context(|| format!("failed to write {}", path.display()))
+}
+
+/// Write the override of `owner.key` alone to the project's file, leaving the
+/// owner's other entries as the file has them, so that an unsaved edit of
+/// another setting stays unsaved. A setting with no override leaves the file.
+pub fn save_key(owner: &str, key: &str) -> anyhow::Result<()> {
+    let mut state = STATE.lock();
+    let root = state.project_root.clone().context("no project is open")?;
+    let value = state
+        .project
+        .get(owner)
+        .and_then(|layer| layer.get(key))
+        .cloned();
+    let mut table = read_table(&root, owner)?;
+    match &value {
+        Some(value) => {
+            table.insert(key.to_owned(), crate::settings::config_value_to_toml(value));
+        }
+        None => {
+            table.remove(key);
+        }
+    }
+    write_table(&root, owner, &table)?;
+    // With nothing left unsaved, the file may be reloaded again when another
+    // program changes it.
+    // Entries the schema cannot read are kept as written, so they count too.
+    let mut held = state.raw.get(owner).cloned().unwrap_or_default();
+    held.extend(
+        state
+            .project
+            .get(owner)
+            .into_iter()
+            .flatten()
+            .map(|(key, value)| (key.clone(), crate::settings::config_value_to_toml(value))),
+    );
+    if held == table {
+        state.dirty.retain(|dirty| dirty != owner);
+    }
+    Ok(())
 }
 
 /// Write every owner whose overrides changed since the last save.
@@ -454,7 +518,8 @@ pub fn save() -> anyhow::Result<()> {
     };
     let mut errors = Vec::new();
     for owner in dirty {
-        if let Err(error) = write_layer(&root, &owner, state.project.get(&owner)) {
+        let raw = state.raw.get(&owner);
+        if let Err(error) = write_layer(&root, &owner, state.project.get(&owner), raw) {
             errors.push(format!("{owner}: {error:#}"));
             state.dirty.push(owner);
         }
@@ -489,6 +554,7 @@ mod tests {
                     .validator(Validator::int_range(0, 10)),
             )
             .setting("name", SchemaEntry::new("Name", "base"))
+            .setting("trace", SchemaEntry::new("Trace", false))
     }
 
     const SETTINGS: PluginSettings = PluginSettings {
@@ -521,10 +587,13 @@ mod tests {
         std::fs::remove_dir_all(project).unwrap();
     }
 
+    static STATE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     /// The tests share the process-wide database and layer, so they run as
     /// one sequence.
     #[test]
     fn the_project_overrides_the_default_and_persists() {
+        let _serial = STATE_TEST_LOCK.lock();
         let project_dir = temp("project");
         let owner = "engine.scoped_test";
         sync_with(global_config(), [&SETTINGS], |_| true);
@@ -584,8 +653,9 @@ mod tests {
         save().unwrap();
         let headless = read_project_layer(&project_dir, owner).unwrap();
         assert_eq!(headless["name"].as_str(), Some("team"));
-        let layer = typed_layer(&project_dir.join(".pulsar"), owner);
+        let (layer, raw) = typed_layer(&project_dir.join(".pulsar"), owner);
         assert_eq!(layer["name"], ConfigValue::String("team".into()));
+        assert!(raw.is_empty());
         reload::test_external_edits(&project_dir, owner, &heard);
         writes_from_many_threads_do_not_deadlock(owner);
 
@@ -714,6 +784,75 @@ mod tests {
             Some(5)
         );
         let _ = std::fs::remove_dir_all(project);
+    }
+
+    fn project_with_file(label: &str, text: &str) -> (PathBuf, PathBuf) {
+        let project_dir = temp(label);
+        sync_with(global_config(), [&SETTINGS], |_| true);
+        *STATE.lock() = State::default();
+        let root = project_dir.join(".pulsar");
+        let file = layer_file(&root, "engine.scoped_test");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, text).unwrap();
+        (project_dir, file)
+    }
+
+    #[test]
+    fn unknown_settings_survive_a_save_of_another_setting() {
+        let _serial = STATE_TEST_LOCK.lock();
+        let owner = "engine.scoped_test";
+        let (project_dir, file) = project_with_file("unknown", "spacing = 4\n");
+
+        activate(Some(&project_dir));
+        set(owner, "trace", ConfigValue::Bool(true)).unwrap();
+        save().unwrap();
+
+        let table: toml::Table = toml::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(table["trace"].as_bool(), Some(true));
+        assert_eq!(table["spacing"].as_integer(), Some(4));
+        activate(None);
+        let _ = std::fs::remove_dir_all(project_dir);
+    }
+
+    #[test]
+    fn a_file_with_only_unknown_keys_survives_resetting_the_last_override() {
+        let _serial = STATE_TEST_LOCK.lock();
+        let owner = "engine.scoped_test";
+        let (project_dir, file) =
+            project_with_file("only_unknown", "level = 4\n\"future.setting\" = \"kept\"\n");
+
+        activate(Some(&project_dir));
+        reset(owner, "level");
+        save().unwrap();
+
+        let table: toml::Table = toml::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(file.exists(), "a file with kept keys is not deleted");
+        assert!(!table.contains_key("level"));
+        assert_eq!(table["future.setting"].as_str(), Some("kept"));
+        activate(None);
+        let _ = std::fs::remove_dir_all(project_dir);
+    }
+
+    #[test]
+    fn a_wrong_type_value_survives_saving_another_key() {
+        let _serial = STATE_TEST_LOCK.lock();
+        let owner = "engine.scoped_test";
+        let (project_dir, file) = project_with_file("wrong_type", "level = \"not a number\"\n");
+
+        activate(Some(&project_dir));
+        set(owner, "name", ConfigValue::String("saved".into())).unwrap();
+        save().unwrap();
+
+        let table: toml::Table = toml::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(table["level"].as_str(), Some("not a number"));
+        assert_eq!(table["name"].as_str(), Some("saved"));
+
+        set(owner, "level", ConfigValue::Int(5)).unwrap();
+        save().unwrap();
+        let table: toml::Table = toml::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(table["level"].as_integer(), Some(5));
+        activate(None);
+        let _ = std::fs::remove_dir_all(project_dir);
     }
 
     fn server_group() -> Vec<pulsar_settings::plugin::SettingsGroup> {

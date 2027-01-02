@@ -1,4 +1,6 @@
 use serde::{Deserialize, Serialize};
+/// What calling a tool does, as the tool declares it (`#[tool(effect = "..")]`).
+pub use tool_registry::ToolEffect;
 
 use crate::error::PluginError;
 use crate::JsonValue;
@@ -27,6 +29,10 @@ pub struct AiToolDefinition {
 
     /// Tool category for organization (e.g., "refactoring", "validation")
     pub category: Option<String>,
+
+    /// What calling the tool does. `None` when the tool does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<ToolEffect>,
 }
 
 impl AiToolDefinition {
@@ -41,12 +47,19 @@ impl AiToolDefinition {
             description: description.into(),
             parameters_json_schema,
             category: None,
+            effect: None,
         }
     }
 
     /// Add a category to this tool definition
     pub fn with_category(mut self, category: impl Into<String>) -> Self {
         self.category = Some(category.into());
+        self
+    }
+
+    /// Declare what calling this tool does
+    pub fn with_effect(mut self, effect: ToolEffect) -> Self {
+        self.effect = Some(effect);
         self
     }
 }
@@ -102,70 +115,34 @@ impl FsContext {
         self
     }
 
-    /// Check if a path is allowed
-    ///
-    /// Both sides are compared in resolved form: callers often hand in a
-    /// canonicalized path, which on Windows carries the `\\?\` verbatim
-    /// prefix, while the root is stored as given. Comparing them raw denied
-    /// every file inside the project.
+    /// The path to use for `path`, if it is allowed: in the root, by
+    /// [`engine_fs::project_path::in_project`], and of an allowed extension.
+    /// The error says why not.
+    pub fn checked(&self, path: &std::path::Path) -> Result<std::path::PathBuf, String> {
+        use engine_fs::project_path::{in_project, Access};
+
+        let found = in_project(&self.allowed_root, path, Access::Read)
+            .map_err(|refused| refused.to_string())?
+            .path;
+        let extension = found.extension().and_then(|ext| ext.to_str());
+        if !self.allowed_extensions.is_empty()
+            && !extension.is_some_and(|ext| self.allowed_extensions.iter().any(|e| e == ext))
+        {
+            return Err(format!(
+                "'{}' has an extension that is not permitted",
+                path.display()
+            ));
+        }
+        Ok(found)
+    }
+
+    /// Check if a path is allowed ([`Self::checked`]).
     pub fn is_allowed(&self, path: &std::path::Path) -> bool {
-        if !resolve_for_compare(path).starts_with(resolve_for_compare(&self.allowed_root)) {
-            return false;
-        }
-
-        if !self.allowed_extensions.is_empty() {
-            if let Some(ext) = path.extension() {
-                if let Some(ext_str) = ext.to_str() {
-                    return self.allowed_extensions.iter().any(|e| e == ext_str);
-                }
-            }
-            return false;
-        }
-
-        true
+        self.checked(path).is_ok()
     }
 }
 
-/// `path` in a form two paths can be compared in: symlinks, `..` and case
-/// resolved through the deepest existing ancestor (so paths of files not
-/// created yet still resolve), and the Windows verbatim prefix removed.
-fn resolve_for_compare(path: &std::path::Path) -> std::path::PathBuf {
-    let mut existing = path;
-    let mut rest = Vec::new();
-    let resolved = loop {
-        if let Ok(canonical) = engine_fs::virtual_fs::canonicalize(existing) {
-            break canonical;
-        }
-        // `components`, not `file_name`: a trailing `..` has no file name, and
-        // must still be resolved below.
-        match (existing.parent(), existing.components().next_back()) {
-            (Some(parent), Some(last)) => {
-                rest.push(last.as_os_str().to_os_string());
-                existing = parent;
-            }
-            // Nothing on this path exists: compare it lexically.
-            _ => break path.to_path_buf(),
-        }
-    };
-    let mut resolved = strip_verbatim(resolved);
-    for name in rest.into_iter().rev() {
-        if name == ".." {
-            resolved.pop();
-        } else if name != "." {
-            resolved.push(name);
-        }
-    }
-    resolved
-}
-
-/// `\\?\C:\x` → `C:\x`, `\\?\UNC\server\share` → `\\server\share`.
-pub fn strip_verbatim(path: std::path::PathBuf) -> std::path::PathBuf {
-    match path.to_str() {
-        Some(s) if s.starts_with(r"\\?\UNC\") => format!(r"\\{}", &s[8..]).into(),
-        Some(s) if s.starts_with(r"\\?\") => s[4..].into(),
-        _ => path,
-    }
-}
+pub use engine_fs::project_path::strip_verbatim;
 
 // ============================================================================
 // AI Tools Extension Trait

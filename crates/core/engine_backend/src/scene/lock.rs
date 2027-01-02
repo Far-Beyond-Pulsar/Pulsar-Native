@@ -52,6 +52,7 @@ use crate::clock::Instant;
 use std::cell::Cell;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::hash::{Hash, Hasher};
 use std::ops::{Deref, DerefMut};
 use std::panic::Location;
@@ -493,11 +494,7 @@ fn wait_name(access: Access, site: Site, blocker: Option<(&str, Site)>) -> &'sta
         site.line()
     );
     if let Some((kind, holder)) = blocker {
-        name.push_str(&format!(
-            " ({kind} {}:{})",
-            short(holder.file()),
-            holder.line()
-        ));
+        let _ = write!(name, " ({kind} {}:{})", short(holder.file()), holder.line());
     }
     let mut names = lock_table(&NAMES);
     if let Some(known) = names.get(&name) {

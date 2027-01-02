@@ -6,13 +6,16 @@
 //!
 //! Editors register themselves once when their panel is built and are dropped
 //! from here with it, so the registry never depends on keeping a path key in
-//! sync through open / Save As / New Scene. A tool call's file path is only a
-//! way to pick one of several open editors, matched against each editor's
-//! *current* scene path.
+//! sync through open / Save As / New Scene. A tool call's file path names one
+//! of the open editors, matched against each editor's *current* scene path: a
+//! call that names a level no editor shows is refused, and only a call that
+//! names no file takes the only open level.
 
 use crate::LevelEditorState;
 use engine_backend::scene::lock::SceneLockExt as _;
-use std::path::Path;
+use plugin_editor_api::DocumentId;
+use plugin_manager::tool_bridge::no_file_named;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, RwLock, Weak};
 
@@ -89,6 +92,44 @@ pub fn unregister_editor(state: &EditorState) {
     editors.retain(|editor| editor.state.strong_count() > 0 && !editor.is(state));
 }
 
+/// Where the load of one level stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LevelLoad {
+    /// Its editor is still choosing or loading it.
+    Loading,
+    /// An editor shows it: the level tools reach it.
+    Loaded,
+    /// No editor shows it or is about to: a load that ended so has failed.
+    NotShown,
+}
+
+/// Where the load of the level at `path` stands, for a caller that opened it
+/// and waits for it.
+pub fn level_load(path: &Path) -> LevelLoad {
+    let (mut shown, mut choosing) = (false, false);
+    for editor in open_editors() {
+        let (file, is_choosing, is_loading) = {
+            let state = editor.read();
+            let scene = &state.scene;
+            let file = scene.tab_file().map(Path::to_path_buf);
+            (file, scene.is_choosing(), scene.is_loading())
+        };
+        if file.is_some_and(|file| same_file(&file, path)) {
+            if is_choosing || is_loading {
+                return LevelLoad::Loading;
+            }
+            shown = true;
+        }
+        // An editor still choosing its level may choose this one.
+        choosing |= is_choosing;
+    }
+    match (shown, choosing) {
+        (true, _) => LevelLoad::Loaded,
+        (false, true) => LevelLoad::Loading,
+        (false, false) => LevelLoad::NotShown,
+    }
+}
+
 /// Every live level editor, oldest first.
 pub fn open_editors() -> Vec<EditorState> {
     let editors = OPEN_EDITORS.read().unwrap_or_else(|p| p.into_inner());
@@ -112,14 +153,39 @@ fn editors_by_last_shown() -> Vec<EditorState> {
     shown.into_iter().map(|(_, state)| state).collect()
 }
 
+/// Whether two paths are one file, however each is spelled. A file that is not
+/// on disk (an open level that was moved or deleted) is compared by its path.
 fn same_file(a: &Path, b: &Path) -> bool {
-    match (
-        engine_fs::virtual_fs::canonicalize(a),
-        engine_fs::virtual_fs::canonicalize(b),
-    ) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => a == b,
+    let id = |path: &Path| {
+        let real = engine_fs::virtual_fs::canonicalize(path);
+        DocumentId::for_path(real.as_deref().unwrap_or(path))
+    };
+    id(a) == id(b)
+}
+
+/// The file a call names, in full (a relative path is one in `project`), or
+/// `None` when it names no file. A host whose caller named none passes no path,
+/// an empty one, the project folder (the tool panel) or [`no_file_named`] (the
+/// MCP server).
+fn named_level(requested: &Path, project: Option<&Path>) -> Option<PathBuf> {
+    if requested.as_os_str().is_empty() {
+        return None;
     }
+    let Some(project) = project else {
+        return Some(requested.to_path_buf());
+    };
+    // The project may itself be relative (`--project-path` as typed), and then
+    // what a host built on it must not be joined to it again.
+    let in_project = requested.is_relative()
+        && !requested.starts_with(project)
+        && !engine_fs::is_cloud_path(requested);
+    let path = if in_project {
+        project.join(requested)
+    } else {
+        requested.to_path_buf()
+    };
+    let unnamed = same_file(&path, project) || same_file(&path, &no_file_named(project));
+    (!unnamed).then_some(path)
 }
 
 /// Whether every editor shows one and the same saved level.
@@ -141,44 +207,44 @@ fn describe(state: &EditorState) -> String {
 
 /// The editor a tool call is for.
 ///
-/// `requested` picks the editor showing that level. With no usable path --
-/// none given, or one that isn't an existing file, e.g. for a level that was
-/// never saved -- the call goes to the only open level. Where several editors
-/// show the level, the one on screen is taken. Naming a real level that isn't
-/// open, or leaving the choice ambiguous, is an error that lists the open
-/// levels.
+/// A call that names a file gets the editor showing that level, or an error:
+/// never another level, whether or not the file exists. A call that names none
+/// (see `named_level`) gets the only open level, which is how a never-saved one
+/// is reached. Where several editors show the level, the one on screen is taken.
+/// Errors list the open levels.
 pub fn find_editor(requested: Option<&Path>) -> Result<EditorState, String> {
+    let project = engine_state::get_project_path().map(PathBuf::from);
+    find_editor_in(requested, project.as_deref())
+}
+
+fn find_editor_in(requested: Option<&Path>, project: Option<&Path>) -> Result<EditorState, String> {
     let editors = editors_by_last_shown();
     if editors.is_empty() {
         return Err(
-            "No level is open in the Level Editor. Open one with open_file_in_default_editor."
+            "No level is open in the Level Editor. Open one with editor_open_file (in the \
+             editor's chat: open_file_in_default_editor)."
                 .to_string(),
         );
     }
-    if let Some(requested) = requested {
-        let matching = editors.iter().find(|state| {
-            state
-                .read()
-                .scene
-                .current_scene
-                .as_deref()
-                .is_some_and(|open| same_file(open, requested))
-        });
-        if let Some(state) = matching {
-            return Ok(state.clone());
-        }
-    }
-    let names_a_real_file = requested.is_some_and(engine_fs::virtual_fs::is_file);
-    if !names_a_real_file && (editors.len() == 1 || one_level(&editors)) {
-        return Ok(editors[0].clone());
+    let requested = requested.and_then(|path| named_level(path, project));
+    let found = match &requested {
+        Some(requested) => editors.iter().find(|state| {
+            let level = state.read().scene.current_scene.clone();
+            level.is_some_and(|level| same_file(&level, requested))
+        }),
+        None => (editors.len() == 1 || one_level(&editors)).then(|| &editors[0]),
+    };
+    if let Some(state) = found {
+        return Ok(state.clone());
     }
     let mut open: Vec<String> = editors.iter().map(describe).collect();
     open.sort();
     open.dedup();
-    Err(match requested.filter(|_| names_a_real_file) {
+    Err(match requested {
         Some(path) => format!(
-            "{} is not open in the Level Editor. Open levels: {}. Open it with \
-             open_file_in_default_editor, or pass the path of an open level.",
+            "{} is not open in the Level Editor, so nothing was done. Open levels: {}. Pass the \
+             path of an open level, open this one first, or name no file to act on the only \
+             open level.",
             path.display(),
             open.join(", ")
         ),
@@ -201,6 +267,154 @@ pub(super) fn registry_lock() -> std::sync::MutexGuard<'static, ()> {
 mod tests {
     use super::*;
     use crate::scene_edit::Transform;
+
+    /// A registered editor showing `level` (`None`: a never-saved level).
+    fn open_editor(level: Option<&Path>) -> EditorState {
+        let state = Arc::new(parking_lot::RwLock::new(LevelEditorState::new()));
+        state.write().scene.current_scene = level.map(Path::to_path_buf);
+        register_editor(&state);
+        state
+    }
+
+    /// What a host passes for a call that named no file.
+    fn unnamed(project: &Path) -> [Option<PathBuf>; 4] {
+        [
+            None,
+            Some(PathBuf::new()),
+            Some(project.to_path_buf()),
+            Some(no_file_named(project)),
+        ]
+    }
+
+    #[test]
+    fn a_named_level_is_the_level_or_the_call_fails() {
+        let _registry = registry_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        let (open, closed) = (project.join("Open.level"), project.join("Closed.level"));
+        std::fs::write(&open, "{}").unwrap();
+        std::fs::write(&closed, "{}").unwrap();
+        let editor = open_editor(Some(&open));
+        // A mistyped name, and a level that exists but is not open.
+        for wrong in [project.join("Opne.level"), closed, "Opne.level".into()] {
+            let error = find_editor_in(Some(&wrong), Some(project)).err();
+            let error = error.unwrap_or_else(|| panic!("{} was taken", wrong.display()));
+            assert!(error.contains("is not open"), "{error}");
+            assert!(error.contains(&open.display().to_string()), "{error}");
+        }
+        for none in unnamed(project) {
+            let found = find_editor_in(none.as_deref(), Some(project)).unwrap();
+            assert!(Arc::ptr_eq(&found, &editor), "{none:?}");
+        }
+        unregister_editor(&editor);
+    }
+
+    #[test]
+    fn no_file_is_not_a_choice_among_several_levels_or_none() {
+        let _registry = registry_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        for none in unnamed(project) {
+            let error = find_editor_in(none.as_deref(), Some(project))
+                .err()
+                .unwrap();
+            assert!(error.contains("No level is open"), "{error}");
+        }
+        let saved = open_editor(Some(&project.join("A.level")));
+        let unsaved = open_editor(None);
+        for none in unnamed(project) {
+            let error = find_editor_in(none.as_deref(), Some(project))
+                .err()
+                .unwrap();
+            assert!(error.contains("Several levels"), "{error}");
+            assert!(error.contains("<unsaved new level>"), "{error}");
+        }
+        unregister_editor(&saved);
+        // The never-saved level alone: reached by naming no file, not by a guess.
+        for none in unnamed(project) {
+            let found = find_editor_in(none.as_deref(), Some(project)).unwrap();
+            assert!(Arc::ptr_eq(&found, &unsaved), "{none:?}");
+        }
+        let guess = Path::new("untitled.level");
+        assert!(find_editor_in(Some(guess), Some(project)).is_err());
+        unregister_editor(&unsaved);
+    }
+
+    #[test]
+    fn a_level_is_loaded_once_its_editor_has_read_it() {
+        let _registry = registry_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let level = dir.path().join("Town.level");
+        std::fs::write(&level, "{}").unwrap();
+        assert_eq!(level_load(&level), LevelLoad::NotShown);
+        let editor = open_editor(None);
+        editor.write().scene.expect_opening(None);
+        assert_eq!(level_load(&level), LevelLoad::Loading, "may be chosen");
+        editor.write().scene.begin_opening(Some(level.clone()));
+        assert_eq!(level_load(&level), LevelLoad::Loading);
+        editor.write().scene.current_scene = Some(level.clone());
+        editor.write().scene.finish_opening(Some(&level));
+        assert_eq!(level_load(&level), LevelLoad::Loaded);
+        // A load that failed leaves no level behind.
+        editor.write().scene.current_scene = None;
+        editor.write().scene.begin_opening(Some(level.clone()));
+        editor.write().scene.finish_opening(Some(&level));
+        assert_eq!(level_load(&level), LevelLoad::NotShown);
+        unregister_editor(&editor);
+    }
+
+    #[test]
+    fn a_relative_project_path_is_not_joined_twice() {
+        let project = Path::new("examples/game");
+        for none in unnamed(project).into_iter().flatten() {
+            assert_eq!(named_level(&none, Some(project)), None, "{none:?}");
+        }
+        let level = project.join("Town.level");
+        for spelling in [level.as_path(), Path::new("Town.level")] {
+            assert_eq!(named_level(spelling, Some(project)), Some(level.clone()));
+        }
+    }
+
+    #[test]
+    fn one_level_may_be_spelled_several_ways() {
+        let _registry = registry_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        std::fs::create_dir(project.join("levels")).unwrap();
+        let level = project.join("levels").join("Town.level");
+        std::fs::write(&level, "{}").unwrap();
+        let editor = open_editor(Some(&level));
+        let other = open_editor(Some(&project.join("Other.level")));
+        let mut spellings = vec![
+            level.clone(),
+            PathBuf::from("levels/Town.level"),
+            PathBuf::from("./levels/../levels/Town.level"),
+        ];
+        if cfg!(windows) {
+            spellings.push(r"levels\Town.level".into());
+            spellings.push(level.display().to_string().replace('\\', "/").into());
+            spellings.push(PathBuf::from("LEVELS/town.LEVEL"));
+        }
+        let assert_found = |spellings: &[PathBuf]| {
+            for spelling in spellings {
+                let found = find_editor_in(Some(spelling), Some(project));
+                let found = found.unwrap_or_else(|error| panic!("{error}"));
+                assert!(Arc::ptr_eq(&found, &editor), "{}", spelling.display());
+            }
+        };
+        assert_found(&spellings);
+
+        // Moved while open: the editor still holds the old path, so that names
+        // it, and the new one names a level that is not open.
+        let moved = project.join("Moved.level");
+        std::fs::rename(&level, &moved).unwrap();
+        // `..` is only resolved by path alone on Windows.
+        spellings.retain(|path| cfg!(windows) || !path.to_string_lossy().contains(".."));
+        assert_found(&spellings);
+        assert!(find_editor_in(Some(&moved), Some(project)).is_err());
+        unregister_editor(&editor);
+        unregister_editor(&other);
+    }
 
     #[test]
     fn an_unsaved_level_says_that_it_uses_a_file() {

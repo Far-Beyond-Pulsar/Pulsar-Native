@@ -79,7 +79,6 @@ pub struct LevelEditorPanel {
     // (gizmo mode, deselect) -- see `HelioEditorMailbox`'s
     // doc. Fetched once at construction, not re-locked per command.
     helio_mailbox: Option<HelioEditorMailbox>,
-    render_enabled: Arc<std::sync::atomic::AtomicBool>,
 
     /// Viewports added by the split buttons, each with a renderer of its own
     /// over this editor's scene. Shared with the poller, which feeds them the

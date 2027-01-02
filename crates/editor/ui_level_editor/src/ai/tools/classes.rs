@@ -8,7 +8,7 @@ use tool_registry_macros::tool;
 
 /// List the project's classes (Blueprint / script classes) that can be
 /// placed in the level with level_editor_place_class.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "read_only")]
 pub fn level_editor_list_classes() -> Result<Value> {
     let registry = scene_edit::classes::project_registry();
     let classes: Vec<Value> = registry
@@ -35,7 +35,7 @@ pub fn level_editor_list_classes() -> Result<Value> {
 /// * `position` - `[x, y, z]` in metres. Default origin.
 /// * `rotation` - Euler angles `[pitch, yaw, roll]` in degrees.
 /// * `scale` - `[x, y, z]` scale factors. Default `[1, 1, 1]`.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_place_class(
     ctx: &ToolContext,
     class: String,
@@ -84,7 +84,7 @@ pub fn level_editor_place_class(
 ///
 /// # Arguments
 /// * `id` - Id of the instance's root object.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "read_only")]
 pub fn level_editor_get_class_instance(ctx: &ToolContext, id: String) -> Result<Value> {
     let state_arc = open_scene(ctx)?;
     let state = state_arc.read();
@@ -139,7 +139,7 @@ pub fn level_editor_get_class_instance(ctx: &ToolContext, id: String) -> Result<
 /// * `variable` - Name of the variable of the conflict, if it has one.
 /// * `slot_id` - Slot id of the conflict, if it has one.
 /// * `target` - One of the conflict's `can_move_to` targets.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_move_class_override(
     ctx: &ToolContext,
     id: String,
@@ -179,7 +179,7 @@ pub fn level_editor_move_class_override(
 /// * `id` - Id of the instance's root object.
 /// * `name` - Variable name (from level_editor_get_class_instance).
 /// * `value` - New value; `null` reverts to the class default.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_set_class_variable(
     ctx: &ToolContext,
     id: String,
@@ -205,7 +205,7 @@ pub fn level_editor_set_class_variable(
 /// * `slot_id` - Slot id (from level_editor_get_class_instance).
 /// * `path` - Dot path of the property to revert (e.g. `intensity.intensity`);
 ///   omit to revert the whole slot.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_revert_class_slot(
     ctx: &ToolContext,
     id: String,

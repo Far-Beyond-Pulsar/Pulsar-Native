@@ -2757,6 +2757,10 @@ pub fn reconcile_detail_within(
                     }
                 }
             }
+            #[expect(
+                clippy::needless_collect,
+                reason = "the loop changes the registry the filter reads"
+            )]
             let stale: Vec<BoundKey> = registry
                 .entries
                 .iter()

@@ -24,14 +24,6 @@ impl LevelEditorPanel {
         )
     }
 
-    pub fn toggle_rendering(&mut self) {
-        let current = self
-            .render_enabled
-            .load(std::sync::atomic::Ordering::Relaxed);
-        self.render_enabled
-            .store(!current, std::sync::atomic::Ordering::Relaxed);
-    }
-
     pub(super) fn tool_to_gizmo(
         tool: TransformTool,
     ) -> (engine_backend::scene::GizmoType, engine_backend::GizmoMode) {

@@ -77,6 +77,7 @@
 //! different cook key, so only they are cooked again.
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1224,6 +1225,7 @@ fn apply(cache: &mut OverridesCache, read: Read) {
         Read::Unusable(stamp, reason) => {
             cache.stamp = Some(stamp);
             cache.error = Some(reason);
+            OVERRIDES_CHANGED.announce();
             return;
         }
         Read::Loaded(stamp, parsed) => {
@@ -1234,7 +1236,12 @@ fn apply(cache: &mut OverridesCache, read: Read) {
     }
     GENERATION.fetch_add(1, Ordering::Release);
     crate::texture_detail::bump_generation();
+    OVERRIDES_CHANGED.announce();
 }
+
+/// Announced when the overrides file is read anew, or can no longer be used.
+/// The lock of the cache is held, so a listener only sends into a channel.
+static OVERRIDES_CHANGED: pulsar_plugins::Listeners = pulsar_plugins::Listeners::new();
 
 // ---------------------------------------------------------------------------
 // The finding for a file that is not used
@@ -1267,11 +1274,12 @@ fn unused_file_finding(file: PathBuf, reason: &str) -> Finding {
     )
 }
 
-/// Run by the editor's collector (a worker, about once a second). The read it
-/// asks for is throttled like any other, and also notices a deleted file, which
-/// the watcher does not report.
+/// Run by the editor's collector (a worker) when the file is read anew, and
+/// after a change to the project's files, which also notices a deleted file.
 fn override_findings() -> Vec<Finding> {
-    let _ = overrides();
+    // Read now: this runs once for a change, so the read's own once-a-second
+    // limit must not put it off.
+    reload_overrides();
     let Ok(held) = overrides_cache().lock() else {
         return Vec::new();
     };
@@ -1289,6 +1297,8 @@ inventory::submit! {
         id: "texture_overrides",
         label: "Texture settings",
         collect: override_findings,
+        changes: &OVERRIDES_CHANGED,
+        recheck: || None,
     }
 }
 
@@ -1796,7 +1806,7 @@ fn describe_presets(groups: &[Group]) -> String {
          largest side (0 there disables the cap; Custom's -1 keys inherit it). ",
     );
     for (index, name) in ["Low", "Medium", "High", "Ultra"].into_iter().enumerate() {
-        text.push_str(&format!("{name}: "));
+        let _ = write!(text, "{name}: ");
         let parts: Vec<String> = groups
             .iter()
             .map(|group| {
@@ -3088,6 +3098,30 @@ mod tests {
             cache.value.find("a.png").0.and_then(|e| e.max_size),
             Some(64)
         );
+    }
+
+    #[test]
+    fn a_file_read_anew_or_refused_is_announced() {
+        static TOLD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let _subscription = OVERRIDES_CHANGED.subscribe(|| {
+            TOLD.fetch_add(1, Ordering::Relaxed);
+        });
+        let mut cache = OverridesCache {
+            project: None,
+            stamp: None,
+            checked: None,
+            reading: false,
+            limit: MAX_OVERRIDES_BYTES,
+            value: Arc::default(),
+            error: None,
+        };
+        let told = || TOLD.load(Ordering::Relaxed);
+        let before = told();
+        apply(&mut cache, Read::Unusable((1, 1), "broken".into()));
+        let refused = told();
+        assert!(refused > before);
+        apply(&mut cache, Read::Absent);
+        assert!(told() > refused);
     }
 
     #[test]

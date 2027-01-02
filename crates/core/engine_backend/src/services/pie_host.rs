@@ -34,8 +34,8 @@ use parking_lot::RwLock;
 use pulsar_events::gamma::ffi::ForeignBus;
 use pulsar_pie_abi::{
     EngineContext as PieContext, FnAssetUpdated, FnControl, FnEventBus, FnEventsSnapshot, FnInput,
-    FnResize, FnShutdown, FnTakeProblems, FnTick, InputEvent, INIT_OK, LOG_DEBUG, LOG_ERROR,
-    LOG_INFO, LOG_TRACE, LOG_WARN,
+    FnRequest, FnResize, FnShutdown, FnTakeProblems, FnTick, InputEvent, INIT_OK, LOG_DEBUG,
+    LOG_ERROR, LOG_INFO, LOG_TRACE, LOG_WARN,
 };
 
 /// The host-side half of the ABI v2 shared-world contract.
@@ -155,6 +155,8 @@ pub struct PieHost {
     asset_updated: Option<FnAssetUpdated>,
     /// Optional: the game's event hub debug snapshot.
     events_snapshot: Option<FnEventsSnapshot>,
+    /// Optional: questions to the game.
+    request: Option<FnRequest>,
     /// Optional: pause / step.
     control: Option<FnControl>,
     /// Optional: script problems raised by the game.
@@ -239,6 +241,7 @@ impl PieHost {
         view: Option<crate::subsystems::render::EditorCameraState>,
         level_name: Option<&str>,
     ) -> Result<Self, String> {
+        // SAFETY: the caller upholds `load`'s contract, which is `entry_points`' own.
         let entry = unsafe { loaded::entry_points(&library, device) }?;
 
         let color_format = format_to_u32(format)
@@ -276,6 +279,9 @@ impl PieHost {
             level_name,
         });
 
+        // SAFETY: `init` comes from a library that passed the ABI check and is never unloaded, so
+        // it takes this context. `ctx` is a live box, and what it points at (the device and queue
+        // `Arc`s, the path strings, `level_name`, `world_bridge`) outlives the call.
         let ok = unsafe { (entry.init)(&mut *ctx as *mut PieContext) };
         // The path strings can drop now — the game has copied what it needs.
         drop(project_root_s);
@@ -287,6 +293,9 @@ impl PieHost {
             // path: `pulsar_game::embed` restores it when its init fails
             // after adopting the handle (`HostCountGuard`), so this is the
             // one release of that count.
+            // SAFETY: `shared_world_ptr` is from `Arc::into_raw` above, of this type. A failed
+            // `init` leaves that count for the host: `pulsar_game::embed` puts it back if it had
+            // adopted it (`HostCountGuard`), so this releases it once.
             drop(unsafe {
                 Arc::from_raw(shared_world_ptr as *const RwLock<pulsar_scenedb::SceneDb>)
             });
@@ -295,6 +304,8 @@ impl PieHost {
 
         let out_texture = ctx.out_texture;
 
+        // SAFETY: `entry.event_bus` is the library's own export, resolved after the ABI check, and
+        // `init` has succeeded.
         let session_bus = unsafe { loader::export_session_bus(entry.event_bus) };
         if let Some(bus) = &session_bus {
             pulsar_events::announce_session_started(bus);
@@ -307,6 +318,7 @@ impl PieHost {
             shutdown: entry.shutdown,
             asset_updated: entry.asset_updated,
             events_snapshot: entry.events_snapshot,
+            request: entry.request,
             control: entry.control,
             take_problems: entry.take_problems,
             event_bus: entry.event_bus,
@@ -397,6 +409,28 @@ impl PieHost {
             buf = vec![0; len + len / 4];
         }
         None
+    }
+
+    /// Ask the running game something in JSON. `None` for a game built
+    /// without the entry point, or one that did not answer. Call on the
+    /// thread that ticks the game.
+    pub fn request(&self, request: &str) -> Option<String> {
+        let (Some(ask), true) = (self.request, self.started) else {
+            return None;
+        };
+        let mut answer: Option<String> = None;
+        // SAFETY: `started` keeps the library loaded. `request` outlives the
+        // call, and `answer` is what `take_reply` is handed back, on this
+        // thread, before the call returns.
+        unsafe {
+            ask(
+                request.as_ptr(),
+                request.len(),
+                (&raw mut answer).cast(),
+                take_reply,
+            )
+        };
+        answer
     }
 
     fn control(&self, command: u32, arg: u64) -> Option<u64> {
@@ -503,6 +537,9 @@ impl PieHost {
     /// The returned reference borrows memory owned by the loaded library; it must
     /// not outlive `self`.
     pub unsafe fn out_texture(&self) -> Option<&wgpu::Texture> {
+        // SAFETY: `out_texture` is null or what `init` wrote: the address of the texture field in
+        // the game's view, which stays where it is (a resize replaces the texture in place) until
+        // `stop`, which nulls the pointer and needs `&mut self`.
         unsafe { (self.out_texture as *const wgpu::Texture).as_ref() }
     }
 
@@ -520,6 +557,8 @@ impl PieHost {
             // it runs at most once.
             unsafe { (self.shutdown)() };
             self.started = false;
+            // It pointed into the game that `shutdown` just dropped.
+            self.out_texture = std::ptr::null();
         }
         // Tear down the shared-world bridge only AFTER shutdown returned --
         // the guest's tick slices borrow through it for the whole session.
@@ -536,6 +575,17 @@ impl Drop for PieHost {
 }
 
 // ── C callbacks (game → editor) ─────────────────────────────────────────────
+
+/// The game's answer to [`PieHost::request`].
+///
+/// # Safety
+/// `userdata` must be the `Option<String>` that call passed.
+unsafe extern "C" fn take_reply(userdata: *mut c_void, answer: *const u8, len: usize) {
+    // SAFETY: `userdata` is `request`'s local, borrowed by nothing else while
+    // the game's call runs.
+    let slot = unsafe { &mut *(userdata as *mut Option<String>) };
+    *slot = Some(read_utf8(answer, len));
+}
 
 /// Route a game-side log line into the editor's tracing subscriber.
 extern "C" fn log_cb(_userdata: *mut c_void, level: u32, msg_ptr: *const u8, msg_len: usize) {

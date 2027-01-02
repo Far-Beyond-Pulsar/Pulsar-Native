@@ -171,6 +171,20 @@ impl TaskRecord {
     }
 }
 
+static STATUS_CHANGES: pulsar_plugins::Listeners = pulsar_plugins::Listeners::new();
+
+/// Call `listener` when a task is queued, starts, finishes or is forgotten,
+/// and once a second while one looks stalled or stops looking so (the
+/// watchdog), until the returned subscription drops. Progress, phases and log
+/// lines are not told. It may run with the queue's locks held: send into a
+/// channel and return.
+#[must_use = "the listener is removed when the subscription drops"]
+pub fn subscribe_status_changes(
+    listener: impl Fn() + Send + 'static,
+) -> pulsar_plugins::Subscription {
+    STATUS_CHANGES.subscribe(listener)
+}
+
 #[derive(Default)]
 pub(crate) struct QueueState {
     pub(crate) records: BTreeMap<TaskId, TaskRecord>,
@@ -208,6 +222,15 @@ pub(crate) struct QueueInner {
 impl QueueInner {
     pub(crate) fn changed(&self) {
         self.revision.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// [`changed`](Self::changed), for a change of which tasks there are or
+    /// where one stands, which [`subscribe_status_changes`] hears too.
+    ///
+    /// [`subscribe_status_changes`]: crate::subscribe_status_changes
+    pub(crate) fn status_changed(&self) {
+        self.changed();
+        STATUS_CHANGES.announce();
     }
 
     /// Create a task record, its log and its span.
@@ -305,7 +328,7 @@ impl QueueInner {
                 description.title, description.category, origin
             ),
         );
-        self.changed();
+        self.status_changed();
         shared
     }
 
@@ -315,7 +338,7 @@ impl QueueInner {
         for id in forgotten {
             log::unregister(id);
         }
-        self.changed();
+        self.status_changed();
     }
 
     /// Forget the oldest finished, unstarred tasks beyond the newest `keep`.
@@ -377,7 +400,7 @@ impl QueueInner {
         }
         shared.touch();
         shared.last_beat_ms.store(now_ms(), Ordering::Release);
-        self.changed();
+        self.status_changed();
         shared.emit(
             Level::INFO,
             &format!(
@@ -434,7 +457,7 @@ impl QueueInner {
         };
         shared.set_state(TaskActivity::Finished);
         shared.touch();
-        self.changed();
+        self.status_changed();
         shared.emit(
             level,
             &format!(
@@ -464,15 +487,22 @@ impl QueueInner {
                 })
                 .collect()
         };
+        let mut tell = false;
         for (shared, stall) in findings {
+            // A stalled task's idle time moves on, which its listeners show.
+            tell |= stall.is_some();
             let code = stall.as_ref().map_or(0, |stall| stall.kind.code());
             if shared.reported_stall.swap(code, Ordering::AcqRel) == code {
                 continue;
             }
+            tell = true;
             match stall {
                 Some(stall) => shared.emit(Level::WARN, &format!("stalled: {}", stall.message)),
                 None => shared.emit(Level::INFO, "no longer stalled"),
             }
+        }
+        if tell {
+            self.status_changed();
         }
     }
 }

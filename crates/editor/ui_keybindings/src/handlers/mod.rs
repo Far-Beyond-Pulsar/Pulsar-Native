@@ -8,11 +8,11 @@ use ui::confirm::Confirmation;
 use crate::screen::{KeybindingsWindow, Notice, Recorder};
 use crate::utils::overrides::{self, Binding, Override};
 use crate::utils::registry;
-use crate::utils::store::KeybindingStore;
+use crate::utils::store;
 use crate::utils::{Entry, Filter, file};
 
 /// The longest chord the recorder accepts.
-const MAX_STROKES: usize = 4;
+pub(crate) const MAX_STROKES: usize = 4;
 
 type Cx<'a> = Context<'a, KeybindingsWindow>;
 
@@ -23,25 +23,12 @@ fn commit(
     edit: impl FnOnce(&[Entry], &mut Vec<Override>),
 ) -> bool {
     let project = KeybindingsWindow::project();
-    let defaults = registry::defaults(cx);
-    // Make sure the project's file is what the store holds before editing it.
-    KeybindingStore::for_project(project.as_deref(), cx);
-    let mut previous = Vec::new();
-    let saved = cx.update_global(|store: &mut KeybindingStore, cx| {
-        previous = store.overrides.clone();
-        let mut next = previous.clone();
-        edit(&defaults, &mut next);
-        store.overrides = next;
-        store.save_and_apply(cx)
-    });
-    let ok = match saved {
+    let ok = match store::edit(project.as_deref(), cx, edit) {
         Ok(()) => {
             this.notice = success.map(Notice::Info);
             true
         }
         Err(error) => {
-            // Nothing was written: put the list back as it was.
-            cx.update_global(|store: &mut KeybindingStore, _| store.overrides = previous);
             this.notice = Some(Notice::Error(error));
             false
         }

@@ -8,10 +8,10 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::{App, Global};
+use gpui::{App, BorrowAppContext as _, Global};
 
 use super::file;
-use super::overrides::Override;
+use super::overrides::{Entry, Override};
 use super::registry;
 
 #[derive(Default)]
@@ -56,6 +56,27 @@ impl KeybindingStore {
         self.warnings = registry::apply(&self.overrides, cx);
         Ok(())
     }
+}
+
+/// Change the project's overrides, write them and bind them: what every edit
+/// does, in the window and from a tool. `edit` gets the defaults and the
+/// overrides. Nothing changes when the file cannot be written.
+pub fn edit(
+    project: Option<&Path>,
+    cx: &mut App,
+    edit: impl FnOnce(&[Entry], &mut Vec<Override>),
+) -> Result<(), String> {
+    let defaults = registry::defaults(cx);
+    // Make sure the project's file is what the store holds before editing it.
+    KeybindingStore::for_project(project, cx);
+    cx.update_global(|store: &mut KeybindingStore, cx| {
+        let previous = store.overrides.clone();
+        edit(&defaults, &mut store.overrides);
+        store.save_and_apply(cx).inspect_err(|_| {
+            // Nothing was written: put the list back as it was.
+            store.overrides = previous;
+        })
+    })
 }
 
 /// A project's keybinding file as read, not yet bound.

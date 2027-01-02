@@ -5,7 +5,7 @@ edition = "2024"
 
 [features]
 # The texture runtime (loading, residency, the pool the GPU samples): what
-# draws a scene asks for it (`helio_component/gpu` turns it on).
+# draws a scene asks for it (`engine_backend/render` turns it on).
 gpu = [
     "dep:helio-core",
     "dep:helio-tasks",

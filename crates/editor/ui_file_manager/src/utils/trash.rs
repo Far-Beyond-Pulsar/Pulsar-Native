@@ -6,6 +6,7 @@
 //! does with the sources it replaces. The trash is the user's: nothing trims
 //! it. Deleting an item that is already in it removes that item for good.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -115,6 +116,17 @@ impl Deletion {
             }
         }
         (deleted, failures)
+    }
+
+    /// The delete's own folder in the trash.
+    pub(crate) fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// Where the items it moved to the trash were.
+    pub(crate) fn deleted(&self) -> Vec<PathBuf> {
+        let gone = self.items.iter().filter(|item| item.in_trash);
+        gone.map(|item| item.path.clone()).collect()
     }
 
     /// Whether everything it deleted has been put back.
@@ -332,7 +344,7 @@ fn report(
     };
     let mut message = t!(key, name = name_of(path), error = error).to_string();
     if failures.len() > 1 {
-        message.push_str(&format!(" (+{})", failures.len() - 1));
+        let _ = write!(message, " (+{})", failures.len() - 1);
     }
     window.push_notification(Notification::error(message).autohide(false), cx);
 }

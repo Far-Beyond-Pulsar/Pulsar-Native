@@ -18,7 +18,6 @@ use crate::spec::{
 use crate::Language;
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct ServerFile {
     name: String,
     #[serde(default)]
@@ -38,15 +37,24 @@ pub struct ServerFile {
     initialization_options: Value,
     #[serde(default)]
     languages: BTreeMap<String, LanguageFile>,
+    /// What this version does not know, such as a newer plugin's keys.
+    #[serde(flatten)]
+    unknown: BTreeMap<String, toml::Value>,
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct LanguageFile {
     label: String,
     #[serde(deserialize_with = "extensions")]
     extensions: Vec<String>,
     highlight: Option<String>,
+    /// The TextMate grammar, a path in the plugin's folder
+    /// ([`Grammar`](crate::Grammar)).
+    grammar: Option<String>,
+    /// VS Code's `language-configuration.json`, a path in the plugin's folder.
+    configuration: Option<String>,
+    #[serde(flatten)]
+    unknown: BTreeMap<String, toml::Value>,
 }
 
 fn extensions<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
@@ -64,6 +72,124 @@ where
         ));
     }
     Ok(extensions)
+}
+
+/// The files a plugin builds in for its grammars: each with the path it was
+/// included by.
+pub type BuiltInFiles = &'static [(&'static str, &'static str)];
+
+/// The text of the file a TOML file names `path`, relative to the plugin's
+/// folder.
+fn built_in(files: BuiltInFiles, path: &str) -> Option<&'static str> {
+    files.iter().find_map(|(included, text)| {
+        let folder = included.strip_suffix(path)?;
+        (folder.is_empty() || folder.ends_with('/')).then_some(*text)
+    })
+}
+
+/// One [`Grammar`](crate::Grammar) per language that names one.
+fn register_grammars(
+    languages: &'static BTreeMap<String, LanguageFile>,
+    builder: &mut pulsar_plugins::PluginBuilder,
+    files: BuiltInFiles,
+) {
+    for (id, language) in languages {
+        let find = |path: &Option<String>| {
+            let path = path.as_deref()?;
+            let text = built_in(files, path);
+            if text.is_none() {
+                tracing::error!(language = %id, path, "the plugin did not build in this file");
+            }
+            text
+        };
+        let Some(source) = find(&language.grammar) else {
+            continue;
+        };
+        builder.add(crate::Grammar {
+            origin: builder.origin(),
+            language: id,
+            source,
+            configuration: find(&language.configuration),
+        });
+    }
+}
+
+/// One [`Language`] per table, all with `server`.
+fn register_languages(
+    languages: &'static BTreeMap<String, LanguageFile>,
+    builder: &mut pulsar_plugins::PluginBuilder,
+    server: Option<&'static LanguageServerSpec>,
+) {
+    for (id, language) in languages {
+        builder.add(Language {
+            origin: builder.origin(),
+            id: id.as_str(),
+            display_name: &language.label,
+            file_extensions: Box::leak(
+                language
+                    .extensions
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .into_boxed_slice(),
+            ),
+            language_ids: &[],
+            highlight_id: language.highlight.as_deref().unwrap_or(id.as_str()),
+            class_markers: &[],
+            config_files: &[],
+            compiler: None,
+            server,
+        });
+    }
+}
+
+/// A TOML file of `[languages]` tables for languages that have colours and no
+/// server. Use [`language_file!`](crate::language_file).
+#[derive(Debug, Deserialize)]
+pub struct LanguagesFile {
+    #[serde(default)]
+    languages: BTreeMap<String, LanguageFile>,
+}
+
+impl LanguagesFile {
+    pub fn parse(source: &str) -> Result<Self, toml::de::Error> {
+        toml::from_str(source)
+    }
+
+    pub fn register(
+        &'static self,
+        builder: &mut pulsar_plugins::PluginBuilder,
+        files: BuiltInFiles,
+    ) {
+        register_languages(&self.languages, builder, None);
+        register_grammars(&self.languages, builder, files);
+    }
+}
+
+/// Register the languages and grammars of the TOML file at `$path`, which has
+/// no server. `$file` lists every grammar and configuration file it names,
+/// relative to the calling source file.
+#[macro_export]
+macro_rules! language_file {
+    ($builder:expr, $path:literal, [$($file:literal),* $(,)?]) => {{
+        static FILE: std::sync::LazyLock<$crate::LanguagesFile> = std::sync::LazyLock::new(|| {
+            $crate::LanguagesFile::parse(include_str!($path)).expect($path)
+        });
+        FILE.register($builder, &[$(($file, include_str!($file))),*])
+    }};
+}
+
+/// Register the grammars that the server file at `$path` names, which
+/// [`language_server_file!`](crate::language_server_file) leaves to this
+/// macro. `$file` lists the files, relative to the calling source file.
+#[macro_export]
+macro_rules! grammar_files {
+    ($builder:expr, $path:literal, [$($file:literal),* $(,)?]) => {{
+        static FILE: std::sync::LazyLock<$crate::ServerFile> = std::sync::LazyLock::new(|| {
+            $crate::ServerFile::parse(include_str!($path)).expect($path)
+        });
+        FILE.register_grammars($builder, &[$(($file, include_str!($file))),*])
+    }};
 }
 
 pub struct DescribedServer {
@@ -105,8 +231,32 @@ macro_rules! language_server_file {
 }
 
 impl ServerFile {
+    /// Unknown keys are only a warning, so that a typo or a newer plugin does
+    /// not keep the editor from starting.
     pub fn parse(source: &str) -> Result<Self, toml::de::Error> {
-        toml::from_str(source)
+        let file: Self = toml::from_str(source)?;
+        let unknown = file.unknown_keys();
+        if !unknown.is_empty() {
+            tracing::warn!(server = %file.name, keys = %unknown.join(", "),
+                "ignored unknown keys in the language server's file");
+        }
+        Ok(file)
+    }
+
+    fn unknown_keys(&self) -> Vec<String> {
+        let languages = self.languages.iter().flat_map(|(id, language)| {
+            let keys = language.unknown.keys();
+            keys.map(move |key| format!("languages.{id}.{key}"))
+        });
+        self.unknown.keys().cloned().chain(languages).collect()
+    }
+
+    pub fn register_grammars(
+        &'static self,
+        builder: &mut pulsar_plugins::PluginBuilder,
+        files: BuiltInFiles,
+    ) {
+        register_grammars(&self.languages, builder, files);
     }
 
     pub fn describe(
@@ -199,27 +349,11 @@ impl ServerFile {
 impl DescribedServer {
     pub fn register(self, builder: &mut pulsar_plugins::PluginBuilder) {
         let spec: &'static LanguageServerSpec = Box::leak(Box::new(self.spec));
-        for (id, language) in &self.file.languages {
-            builder.add(Language {
-                origin: builder.origin(),
-                id: id.as_str(),
-                display_name: &language.label,
-                file_extensions: Box::leak(
-                    language
-                        .extensions
-                        .iter()
-                        .map(String::as_str)
-                        .collect::<Vec<_>>()
-                        .into_boxed_slice(),
-                ),
-                language_ids: &[],
-                highlight_id: language.highlight.as_deref().unwrap_or(id.as_str()),
-                class_markers: &[],
-                config_files: &[],
-                compiler: None,
-                server: Some(spec),
-            });
-        }
+        register_languages(&self.file.languages, builder, Some(spec));
+    }
+
+    pub fn initialization_options(&self) -> Value {
+        self.file.initialization_options()
     }
 
     pub fn register_with_schema(
@@ -228,11 +362,15 @@ impl DescribedServer {
         schema: &'static str,
     ) {
         let server = self.name;
+        let starting = self.initialization_options();
         self.register(builder);
         builder.add(crate::config_schema::ServerConfigSchema {
             origin: builder.origin(),
             server,
             schema,
+            section: "",
+            starting,
+            alternative: None,
         });
     }
 }
@@ -264,6 +402,17 @@ fn search_dirs() -> Vec<PathBuf> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    static SETTINGS_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn settings_cfg() -> &'static pulsar_config::ConfigManager {
+        if let Some(cfg) = pulsar_settings::plugin::bound() {
+            return cfg;
+        }
+        let cfg = Box::leak(Box::new(pulsar_config::ConfigManager::new()));
+        pulsar_settings::register_all_settings(cfg);
+        cfg
+    }
 
     #[test]
     fn a_full_file_becomes_the_right_spec() {
@@ -299,23 +448,34 @@ mod tests {
     }
 
     #[test]
-    fn a_mistake_or_an_unknown_field_names_the_field() {
+    fn a_mistake_names_the_field() {
         for (source, field) in [
             ("name = \"x\"\nprogram = 3\n", "program"),
             ("name = \"x\"\n", "program"),
-            ("name = \"x\"\nprogram = \"x\"\nmystery = true\n", "mystery"),
+            ("program = \"x\"\nmystery = true\n", "name"),
             (
                 "name = \"x\"\nprogram = \"x\"\n[languages.json]\nlabel = \"JSON\"\nextensions = [\".json\"]\n",
                 "extensions",
             ),
             (
-                "name = \"x\"\nprogram = \"x\"\n[languages.json]\nlabel = \"JSON\"\nextensions = [\"json\"]\nmystery = true\n",
-                "mystery",
+                "name = \"x\"\nprogram = \"x\"\n[languages.json]\nlabel = \"JSON\"\nmystery = true\n",
+                "extensions",
             ),
         ] {
             let error = ServerFile::parse(source).unwrap_err().to_string();
             assert!(error.contains(field), "{source:?} -> {error}");
         }
+    }
+
+    #[test]
+    fn unknown_keys_are_ignored_and_named() {
+        let file = ServerFile::parse(
+            "name = \"x\"\nprogram = \"x\"\nasset = { windows = \"x.zip\" }\n\
+             [languages.json]\nlabel = \"JSON\"\nextensions = [\"json\"]\nmystery = true\n",
+        )
+        .unwrap();
+        assert_eq!(file.unknown_keys(), ["asset", "languages.json.mystery"]);
+        assert_eq!(file.languages["json"].extensions, ["json"]);
     }
 
     #[test]
@@ -345,7 +505,38 @@ mod tests {
     }
 
     #[test]
+    fn a_file_without_a_server_brings_languages_and_their_grammars() {
+        let mut build = pulsar_plugins::PluginBuilder::new("engine:describe_grammar_test");
+        crate::language_file!(
+            &mut build,
+            "../tests/fixtures/grammars.toml",
+            [
+                "../tests/fixtures/grammars/demo.tmLanguage.json",
+                "../tests/fixtures/grammars/demo-configuration.json",
+            ]
+        );
+        pulsar_plugins::import_library(build);
+        let registry = crate::LanguageRegistry::current();
+        assert!(registry.by_id("demo").expect("the language").server.is_none());
+        let grammar = registry.grammar("demo").expect("its grammar");
+        assert!(grammar.source.contains("source.demo"));
+        assert!(grammar.configuration.unwrap().contains("lineComment"));
+        // A grammar the plugin did not build in colours nothing.
+        assert!(registry.by_id("missing").is_some());
+        assert!(registry.grammar("missing").is_none());
+    }
+
+    #[test]
+    fn a_built_in_file_is_found_by_its_path_in_the_plugin() {
+        let files: BuiltInFiles = &[("../grammars/JSON.json", "x")];
+        assert_eq!(built_in(files, "grammars/JSON.json"), Some("x"));
+        assert_eq!(built_in(files, "SON.json"), None);
+        assert_eq!(built_in(files, "other/JSON.json"), None);
+    }
+
+    #[test]
     fn a_schema_file_puts_its_settings_on_the_server_and_sends_changes() {
+        let _guard = SETTINGS_TEST.lock().unwrap();
         let origin = "engine:describe_settings_test";
         let mut build = pulsar_plugins::PluginBuilder::new(origin);
         let p = &mut build;
@@ -361,13 +552,20 @@ mod tests {
         );
         pulsar_plugins::import_library(build);
 
-        let cfg: &'static pulsar_config::ConfigManager =
-            Box::leak(Box::new(pulsar_config::ConfigManager::new()));
-        pulsar_settings::register_all_settings(cfg);
+        let cfg = settings_cfg();
         pulsar_settings::plugin::sync(cfg);
+        pulsar_settings::plugin::sync_editor(cfg);
+        let owner = pulsar_settings::plugin::owner_of(origin, "jjp");
+        let project = cfg
+            .owner_handle("plugin", &owner)
+            .expect("the project's settings group");
         let handle = cfg
-            .owner_handle("plugin", &pulsar_settings::plugin::owner_of(origin, "jjp"))
-            .expect("the server's settings group");
+            .owner_handle("editor", &owner)
+            .expect("the person's settings group");
+        assert!(
+            project.get("options.format.mode").is_err(),
+            "no project sets what the server is told"
+        );
 
         assert_eq!(
             crate::ServerSettings::read(origin, "jjp").initialization_options,
@@ -387,6 +585,63 @@ mod tests {
         assert_eq!(
             crate::ServerSettings::read(origin, "jjp").initialization_options,
             Some(json!({ "format": { "preferredWidth": 120, "mode": "pretty" } }))
+        );
+    }
+
+    #[test]
+    fn an_alternative_reads_its_own_schema_options() {
+        let _guard = SETTINGS_TEST.lock().unwrap();
+        let origin = "engine:describe_alternative_schema_test";
+        let mut build = pulsar_plugins::PluginBuilder::new(origin);
+        let p = &mut build;
+        crate::language_server_file!(p, "../tests/fixtures/languages.toml");
+        let server = crate::server_file!("../tests/fixtures/languages.toml");
+        p.add(crate::ServerAlternative {
+            origin,
+            name: "other",
+            label: "Other",
+            description: "",
+            spec: Box::leak(Box::new(server.spec)),
+        });
+        let schema = include_str!("../tests/fixtures/jjp-settings.schema.json");
+        for alternative in [None, Some("other")] {
+            p.add(crate::config_schema::ServerConfigSchema {
+                origin,
+                server: "jjp",
+                schema,
+                section: "",
+                starting: json!({}),
+                alternative,
+            });
+        }
+        pulsar_plugins::import_library(build);
+
+        let cfg = settings_cfg();
+        pulsar_settings::plugin::sync(cfg);
+        pulsar_settings::plugin::sync_editor(cfg);
+        let owner = pulsar_settings::plugin::owner_of(origin, "jjp");
+        let project = cfg
+            .owner_handle("plugin", &owner)
+            .expect("the project's settings group");
+        let handle = cfg
+            .owner_handle("editor", &owner)
+            .expect("the person's settings group");
+        assert!(
+            project.get("options.format.mode").is_err(),
+            "no project sets what the server is told"
+        );
+        handle
+            .set("options.format.preferredWidth", 120_i64)
+            .unwrap();
+        handle
+            .set("other_options.format.preferredWidth", 90_i64)
+            .unwrap();
+        project.set("server", "other").unwrap();
+        let settings = crate::ServerSettings::read(origin, "jjp");
+        assert_eq!(settings.alternative, Some("other"));
+        assert_eq!(
+            settings.initialization_options,
+            Some(json!({ "format": { "preferredWidth": 90 } }))
         );
     }
 

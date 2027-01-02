@@ -5,6 +5,9 @@
 
 rust_i18n::i18n!("locales", fallback = "en");
 
+mod asset_changes;
+mod asset_contents;
+mod asset_search;
 pub mod components;
 pub mod configurator;
 mod handlers;

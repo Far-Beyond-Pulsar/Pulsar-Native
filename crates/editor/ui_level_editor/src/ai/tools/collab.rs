@@ -7,7 +7,9 @@ use tool_registry_macros::tool;
 
 /// Whether a shared session is open, whether it has caught up, who is in it
 /// and whether undo/redo are available.
-#[tool(category = "level_editor")]
+// It only reads, and declares a write all the same: the chat panel's policy
+// does not list it, so a declared read would let it run there without asking.
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_collab_status(ctx: &ToolContext) -> Result<Value> {
     let state_arc = open_scene(ctx)?;
     let state = state_arc.read();

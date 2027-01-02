@@ -398,6 +398,11 @@ impl ProblemsDrawer {
                 },
             )
         });
+        // The drawer that was given a project is the one whose dismissals are
+        // saved, so it is the one the tools act on.
+        if project_root.is_some() {
+            cx.set_global(crate::tools::ToolDrawer(cx.weak_entity()));
+        }
         self.project_root = project_root;
         self.refresh_items();
         cx.notify();
@@ -458,6 +463,44 @@ impl ProblemsDrawer {
         }
         self.refresh_rows();
         cx.notify();
+    }
+
+    /// Dismiss or restore the finding `id` as its button does, for a caller
+    /// that does not see the list. Returns whether that changed anything; an
+    /// `Err` changed nothing and says why.
+    pub(crate) fn set_dismissed(
+        &mut self,
+        id: &str,
+        dismissed: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<bool, String> {
+        if self.project_root.is_none() {
+            return Err("no project is open".into());
+        }
+        if self.dismissed_load.is_some() {
+            return Err("the project's dismissed findings are still being read; try again".into());
+        }
+        // A finding published since the last poll counts.
+        if pulsar_findings::generation() != self.findings_generation {
+            self.refresh_items();
+            cx.notify();
+        }
+        match self.items.iter().find(|item| item.id == id) {
+            Some(item) if !item.dismissible() => {
+                return Err("code problems cannot be dismissed, they are fixed".into());
+            }
+            None if dismissed || !self.dismissed.contains(id) => {
+                return Err(format!(
+                    "there is no finding `{id}`; problems_list shows the findings there are"
+                ));
+            }
+            _ => {}
+        }
+        let changed = self.dismissed.contains(id) != dismissed;
+        if changed {
+            self.toggle_dismissed(id, cx);
+        }
+        Ok(changed)
     }
 
     fn save_dismissed(&self) {

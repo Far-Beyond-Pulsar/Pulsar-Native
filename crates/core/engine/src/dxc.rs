@@ -58,6 +58,10 @@ pub fn require_or_exit() {
     }
 }
 
+#[expect(
+    clippy::print_stderr,
+    reason = "the editor stops here: the terminal is told as well as the window"
+)]
 fn fail(reason: &str) -> ! {
     let message = format!(
         "Pulsar Engine needs Microsoft's DirectX Shader Compiler (DXC) on this PC and could not set it up.\n\n\
@@ -81,6 +85,10 @@ fn fail(reason: &str) -> ! {
 #[allow(clippy::disallowed_methods)]
 /// The directory holding both DLLs: beside the executable, else the cache
 /// (installed first if needed).
+#[expect(
+    clippy::print_stdout,
+    reason = "a one-time download, announced to a terminal"
+)]
 fn ensure() -> Result<PathBuf> {
     if let Some(dir) = std::env::current_exe()
         .ok()

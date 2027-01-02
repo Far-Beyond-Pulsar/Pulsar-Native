@@ -14,7 +14,6 @@ use ui::input::{InputState, TextInput};
 use ui::{h_flex, v_flex, Sizable as _};
 
 use super::fields_section::text;
-use super::mark_world_settings_dirty;
 use crate::extend::WorldSettingField;
 use crate::state::LevelEditorState;
 use crate::ui::names_menu::{listed, names_button, turned};
@@ -40,10 +39,11 @@ pub(super) fn names_row(
     let shows = input.downgrade();
     let choose = move |name: &str, window: &mut Window, cx: &mut App| {
         let mut state = level.write();
-        let settings = &mut state.scene.world_settings;
-        let names = turned(text(settings, field), name);
-        settings.set_value(field.key, (!names.is_empty()).then(|| json!(names.clone())));
-        mark_world_settings_dirty(&mut state);
+        let names = turned(text(&state.scene.world_settings, field), name);
+        let stored = (!names.is_empty()).then(|| json!(names.clone()));
+        state
+            .scene
+            .edit_world_settings(None, |settings| settings.set_value(field.key, stored));
         drop(state);
         // The panel leaves a field that has the focus alone, and typing on in
         // the old text would bring that back.

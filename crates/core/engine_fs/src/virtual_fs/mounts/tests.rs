@@ -8,7 +8,12 @@ use std::sync::OnceLock;
 const DESCRIPTOR: &str = "id = \"test.provider\"\nname = \"Test provider\"\ndescription = \"A fixture that provides files\"\nenabled_by_default = true\nrequires = []\nroot = \"engine_fs\"\n";
 
 pulsar_plugins::inventory::submit! {
-    pulsar_plugins::InstalledPlugin { descriptor: DESCRIPTOR, root: env!("CARGO_PKG_NAME"), build: None }
+    pulsar_plugins::InstalledPlugin {
+        descriptor: DESCRIPTOR,
+        root: env!("CARGO_PKG_NAME"),
+        build: None,
+        cargo: pulsar_plugins::InstalledCargo::EMPTY,
+    }
 }
 
 const FILES: &[EmbeddedFile] = &[

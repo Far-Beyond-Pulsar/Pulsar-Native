@@ -13,8 +13,23 @@ const RECENT: Duration = Duration::from_secs(10 * 60);
 /// The most recent failures listed.
 const MAX_FAILURES: usize = 20;
 
-pub(super) fn collect() -> Vec<Finding> {
-    findings(&editor_task_queue::global().snapshots(), SystemTime::now())
+/// The findings, and how long until the oldest listed failure is history,
+/// which nothing announces.
+pub(super) fn collect() -> (Vec<Finding>, Option<Duration>) {
+    let (tasks, now) = (editor_task_queue::global().snapshots(), SystemTime::now());
+    (findings(&tasks, now), next_expiry(&tasks, now))
+}
+
+/// How long until a failure of `tasks` stops being [`RECENT`] at `now`.
+fn next_expiry(tasks: &[TaskSnapshot], now: SystemTime) -> Option<Duration> {
+    tasks
+        .iter()
+        .filter(|task| task.status == TaskStatus::Failed)
+        .filter_map(|task| now.duration_since(task.finished_at?).ok())
+        .filter_map(|age| RECENT.checked_sub(age))
+        // Past the limit, not at it.
+        .map(|left| left + Duration::from_secs(1))
+        .min()
 }
 
 fn tasks_window() -> Action {
@@ -84,4 +99,29 @@ fn findings(tasks: &[TaskSnapshot], now: SystemTime) -> Vec<Finding> {
         );
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_list_is_read_again_when_its_oldest_failure_is_history() {
+        let queue = editor_task_queue::TaskQueue::new();
+        let description = editor_task_queue::TaskDescription::new(
+            "Fails",
+            "test",
+            editor_task_queue::TaskDuration::Short,
+        );
+        let _ = queue.scope(description, |_| Err::<(), String>("broken".into()));
+        let tasks = queue.snapshots();
+        let failed = tasks[0].finished_at.expect("it finished");
+        assert_eq!(
+            next_expiry(&tasks, failed + Duration::from_secs(60)),
+            Some(RECENT - Duration::from_secs(59))
+        );
+        let history = failed + RECENT + Duration::from_secs(1);
+        assert_eq!(next_expiry(&tasks, history), None);
+        assert!(findings(&tasks, history).is_empty());
+    }
 }

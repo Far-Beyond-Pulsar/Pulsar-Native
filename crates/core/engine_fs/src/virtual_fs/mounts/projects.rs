@@ -41,7 +41,7 @@ impl ProjectRoot {
     }
 }
 
-pub(super) fn comparable(path: &str) -> String {
+pub(crate) fn comparable(path: &str) -> String {
     let text = path.replace('\\', "/");
     // A canonical Windows path is verbatim (`\\?\C:\...`, `\\?\UNC\host\...`):
     // the same folder as the path without the prefix.

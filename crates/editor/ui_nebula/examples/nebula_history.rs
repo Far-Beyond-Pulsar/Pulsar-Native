@@ -8,6 +8,11 @@
 //! The history goes through the same [`Recorder`] as a real build, fed with
 //! the events a scheduler of 32 machines would send.
 
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "an example run from a terminal: what it prints is its report"
+)]
 #![expect(clippy::disallowed_methods)]
 
 use std::cmp::Reverse;

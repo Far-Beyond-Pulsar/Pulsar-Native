@@ -105,6 +105,14 @@ pub(crate) fn read_ahead(root: PathBuf) {
     );
 }
 
+/// The references to and from `targets`, as the drawer and the
+/// `asset_references` tool show them. Reads the project: not for a thread that
+/// draws or takes input.
+pub(crate) fn search(root: &Path, targets: &[PathBuf]) -> Result<References> {
+    let generated = asset_preparation::derived_files();
+    pulsar_content::references(root, targets, &|file| generated.contains(file))
+}
+
 impl FileManagerDrawer {
     /// Delete `paths`, first asking if files outside them still use any of
     /// them. What is in the trash already goes without the question.
@@ -207,10 +215,7 @@ impl FileManagerDrawer {
             ),
             move |ctx| {
                 ctx.set_phase("Reading the project's files");
-                let generated = asset_preparation::derived_files();
-                let found =
-                    pulsar_content::references(&root, &targets, &|file| generated.contains(file));
-                let _ = tx.send_blocking(found);
+                let _ = tx.send_blocking(search(&root, &targets));
                 Ok(())
             },
         );

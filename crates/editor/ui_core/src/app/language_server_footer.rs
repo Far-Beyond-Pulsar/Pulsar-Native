@@ -5,6 +5,7 @@
 //! a function of what `LanguageServers` knows: nothing here names a server.
 
 use engine_state::plugin_settings;
+use engine_state::settings::GlobalSettings;
 use engine_state::{global_config, ConfigValue};
 use gpui::UpdateGlobal as _;
 use gpui::{prelude::*, px, AnyElement, App, Context, Corner, Hsla, IntoElement};
@@ -17,6 +18,7 @@ use ui::{
     popup_menu::PopupMenuExt as _,
     ActiveTheme as _, Icon, IconName,
 };
+use ui_common::language_server_install::{self, InstallOffer};
 use ui_common::tokens;
 
 use super::PulsarApp;
@@ -37,15 +39,6 @@ pub(super) struct ServerEntry {
     /// The plugin settings group and page of this server.
     pub origin: &'static str,
     pub group: &'static str,
-}
-
-/// A managed install on offer.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct InstallOffer {
-    pub label: &'static str,
-    /// What it will download and where it goes, shown before the person
-    /// chooses it.
-    pub description: String,
 }
 
 impl ServerEntry {
@@ -104,10 +97,7 @@ pub(super) fn entries(servers: &LanguageServers, cx: &App) -> Vec<ServerEntry> {
                 status: server.status().clone(),
                 detail: server.detail().to_string(),
                 trace: server.settings().trace,
-                install: server.installer().map(|installer| InstallOffer {
-                    label: installer.label,
-                    description: (installer.describe)(),
-                }),
+                install: InstallOffer::of(server),
                 origin: server.language().origin,
                 group: server.spec().id,
             }
@@ -296,11 +286,11 @@ pub(super) fn server_menu_lines(entry: &ServerEntry) -> Vec<MenuLine> {
         if let Some(offer) = &entry.install {
             // Nothing is downloaded by one click: the item opens an approval
             // step that says what will happen, and only its button installs.
-            let mut approval = vec![MenuLine::Label("Install?".to_string())];
+            let mut approval = vec![MenuLine::Label(offer.title())];
             approval.extend(wrapped_labels(&offer.description));
             approval.push(MenuLine::Separator);
-            approval.push(item("Download and install", Action::Install));
-            approval.push(item("Cancel", Action::Dismiss));
+            approval.push(item(&offer.confirm(), Action::Install));
+            approval.push(item(&offer.cancel(), Action::Dismiss));
             lines.push(MenuLine::Submenu {
                 label: format!("{}...", offer.label),
                 lines: approval,
@@ -359,17 +349,12 @@ fn set_trace(origin: &'static str, group: &str, trace: TraceLevel) {
     }
 }
 
-/// Persist the executable the person picked as the project's `path` setting.
+/// Persist the executable the person picked as their editor `path` setting.
 fn set_path(origin: &'static str, group: &str, path: &std::path::Path) {
     let owner = pulsar_settings::plugin::owner_of(origin, group);
     let value = ConfigValue::String(path.to_string_lossy().into_owned());
-    match plugin_settings::set(&owner, "path", value) {
-        Ok(()) => {
-            if let Err(error) = plugin_settings::save() {
-                tracing::warn!("could not save the executable path: {error:#}");
-            }
-        }
-        Err(error) => tracing::warn!("could not set the executable path: {error:#}"),
+    if let Err(error) = GlobalSettings::new().set_and_save(&owner, "path", value) {
+        tracing::warn!("could not save the executable path: {error:#}");
     }
 }
 
@@ -386,7 +371,7 @@ fn perform(
         Action::Start => servers.update(cx, |servers, cx| servers.start(&id, cx)),
         Action::Restart => servers.update(cx, |servers, cx| servers.restart(&id, cx)),
         Action::Stop => servers.update(cx, |servers, cx| servers.stop(&id, cx)),
-        Action::Install => servers.update(cx, |servers, cx| servers.install(&id, cx)),
+        Action::Install => language_server_install::run_install(servers, &id, cx),
         Action::OpenLog => {
             // The Tasks window opens on this server's task (its log), when it
             // runs; otherwise it opens as it is.

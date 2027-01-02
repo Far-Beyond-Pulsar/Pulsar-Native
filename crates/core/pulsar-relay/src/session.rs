@@ -136,36 +136,6 @@ impl SessionStore {
         Ok(session.clone())
     }
 
-    /// Remove a participant from a session
-    pub fn leave_session(&self, session_id: &str, peer_id: &str) -> Result<()> {
-        let mut session = self
-            .sessions
-            .get_mut(session_id)
-            .context("Session not found")?;
-
-        session.participants.retain(|p| p.peer_id != peer_id);
-
-        info!(
-            session_id = %session_id,
-            peer_id = %peer_id,
-            remaining_participants = session.participants.len(),
-            "👋 Peer left session"
-        );
-
-        // Close session if host left or no participants remain
-        if session.participants.is_empty()
-            || !session
-                .participants
-                .iter()
-                .any(|p| p.peer_id == session.host_id)
-        {
-            drop(session);
-            self.close_session(session_id, "host_left")?;
-        }
-
-        Ok(())
-    }
-
     /// Close a session
     pub fn close_session(&self, session_id: &str, reason: &str) -> Result<()> {
         if let Some((_, session)) = self.sessions.remove(session_id) {
@@ -251,27 +221,6 @@ pub async fn garbage_collector_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn test_config() -> Arc<Config> {
-        Arc::new(Config::default())
-    }
-
-    #[test]
-    fn test_leave_session() {
-        let store = SessionStore::new(test_config());
-        let session = store
-            .create_session("host123".to_string(), serde_json::json!({}))
-            .unwrap();
-
-        store
-            .join_session(&session.id, "peer456".to_string(), Role::Editor)
-            .unwrap();
-
-        store.leave_session(&session.id, "peer456").unwrap();
-
-        let session = store.get_session(&session.id).unwrap();
-        assert_eq!(session.participants.len(), 1);
-    }
 
     #[tokio::test]
     async fn test_garbage_collect() {

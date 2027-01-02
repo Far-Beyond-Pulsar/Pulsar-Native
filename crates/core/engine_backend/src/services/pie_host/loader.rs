@@ -1,6 +1,7 @@
 //! The steps of [`PieHost::load`](super::PieHost::load): the ABI gate, symbol resolution, the init context and the game's event bus.
 
 use std::ffi::c_void;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -9,9 +10,10 @@ use pulsar_events::gamma::ffi::{ForeignBus, RawBus};
 use pulsar_library_image::{MissingSymbols, Provided};
 use pulsar_pie_abi::{
     EngineContext as PieContext, FnAbiVersion, FnAssetUpdated, FnControl, FnEventBus,
-    FnEventsSnapshot, FnInit, FnInput, FnResize, FnShutdown, FnTakeProblems, FnTick,
+    FnEventsSnapshot, FnInit, FnInput, FnRequest, FnResize, FnShutdown, FnTakeProblems, FnTick,
     PIE_ABI_VERSION, SYM_ABI_VERSION, SYM_ASSET_UPDATED, SYM_CONTROL, SYM_EVENTS_SNAPSHOT,
-    SYM_EVENT_BUS, SYM_INIT, SYM_INPUT, SYM_RESIZE, SYM_SHUTDOWN, SYM_TAKE_PROBLEMS, SYM_TICK,
+    SYM_EVENT_BUS, SYM_INIT, SYM_INPUT, SYM_REQUEST, SYM_RESIZE, SYM_SHUTDOWN, SYM_TAKE_PROBLEMS,
+    SYM_TICK,
 };
 
 use super::{log_cb, pie_lock_world, pie_unlock_world, sym_name};
@@ -27,6 +29,7 @@ pub(super) struct EntryPoints {
     pub(super) shutdown: FnShutdown,
     pub(super) asset_updated: Option<FnAssetUpdated>,
     pub(super) events_snapshot: Option<FnEventsSnapshot>,
+    pub(super) request: Option<FnRequest>,
     pub(super) control: Option<FnControl>,
     pub(super) take_problems: Option<FnTakeProblems>,
     pub(super) event_bus: Option<FnEventBus>,
@@ -114,16 +117,19 @@ fn load_error_text(os_message: &str, absent: &[String], stale: &[MissingSymbols]
             [one] => format!(" of the crate {one}"),
             many => format!(" of the crates {}", many.join(", ")),
         };
-        out.push_str(&format!(
-            " It imports {} symbol(s){crates} that this editor's {} does not export (the first: {}).",
-            library.total, library.library, library.first[0],
-        ));
+        let _ = write!(
+            out,
+            " It imports {} symbol(s){crates} that this editor's {} does not export (the first: \
+             {}).",
+            library.total, library.library, library.first[0]
+        );
     }
     if !absent.is_empty() {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             " It imports {}, which is not beside the editor.",
             absent.join(", ")
-        ));
+        );
     }
     if !absent.is_empty() || !stale.is_empty() {
         out.push_str(
@@ -149,6 +155,8 @@ pub(super) unsafe fn attach_host_runtimes(lib: &Library) -> Result<(), String> {
     const REBUILD: &str = "Rebuild the game library (its src/lib.rs must call \
                            pulsar_game::export_pie_runtime_attach!()).";
     let parking: parking_lot_core::AttachFn =
+        // SAFETY: the caller passes a game library of this ABI, where this symbol is
+        // `export_attach!`'s, of type `AttachFn`.
         unsafe { required(lib, parking_lot_core::ATTACH_SYMBOL.as_bytes()) }
             .map_err(|error| format!("{error}. {REBUILD}"))?;
     // SAFETY: the symbol is the library's parking lot entry point, and the
@@ -159,6 +167,7 @@ pub(super) unsafe fn attach_host_runtimes(lib: &Library) -> Result<(), String> {
         ));
     }
     let helio: helio_core::runtime::AttachFn =
+        // SAFETY: as above, `export_runtime_attach!`'s symbol, of type `AttachFn`.
         unsafe { required(lib, helio_core::runtime::ATTACH_SYMBOL.as_bytes()) }
             .map_err(|error| format!("{error}. {REBUILD}"))?;
     // SAFETY: as above, the library's Helio entry point.
@@ -170,6 +179,7 @@ pub(super) unsafe fn attach_host_runtimes(lib: &Library) -> Result<(), String> {
     // The editor's mounted packages, for the game's reads of `plugins/...`.
     // A game built before the entry point still loads, without them.
     use engine_fs::virtual_fs::mounts;
+    // SAFETY: as above, `export_mounts_attach!`'s symbol, of type `AttachFn`.
     match unsafe { required::<mounts::AttachFn>(lib, mounts::ATTACH_SYMBOL.as_bytes()) } {
         // SAFETY: the library's mounts entry point; the table lives for the process.
         Ok(attach) if !unsafe { attach(mounts::export_host_mounts()) } => {
@@ -185,8 +195,10 @@ pub(super) unsafe fn attach_host_runtimes(lib: &Library) -> Result<(), String> {
 
 /// Fails when the library was built against another ABI version.
 pub(super) unsafe fn check_abi_version(lib: &Library) -> Result<(), String> {
+    // SAFETY: a game library exports this symbol as an `FnAbiVersion` in every version of the ABI.
     let abi_version: FnAbiVersion = *unsafe { lib.get(SYM_ABI_VERSION) }
         .map_err(|e| format!("Missing symbol {}: {e}", sym_name(SYM_ABI_VERSION)))?;
+    // SAFETY: it takes nothing and returns the number; the caller keeps the library loaded.
     let lib_abi = unsafe { abi_version() };
     if lib_abi != PIE_ABI_VERSION {
         return Err(if lib_abi < PIE_ABI_VERSION {
@@ -206,29 +218,37 @@ pub(super) unsafe fn check_abi_version(lib: &Library) -> Result<(), String> {
 
 /// A required symbol of the library, copied out as a plain `fn` pointer.
 unsafe fn required<T: Copy>(lib: &Library, sym: &[u8]) -> Result<T, String> {
+    // SAFETY: the caller names the symbol's real type as `T`.
     Ok(*unsafe { lib.get::<T>(sym) }
         .map_err(|e| format!("Missing symbol {}: {e}", sym_name(sym)))?)
 }
 
 /// An optional symbol of the library, copied out as a plain `fn` pointer.
 unsafe fn optional<T: Copy>(lib: &Library, sym: &[u8]) -> Option<T> {
+    // SAFETY: the caller names the symbol's real type as `T`.
     unsafe { lib.get::<T>(sym) }.ok().map(|symbol| *symbol)
 }
 
 /// Resolves every entry point after the ABI gate.
 pub(super) unsafe fn resolve_entry_points(lib: &Library) -> Result<EntryPoints, String> {
-    Ok(EntryPoints {
-        init: unsafe { required(lib, SYM_INIT) }?,
-        tick: unsafe { required(lib, SYM_TICK) }?,
-        resize: unsafe { required(lib, SYM_RESIZE) }?,
-        input: unsafe { required(lib, SYM_INPUT) }?,
-        shutdown: unsafe { required(lib, SYM_SHUTDOWN) }?,
-        asset_updated: unsafe { optional(lib, SYM_ASSET_UPDATED) },
-        events_snapshot: unsafe { optional(lib, SYM_EVENTS_SNAPSHOT) },
-        control: unsafe { optional(lib, SYM_CONTROL) },
-        take_problems: unsafe { optional(lib, SYM_TAKE_PROBLEMS) },
-        event_bus: unsafe { optional(lib, SYM_EVENT_BUS) },
-    })
+    // SAFETY: the caller has checked the ABI version, and under that version
+    // each symbol has the type of the field it fills (`pulsar_pie_abi`).
+    let entry_points = unsafe {
+        EntryPoints {
+            init: required(lib, SYM_INIT)?,
+            tick: required(lib, SYM_TICK)?,
+            resize: required(lib, SYM_RESIZE)?,
+            input: required(lib, SYM_INPUT)?,
+            shutdown: required(lib, SYM_SHUTDOWN)?,
+            asset_updated: optional(lib, SYM_ASSET_UPDATED),
+            events_snapshot: optional(lib, SYM_EVENTS_SNAPSHOT),
+            request: optional(lib, SYM_REQUEST),
+            control: optional(lib, SYM_CONTROL),
+            take_problems: optional(lib, SYM_TAKE_PROBLEMS),
+            event_bus: optional(lib, SYM_EVENT_BUS),
+        }
+    };
+    Ok(entry_points)
 }
 
 /// The context handed to the game's `init`. Boxed so its address stays fixed
@@ -281,6 +301,8 @@ pub(super) fn build_context(params: &ContextParams<'_>) -> Box<PieContext> {
 pub(super) unsafe fn export_session_bus(event_bus: Option<FnEventBus>) -> Option<ForeignBus> {
     event_bus.and_then(|export| {
         let mut raw = std::mem::MaybeUninit::<RawBus>::uninit();
+        // SAFETY: `export` is the game's `FnEventBus`. `raw` is writable for the size passed with
+        // it, which the game checks before writing.
         let ok = unsafe {
             export(
                 raw.as_mut_ptr() as *mut c_void,

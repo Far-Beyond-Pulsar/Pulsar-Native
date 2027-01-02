@@ -6,16 +6,21 @@
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use pulsar_lsp::LanguageServers;
 use pulsar_project::external::State;
 use ui::{
     button::{Button, ButtonVariants as _},
-    h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt,
+    h_flex,
+    text::TextView,
+    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt,
 };
 use ui_common::tokens;
 
-use super::plugin_card::render_plugin_icon;
+use super::plugin_actions::SettingsAction;
+use super::plugin_card::{plugin_image, render_plugin_icon};
 use crate::license_window::{megabytes, LicenseWindow, VendorFiles};
 use crate::model::{Entry, EntryKind, Extensions, Group, RowState};
+use crate::readme::ReadmePart;
 use crate::screen::PluginManagerWindow;
 use ui_common::PulsarWindowExt as _;
 
@@ -27,7 +32,9 @@ const MAX_WIDTH: f32 = 820.0;
 pub enum DetailRow {
     Header,
     Description,
+    Links,
     Problems,
+    Readme,
     External,
     Requires,
     Provides,
@@ -42,8 +49,14 @@ pub fn detail_rows(entry: &Entry) -> Vec<DetailRow> {
     if !entry.description.is_empty() {
         rows.push(DetailRow::Description);
     }
+    if !entry.links.is_empty() {
+        rows.push(DetailRow::Links);
+    }
     if !entry.problems.is_empty() {
         rows.push(DetailRow::Problems);
+    }
+    if entry.readme.is_some() {
+        rows.push(DetailRow::Readme);
     }
     if !entry.external.is_empty() {
         rows.push(DetailRow::External);
@@ -66,16 +79,32 @@ pub fn detail_rows(entry: &Entry) -> Vec<DetailRow> {
 pub fn render_detail_row(
     entry: &Entry,
     model: &Extensions,
+    settings: &SettingsAction,
+    servers: &Entity<LanguageServers>,
     row: DetailRow,
+    window: &mut Window,
     cx: &mut Context<PluginManagerWindow>,
 ) -> AnyElement {
     let body = match row {
-        DetailRow::Header => render_header(entry, cx).into_any_element(),
+        DetailRow::Header => render_header(entry, settings, servers, cx).into_any_element(),
         DetailRow::Description => div()
             .w_full()
             .text_sm()
             .text_color(cx.theme().muted_foreground)
             .child(pulsar_plugins::translated(&entry.description))
+            .into_any_element(),
+        DetailRow::Links => h_flex()
+            .flex_wrap()
+            .gap_2()
+            .children(entry.links.iter().enumerate().map(|(ix, link)| {
+                let url = link.url.clone();
+                Button::new(("plugin-link", ix))
+                    .small()
+                    .icon(IconName::ExternalLink)
+                    .label(link.label.clone())
+                    .tooltip(link.url.clone())
+                    .on_click(move |_, _, cx| cx.open_url(&url))
+            }))
             .into_any_element(),
         DetailRow::Problems => {
             let color = cx.theme().danger;
@@ -91,6 +120,41 @@ pub fn render_detail_row(
             )
             .into_any_element()
         }
+        DetailRow::Readme => match entry.readme {
+            Some(readme) => {
+                let repository = entry
+                    .links
+                    .iter()
+                    .find(|link| link.label == "Repository")
+                    .map(|link| link.url.as_str());
+                let parts = crate::readme::prepare_readme(readme.text, readme.images, repository);
+                let children: Vec<AnyElement> = parts
+                    .into_iter()
+                    .enumerate()
+                    .map(|(ix, part)| match part {
+                        ReadmePart::Text(text) => TextView::markdown(
+                            SharedString::from(format!("plugin-readme-{}-{ix}", entry.id)),
+                            text,
+                            window,
+                            cx,
+                        )
+                        .selectable()
+                        .into_any_element(),
+                        ReadmePart::Image { format, bytes } => img(plugin_image(format, bytes))
+                            .max_w_full()
+                            .object_fit(ObjectFit::Contain)
+                            .into_any_element(),
+                    })
+                    .collect();
+                section(
+                    "README",
+                    v_flex().gap_3().children(children).into_any_element(),
+                    cx,
+                )
+                .into_any_element()
+            }
+            None => div().into_any_element(),
+        },
         DetailRow::External => render_external(entry, cx),
         DetailRow::Requires => {
             let body = render_requirements(entry, cx);
@@ -151,7 +215,18 @@ pub fn render_detail_row(
         .into_any_element()
 }
 
-fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl IntoElement {
+fn render_header(
+    entry: &Entry,
+    settings: &SettingsAction,
+    servers: &Entity<LanguageServers>,
+    cx: &mut Context<PluginManagerWindow>,
+) -> impl IntoElement {
+    let byline = match (&entry.version, &entry.author) {
+        (Some(version), Some(author)) => Some(format!("{version} · by {author}")),
+        (Some(version), None) => Some(version.clone()),
+        (None, Some(author)) => Some(format!("by {author}")),
+        (None, None) => None,
+    };
     let state = match (entry.kind, entry.enabled) {
         (EntryKind::Engine, _) => "Always present",
         (EntryKind::Library, _) => "Loaded",
@@ -182,6 +257,14 @@ fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl I
                                 .text_color(cx.theme().foreground)
                                 .child(pulsar_plugins::translated(&entry.name)),
                         )
+                        .when_some(byline, |this, byline| {
+                            this.child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(byline),
+                            )
+                        })
                         .child(tag(&entry.kind.label(), cx))
                         .child(tag(state, cx)),
                 )
@@ -192,6 +275,10 @@ fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl I
                         .text_color(cx.theme().muted_foreground)
                         .child(format!("{} · {}", entry.id, entry.source)),
                 ),
+        )
+        .when_some(
+            super::plugin_actions::render(entry, settings, servers, cx),
+            |this, actions| this.child(actions),
         )
 }
 

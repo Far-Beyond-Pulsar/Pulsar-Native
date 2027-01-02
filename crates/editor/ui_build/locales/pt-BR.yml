@@ -3,11 +3,7 @@
 # Build button
 Build.Button.Cancel: "Cancelar build"
 Build.Button.CancelTooltip: "Parar o build"
-Build.Button.NoConfiguration: "Nenhuma configuração"
-Build.Button.NoConfigurationTooltip: "Escolha uma configuração de build"
 Build.Button.ChooseTooltip: "Escolher configuração de build"
-Build.Button.StopGame: "Parar"
-Build.Button.StopGameTooltip: "Parar o jogo em execução"
 
 # Picker
 Build.Picker.Empty: "Ainda não há configurações de build."
@@ -105,8 +101,41 @@ Build.Steps.Summary.None: "Nenhuma etapa"
 
 # Pipeline preview
 Build.Preview.Title: "PRÉVIA DO PIPELINE"
-Build.Preview.Bootstrap: "gerar ou atualizar os arquivos do projeto"
 Build.Preview.Environment: "ambiente: %{env}"
+
+# Cluster section
+Build.Cluster.Title: "Cluster de build"
+Build.Cluster.Description: "Onde o trabalho desta configuração é executado."
+Build.Cluster.Notice.NotSetUp: "Nenhum cluster de build está configurado, então tudo é executado neste PC. Para usar um, informe os coordenadores e a chave de envio em Editor Settings > Build Cluster."
+Build.Cluster.Notice.NotSetUpFails: "Nenhum cluster de build está configurado e esta configuração não permite que o trabalho seja executado neste PC, então seus builds falham. Informe os coordenadores e a chave de envio em Editor Settings > Build Cluster."
+Build.Cluster.Notice.NoSupport: "Um cluster de build está configurado, mas este editor foi compilado sem suporte a cluster, então o conteúdo é preparado e empacotado neste PC."
+Build.Cluster.OpenSettings: "Abrir configurações"
+Build.Cluster.Place.Cluster.Label: "Cluster"
+Build.Cluster.Place.Cluster.Summary: "Tudo o que pode ser executado em outra máquina é executado lá."
+Build.Cluster.Place.Mixed.Label: "Misto"
+Build.Cluster.Place.Mixed.Summary: "Você escolhe para cada etapa."
+Build.Cluster.Place.ThisPc.Label: "Este PC"
+Build.Cluster.Place.ThisPc.Summary: "Nada é enviado ao cluster."
+Build.Cluster.Step.Compile: "Compilar bibliotecas"
+Build.Cluster.Step.Link: "Vincular programas"
+Build.Cluster.Step.Cook: "Preparar o conteúdo"
+Build.Cluster.Step.Pack: "Comprimir o pacote"
+Build.Cluster.Step.LinkNeedsCompile: "A vinculação só é executada no cluster quando a compilação também é."
+Build.Cluster.Fallback.Title: "Quando o cluster não consegue fazer um trabalho"
+Build.Cluster.Fallback.RunHere.Label: "Executar neste PC"
+Build.Cluster.Fallback.RunHere.Summary: "O log do trabalho diz o motivo."
+Build.Cluster.Fallback.Fail.Label: "Fazer o build falhar"
+Build.Cluster.Fallback.Fail.Summary: "O erro diz o motivo. Nada destinado ao cluster é executado aqui."
+Build.Cluster.WaitMinutes.Label: "Minutos de espera por uma máquina livre"
+Build.Cluster.WaitMinutes.Hint: "Depois disso, considera-se que o cluster não consegue fazer o trabalho."
+Build.Cluster.Jobs.Label: "Compilações simultâneas"
+Build.Cluster.Jobs.Hint: "Quantas compilações o cargo inicia ao mesmo tempo. 0 escolhe automaticamente."
+Build.Cluster.MaxInputMb.Label: "Maior compilação a enviar (MB)"
+Build.Cluster.MaxInputMb.Hint: "Uma compilação que lê mais do que isso é executada neste PC."
+Build.Cluster.MinSourceKb.Label: "Menor crate a enviar (KB de código Rust)"
+Build.Cluster.MinSourceKb.Hint: "Um crate menor é compilado neste PC. 0 envia crates de qualquer tamanho."
+Build.Cluster.Note.Incremental: "O que é enviado ao cluster é compilado sem compilação incremental, então uma pequena alteração recompila crates inteiros."
+Build.Cluster.Note.OneMachine: "Um cluster cujos agentes rodam todos em um único PC não é mais rápido do que esse PC."
 
 # Advanced section
 Build.Advanced.Title: "Avançado"
@@ -116,7 +145,6 @@ Build.Advanced.ExtraArgs: "Argumentos extras do cargo"
 Build.Advanced.QuoteHint: "Coloque entre aspas um argumento que contenha espaços: --config \"build.jobs=4\""
 
 # Steps as they run
-Build.Step.Bootstrap: "Preparando o projeto"
 Build.Step.Update: "Atualizando dependências"
 Build.Step.Clean: "Limpando artefatos de build"
 Build.Step.Check: "Verificando"
@@ -135,6 +163,7 @@ Build.Plan.RunSkipped: "A execução foi ignorada: nenhuma das plataformas selec
 Build.Progress.Starting: "Iniciando"
 Build.Progress.Resolving: "Resolvendo dependências"
 Build.Progress.Compiling: "Compilando %{name}"
+Build.Progress.CompilingOf: "Compilando %{name} (%{done}/%{total} · cluster %{cluster})"
 Build.Progress.Updating: "Atualizando %{what}"
 Build.Task.Title: "Build: %{name}"
 Build.Task.Starting: "Iniciando o build"
@@ -163,7 +192,6 @@ Build.Failure.Close: "Fechar"
 
 # Running the game
 Build.Game.Title: "Executar"
-Build.Game.LaunchFailed: "Não foi possível iniciar o jogo: %{error}"
 Build.Game.NonZeroExit: "O jogo foi encerrado com um código de erro."
 Build.Game.Crashed: "O jogo travou:\n%{output}"
 Build.Game.CrashedWithReport: "O jogo travou.\nRelatório salvo em %{path}\n\n%{output}"

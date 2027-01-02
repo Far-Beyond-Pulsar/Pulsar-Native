@@ -453,7 +453,7 @@ impl EmbeddedGame {
             scene_store.clone(),
             Arc::clone(&orders),
             Arc::clone(&freecam),
-            session.tick_loop.control().clone(),
+            session.tick_loop.control(),
             (*device).clone(),
             (*queue).clone(),
             color_format,
@@ -532,7 +532,9 @@ impl EmbeddedGame {
         // handles. `wgpu::Device`/`Queue` are cheap Arc-backed handles, so
         // cloning yields another handle to the *same* GPU device — the same
         // trick the editor's `helio_renderer` uses on GPUI's device.
+        // SAFETY: `new`'s contract: `device` points at a live `wgpu::Device` of this wgpu version.
         let device_ref = unsafe { &*(ctx.device as *const wgpu::Device) };
+        // SAFETY: as for `device`.
         let queue_ref = unsafe { &*(ctx.queue as *const wgpu::Queue) };
         let device = Arc::new(device_ref.clone());
         let queue = Arc::new(queue_ref.clone());
@@ -542,13 +544,17 @@ impl EmbeddedGame {
         let width = ctx.width.max(1);
         let height = ctx.height.max(1);
 
+        // SAFETY: the host fills each pointer/length pair of the context from a string that lives
+        // until `init` returns (`new`'s contract); the same for the two below.
         let project_root = unsafe { read_str(ctx.project_root_ptr, ctx.project_root_len) }
             .map(PathBuf::from)
             .ok_or_else(|| "PiE: invalid project_root".to_string())?;
         let scene_path =
+            // SAFETY: as for `project_root`.
             unsafe { read_str(ctx.scene_path_ptr, ctx.scene_path_len) }.map(PathBuf::from);
         // The open level's own project-relative path (ABI v6); a never-saved
         // level has none.
+        // SAFETY: as for `project_root`.
         let level_name = unsafe { read_str(ctx.level_name_ptr, ctx.level_name_len) }
             .map(|name| name.replace('\\', "/"));
 
@@ -1185,6 +1191,11 @@ impl InEditorGame {
         self.game().session.tick_loop.debug_snapshot()
     }
 
+    /// Answer a [`crate::inspect::Request`] in JSON, between two frames.
+    pub fn request(&self, request: &str) -> String {
+        self.game().session.request(request)
+    }
+
     /// The session's event hub, for editor plugins (the caller owns the
     /// reference it holds).
     pub fn export_event_bus(&self) -> pulsar_events::gamma::ffi::RawBus {
@@ -1225,7 +1236,10 @@ where
     // it of classes compiled while no game ran.
     pulsar_class::modules::announce_module_changed(None);
     crate::standalone::own_compute_pool();
+    // SAFETY: not null (checked above) and, by `pie_init`'s contract, a valid context that nothing
+    // else touches during this call.
     let ctx_ref = unsafe { &mut *ctx };
+    // SAFETY: `pie_init`'s contract is `new`'s.
     match unsafe { EmbeddedGame::new(ctx_ref, setup) } {
         Ok(game) => {
             game.log(LOG_INFO, "PiE game initialized");
@@ -1279,6 +1293,7 @@ pub unsafe fn pie_input(ev: *const InputEvent) {
     if ev.is_null() {
         return;
     }
+    // SAFETY: not null (checked above); the caller keeps the event valid for this call.
     let ev = unsafe { &*ev };
     GAME.with(|g| {
         if let Some(game) = g.borrow_mut().as_mut() {
@@ -1302,6 +1317,7 @@ pub unsafe fn pie_asset_updated(
     path_ptr: *const u8,
     path_len: usize,
 ) {
+    // SAFETY: the caller's contract for each pointer/length pair.
     let Some(kind) = unsafe { read_str(kind_ptr, kind_len) }
         .and_then(|k| serde_json::from_str::<pulsar_events::AssetKind>(&k).ok())
     else {
@@ -1309,7 +1325,9 @@ pub unsafe fn pie_asset_updated(
         return;
     };
     let mut event = pulsar_events::AssetUpdated::new(kind);
+    // SAFETY: the caller's contract for each pointer/length pair.
     event.id = unsafe { read_str(id_ptr, id_len) };
+    // SAFETY: the caller's contract for each pointer/length pair.
     event.path = unsafe { read_str(path_ptr, path_len) }.map(PathBuf::from);
     GAME.with(|g| match g.borrow().as_ref() {
         Some(game) => game.session.asset_updated(event),
@@ -1386,9 +1404,36 @@ pub unsafe fn pie_events_snapshot(out: *mut u8, capacity: usize) -> usize {
     });
     let Some(json) = json else { return 0 };
     if !out.is_null() && json.len() <= capacity {
+        // SAFETY: `out` is not null and, by the caller's contract, writable for `capacity` bytes,
+        // which the JSON fits in.
         unsafe { std::ptr::copy_nonoverlapping(json.as_ptr(), out, json.len()) };
     }
     json.len()
+}
+
+/// Answer a [`crate::inspect::Request`] (UTF-8 JSON), handing the answer to
+/// `reply` once. Nothing is handed over when no game runs.
+///
+/// # Safety
+/// `request`/`len` must describe a valid range or `request` be null, and
+/// `reply` must be callable with `userdata`.
+pub unsafe fn pie_request(
+    request: *const u8,
+    len: usize,
+    userdata: *mut std::ffi::c_void,
+    reply: pulsar_pie_abi::ReplyFn,
+) {
+    let Some(request) = read_str(request, len) else {
+        return;
+    };
+    let answer = GAME.with(|g| {
+        g.borrow()
+            .as_ref()
+            .map(|game| game.session.request(&request))
+    });
+    if let Some(answer) = answer {
+        reply(userdata, answer.as_ptr(), answer.len());
+    }
 }
 
 /// Tear down the embedded game, dropping its world + renderer. The library
@@ -1419,6 +1464,7 @@ unsafe fn read_str(ptr: *const u8, len: usize) -> Option<String> {
     if ptr.is_null() || len == 0 {
         return None;
     }
+    // SAFETY: not null (checked above), and the caller says `len` bytes are readable at `ptr`.
     let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
     std::str::from_utf8(bytes).ok().map(|s| s.to_string())
 }

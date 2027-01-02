@@ -19,18 +19,24 @@ struct CountingAllocator;
 
 static ALLOCATION_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+// SAFETY: every method forwards the caller's layout and pointer unchanged to
+// `System`, which upholds the `GlobalAlloc` contract; the counter is atomic
+// and never allocates.
 unsafe impl std::alloc::GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
         ALLOCATION_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // SAFETY: the caller's layout, under `GlobalAlloc::alloc`'s contract.
         unsafe { std::alloc::System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+        // SAFETY: `ptr` and `layout` are what `System` gave out through this allocator.
         unsafe { std::alloc::System.dealloc(ptr, layout) }
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, new_size: usize) -> *mut u8 {
         ALLOCATION_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // SAFETY: as in `dealloc`, with a `new_size` the caller made valid.
         unsafe { std::alloc::System.realloc(ptr, layout, new_size) }
     }
 }

@@ -366,6 +366,26 @@ pub(crate) fn save_now(
     result
 }
 
+/// Save As on the calling thread, for callers already off the UI thread: the
+/// level is written to `path` and, as after the menu's Save As, lives there.
+/// `epoch` is the `SceneDomain::level_epoch` of the level that was asked for.
+/// It replaces a file like [`save_level`] does: who calls it refuses first.
+pub(crate) fn save_as_now(
+    state: &StateArc,
+    path: &std::path::Path,
+    editor_camera: Option<LevelEditorCameraState>,
+    epoch: u64,
+) -> Result<SaveOutcome, String> {
+    if state.read().scene.level_epoch != epoch {
+        return Err("Another level was opened before this one was saved".into());
+    }
+    // Refused before `after_save`, which marks a level unsaved: nothing was tried.
+    ensure_free(state)?;
+    let result = save_now(state, path, editor_camera);
+    after_save(state, path, SaveKind::Level, epoch, &result);
+    result
+}
+
 /// The whole save, on the calling thread (a background one in the editor).
 fn save_blocking(
     state: &StateArc,
@@ -882,6 +902,7 @@ mod tests {
     fn concurrent_saves_to_one_path_never_overlap_and_leave_a_whole_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("c.level");
+        #[expect(clippy::needless_collect, reason = "built before any save starts")]
         let states: Vec<_> = (0..8)
             .map(|i| state_with_object(&format!("Obj{i}")))
             .collect();

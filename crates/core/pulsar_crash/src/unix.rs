@@ -148,6 +148,7 @@ unsafe extern "C" fn on_signal(signal: c_int, info: *mut libc::siginfo_t, contex
     if WATCHED.load(Ordering::Acquire) {
         // SAFETY: the system's pointers, while its handler runs.
         if !CLAIMED.load(Ordering::Acquire)
+            // SAFETY: `asked` is one `pollfd`, as the count says, and lives across the call.
             && unsafe { move_off_alternate_stack(signal, info, context) }
         {
             return;

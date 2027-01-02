@@ -12,12 +12,13 @@ rust_i18n::i18n!("locales", fallback = "en");
 
 pub mod components;
 mod handlers;
+mod tools;
 pub mod utils;
 pub mod window;
 
 pub use components::SettingsScreen;
 pub use utils::game::set_level_extensions;
-pub use utils::model::WindowKind;
+pub use utils::model::{plugin_page_title, WindowKind};
 pub use window::{EditorSettingsWindow, ProjectSettingsWindow, SettingsParams};
 
 /// Builds the provider controls, given the host of the settings window's prompts.

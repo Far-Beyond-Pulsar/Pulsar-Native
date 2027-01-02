@@ -1,50 +1,10 @@
 # UI Translations - ru
 
-Calendar.week.0: Вс
-Calendar.week.1: Пн
-Calendar.week.2: Вт
-Calendar.week.3: Ср
-Calendar.week.4: Чт
-Calendar.week.5: Пт
-Calendar.week.6: Сб
-Calendar.month.January: Январь
-Calendar.month.February: Февраль
-Calendar.month.March: Март
-Calendar.month.April: Апрель
-Calendar.month.May: Май
-Calendar.month.June: Июнь
-Calendar.month.July: Июль
-Calendar.month.August: Август
-Calendar.month.September: Сентябрь
-Calendar.month.October: Октябрь
-Calendar.month.November: Ноябрь
-Calendar.month.December: Декабрь
-DatePicker.placeholder: "Выберите дату"
-Dropdown.placeholder: "Выберите значение"
-Dock.Unnamed: Без имени
-Dock.Close: Закрыть
-Dock.Zoom In: Приблизить
-Dock.Zoom Out: Отдалить
-Dock.Collapse: Свернуть
-Dock.Expand: Развернуть
-Modal.ok: ОК
-Modal.cancel: Отмена
-List.search_placeholder: Поиск...
-Input.Replace: Заменить
-Input.Replace All: Заменить всё
-Input.Cut: Вырезать
-Input.Copy: Копировать
-Input.Paste: Вставить
-Input.Select All: Выделить всё
-Input.Go to Definition: Перейти к определению
-Input.Show Code Actions: Показать действия с кодом
-
 # Window Titles
 Window.Title.AboutPulsar: "О Pulsar Engine"
 Window.Title.FileManager: "Файловый менеджер"
 Window.Title.Problems: "Проблемы"
 Window.Title.TypeDebugger: "Отладчик типов"
-Window.Title.Settings: "Настройки"
 Window.Title.Documentation: "Документация"
 
 # Menus
@@ -127,3 +87,8 @@ CanvasEdit.UpdatePins: "Обновить пины"
 FailedPanel.Title: "Не удалось открыть %{name}"
 FailedPanel.Next: "Остальная часть редактора работает. Ошибка записана в журнал; перезапустите редактор, чтобы повторить."
 DocumentIo.ChangedOnDisk: "Файл изменён на диске. Чтобы заменить его, сохраните на его вкладке."
+
+# A language server's managed install: the same question in the footer and on the plugin page
+LanguageServer.Install.Title: "Установить?"
+LanguageServer.Install.Confirm: "Скачать и установить"
+LanguageServer.Install.Cancel: "Отмена"

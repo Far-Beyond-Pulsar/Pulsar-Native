@@ -78,3 +78,25 @@ fn an_object_that_draws_nothing_keeps_the_fixed_distance() {
     let empty = place(&mut world, [3.0, 0.0, 0.0], None);
     assert_eq!(distance(&world, empty, DVec3::new(3.0, 0.0, 0.0)), 8.0);
 }
+
+#[test]
+fn a_request_keeps_the_view_direction_and_names_a_gone_object() {
+    let mut world = World::new();
+    let object = place(&mut world, [3.0, 0.0, 0.0], None);
+    let id = world.stable_id_of(object).unwrap().to_string();
+    let (reply, _answer) = std::sync::mpsc::channel();
+    let mut request = FramingRequest { object: id, reply };
+    let camera = EditorCameraState {
+        position: [50.0, 0.0, 0.0],
+        yaw: std::f32::consts::FRAC_PI_2,
+        pitch: 0.0,
+    };
+    let to = frame_request(&world, &request, camera, DEFAULT_FOV_Y).unwrap();
+    assert!((to.yaw - camera.yaw).abs() < 1e-6, "{to:?}");
+    // Looking along +X, so 8 back from the object.
+    assert!((to.position[0] + 5.0).abs() < 1e-3, "{to:?}");
+
+    request.object = "gone".into();
+    let error = frame_request(&world, &request, camera, DEFAULT_FOV_Y).unwrap_err();
+    assert!(error.contains("gone"), "{error}");
+}

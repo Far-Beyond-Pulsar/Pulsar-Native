@@ -26,6 +26,7 @@ pub(crate) struct RootManifest {
 
 impl RootManifest {
     pub(crate) fn new(model: &ProjectModel, index: &SdkIndex) -> Self {
+        #[expect(clippy::needless_collect, reason = "the names must not stay `'static`")]
         let engine: Vec<&str> = engine_dependencies().collect();
         let named_by_game: Vec<&str> = engine
             .into_iter()

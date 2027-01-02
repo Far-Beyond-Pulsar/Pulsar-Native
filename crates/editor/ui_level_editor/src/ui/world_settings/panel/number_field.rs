@@ -8,7 +8,7 @@ use rust_i18n::t;
 use serde_json::{json, Value};
 use ui::input::{InputEvent, InputState};
 
-use super::mark_world_settings_dirty;
+use super::TypingRun;
 use crate::extend::{WorldSettingField, WorldSettingKind};
 use crate::state::LevelEditorState;
 use crate::world_settings_data::WorldSettingsData;
@@ -120,28 +120,33 @@ pub(super) fn number_input(
     });
     let state = state.clone();
     let of_event = input.clone();
+    let mut run = TypingRun::default();
     let stores = cx.subscribe_in(
         &input,
         window,
-        move |_panel, _input, event: &InputEvent, window, cx| match event {
+        move |_panel, input, event: &InputEvent, window, cx| match event {
+            InputEvent::PressEnter { .. } => {
+                run.of(input, event, window, cx);
+            }
             InputEvent::Blur => {
+                run.of(input, event, window, cx);
                 // It only shows what is stored. The text may be from a level
                 // that was replaced while the input had the focus.
                 let text = shown(&state.read().scene.world_settings, field, axis);
                 of_event.update(cx, |input, cx| input.set_value(text, window, cx));
             }
             InputEvent::Change => {
+                let run = run.of(input, event, window, cx);
                 let typed = of_event.read(cx).text().to_string();
-                let mut state = state.write();
-                let settings = &mut state.scene.world_settings;
-                // Showing what is stored is a change of the text too.
-                if shown(settings, field, axis) == typed {
-                    return;
-                }
-                if let Some(value) = stored_for(settings, field, axis, &typed) {
-                    settings.set_value(field.key, Some(value));
-                    mark_world_settings_dirty(&mut state);
-                }
+                state.write().scene.edit_world_settings(run, |settings| {
+                    // Showing what is stored is a change of the text too.
+                    if shown(settings, field, axis) == typed {
+                        return;
+                    }
+                    if let Some(value) = stored_for(settings, field, axis, &typed) {
+                        settings.set_value(field.key, Some(value));
+                    }
+                });
             }
             _ => {}
         },

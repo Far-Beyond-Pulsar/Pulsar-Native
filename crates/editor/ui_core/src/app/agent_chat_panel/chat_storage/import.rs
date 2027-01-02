@@ -1,4 +1,5 @@
 use super::*;
+use rust_i18n::t;
 
 impl AgentChatPanel {
     pub(in super::super) fn import_chat(&mut self, cx: &mut Context<Self>) {
@@ -11,7 +12,7 @@ impl AgentChatPanel {
         };
         let provider = vfs::provider();
         let options = Options::new(Scope::Unsandboxed, Selection::files(["json"]));
-        let picked = pick("Import Chat", options, cx);
+        let picked = pick(&t!("AgentChat.ImportChat"), options, cx);
         cx.spawn(async move |this, cx| {
             let Some(path) = picked.await.and_then(|paths| paths.into_iter().next()) else {
                 return;

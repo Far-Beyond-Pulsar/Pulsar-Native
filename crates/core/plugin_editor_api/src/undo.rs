@@ -17,6 +17,10 @@
 //!   point for dirty tracking. It never applies an entry itself; the editor
 //!   does, given the entry ([`History::undo`] / [`History::redo`]).
 //! - [`UndoService`]: the host's registry of histories by [`DocumentId`].
+//! - [`EditorUndo`]: an editor's own Undo and Redo, which it hands to the
+//!   [`UndoService`] for a caller that is neither its keys nor its menu (the
+//!   `editor_undo` and `editor_redo` tools). A history says what it holds; only
+//!   the editor can step through it.
 //! - [`Undo`] and [`Redo`]: the one pair of actions, bound to the usual keys
 //!   by the host ([`bind_undo_keys`]). An editor handles them for the
 //!   document it shows; a text field's own, more specific bindings still win
@@ -443,6 +447,59 @@ pub fn lock<E>(history: &Mutex<History<E>>) -> std::sync::MutexGuard<'_, History
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Which way an [`EditorUndo`] is asked to step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UndoStep {
+    Undo,
+    Redo,
+}
+
+/// What an editor's Undo and Redo would do now, for the whole document.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EditorUndoState {
+    /// A number that is another one after every edit of the document, wherever
+    /// it was made: what a caller names to show that it saw the latest state.
+    pub revision: u64,
+    /// The label of what Undo would take back; `None` when there is nothing.
+    pub undo: Option<String>,
+    /// The label of what Redo would make again; `None` when there is nothing.
+    pub redo: Option<String>,
+}
+
+impl EditorUndoState {
+    /// The label of what `step` would act on.
+    pub fn label(&self, step: UndoStep) -> Option<&str> {
+        match step {
+            UndoStep::Undo => self.undo.as_deref(),
+            UndoStep::Redo => self.redo.as_deref(),
+        }
+    }
+}
+
+/// An editor's own Undo and Redo of the document it shows. Both calls are made
+/// on the UI thread, outside any update of the editor.
+///
+/// They act on the last edit of the whole document, whichever part of it the
+/// editor has in front, and never on anything else.
+pub trait EditorUndo: Send + Sync {
+    /// What Undo and Redo would do now. `Err` says why the editor cannot tell
+    /// (its document is still being read).
+    fn state(&self, cx: &mut gpui::App) -> Result<EditorUndoState, String>;
+
+    /// Take back or make again, as [`Self::state`] named it. `window` is the
+    /// one that shows the editor. `Err` says what went wrong: nothing was
+    /// changed, unless it says that something was.
+    fn step(
+        &self,
+        step: UndoStep,
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) -> Result<(), String>;
+}
+
+/// The editors' hand-overs, by the entity of their panel.
+type Editors = HashMap<gpui::EntityId, Weak<dyn EditorUndo>>;
+
 /// The host's histories, one per open document.
 ///
 /// A history lives while any view of its document holds it, and is
@@ -450,6 +507,8 @@ pub fn lock<E>(history: &Mutex<History<E>>) -> std::sync::MutexGuard<'_, History
 #[derive(Clone, Default)]
 pub struct UndoService {
     histories: Arc<Mutex<HashMap<DocumentId, Weak<dyn HistoryView>>>>,
+    editors: Arc<Mutex<Editors>>,
+    contents: crate::open_contents::OpenContentsRegistry,
 }
 
 impl UndoService {
@@ -494,6 +553,38 @@ impl UndoService {
         let view: Arc<dyn HistoryView> = history.clone();
         histories.insert(document.clone(), Arc::downgrade(&view));
         true
+    }
+
+    /// Take the Undo and Redo of the editor whose panel is `panel`. The host
+    /// keeps no hold of `undo`: the editor does, so it ends with the panel.
+    pub fn register_editor(&self, panel: gpui::EntityId, undo: &Arc<dyn EditorUndo>) {
+        let mut editors = self.editors.lock().unwrap_or_else(|p| p.into_inner());
+        editors.retain(|_, editor| editor.strong_count() > 0);
+        editors.insert(panel, Arc::downgrade(undo));
+    }
+
+    /// What the editor of `panel` handed over, if it did and is still there.
+    pub fn editor(&self, panel: gpui::EntityId) -> Option<Arc<dyn EditorUndo>> {
+        let editors = self.editors.lock().unwrap_or_else(|p| p.into_inner());
+        editors.get(&panel).and_then(Weak::upgrade)
+    }
+
+    /// Take the open copy of `document` that an editor shows. The service keeps
+    /// no hold of `open`: the editor does, so it ends with the editor.
+    pub fn register_contents(
+        &self,
+        document: &DocumentId,
+        open: &Arc<dyn crate::open_contents::OpenContents>,
+    ) {
+        self.contents.register(document, open);
+    }
+
+    /// The open copies of `document`, one for each editor that handed one over.
+    pub fn contents(
+        &self,
+        document: &DocumentId,
+    ) -> Vec<Arc<dyn crate::open_contents::OpenContents>> {
+        self.contents.of(document)
     }
 
     /// `document`'s history as the host sees it, while any view holds it.

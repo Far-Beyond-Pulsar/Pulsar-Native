@@ -22,6 +22,8 @@ ignored = [
 ]
 
 [dependencies]
+# What the editor asks a running game (`query`).
+pulsar_game_link = { workspace = true }
 # A level in one file or many.
 level_files = { workspace = true }
 # The extension points (`extend`): plugins' editor crates register tool
@@ -69,9 +71,6 @@ pulsar_solids = { workspace = true }
 # Play-In-Editor input ABI (game tab forwards InputEvent to the embedded game)
 pulsar_pie_abi.workspace = true
 pulsar_content = { workspace = true }
-# Play-in-Editor in the editor's own process (projects whose gameplay is
-# scripts): the game runtime.
-pulsar_game = { workspace = true }
 # The PIE events panel reads the game's event hub snapshot (#924).
 pulsar_events.workspace = true
 pulsar_platforms.workspace = true
@@ -137,6 +136,7 @@ wayland-protocols = { workspace = true, features = ["client", "unstable"] }
 winapi = { workspace = true, features = ["winuser", "shellapi"] }
 
 [dev-dependencies]
+pulsar_game = { workspace = true }
 pulsar_gravity = { workspace = true }
 # The relay smoke test (`PULSAR_RELAY_URL`): real WebSocket clients.
 pulsar_studio_client = { workspace = true }

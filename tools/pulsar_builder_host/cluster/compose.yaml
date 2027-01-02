@@ -22,10 +22,19 @@ x-coordinator: &coordinator
   <<: *node
   env_file: [cluster.env]
   mem_limit: ${PULSAR_COORDINATOR_MEMORY:-512m}
+  # Ahead of the agents when the processors are all taken.
+  cpu_shares: 4096
 
 x-coordinator-env: &coordinator-env
   NEBULA_PEERS: 1=127.0.0.1:7440,2=127.0.0.1:7441,3=127.0.0.1:7442
   NEBULA_DATA_DIR: /var/lib/nebula
+  # The coordinators share one machine with the compiles, which can keep them
+  # off the processors for seconds. Short timeouts would make them drop a
+  # working leader.
+  NEBULA_HEARTBEAT_MS: 1000
+  NEBULA_ELECTION_MIN_MS: 5000
+  NEBULA_ELECTION_MAX_MS: 10000
+  NEBULA_LOST_AFTER_MS: 20000
 
 x-agent: &agent
   <<: *node
@@ -94,6 +103,26 @@ services:
       - "--gpu=software:4096"
     environment: *agent-env
     volumes: ["agent-gpu:/var/lib/nebula"]
+
+  # The agents that `windows.ps1` starts run on the machine itself and give
+  # their address as 127.0.0.1:<port>. This passes those ports on to the
+  # machine, so that the address means the same agent inside the containers.
+  windows-agents:
+    image: alpine/socat:1.8.0.3
+    profiles: [windows]
+    init: true
+    restart: unless-stopped
+    network_mode: "service:net"
+    depends_on: [net]
+    entrypoint: [sh, -c]
+    command:
+      - |
+        for port in $$(seq 7452 $$((7451 + $$AGENTS))); do
+          socat TCP-LISTEN:$$port,bind=127.0.0.1,fork,reuseaddr TCP:host.docker.internal:$$port &
+        done
+        wait
+    environment:
+      AGENTS: ${PULSAR_WINDOWS_AGENTS:-4}
 
   # Publishes the plugin set, then ends. `up` runs it.
   publish:

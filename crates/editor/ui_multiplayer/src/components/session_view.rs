@@ -269,6 +269,7 @@ fn people(
 
     let relay = this.relay.read(cx);
     let hosting = relay.hosting;
+    #[expect(clippy::needless_collect, reason = "a row needs the context mutably")]
     let members: Vec<(String, String, bool, bool)> = relay
         .peers
         .iter()

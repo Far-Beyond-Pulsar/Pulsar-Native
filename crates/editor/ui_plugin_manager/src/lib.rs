@@ -7,7 +7,12 @@ mod handlers;
 mod license_window;
 pub mod model;
 pub mod packages;
+mod readme;
 mod screen;
+#[cfg(test)]
+mod screen_tests;
+
+pub use readme::{prepare_readme, ReadmePart};
 
 pub use screen::PluginManagerWindow;
 

@@ -278,7 +278,9 @@ pub fn scene_edits(
 ) -> Vec<Edit> {
     let mut out = Vec::new();
     let mut created: Vec<&String> = after.keys().filter(|k| !before.contains_key(*k)).collect();
-    created.sort_by_key(|k| (depth(after, k), (*k).clone()));
+    // A peer appends each new object as it arrives. Ids end in a running
+    // number, so by length first they arrive in the order they were made.
+    created.sort_by_key(|k| (depth(after, k), k.len(), (*k).clone()));
     for id in created {
         out.extend(node_edits(id, None, after.get(id), tags));
     }

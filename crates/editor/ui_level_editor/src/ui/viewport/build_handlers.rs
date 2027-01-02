@@ -390,6 +390,7 @@ pub(super) fn handle_left_mouse_down(
     gpu_engine_click: Arc<Mutex<GpuRenderer>>,
     box_select: Rc<RefCell<Option<(Point<Pixels>, Point<Pixels>)>>>,
     camera_frame: Rc<CameraFrameCache>,
+    pointer: Option<&crate::state::moving::ViewportPointer>,
 ) {
     if ViewportCursorCapture::load(&mouse_right_captured, &mouse_middle_captured).is_active() {
         return;
@@ -449,6 +450,9 @@ pub(super) fn handle_left_mouse_down(
         norm_y,
         event.modifiers,
     );
+    if let Some(pointer) = pointer {
+        pointer.set_tool_held(dispatch_result != crate::tool_modes::ToolPointerResult::PassThrough);
+    }
     match dispatch_result {
         crate::tool_modes::ToolPointerResult::Consumed => return,
         crate::tool_modes::ToolPointerResult::Ray(tool) => {

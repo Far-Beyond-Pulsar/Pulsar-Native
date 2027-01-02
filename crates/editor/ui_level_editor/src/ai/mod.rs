@@ -12,6 +12,9 @@
 
 mod camera_flight;
 mod game_screenshot;
+mod play_call;
+mod play_input;
+mod play_inspect;
 pub mod screenshot_tool;
 pub mod sessions;
 pub mod tools;

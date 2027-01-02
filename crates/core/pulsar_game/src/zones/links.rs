@@ -471,6 +471,10 @@ impl Links {
                 .guests
                 .iter()
                 .filter(|(c, l)| **c != conn && l.who == Some(who));
+            #[expect(
+                clippy::needless_collect,
+                reason = "the loop removes from the map it reads"
+            )]
             for before in before.map(|(conn, _)| *conn).collect::<Vec<_>>() {
                 host.kick(before);
                 self.guests.remove(&before);

@@ -5,6 +5,8 @@ edition = "2021"
 description = "Pulsar game runtime: archetypal ECS, tick loop, async task pool, and actor lifecycle"
 
 [dependencies]
+# The requests the editor makes of a running game (`query`).
+pulsar_game_link = { workspace = true }
 # A level in one file or many.
 level_files = { workspace = true }
 # Engine origins of the render runtimes it registers.
@@ -32,6 +34,7 @@ tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
 # functions it links as natives.
 pulsar_script_runtime = { workspace = true }
 pulsar_script_vm = { workspace = true }
+pulsar_hot_code = { workspace = true }
 inventory = { workspace = true }
 pulsar_std = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

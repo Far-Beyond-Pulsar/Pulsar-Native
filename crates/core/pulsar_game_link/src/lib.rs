@@ -7,6 +7,8 @@
 //! questions plugins ask of a running game
 //! (`engine_backend::services::game_line`).
 
+pub mod query;
+
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::time::Duration;

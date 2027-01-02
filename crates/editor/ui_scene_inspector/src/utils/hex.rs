@@ -6,6 +6,7 @@
 //! a thousand values reads as a thousand aligned blocks, never as a stream
 //! that drifts across the grid.
 
+use std::fmt::Write as _;
 /// A named range of a record, from its type's layout.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Region {
@@ -203,12 +204,13 @@ pub fn dump(bytes: &[u8], per_row: usize) -> String {
     let mut out = String::new();
     for (row, chunk) in bytes.chunks(per_row).enumerate() {
         let text: String = chunk.iter().map(|&byte| printable(byte)).collect();
-        out.push_str(&format!(
-            "{:08x}  {:<width$}  |{text}|\n",
+        let _ = writeln!(
+            out,
+            "{:08x}  {:<width$}  |{text}|",
             row * per_row,
             hex_string(chunk),
             width = per_row * 3 - 1
-        ));
+        );
     }
     out
 }

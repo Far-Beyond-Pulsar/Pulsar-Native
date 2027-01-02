@@ -14,6 +14,7 @@
 //! string field, `json`: a [`ScriptProblemsEvent`] as JSON. Delivery is
 //! synchronous on the publishing thread, like asset updates.
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use gamma::{Channel, DynEvent, DynValue, EventDescriptor, FieldType, SubscribeOptions};
@@ -87,10 +88,10 @@ impl ScriptProblem {
             out.push_str(function);
         }
         if let Some(node) = &self.node {
-            out.push_str(&format!(" (node {node})"));
+            let _ = write!(out, " (node {node})");
         }
         if let Some(instance) = &self.instance {
-            out.push_str(&format!(" [{instance}]"));
+            let _ = write!(out, " [{instance}]");
         }
         if out.is_empty() {
             self.message.clone()

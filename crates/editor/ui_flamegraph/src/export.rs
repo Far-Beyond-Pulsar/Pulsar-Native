@@ -6,6 +6,7 @@
 #![allow(clippy::disallowed_methods)]
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
@@ -42,16 +43,17 @@ pub fn stats_csv(recording: &Recording) -> io::Result<String> {
     rows.sort_by(|a, b| b.1.total_ns.cmp(&a.1.total_ns).then_with(|| a.0.cmp(b.0)));
     let mut out = String::from("Function,Calls,Total (ms),Self (ms),Avg (ms),Min (ms),Max (ms)\n");
     for (name, a) in rows {
-        out.push_str(&format!(
-            "{},{},{},{},{},{},{}\n",
+        let _ = writeln!(
+            out,
+            "{},{},{},{},{},{},{}",
             csv_field(name),
             a.calls,
             ms(a.total_ns),
             ms(a.self_ns),
             ms(a.total_ns / a.calls.max(1)),
             ms(a.min_ns),
-            ms(a.max_ns),
-        ));
+            ms(a.max_ns)
+        );
     }
     Ok(out)
 }
