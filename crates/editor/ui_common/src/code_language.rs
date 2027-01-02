@@ -130,9 +130,9 @@ pub fn language_for(path: &Path) -> Language {
         .language_of(&registry, path)
 }
 
-// Mockaco token kinds mapped to the UI theme's syntax names, as in the code
-// editor: first match wins.
-const SYNTAX_MAP: &[(&str, &[&str])] = &[
+/// Mockaco token kinds mapped to the UI theme's syntax names, first match
+/// wins. Kinds the theme does not style keep Mockaco's built-in color.
+pub const SYNTAX_MAP: &[(&str, &[&str])] = &[
     ("keyword", &["keyword"]),
     ("keyword.operator", &["keyword", "operator"]),
     ("function", &["function"]),
@@ -186,6 +186,16 @@ fn style_for_kind(theme: &HighlightTheme, kind: &str) -> Option<HighlightStyle> 
         }
     }
     None
+}
+
+/// Changes when the enabled plugins' grammars change.
+fn grammar_revision() -> u64 {
+    pulsar_plugins::generation()
+}
+
+/// The UI code highlighter backed by the enabled plugins' grammars.
+pub fn code_highlighter() -> ui::highlighter::CodeHighlighter {
+    ui::highlighter::CodeHighlighter::new(highlight, grammar_revision)
 }
 
 /// Colour `text` in a code block's `language` with the enabled plugins'
