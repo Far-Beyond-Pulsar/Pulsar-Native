@@ -1,6 +1,7 @@
 use crate::utils::types::TypeInfo;
 use gpui::{prelude::*, *};
 use plugin_editor_api::FileTypeId;
+use rust_i18n::t;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use ui::{input::InputState, v_flex, ActiveTheme as _};
@@ -21,7 +22,10 @@ pub struct TypeDebuggerDrawer {
 impl TypeDebuggerDrawer {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
-        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder("Search types..."));
+        let search_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t!("TypeDebugger.Search.Placeholder").to_string())
+        });
 
         Self {
             focus_handle,

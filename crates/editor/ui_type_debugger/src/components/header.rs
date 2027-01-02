@@ -203,9 +203,9 @@ pub fn render_type_badge(
 
 pub fn render_empty_state(drawer: &TypeDebuggerDrawer, cx: &App) -> Div {
     let next = if drawer.search_query.is_empty() {
-        "Types appear here once registered."
+        "Types appear here once registered.".to_string()
     } else {
-        "No types match your search. Try another word."
+        t!("TypeDebugger.Empty.Message").to_string()
     };
     chrome::empty_state(
         IconName::Database,

@@ -514,7 +514,7 @@ impl NavSidebar {
             .justify_between()
             .border_b_1()
             .border_color(theme.sidebar_border)
-            .child(section_caption(section.title(), cx))
+            .child(section_caption(&section.title(), cx))
             .child(
                 Button::new("nav-drawer-keep-open")
                     .ghost()
@@ -1237,7 +1237,7 @@ pub(super) fn hold_while_open(
     .detach();
 }
 
-pub(super) fn section_caption(text: &'static str, cx: &Context<NavSidebar>) -> impl IntoElement {
+pub(super) fn section_caption(text: &str, cx: &Context<NavSidebar>) -> impl IntoElement {
     div()
         .text_xs()
         .font_weight(gpui::FontWeight::SEMIBOLD)
