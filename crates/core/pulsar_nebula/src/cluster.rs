@@ -8,6 +8,7 @@
 //! policy has it fail. The job's log says why.
 
 use std::collections::HashSet;
+use std::net::{TcpStream, ToSocketAddrs as _};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
@@ -35,6 +36,12 @@ const CANCEL_POLL: Duration = Duration::from_millis(100);
 /// port of this machine to become free again.
 const PAUSE: Duration = Duration::from_secs(1);
 const LONGEST_PAUSE: Duration = Duration::from_secs(10);
+
+/// How long the coordinators are asked for a connection.
+const ANSWER: Duration = Duration::from_secs(3);
+
+/// How long one address of it has, before the next is asked.
+const ONE_ANSWER: Duration = Duration::from_millis(700);
 
 /// How long the cluster is not asked again after no try reached it: the jobs
 /// of one build would each wait as long to find out the same.
@@ -103,13 +110,31 @@ struct Connection {
 
 static CONNECTION: Mutex<Option<Connection>> = Mutex::new(None);
 
+/// Whether any coordinator takes a connection. Connecting a client waits much
+/// longer, for an election, which is wasted on a cluster that is switched off.
+fn answers(config: &ClusterConfig, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+    let until = Instant::now() + ANSWER;
+    while Instant::now() < until {
+        for address in &config.coordinators {
+            if cancelled() {
+                return Err(CANCELLED.to_owned());
+            }
+            let mut addresses = address.to_socket_addrs().into_iter().flatten();
+            if addresses.any(|at| TcpStream::connect_timeout(&at, ONE_ANSWER).is_ok()) {
+                return Ok(());
+            }
+        }
+        std::thread::sleep(CANCEL_POLL);
+    }
+    Err(format!(
+        "no coordinator answers at {}",
+        config.coordinators.join(", ")
+    ))
+}
+
 /// The shared client of `config`'s cluster, made when there is none yet. Builds
 /// that ask meanwhile wait for the same attempt.
-fn shared(
-    config: &ClusterConfig,
-    tries: u32,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<Arc<Client>, String> {
+fn shared(config: &ClusterConfig, cancelled: &dyn Fn() -> bool) -> Result<Arc<Client>, String> {
     let mut connection = loop {
         if let Some(connection) = CONNECTION.try_lock_for(CANCEL_POLL) {
             break connection;
@@ -125,15 +150,10 @@ fn shared(
             Err(_) => {}
         }
     }
-    let made = retry(tries, cancelled, || {
-        let keys = keys(config).map_err(Refusal::Final)?;
-        Ok(Client::connect_with(
-            config.coordinators.clone(),
-            &keys,
-            config.patience,
-        )?)
-    })
-    .map(Arc::new);
+    // Connecting waits for a leader by itself, so one try is enough.
+    let made = answers(config, cancelled)
+        .and_then(|()| connect(config))
+        .map(Arc::new);
     if made.is_ok() || !cancelled() {
         *connection = Some(Connection {
             config: config.clone(),
@@ -186,7 +206,7 @@ pub fn connect(config: &ClusterConfig) -> Result<Client, String> {
 /// The CPU lanes of the agents that `policy` lets work, or why they are not
 /// known.
 pub(crate) fn cpu_lanes(config: &ClusterConfig, policy: &BuildPolicy) -> Result<u32, String> {
-    let client = shared(config, 1, &|| false)?;
+    let client = shared(config, &|| false)?;
     let machines = policy.submission();
     let status = client.cluster().map_err(|e| e.to_string())?;
     Ok(status
@@ -379,7 +399,7 @@ impl Plan<'_> {
             return self.here(sent, remote, why);
         };
         let cancelled = || self.cancelled();
-        let client = match shared(config, self.policy.tries, &cancelled) {
+        let client = match shared(config, &cancelled) {
             Ok(client) => client,
             Err(why) => return self.here(sent, remote, &why),
         };

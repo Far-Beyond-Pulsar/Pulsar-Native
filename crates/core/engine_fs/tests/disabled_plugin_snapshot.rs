@@ -9,7 +9,12 @@ use engine_fs::virtual_fs::{MemoryFolder, PluginFolder};
 const DESCRIPTOR: &str = "id = \"test.assets\"\nname = \"Test assets\"\ndescription = \"A fixture that provides files\"\nenabled_by_default = true\nrequires = []\nroot = \"engine_fs\"\n";
 
 pulsar_plugins::inventory::submit! {
-    pulsar_plugins::InstalledPlugin { descriptor: DESCRIPTOR, root: env!("CARGO_PKG_NAME"), build: None }
+    pulsar_plugins::InstalledPlugin {
+        descriptor: DESCRIPTOR,
+        root: env!("CARGO_PKG_NAME"),
+        build: None,
+        cargo: pulsar_plugins::InstalledCargo::EMPTY,
+    }
 }
 
 const FILES: &[EmbeddedFile] = &[EmbeddedFile {

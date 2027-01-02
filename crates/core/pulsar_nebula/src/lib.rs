@@ -40,7 +40,7 @@ pub use build::{Build, BuilderJob, Input, JobContext, Status};
 pub use builder::{BUILDER_ABI, BuildFn, Builder, Resources, ResultStore, describe, installed};
 pub use config::{
     ClusterConfig, Compiles, cargo_env, cluster_available, cluster_config, compiles,
-    compiles_at_once, set_cluster_source,
+    set_cluster_source,
 };
 /// For [`Builder`] registrations.
 pub use inventory;

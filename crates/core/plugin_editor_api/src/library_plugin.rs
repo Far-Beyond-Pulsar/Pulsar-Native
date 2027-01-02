@@ -96,11 +96,19 @@ macro_rules! export_library_plugin {
                 let descriptor = $crate::pulsar_plugins::library::linked_descriptor();
                 let id = descriptor.as_ref().map_or("unknown", |d| d.id.as_str());
                 let name = descriptor.as_ref().map_or("Plugin", |d| d.name.as_str());
+                let version = descriptor
+                    .as_ref()
+                    .and_then(|d| d.version.clone())
+                    .unwrap_or_else(|| env!("CARGO_PKG_VERSION").into());
+                let author = descriptor
+                    .as_ref()
+                    .and_then(|d| d.authors.clone())
+                    .unwrap_or_default();
                 $crate::metadata::PluginMetadata {
                     id: $crate::identifiers::PluginId::new(id),
                     name: name.into(),
-                    version: env!("CARGO_PKG_VERSION").into(),
-                    author: "Pulsar Team".into(),
+                    version,
+                    author,
                     description: format!("{name}, loaded as a library"),
                 }
             }
