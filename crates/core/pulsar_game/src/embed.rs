@@ -1423,7 +1423,9 @@ pub unsafe fn pie_request(
     userdata: *mut std::ffi::c_void,
     reply: pulsar_pie_abi::ReplyFn,
 ) {
-    let Some(request) = read_str(request, len) else {
+    // SAFETY: the caller promises `request`/`len` describe a valid range or
+    // `request` is null.
+    let Some(request) = (unsafe { read_str(request, len) }) else {
         return;
     };
     let answer = GAME.with(|g| {
@@ -1432,7 +1434,8 @@ pub unsafe fn pie_request(
             .map(|game| game.session.request(&request))
     });
     if let Some(answer) = answer {
-        reply(userdata, answer.as_ptr(), answer.len());
+        // SAFETY: the caller promises `reply` can be called with `userdata`.
+        unsafe { reply(userdata, answer.as_ptr(), answer.len()) };
     }
 }
 

@@ -232,7 +232,7 @@ impl<U: Ui> Host<U> {
             None => {
                 self.save(&named, current, checked.text.clone())?;
                 let saved = named.registration.saved;
-                if let Err(error) = self.ui.run(move |cx| saved(cx)) {
+                if let Err(error) = self.ui.run(saved) {
                     answer["note"] = json!(format!("saved; open editors were not told: {error}"));
                 }
                 answer["unsaved"] = json!(false);

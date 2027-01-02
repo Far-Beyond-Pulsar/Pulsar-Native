@@ -230,7 +230,6 @@ impl<U: Ui> Host<U> {
                     .map(Path::to_path_buf)
                     .collect();
                 let renamed = virtual_fs::create_dir_all(folder)
-                    .map_err(anyhow::Error::from)
                     .and_then(|()| level_files::rename(&from, &to));
                 if let Err(error) = renamed {
                     remove_made(&made);

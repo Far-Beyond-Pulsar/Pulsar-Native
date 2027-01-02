@@ -1,7 +1,7 @@
 // Explicit imports: `gpui::*` has its own `test` macro, which shadows the
 // built-in `#[test]` attribute.
 use super::{Host, Ui};
-use gpui::{AnyWindowHandle, App, AppContext as _, Empty, TestAppContext};
+use gpui::{AnyWindowHandle, App, Empty, TestAppContext};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
