@@ -6,7 +6,7 @@ use crate::fetch::releases;
 use crate::id::{check_folder, GitHubRepo};
 use crate::plan::{release_candidates, AddRequest};
 use crate::resolve::Source;
-use crate::{Context, Error, Result};
+use crate::{registry, Context, Error, Result};
 
 /// The most releases listed.
 const LISTED: usize = 30;
@@ -41,7 +41,9 @@ pub fn versions(ctx: &Context<'_>, request: &AddRequest) -> Result<Vec<ReleaseIn
         rev: None,
         ..request.clone()
     };
-    let found = release_candidates(&all, &source, &any)?;
+    // A withdrawn release is not offered, as when a version is chosen.
+    let withdrawn = registry::listed(ctx).withdrawn(&source);
+    let found = release_candidates(&all, &source, &any, &withdrawn)?;
     // Without its notes a release can still be chosen.
     let notes = match ctx.remotes.release_notes(ctx, &source.repo) {
         Ok(notes) => notes,
@@ -53,6 +55,7 @@ pub fn versions(ctx: &Context<'_>, request: &AddRequest) -> Result<Vec<ReleaseIn
     };
     Ok(found
         .into_iter()
+        .filter(|release| !withdrawn.contains(&release.version))
         .take(LISTED)
         .map(|release| {
             let version = release.version.to_string();
