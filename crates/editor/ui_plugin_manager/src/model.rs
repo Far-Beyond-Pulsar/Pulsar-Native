@@ -10,7 +10,7 @@
 //! their nodes and the buffers they read, settings, editors, importers...),
 //! as the registrations summarize themselves.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use package_manager::{Overview, PackageInfo};
 use plugin_manager::{CatalogPlugin, CatalogSnapshot, PluginDetails, Provider, RequirementState};
@@ -158,6 +158,54 @@ impl Entry {
                 .any(|requirement| requirement.state == RowState::Unmet)
     }
 
+    /// The group of the list that this entry is in.
+    pub fn section(&self) -> Section {
+        if self.needs_attention() {
+            return Section::NeedsAttention;
+        }
+        match self.kind {
+            EntryKind::Library | EntryKind::Project | EntryKind::Package => Section::Installed,
+            EntryKind::Plugin | EntryKind::EditorTool | EntryKind::Engine => {
+                Section::ComesWithPulsar
+            }
+        }
+    }
+
+    /// How good a match of `query` (lower case) this entry is, best first: in
+    /// the name, a file type, the description, then anything else. A query
+    /// with a leading dot is a file type, so it matches a name only as a
+    /// whole word.
+    fn match_rank(&self, query: &str) -> u8 {
+        let term = query.trim_start_matches('.');
+        let name = self.name.to_lowercase();
+        let in_name = if term == query {
+            name.contains(query)
+        } else {
+            name.split(|c: char| !c.is_alphanumeric())
+                .any(|word| word == term)
+        };
+        if in_name {
+            0
+        } else if self.handles_file_type(term) {
+            1
+        } else if self.description.to_lowercase().contains(query) {
+            2
+        } else {
+            3
+        }
+    }
+
+    /// Whether a contribution names the file type `extension`, which it writes
+    /// as `(.extension)` at its end.
+    fn handles_file_type(&self, extension: &str) -> bool {
+        let suffix = format!("(.{extension})");
+        self.groups
+            .iter()
+            .flat_map(|group| &group.items)
+            .flat_map(|item| std::iter::once(&item.label).chain(&item.details))
+            .any(|text| text.to_lowercase().ends_with(&suffix))
+    }
+
     fn matches(&self, query: &str) -> bool {
         let hit = |text: &str| text.to_lowercase().contains(query);
         hit(&self.id)
@@ -173,6 +221,51 @@ impl Entry {
             || self.provides.iter().any(|c| hit(c))
             || self.requirements.iter().any(|r| hit(&r.contract))
     }
+}
+
+/// A group of the list, in the order the list shows them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Section {
+    NeedsAttention,
+    /// What was added to the engine: packages, the project's own plugins and
+    /// loaded libraries.
+    Installed,
+    ComesWithPulsar,
+}
+
+impl Section {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::NeedsAttention => "Needs attention",
+            Self::Installed => "Installed",
+            Self::ComesWithPulsar => "Comes with Pulsar",
+        }
+    }
+}
+
+/// One row of the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListRow {
+    /// A group's heading, with how many entries it holds.
+    Section(Section, usize),
+    /// An index into [`Extensions::entries`].
+    Entry(usize),
+}
+
+/// The first sentence of `text`, for a row of the list.
+pub fn first_sentence(text: &str) -> &str {
+    let line = text.trim().lines().next().unwrap_or_default();
+    let end = line.char_indices().find_map(|(at, c)| match c {
+        '\u{3002}' => Some(at + c.len_utf8()),
+        // Not the dot of "e.g. this".
+        '.' => {
+            let mut rest = line[at + 1..].chars();
+            (rest.next() == Some(' ') && rest.next().is_some_and(char::is_uppercase))
+                .then_some(at + 1)
+        }
+        _ => None,
+    });
+    &line[..end.unwrap_or(line.len())]
 }
 
 /// Which entries the list shows.
@@ -510,7 +603,37 @@ impl Extensions {
             .count()
     }
 
-    /// The entries to list, as indices into [`Self::entries`].
+    /// The rows that show `visible` (from [`Self::visible`] with the same
+    /// `query`): each group under its heading, without the entries of a
+    /// `closed` one. A search is one list, so that the best match is first.
+    pub fn rows(&self, visible: &[usize], query: &str, closed: &HashSet<Section>) -> Vec<ListRow> {
+        if !query.trim().is_empty() {
+            return visible.iter().copied().map(ListRow::Entry).collect();
+        }
+        let mut rows = Vec::new();
+        for section in [
+            Section::NeedsAttention,
+            Section::Installed,
+            Section::ComesWithPulsar,
+        ] {
+            let members: Vec<usize> = visible
+                .iter()
+                .copied()
+                .filter(|&index| self.entries[index].section() == section)
+                .collect();
+            if members.is_empty() {
+                continue;
+            }
+            rows.push(ListRow::Section(section, members.len()));
+            if !closed.contains(&section) {
+                rows.extend(members.into_iter().map(ListRow::Entry));
+            }
+        }
+        rows
+    }
+
+    /// The entries to list, as indices into [`Self::entries`]: by group, or by
+    /// how well they match a search, and then by `sort`.
     pub fn visible(&self, filter: Filter, query: &str, sort: Sort) -> Vec<usize> {
         let query = query.trim().to_lowercase();
         let mut indices: Vec<usize> = self
@@ -542,6 +665,12 @@ impl Extensions {
                     })
                     .then_with(|| name(a).cmp(&name(b)))
             }),
+        }
+        // Both keep the order above among equals.
+        if query.is_empty() {
+            indices.sort_by_key(|&index| self.entries[index].section());
+        } else {
+            indices.sort_by_key(|&index| self.entries[index].match_rank(&query));
         }
         indices
     }
@@ -1251,6 +1380,96 @@ mod tests {
         assert!(model.entry("package:b.gone").unwrap().needs_attention());
         assert_eq!(model.count(Filter::Updates), 1);
         assert_eq!(model.visible(Filter::All, "acme/pack", Sort::Name).len(), 4);
+    }
+
+    fn entry(id: &str, name: &str, description: &str, detail: &str) -> Entry {
+        Entry {
+            id: id.into(),
+            name: name.into(),
+            description: description.into(),
+            facts: Default::default(),
+            readme: Default::default(),
+            changelog: Default::default(),
+            kind: EntryKind::Plugin,
+            enabled: true,
+            source: String::new(),
+            groups: vec![Group {
+                category: "language".into(),
+                title: "Language".into(),
+                items: vec![Item {
+                    id: id.into(),
+                    label: id.into(),
+                    details: vec![detail.into()],
+                }],
+            }],
+            provides: Vec::new(),
+            requirements: Vec::new(),
+            required_by: Vec::new(),
+            problems: Vec::new(),
+            external: Vec::new(),
+            package: None,
+        }
+    }
+
+    #[test]
+    fn a_search_puts_the_best_match_first() {
+        let model = Extensions {
+            entries: vec![
+                entry("a", "Alpha", "Reads scene.json files.", ""),
+                entry("b", "Beta", "", "Editor file type: Data (.json)"),
+                entry("c", "Aardvark", "", "writes a.json"),
+                entry("d", "JSON tools", "", ""),
+            ],
+            ..Extensions::default()
+        };
+        let found = |query: &str| -> Vec<&str> {
+            model
+                .visible(Filter::All, query, Sort::Name)
+                .into_iter()
+                .map(|index| model.entries[index].id.as_str())
+                .collect()
+        };
+        assert_eq!(found("json"), ["d", "b", "a", "c"]);
+        // "JSON tools" has no ".json" anywhere, so the dot leaves it out.
+        assert_eq!(found(".json"), ["b", "a", "c"]);
+    }
+
+    #[test]
+    fn the_list_is_grouped_until_a_search() {
+        let mut broken = entry("broken", "Broken", "", "");
+        broken.problems.push("does not load".into());
+        let mut own = entry("own", "Own", "", "");
+        own.kind = EntryKind::Project;
+        let model = Extensions {
+            entries: vec![entry("shipped", "Apple", "", ""), own, broken],
+            ..Extensions::default()
+        };
+        let visible = model.visible(Filter::All, "", Sort::Name);
+        assert_eq!(
+            model.rows(&visible, "", &HashSet::new()),
+            [
+                ListRow::Section(Section::NeedsAttention, 1),
+                ListRow::Entry(2),
+                ListRow::Section(Section::Installed, 1),
+                ListRow::Entry(1),
+                ListRow::Section(Section::ComesWithPulsar, 1),
+                ListRow::Entry(0),
+            ]
+        );
+        let closed = HashSet::from([Section::Installed]);
+        assert_eq!(model.rows(&visible, "", &closed).len(), 5);
+        let found = model.visible(Filter::All, "apple", Sort::Name);
+        assert_eq!(model.rows(&found, "apple", &closed), [ListRow::Entry(0)]);
+    }
+
+    #[test]
+    fn a_row_shows_the_first_sentence() {
+        assert_eq!(
+            first_sentence("Edits e.g. json files. Needs jjp: https://x.test"),
+            "Edits e.g. json files."
+        );
+        assert_eq!(first_sentence("One line\nand another"), "One line");
+        assert_eq!(first_sentence(""), "");
     }
 
     /// A disabled provider: its consumer is disabled too, and both entries

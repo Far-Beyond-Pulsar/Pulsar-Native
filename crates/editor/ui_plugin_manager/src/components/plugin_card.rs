@@ -1,40 +1,23 @@
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use rust_i18n::t;
 use ui::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, StyledExt};
 use ui_common::tokens;
 
-use crate::model::{Entry, EntryKind};
+use crate::model::{first_sentence, Entry, EntryKind, PackageState};
 
-/// One row of the list: name, what it contributes, its kind and state.
+/// One row of the list: icon, name, what the plugin does, and a mark when its
+/// state matters.
 pub fn render_plugin_item(
     entry: &Entry,
     selected: bool,
     cx: &mut Context<crate::screen::PluginManagerWindow>,
 ) -> impl IntoElement {
     let open_id = entry.id.clone();
-    let summary = entry
-        .groups
-        .iter()
-        .map(|group| format!("{} {}", group.items.len(), group.title.to_lowercase()))
-        .take(3)
-        .collect::<Vec<_>>()
-        .join(" · ");
-    let summary = match &entry.package {
-        Some(row) => match &row.info.version {
-            Some(version) => format!("{version} · {}", entry.source),
-            None => entry.source.clone(),
-        },
-        None => summary,
-    };
-    let attention = entry.needs_attention();
-    let badge = if let Some(row) = &entry.package {
-        crate::packages::state_label(row)
-    } else if entry.kind == EntryKind::Engine {
-        "Engine".to_string()
-    } else if entry.enabled {
-        entry.kind.label()
-    } else {
-        format!("{} · off", entry.kind.label())
+    let description = pulsar_plugins::translated(&entry.description);
+    let sentence = match first_sentence(&description) {
+        "" => "No description".to_string(),
+        sentence => sentence.to_string(),
     };
 
     h_flex()
@@ -70,26 +53,13 @@ pub fn render_plugin_item(
                 .min_w_0()
                 .gap_0p5()
                 .child(
-                    h_flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_ellipsis()
-                                .text_sm()
-                                .font_semibold()
-                                .text_color(cx.theme().foreground)
-                                .child(pulsar_plugins::translated(&entry.name)),
-                        )
-                        .when(attention, |this| {
-                            this.child(
-                                Icon::new(IconName::TriangleAlert)
-                                    .size(tokens::ICON_ROW)
-                                    .text_color(cx.theme().warning),
-                            )
-                        }),
+                    div()
+                        .min_w_0()
+                        .text_ellipsis()
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(cx.theme().foreground)
+                        .child(pulsar_plugins::translated(&entry.name)),
                 )
                 .child(
                     div()
@@ -97,32 +67,49 @@ pub fn render_plugin_item(
                         .text_ellipsis()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
-                        .child(if summary.is_empty() {
-                            format!("{} · contributes nothing", entry.id)
-                        } else {
-                            summary
-                        }),
+                        .child(sentence),
                 ),
         )
-        .child(
-            div()
+        .children(render_mark(entry, cx))
+}
+
+/// The mark of a state that matters: needs attention, an update, or off.
+fn render_mark(
+    entry: &Entry,
+    cx: &mut Context<crate::screen::PluginManagerWindow>,
+) -> Option<AnyElement> {
+    if entry.needs_attention() {
+        return Some(
+            Icon::new(IconName::TriangleAlert)
+                .size(tokens::ICON_ROW)
                 .flex_shrink_0()
-                .px_1p5()
-                .py_px()
-                .rounded_sm()
-                .bg(if entry.enabled {
-                    cx.theme().success.opacity(0.12)
-                } else {
-                    cx.theme().secondary.opacity(0.55)
-                })
-                .text_xs()
-                .text_color(if entry.enabled {
-                    cx.theme().success
-                } else {
-                    cx.theme().muted_foreground
-                })
-                .child(badge),
-        )
+                .text_color(cx.theme().warning)
+                .into_any_element(),
+        );
+    }
+    let update = entry
+        .package
+        .as_ref()
+        .is_some_and(|row| matches!(row.state, PackageState::Update(_)));
+    let text = if update {
+        t!("Packages.Button.Confirm.Update").into_owned()
+    } else if !entry.enabled {
+        "Off".to_string()
+    } else {
+        return None;
+    };
+    Some(
+        div()
+            .flex_shrink_0()
+            .px_1p5()
+            .py_px()
+            .rounded_sm()
+            .bg(cx.theme().secondary.opacity(0.55))
+            .text_xs()
+            .text_color(cx.theme().muted_foreground)
+            .child(text)
+            .into_any_element(),
+    )
 }
 
 /// The images plugins registered, decoded once each (keyed by the bytes'

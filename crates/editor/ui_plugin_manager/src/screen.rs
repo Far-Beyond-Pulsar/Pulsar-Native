@@ -1,10 +1,11 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 use ui_common::tokens;
 
 use editor_task_queue::{TaskDescription, TaskDuration};
 
 use gpui::prelude::FluentBuilder;
-use gpui::{uniform_list, *};
+use gpui::*;
 use pulsar_project::external;
 use pulsar_project::local_plugins::editor::{self, LoadState};
 use pulsar_project::local_plugins::{self, TrustStore};
@@ -27,7 +28,7 @@ use crate::components::{
 };
 use crate::handlers;
 use crate::license_window::{LicenseRequest, LicenseWindow, VendorFiles};
-use crate::model::{Entry, EntryKind, Extensions, Filter, PackageState, Sort};
+use crate::model::{Entry, EntryKind, Extensions, Filter, ListRow, PackageState, Section, Sort};
 use crate::packages::{warning_line, Packages};
 use crate::page::{self, Tab};
 
@@ -73,6 +74,12 @@ pub struct PluginManagerWindow {
     /// the README (measured each frame).
     pub(crate) pane_narrow: bool,
     visible: Vec<usize>,
+    /// The rows of the list that shows them: group headings and entries.
+    rows: Vec<ListRow>,
+    list: ListState,
+    list_scrollbar: ui::scroll::ScrollbarState,
+    /// The groups the person closed.
+    closed: HashSet<Section>,
     search_input: Entity<InputState>,
     search_query: String,
     filter: Filter,
@@ -249,6 +256,10 @@ impl PluginManagerWindow {
             page_of: (None, String::new()),
             pane_narrow: false,
             visible: Vec::new(),
+            rows: Vec::new(),
+            list: ListState::new(0, ListAlignment::Top, px(600.)),
+            list_scrollbar: ui::scroll::ScrollbarState::default(),
+            closed: HashSet::new(),
             search_input,
             search_query: String::new(),
             filter: Filter::All,
@@ -289,7 +300,29 @@ impl PluginManagerWindow {
                 .first()
                 .map(|index| self.model.entries[*index].id.clone());
         }
+        self.refresh_rows();
         self.refresh_details();
+    }
+
+    /// The list keeps its place while its rows stay the same.
+    fn refresh_rows(&mut self) {
+        let rows = self
+            .model
+            .rows(&self.visible, &self.search_query, &self.closed);
+        if rows != self.rows {
+            self.list.reset(rows.len());
+            self.rows = rows;
+        }
+    }
+
+    fn toggle_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        if !self.closed.remove(&section) {
+            self.closed.insert(section);
+        }
+        let top = self.list.logical_scroll_top();
+        self.refresh_rows();
+        self.list.scroll_to(top);
+        cx.notify();
     }
 
     pub(crate) fn select(&mut self, entry: Option<String>, cx: &mut Context<Self>) {
@@ -1027,8 +1060,6 @@ fn render_extension_workspace(
         return render_narrow_workspace(this, selected, window, cx);
     }
 
-    let total_count = this.model.entries.len();
-    let visible_count = this.visible.len();
     let details = this.render_details(window, cx);
 
     h_flex()
@@ -1044,7 +1075,7 @@ fn render_extension_workspace(
                 .overflow_hidden()
                 .border_r_1()
                 .border_color(cx.theme().border)
-                .child(render_list_pane(total_count, visible_count, cx)),
+                .child(render_list_pane(this, cx)),
         )
         .child(
             v_flex()
@@ -1108,24 +1139,23 @@ fn render_narrow_workspace(
             .into_any_element();
     }
 
-    let total_count = this.model.entries.len();
-    let visible_count = this.visible.len();
     v_flex()
         .flex_1()
         .min_h_0()
         .w_full()
         .overflow_hidden()
-        .child(render_list_pane(total_count, visible_count, cx))
+        .child(render_list_pane(this, cx))
         .into_any_element()
 }
 
-/// The extensions list: its header row and the uniform list (or the empty
-/// search state). Shared by both layouts.
+/// The extensions list: its header row and the list (or the empty search
+/// state). Shared by both layouts.
 fn render_list_pane(
-    total_count: usize,
-    visible_count: usize,
+    this: &PluginManagerWindow,
     cx: &mut Context<PluginManagerWindow>,
 ) -> AnyElement {
+    let total_count = this.model.entries.len();
+    let visible_count = this.visible.len();
     v_flex()
         .w_full()
         .flex_1()
@@ -1164,33 +1194,70 @@ fn render_list_pane(
                 .min_h_0()
                 .overflow_hidden()
                 .child(
-                    uniform_list(
-                        "plugin-manager-list",
-                        visible_count,
-                        cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
-                            range
-                                .filter_map(|visible_index| {
-                                    this.visible
-                                        .get(visible_index)
-                                        .and_then(|index| this.model.entries.get(*index))
-                                })
-                                .map(|entry| {
-                                    let is_selected = this.selected.as_ref() == Some(&entry.id);
-                                    div()
-                                        .w_full()
-                                        .h(px(76.))
-                                        .px_2()
-                                        .child(render_plugin_item(entry, is_selected, cx))
-                                        .into_any_element()
-                                })
-                                .collect::<Vec<_>>()
-                        }),
+                    list(
+                        this.list.clone(),
+                        cx.processor(|this, ix: usize, _window, cx| this.render_list_row(ix, cx)),
                     )
                     .size_full(),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .bottom_0()
+                        .w(px(12.))
+                        .child(ui::scroll::Scrollbar::vertical(
+                            &this.list_scrollbar,
+                            &this.list,
+                        )),
                 )
                 .into_any_element()
         })
         .into_any_element()
+}
+
+impl PluginManagerWindow {
+    fn render_list_row(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        match self.rows.get(ix).copied() {
+            Some(ListRow::Section(section, count)) => {
+                let icon = if self.closed.contains(&section) {
+                    IconName::ChevronRight
+                } else {
+                    IconName::ChevronDown
+                };
+                h_flex()
+                    .id(SharedString::from(section.label()))
+                    .w_full()
+                    .px_2()
+                    .py_1()
+                    .gap_1()
+                    .items_center()
+                    .cursor_pointer()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(cx.theme().muted_foreground)
+                    .hover(|style| style.bg(cx.theme().secondary.opacity(0.4)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(section, cx)))
+                    .child(Icon::new(icon).size(tokens::ICON_ROW))
+                    .child(format!("{} \u{b7} {count}", section.label()))
+                    .into_any_element()
+            }
+            Some(ListRow::Entry(index)) => match self.model.entries.get(index) {
+                Some(entry) => {
+                    let is_selected = self.selected.as_ref() == Some(&entry.id);
+                    div()
+                        .w_full()
+                        .h(px(76.))
+                        .px_2()
+                        .child(render_plugin_item(entry, is_selected, cx))
+                        .into_any_element()
+                }
+                None => div().into_any_element(),
+            },
+            None => div().into_any_element(),
+        }
+    }
 }
 
 fn render_footer(
