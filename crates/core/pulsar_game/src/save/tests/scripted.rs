@@ -7,6 +7,7 @@ use engine_backend::scene::level_streaming::{cook, cooked_path, layers, ClassSta
 use engine_backend::scene::{set_asset_focus, RuntimeLevel};
 use pulsar_class::ClassRegistry;
 
+use super::keep::{keep, Shelf};
 use super::streaming::{
     coins, despawn, go_to, ids, load_with_seconds, present, quest_project, streaming_project,
 };
@@ -655,25 +656,20 @@ fn a_door_goes_with_its_layer() {
     }
 }
 
-/// What a session or a server that keeps its world plays, others follow.
+/// A game that begins to host while it plays answers for its level as before.
 #[test]
-fn doors_stay_where_others_follow_them() {
+fn doors_leave_a_game_that_hosts() {
     let project = doors_project();
-    let mut game = super::keep::serve(project.path(), &Default::default());
-    stay_at(&mut game, 900.0, 3);
-    assert!(present(&game, "door") && !present(&game, "n0"));
-    drop(game);
-
-    // Also in a level that was there before the session.
     for starts_over in [true, false] {
         let mut game = play_with_seconds(project.path());
         game.host(([127, 0, 0, 1], 0).into(), None).unwrap();
         if starts_over {
             game.request_level("test.level");
             game.process_level_requests().unwrap();
+            stay_at(&mut game, 0.0, 2);
         }
         stay_at(&mut game, 900.0, 12);
-        assert!(present(&game, "door") && !present(&game, "n0"));
+        assert!(!present(&game, "door") && !present(&game, "n0"));
     }
 }
 
@@ -728,10 +724,7 @@ fn no_script_starts_before_its_door_is_whole() {
 #[test]
 fn doors_leave_a_packaged_level() {
     let project = doors_project();
-    let file = project.path().join("test.level");
-    let registry = ClassRegistry::scan(project.path());
-    let cells = cook(&std::fs::read(&file).unwrap(), &registry);
-    std::fs::write(cooked_path(&file), cells.unwrap().unwrap()).unwrap();
+    cook_level(&project);
     let mut game = play_with_seconds(project.path());
     set_variable(&game, "door", DOOR, "count", Value::Int(30));
     stay_at(&mut game, 900.0, 2);
@@ -741,10 +734,18 @@ fn doors_leave_a_packaged_level() {
     assert_eq!(coins(&game, "door"), 11);
     drop(game);
 
-    // They are not used where doors stay.
+    // A server that keeps its world reads them too.
     let mut game = super::keep::serve(project.path(), &Default::default());
     stay_at(&mut game, 900.0, 3);
-    assert!(present(&game, "door"));
+    assert!(!present(&game, "door"));
+}
+
+/// Put the packaged cells of the level beside it.
+fn cook_level(project: &Project) {
+    let file = project.path().join("test.level");
+    let registry = ClassRegistry::scan(project.path());
+    let cells = cook(&std::fs::read(&file).unwrap(), &registry);
+    std::fs::write(cooked_path(&file), cells.unwrap().unwrap()).unwrap();
 }
 
 /// The report says what an author sees: a door is one object.
@@ -839,4 +840,101 @@ fn a_thousand_doors_in_the_streaming_budget() {
     let still = std::time::Instant::now();
     stay_at(&mut game, 0.0, 100);
     println!("a tick with nothing to stream: {:?}", still.elapsed() / 100);
+}
+
+/// [`play_with_seconds`], on a server that keeps its world on `shelf`, going on
+/// with the world it finds there.
+fn keep_with_seconds(root: &Path, shelf: &Shelf) -> TickLoop {
+    let dt = Duration::from_secs(1);
+    let mut game = TickLoop::new(TickMode::Fixed { dt }, 0);
+    game.set_blocking_level_loads(true);
+    game.enable_scripting(root);
+    let long = Duration::from_secs(3600);
+    if game.keep_world_in(Box::new(shelf.clone()), long).unwrap() {
+        assert!(game.request_kept_world());
+    } else {
+        game.request_level("test.level");
+    }
+    game.process_level_requests().unwrap();
+    game.tick_once();
+    game.tick_once();
+    game
+}
+
+/// The state of a door that is away is in the kept world, whether the cut that
+/// has it was made before it left or while it was out.
+#[test]
+fn a_kept_world_has_the_door_that_is_away() {
+    let project = doors_project();
+    let shelf = Shelf::default();
+    let mut game = keep_with_seconds(project.path(), &shelf);
+    keep(&mut game);
+    set_variable(&game, "door", DOOR, "count", Value::Int(30));
+    put_coins(&game, "door", 50);
+    stay_at(&mut game, 900.0, 6);
+    assert!(!present(&game, "door") && !runs(&game, "door"));
+    keep(&mut game);
+    // Only what changed since: the door is still out.
+    keep(&mut game);
+    drop(game);
+
+    // The door is there from the start, and leaves with what it was left with.
+    let mut game = keep_with_seconds(project.path(), &shelf);
+    assert_eq!(count(&game, "door"), Value::Int(30));
+    assert_eq!(coins(&game, "door"), 50);
+    stay_at(&mut game, 900.0, 12);
+    assert!(!present(&game, "door"));
+    keep(&mut game);
+    stay_at(&mut game, 0.0, 2);
+    assert_eq!(count(&game, "door"), Value::Int(30));
+    assert_eq!(coins(&game, "door"), 50);
+}
+
+/// A server's door leaves with its script, and a player's machine keeps its
+/// copy, which the server says nothing of. A player does not use packaged cells,
+/// which have the doors in them.
+#[test]
+fn a_door_leaves_on_a_server_and_stays_on_a_players_machine() {
+    let project = doors_project();
+    cook_level(&project);
+    pulsar_settings::register_all_settings(engine_state::settings::global_config());
+    let start = || {
+        let dt = Duration::from_secs(1);
+        let mut game = TickLoop::new(TickMode::Fixed { dt }, 0);
+        game.set_blocking_level_loads(true);
+        game.enable_scripting(project.path());
+        game
+    };
+
+    let mut server = start();
+    let address = server.host(([127, 0, 0, 1], 0).into(), None);
+    let address = address.expect("listens").to_string();
+    server.request_level("test.level");
+    server.process_level_requests().unwrap();
+    server.tick_once();
+    server.tick_once();
+    set_variable(&server, "door", DOOR, "count", Value::Int(30));
+
+    let mut client = start();
+    client.connect(&address, None).expect("connects");
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !(client.current_level() == Some("test.level") && present(&client, "door")) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the player loads nothing"
+        );
+        server.tick_once();
+        client.tick_once();
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    for _ in 0..6 {
+        go_to(&mut server, 900.0);
+        go_to(&mut client, 900.0);
+    }
+    assert!(!present(&server, "door") && !runs(&server, "door"));
+    assert!(present(&client, "door"), "nobody would give it back");
+
+    stay_at(&mut server, 0.0, 2);
+    assert_eq!(count(&server, "door"), Value::Int(30));
+    assert_eq!(variable(&server, "door", DOOR, "begun"), Value::Int(1));
 }

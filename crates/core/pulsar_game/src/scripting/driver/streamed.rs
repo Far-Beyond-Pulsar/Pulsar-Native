@@ -116,8 +116,12 @@ impl ScriptDriver {
         objects: &[Entity],
         streams: &dyn Fn(Entity) -> bool,
     ) -> bool {
-        // The others of a session are told of it as if it were there.
-        if self.is_networked() || objects.iter().any(|object| self.is_played(world, *object)) {
+        // A player's machine leaves its copy as the server's messages find it,
+        // and a zone does not hand on what is away. A server that has all of
+        // its level loses nothing: nobody is told of an object that players do
+        // not share, and what they share stays in the world.
+        let stays = !self.authority || self.zone.is_some();
+        if stays || objects.iter().any(|object| self.is_played(world, *object)) {
             return false;
         }
         objects.iter().all(|object| {

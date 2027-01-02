@@ -246,7 +246,7 @@ impl TickLoop {
         let saves = self.save_store();
         let shape = Shape {
             zone: self.zone_of_level(),
-            classes_stay: self.net.is_some() || self.saves.keeps_world(),
+            classes_stay: self.net_role() == crate::net::NetRole::Client || self.zoned.is_some(),
         };
         let (send, result) = std::sync::mpsc::channel();
         if self.levels.blocking {

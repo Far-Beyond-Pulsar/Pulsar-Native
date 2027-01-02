@@ -557,6 +557,7 @@ impl Capture {
         }
         self.appeared.extend(news.appeared);
         self.scripts = news.scripts;
+        self.scripts_out = news.scripts_out;
         self.referred = news.referred;
     }
 }
