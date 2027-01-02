@@ -126,7 +126,7 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 default = ["render", "editor-ui", "pie"]
 # The renderer. What it needs of the crates below it is behind their `gpu`
 # features: a build without `render` (a dedicated server) has no wgpu.
-render     = ["dep:helio", "dep:helio-core", "dep:helio-presets", "dep:helio-scene-derivations", "dep:helio-graph-asset", "dep:pollster", "dep:helio-pass-postprocess", "dep:helio-scene-join", "dep:wgpu", "dep:bytemuck", "pulsar_scenedb/gpu", "pulsar_scene_model/gpu", "helio_component/gpu", "helio_textures/gpu", "engine_state/gpu", "dep:helio-feature-api", "dep:helio-frame-api", "dep:ash", "dep:windows"]
+render     = ["dep:helio", "dep:helio-core", "dep:helio-presets", "dep:helio-scene-derivations", "dep:helio-graph-asset", "dep:pollster", "dep:helio-pass-postprocess", "dep:helio-scene-join", "dep:wgpu", "dep:bytemuck", "pulsar_scenedb/gpu", "pulsar_scene_model/gpu", "helio_component/gpu", "helio_textures/gpu", "engine_state/gpu", "dep:helio-feature-api", "dep:helio-frame-api", "dep:ash", "dep:windows", "dep:objc2-metal"]
 # The live SceneDB inspector bridge (a shared-memory debug agent). Not part of `render`: only a debugging session needs it.
 # Nothing turns it on: build by hand with `cargo build -p pulsar_engine --features engine_backend/scenedb-inspector`
 # and start the editor from the `scenedb_inspector` client, which sets `SCENEDB_INSPECTOR_SHM` (without it, the agent
@@ -158,6 +158,10 @@ tokio = { version = "1", default-features = false, features = ["sync"] }
 [target.'cfg(windows)'.dependencies]
 # `services::gpu_clock` reads a DX12 queue's clock calibration, `services::card_memory` its adapter's memory.
 windows = { workspace = true, optional = true, features = ["Win32_Foundation", "Win32_Media", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+# `services::memory_peaks` asks a Metal device how much it has allocated.
+objc2-metal = { workspace = true, optional = true, features = ["std", "MTLDevice"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 # `services::gpu_clock` reads CLOCK_MONOTONIC, `services::memory_peaks` the process's peak resident set.

@@ -4156,6 +4156,7 @@ dependencies = [
  "level_files",
  "libc",
  "libloading 0.9.1",
+ "objc2-metal 0.3.2",
  "parking_lot",
  "parking_lot_core",
  "pollster 1.0.3",
