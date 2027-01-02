@@ -159,28 +159,17 @@ impl TypeIndex {
 
 /// Manager for type index operations
 pub struct IndexManager {
-    project_root: PathBuf,
     index_path: PathBuf,
 }
 
 impl IndexManager {
     pub fn new(project_root: PathBuf) -> Self {
         let index_path = project_root.join("type-index").join("index.json");
-        Self {
-            project_root,
-            index_path,
-        }
+        Self { index_path }
     }
 
     /// Where the index file lives (`<project>/type-index/index.json`).
     pub fn index_path(&self) -> &Path {
         &self.index_path
-    }
-
-    pub fn get_type_dir(&self, kind: TypeKind, name: &str) -> PathBuf {
-        self.project_root
-            .join("types")
-            .join(kind.plural())
-            .join(name)
     }
 }

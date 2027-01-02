@@ -314,7 +314,7 @@ impl PluginManagerWindow {
             .child(
                 list(
                     self.details.clone(),
-                    cx.processor(|this, ix: usize, _window, cx| {
+                    cx.processor(|this, ix: usize, window, cx| {
                         let (Some(row), Some(entry)) = (
                             this.detail_rows.get(ix).copied(),
                             this.selected
@@ -324,7 +324,7 @@ impl PluginManagerWindow {
                         ) else {
                             return div().into_any_element();
                         };
-                        render_detail_row(&entry, &this.model, row, cx)
+                        render_detail_row(&entry, &this.model, row, window, cx)
                     }),
                 )
                 .size_full(),

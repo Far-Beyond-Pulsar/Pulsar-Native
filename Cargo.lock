@@ -15072,7 +15072,6 @@ dependencies = [
  "tracing-opentelemetry",
  "tracing-subscriber",
  "uuid",
- "webpki-roots",
  "wiremock",
 ]
 
@@ -15601,11 +15600,13 @@ dependencies = [
  "futures",
  "globset",
  "gpui-ce",
+ "parking_lot",
  "pulsar_language",
  "pulsar_plugins",
  "pulsar_settings",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.27",
  "tracing",
  "ui",
 ]
@@ -15615,6 +15616,7 @@ name = "pulsar_macros"
 version = "0.1.0"
 dependencies = [
  "proc-macro2",
+ "pulldown-cmark",
  "quote",
  "syn 2.0.119",
  "toml 1.2.3+spec-1.1.0",
@@ -15660,6 +15662,7 @@ version = "0.1.0"
 dependencies = [
  "bincode",
  "engine_fs",
+ "futures-util",
  "getrandom 0.2.17",
  "inventory",
  "nebula",
@@ -22846,6 +22849,7 @@ dependencies = [
 name = "ui_nebula"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "editor_task_queue",
  "engine_fs",
  "engine_state",
@@ -22878,6 +22882,7 @@ dependencies = [
  "gpui-ce",
  "package_manager",
  "plugin_manager",
+ "pulldown-cmark",
  "pulsar_plugins",
  "pulsar_project",
  "reqwest",

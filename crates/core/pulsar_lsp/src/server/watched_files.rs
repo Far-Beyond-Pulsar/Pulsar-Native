@@ -2,11 +2,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Weak};
 
 use engine_fs::virtual_fs as vfs;
 use engine_fs::watchers::{FileWatch, Touched, WatchFolder};
 use globset::{GlobBuilder, GlobMatcher};
+use parking_lot::Mutex;
 use pulsar_language::spec::ServerContext;
 use serde_json::{json, Value};
 
@@ -43,7 +44,7 @@ struct BurstSender {
 
 impl BurstSender {
     fn send(&self, touched: &Touched) {
-        let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut pending = self.pending.lock();
         match pending.as_mut() {
             Some(queued) => queued.add(touched.clone()),
             None => *pending = Some(touched.clone()),
@@ -120,7 +121,7 @@ impl WatchedFiles {
         let Some(entries) = params.get("registrations").and_then(Value::as_array) else {
             return;
         };
-        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.0.lock();
         let mut changed = false;
         for entry in entries {
             let (Some(id), Some(METHOD)) = (
@@ -143,7 +144,7 @@ impl WatchedFiles {
             .as_array()
             .or_else(|| params["unregistrations"].as_array());
         let Some(list) = list else { return };
-        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.0.lock();
         let before = state.registrations.len();
         for entry in list {
             if let Some(id) = entry.get("id").and_then(Value::as_str) {
@@ -287,10 +288,7 @@ fn run_bursts(
 ) {
     while wake.recv().is_ok() {
         loop {
-            let touched = pending
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take();
+            let touched = pending.lock().take();
             let Some(touched) = touched else {
                 break;
             };
@@ -304,7 +302,7 @@ fn send_changes(weak: &Weak<Mutex<State>>, touched: &Touched) {
         return;
     };
     let (connection, label, changes) = {
-        let mut state = shared.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = shared.lock();
         let changed = state.changes(touched);
         let changes: Vec<Value> = changed
             .into_iter()
@@ -318,7 +316,11 @@ fn send_changes(weak: &Weak<Mutex<State>>, touched: &Touched) {
     drop(shared);
     if !changes.is_empty() {
         if let Err(error) = connection.notify(METHOD, json!({ "changes": changes })) {
-            tracing::debug!(server = %label, %error, "could not send watched file changes");
+            tracing::debug!(
+                server = %label,
+                error = %error.chain(),
+                "could not send watched file changes"
+            );
         }
     }
 }
@@ -406,7 +408,7 @@ mod tests {
             engine_fs::watchers::watch_folder_boxed,
             "test",
         );
-        let mut state = watched.0.lock().unwrap();
+        let mut state = watched.0.lock();
         assert!(!state.workspace_root.to_string_lossy().starts_with(r"\\?\"));
         assert!(!state.project_root.to_string_lossy().starts_with(r"\\?\"));
         assert!(!state.server_root.to_string_lossy().starts_with(r"\\?\"));

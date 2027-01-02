@@ -86,6 +86,10 @@ pub struct PluginDescriptor {
     /// [`installed!`].
     #[serde(default)]
     pub icon: Option<String>,
+    /// Its README, relative to this file (`README.md`). Compiled in by
+    /// [`installed!`], or Cargo's `readme` file when absent.
+    #[serde(default)]
+    pub readme: Option<String>,
     /// The root crate's version, from Cargo unless the descriptor names one.
     #[serde(default)]
     pub version: Option<String>,
@@ -153,6 +157,7 @@ impl PluginDescriptor {
         descriptor.version = descriptor.version.and_then(non_empty);
         descriptor.authors = descriptor.authors.as_deref().and_then(clean_authors);
         descriptor.license = descriptor.license.and_then(non_empty);
+        descriptor.readme = descriptor.readme.and_then(non_empty);
         if descriptor.id.trim().is_empty() {
             return Err("a plugin descriptor needs an `id`".into());
         }
@@ -246,6 +251,9 @@ impl PluginDescriptor {
         if self.license.is_none() {
             self.license = non_empty(cargo.license.to_owned());
         }
+        if self.readme.is_none() {
+            self.readme = non_empty(cargo.readme.to_owned());
+        }
         if self.homepage.is_none() {
             self.homepage = checked_cargo_address("homepage", cargo.homepage);
         }
@@ -297,6 +305,7 @@ impl PluginDescriptor {
         for (key, value) in [
             ("version", &descriptor.version),
             ("authors", &descriptor.authors),
+            ("readme", &descriptor.readme),
             ("license", &descriptor.license),
             ("homepage", &descriptor.homepage),
             ("documentation", &descriptor.documentation),
@@ -380,6 +389,7 @@ pub struct InstalledCargo {
     pub license: &'static str,
     pub homepage: &'static str,
     pub repository: &'static str,
+    pub readme: &'static str,
 }
 
 impl InstalledCargo {
@@ -390,6 +400,7 @@ impl InstalledCargo {
         license: "",
         homepage: "",
         repository: "",
+        readme: "",
     };
 }
 
@@ -415,8 +426,8 @@ inventory::collect!(InstalledPlugin);
 /// the plugin is then installed there, and its build runs the first time a
 /// registry is read. The plugin's root crate calls it once, at its root;
 /// the crate then has `PLUGIN_DESCRIPTOR` (the source) and
-/// `plugin_descriptor()` (parsed). A descriptor's `icon` is compiled in and
-/// registered by the plugin's build.
+/// `plugin_descriptor()` (parsed). A descriptor's `icon` and README are
+/// compiled in and registered by the plugin's build.
 #[macro_export]
 macro_rules! installed {
     ($path:literal, $build:path) => {
@@ -436,6 +447,7 @@ macro_rules! installed {
             license: env!("CARGO_PKG_LICENSE"),
             homepage: env!("CARGO_PKG_HOMEPAGE"),
             repository: env!("CARGO_PKG_REPOSITORY"),
+            readme: env!("CARGO_PKG_README"),
         };
 
         /// This plugin's descriptor, parsed with its Cargo defaults.
@@ -447,6 +459,11 @@ macro_rules! installed {
         const __PLUGIN_ICON: ::core::option::Option<($crate::IconFormat, &'static [u8])> =
             $crate::plugin_icon!($path);
 
+        const __PLUGIN_README: ::core::option::Option<(
+            &'static str,
+            &'static [$crate::PluginReadmeImage],
+        )> = $crate::plugin_readme!($path);
+
         fn __plugin_build(p: &mut $crate::PluginBuilder) {
             let build: ::core::option::Option<fn(&mut $crate::PluginBuilder)> = $build;
             if let ::core::option::Option::Some(build) = build {
@@ -457,6 +474,13 @@ macro_rules! installed {
                     origin: p.origin(),
                     format,
                     bytes,
+                });
+            }
+            if let ::core::option::Option::Some((text, images)) = __PLUGIN_README {
+                p.add($crate::PluginReadme {
+                    origin: p.origin(),
+                    text,
+                    images,
                 });
             }
         }
@@ -473,7 +497,7 @@ macro_rules! installed {
 }
 
 #[doc(hidden)]
-pub use pulsar_macros::plugin_icon;
+pub use pulsar_macros::{plugin_icon, plugin_readme};
 
 /// The origin of a registration: the package that submits it, a plugin's
 /// root crate. Every registration names it, so the registries can skip a
@@ -539,9 +563,11 @@ mod external;
 pub use external::{External, ExternalFile};
 mod icon;
 mod link;
+mod readme;
 mod unreadable;
 pub use icon::{icon_of, IconFormat, PluginIcon};
 pub use link::PluginLink;
+pub use readme::{readme_of, PluginReadme, PluginReadmeImage};
 pub use unreadable::UnreadableList;
 mod translation;
 pub use translation::{translated, translated_by, Translations};

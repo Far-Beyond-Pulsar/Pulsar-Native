@@ -7,7 +7,7 @@ publish = false
 [features]
 # Run builds on a Nebula cluster when one is configured. Off by default, so
 # that the editor links no networking of it.
-cluster = ["pulsar_nebula/cluster", "dep:sysinfo"]
+cluster = ["pulsar_nebula/cluster", "dep:chrono", "dep:sysinfo"]
 
 [dependencies]
 editor_task_queue = { workspace = true }
@@ -31,6 +31,8 @@ pulsar_settings = { workspace = true }
 profiling_store = { workspace = true }
 serde_json = { workspace = true }
 parking_lot = { workspace = true }
+# The time of day a job ran at.
+chrono = { workspace = true, optional = true }
 # How busy the cores of this machine are, which an agent says of its own.
 sysinfo = { workspace = true, features = ["system"], optional = true }
 

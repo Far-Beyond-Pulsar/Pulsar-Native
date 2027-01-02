@@ -30,7 +30,6 @@ rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
 # is signed through `pulsar_net`.
 rcgen = { workspace = true }
 pulsar_net = { workspace = true }
-webpki-roots = { workspace = true }
 
 ed25519-dalek = { workspace = true, features = ["rand_core"] }
 rand = { workspace = true }
