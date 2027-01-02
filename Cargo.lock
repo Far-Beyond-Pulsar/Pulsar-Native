@@ -3430,18 +3430,14 @@ dependencies = [
  "anyhow",
  "engine_backend",
  "engine_fs",
- "helio",
- "helio-core",
+ "helio-feature-api",
  "helio-frame-api",
  "helio-graph-asset",
+ "helio-pass-reference",
  "helio-presets",
  "parking_lot",
  "plugin_editor_api",
- "pollster 0.4.0",
  "pulsar_plugins",
- "tempfile",
- "tracing",
- "wgpu",
 ]
 
 [[package]]
@@ -6649,6 +6645,7 @@ dependencies = [
  "helio-pass-light-cull",
  "helio-pass-light-direct",
  "helio-pass-light-sampler",
+ "helio-pass-reference",
  "helio-pass-shadow-matrix",
  "helio-pass-tsr",
  "helio-presets",
