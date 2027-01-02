@@ -382,7 +382,7 @@ pulsar_plugins::inventory::submit! {
         name: "keybindings_list",
         title: "List keyboard shortcuts",
         description: "List the editor's actions with the shortcuts bound to each now, as the Keyboard Shortcuts window does. `user` marks a binding of the open project's file, `changed` an action the project changed, and `shadowed_by` the action that takes the keys, so that the binding never fires. Answers `total` and, when there is more, `next_offset`.",
-        input_schema: r#"{"type":"object","additionalProperties":false,"properties":{"query":{"type":"string","description":"Words to find in the action's names, description or keys, such as ctrl+k."},"filter":{"type":"string","enum":["all","changed","unbound","conflicts"],"description":"As the window's filters; all if not given."},"offset":{"type":"integer","minimum":0,"description":"How many to skip."},"limit":{"type":"integer","minimum":1,"maximum":500,"description":"How many to answer, 50 if not given."}}}"#,
+        input_schema: r#"{"type":"object","additionalProperties":false,"properties":{"query":{"type":"string","description":"Words to find in the action's names, description or keys. A word with a modifier, such as ctrl+k, finds only bindings with that keystroke."},"filter":{"type":"string","enum":["all","changed","unbound","conflicts"],"description":"As the window's filters; all if not given."},"offset":{"type":"integer","minimum":0,"description":"How many to skip."},"limit":{"type":"integer","minimum":1,"maximum":500,"description":"How many to answer, 50 if not given."}}}"#,
         annotations: Annotations::READ_ONLY,
         call: keybindings_list,
     }

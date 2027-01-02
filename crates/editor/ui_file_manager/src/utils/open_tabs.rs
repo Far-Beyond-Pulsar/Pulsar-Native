@@ -35,6 +35,18 @@ pub(crate) fn deleted(paths: &[PathBuf], cx: &mut App) {
     }
 }
 
+/// Why `path`, a file or a folder, may not be deleted: an editor has it open,
+/// or a file in it.
+pub(crate) fn delete_refused(path: &Path, cx: &mut App) -> Option<String> {
+    file_tabs::delete_refused(path, cx).or_else(|| {
+        let open = host(cx)?.open_in(path, cx)?;
+        Some(format!(
+            "{} is open in the code editor: close its tab before deleting it",
+            open.display()
+        ))
+    })
+}
+
 /// Why `from`, a file or a folder, may not be renamed or moved to `to`.
 pub(crate) fn rename_refused(from: &Path, to: &Path, cx: &mut App) -> Option<String> {
     hold_name(to, cx).or_else(|| file_tabs::rename_refused(from, cx))

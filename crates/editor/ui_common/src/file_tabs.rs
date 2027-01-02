@@ -18,6 +18,11 @@ use ui::ContextModal as _;
 pub trait FileTabs {
     /// Why `path`, a file or a folder, must keep its name for now.
     fn rename_refused(&self, path: &Path, cx: &App) -> Option<String>;
+    /// Why `path`, a file or a folder, must not be deleted for now. A tab that
+    /// would follow a rename still holds the file.
+    fn delete_refused(&self, path: &Path, cx: &App) -> Option<String> {
+        self.rename_refused(path, cx)
+    }
     /// Why `users`, files that name something that is to be renamed or moved, cannot be
     /// given its new path for now.
     fn update_refused(&self, users: &[PathBuf], cx: &App) -> Option<String>;
@@ -49,6 +54,13 @@ pub fn install(tabs: impl FileTabs + 'static, window: AnyWindowHandle, cx: &mut 
 pub fn rename_refused(path: &Path, cx: &App) -> Option<String> {
     let installed = cx.try_global::<Installed>()?;
     installed.tabs.rename_refused(path, cx)
+}
+
+/// Why `path`, a file or a folder, must not be deleted for now: an editor has a
+/// tab of it, or of a file in it, whether or not that tab was shown yet.
+pub fn delete_refused(path: &Path, cx: &App) -> Option<String> {
+    let installed = cx.try_global::<Installed>()?;
+    installed.tabs.delete_refused(path, cx)
 }
 
 /// Why `users`, files that name something that is to be renamed or moved, cannot be given its

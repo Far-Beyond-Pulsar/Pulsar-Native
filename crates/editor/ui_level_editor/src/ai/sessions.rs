@@ -92,6 +92,44 @@ pub fn unregister_editor(state: &EditorState) {
     editors.retain(|editor| editor.state.strong_count() > 0 && !editor.is(state));
 }
 
+/// Where the load of one level stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LevelLoad {
+    /// Its editor is still choosing or loading it.
+    Loading,
+    /// An editor shows it: the level tools reach it.
+    Loaded,
+    /// No editor shows it or is about to: a load that ended so has failed.
+    NotShown,
+}
+
+/// Where the load of the level at `path` stands, for a caller that opened it
+/// and waits for it.
+pub fn level_load(path: &Path) -> LevelLoad {
+    let (mut shown, mut choosing) = (false, false);
+    for editor in open_editors() {
+        let (file, is_choosing, is_loading) = {
+            let state = editor.read();
+            let scene = &state.scene;
+            let file = scene.tab_file().map(Path::to_path_buf);
+            (file, scene.is_choosing(), scene.is_loading())
+        };
+        if file.is_some_and(|file| same_file(&file, path)) {
+            if is_choosing || is_loading {
+                return LevelLoad::Loading;
+            }
+            shown = true;
+        }
+        // An editor still choosing its level may choose this one.
+        choosing |= is_choosing;
+    }
+    match (shown, choosing) {
+        (true, _) => LevelLoad::Loaded,
+        (false, true) => LevelLoad::Loading,
+        (false, false) => LevelLoad::NotShown,
+    }
+}
+
 /// Every live level editor, oldest first.
 pub fn open_editors() -> Vec<EditorState> {
     let editors = OPEN_EDITORS.read().unwrap_or_else(|p| p.into_inner());
@@ -183,7 +221,8 @@ fn find_editor_in(requested: Option<&Path>, project: Option<&Path>) -> Result<Ed
     let editors = editors_by_last_shown();
     if editors.is_empty() {
         return Err(
-            "No level is open in the Level Editor. Open one with open_file_in_default_editor."
+            "No level is open in the Level Editor. Open one with editor_open_file (in the \
+             editor's chat: open_file_in_default_editor)."
                 .to_string(),
         );
     }
@@ -299,6 +338,29 @@ mod tests {
         let guess = Path::new("untitled.level");
         assert!(find_editor_in(Some(guess), Some(project)).is_err());
         unregister_editor(&unsaved);
+    }
+
+    #[test]
+    fn a_level_is_loaded_once_its_editor_has_read_it() {
+        let _registry = registry_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let level = dir.path().join("Town.level");
+        std::fs::write(&level, "{}").unwrap();
+        assert_eq!(level_load(&level), LevelLoad::NotShown);
+        let editor = open_editor(None);
+        editor.write().scene.expect_opening(None);
+        assert_eq!(level_load(&level), LevelLoad::Loading, "may be chosen");
+        editor.write().scene.begin_opening(Some(level.clone()));
+        assert_eq!(level_load(&level), LevelLoad::Loading);
+        editor.write().scene.current_scene = Some(level.clone());
+        editor.write().scene.finish_opening(Some(&level));
+        assert_eq!(level_load(&level), LevelLoad::Loaded);
+        // A load that failed leaves no level behind.
+        editor.write().scene.current_scene = None;
+        editor.write().scene.begin_opening(Some(level.clone()));
+        editor.write().scene.finish_opening(Some(&level));
+        assert_eq!(level_load(&level), LevelLoad::NotShown);
+        unregister_editor(&editor);
     }
 
     #[test]

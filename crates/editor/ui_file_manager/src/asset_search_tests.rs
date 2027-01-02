@@ -126,6 +126,9 @@ fn a_listing_refuses_what_it_cannot_answer() {
     assert!(refused(json!({"folder": "../elsewhere"})).contains("outside"));
     assert!(refused(json!({"folder": "maps/one.level"})).contains("not a folder"));
     assert!(refused(json!({"type": "nothing"})).contains("kit, thing"));
+    for limit in [json!(0), json!(-1), json!("5")] {
+        assert!(refused(json!({ "limit": limit })).contains("at least 1"));
+    }
 }
 
 #[test]
@@ -161,6 +164,8 @@ fn a_search_for_uses_refuses_a_bad_path() {
     assert!(refused("../elsewhere").contains("outside"));
     assert!(refused(".").contains("project itself"));
     assert!(references(root, &json!({})).unwrap_err().contains("path"));
+    let none = json!({"path": "maps/two.level", "limit": 0});
+    assert!(references(root, &none).unwrap_err().contains("at least 1"));
 }
 
 #[test]

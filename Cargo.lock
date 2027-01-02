@@ -5554,6 +5554,7 @@ dependencies = [
  "geometry_kernel",
  "glam 0.33.12",
  "gpui-ce",
+ "helio-mats",
  "helio-mesh-api",
  "image",
  "meshes_component",
@@ -22779,6 +22780,7 @@ dependencies = [
  "tracing",
  "ui_common",
  "ui_level_editor",
+ "ui_problems",
 ]
 
 [[package]]

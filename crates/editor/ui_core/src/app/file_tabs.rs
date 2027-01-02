@@ -101,6 +101,16 @@ impl FileTabs for DockTabs {
         ))
     }
 
+    fn delete_refused(&self, path: &Path, cx: &App) -> Option<String> {
+        // Every tab: one that is not built yet still holds its file.
+        let tabs = tabs_where(cx, |file| rest_in(file, path).is_some());
+        let open = tabs.first()?;
+        let (name, close) = (open.name(), open.close(cx));
+        Some(format!(
+            "{name} is open in an editor: {close} before deleting it"
+        ))
+    }
+
     fn update_refused(&self, users: &[PathBuf], cx: &App) -> Option<String> {
         // A class's tab shows one of its files, or its folder, and saves them all.
         let shows = |file: &Path| {

@@ -78,7 +78,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "problems_dismiss",
         title: "Dismiss a problem",
-        description: "Dismiss a finding of the Problems panel for this project, or restore a dismissed one, as its Dismiss and Restore buttons do. The dismissal is saved in .pulsar/dismissed_findings.txt. It hides the finding in the panel and fixes nothing: problems_list still lists it.",
+        description: "Dismiss a finding of the Problems panel for this project, or restore a dismissed one, as its Dismiss and Restore buttons do. The dismissal is saved in .pulsar/dismissed_findings.txt. It hides the finding in the panel and fixes nothing: problems_list still lists it, marked `dismissed`.",
         input_schema: r#"{"type":"object","properties":{"source":{"type":"string","description":"The finding's source, from problems_list."},"key":{"type":"string","description":"The finding's key, from problems_list."},"restore":{"type":"boolean","description":"Bring a dismissed finding back instead (default false)."}},"required":["source","key"]}"#,
         annotations: Annotations::WRITES_IDEMPOTENT,
         call: problems_dismiss,

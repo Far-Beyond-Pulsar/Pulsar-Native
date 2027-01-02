@@ -196,12 +196,44 @@ pub fn level_editor_redo(ctx: &ToolContext, steps: Option<u32>) -> Result<Value>
     step_history(ctx, steps, true)
 }
 
+/// How long "play" waits for the level's panel to take the request.
+const PLAY_PICKUP: Duration = Duration::from_secs(3);
+
+/// Leave the Play request for the level's panel, which starts Play when it is
+/// next drawn; `redraw` asks for that, and answers whether it could. A tab that
+/// is not shown is not drawn: after `wait` the request is taken back, so that
+/// Play does not start unasked when the tab is shown later.
+fn request_play(state: &StateArc, wait: Duration, redraw: impl FnOnce() -> bool) -> Result<()> {
+    state.write().play.pie.play_requested = true;
+    // No frame can be asked for from here, so there is nothing to wait for.
+    if !redraw() {
+        return Ok(());
+    }
+    let started = std::time::Instant::now();
+    while state.read().play.pie.play_requested {
+        if started.elapsed() >= wait {
+            if std::mem::take(&mut state.write().play.pie.play_requested) {
+                bail!(
+                    "The level's tab is not shown (another tab is in front of it, or its window \
+                     is minimised), so Play was not started. Show the level with \
+                     editor_open_file (in the editor's chat: open_file_in_default_editor), then \
+                     call again."
+                );
+            }
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    Ok(())
+}
+
 /// Start, stop, pause, resume or single-step Play-In-Editor.
 ///
 /// Starting builds the game and runs it against a snapshot of the level;
 /// stopping restores the level exactly as it was before Play. Starting is
 /// asynchronous: poll level_editor_query_scene (`play.building` /
-/// `play.running` / `play.last_error`) to follow it.
+/// `play.running` / `play.last_error`) to follow it. "play" is refused when the
+/// level's tab is not shown.
 ///
 /// # Arguments
 /// * `action` - One of: play, stop, pause, resume, step.
@@ -214,7 +246,9 @@ pub fn level_editor_play_control(
 ) -> Result<Value> {
     let state_arc = open_scene(ctx)?;
     match action.as_str() {
-        "play" => state_arc.write().play.pie.play_requested = true,
+        "play" => request_play(&state_arc, PLAY_PICKUP, || {
+            ui_common::ui_call::call(PLAY_PICKUP, |cx| cx.refresh_windows()).is_ok()
+        })?,
         "stop" => {
             // A game Play started in a window of its own leaves the editor in edit mode.
             if engine_state::playback::playback().get().game_running {
@@ -297,6 +331,24 @@ mod tests {
         fn drop(&mut self) {
             sessions::unregister_editor(&self.state);
         }
+    }
+
+    #[test]
+    fn play_is_refused_and_taken_back_when_the_tab_does_not_take_it() {
+        let editor = Editor::new();
+        let requested = || editor.state.read().play.pie.play_requested;
+        let error = request_play(&editor.state, Duration::ZERO, || true).unwrap_err();
+        assert!(error.to_string().contains("not shown"), "{error}");
+        assert!(!requested(), "it must not start later");
+        // A panel that is drawn takes the request.
+        let drawn = || {
+            editor.state.write().play.pie.play_requested = false;
+            true
+        };
+        request_play(&editor.state, Duration::ZERO, drawn).unwrap();
+        // With no window to draw, the request stays for one.
+        request_play(&editor.state, Duration::ZERO, || false).unwrap();
+        assert!(requested());
     }
 
     #[test]

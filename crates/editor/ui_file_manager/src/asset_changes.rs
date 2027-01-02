@@ -17,7 +17,6 @@ use gpui::App;
 use pulsar_mcp::{Annotations, McpToolRegistration, ToolResult};
 use pulsar_project::generated;
 use serde_json::{json, Value};
-use ui_common::file_tabs;
 
 use crate::asset_contents::{Bridge, Ui};
 use crate::asset_search::{answer, in_task, parse, project, text};
@@ -331,7 +330,7 @@ impl<U: Ui> Host<U> {
         let root = self.project.clone();
         let (deleted, trash) = self.ui.run(move |cx: &mut App| -> Result<_, String> {
             for path in &targets {
-                if let Some(reason) = file_tabs::rename_refused(path, cx) {
+                if let Some(reason) = open_tabs::delete_refused(path, cx) {
                     return Err(format!("nothing was deleted (nor may it be): {reason}"));
                 }
             }
@@ -424,7 +423,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "asset_move",
         title: "Rename or move an asset",
-        description: "Rename or move a file or folder of the project, as the Files drawer does, and give the saved files that name it its new path. `to` is the whole new path, name included; missing folders are made and nothing is replaced. Refused while an editor has it open, or has a file open that uses it. `updated` are the files that got the new path, `failed` those that could not be written, and `by_hand` those that have to be changed by hand. Rewriting closed files cannot be undone; moving it back does the same the other way. Names a script builds while the game runs are not seen. `check_only` answers the same and changes nothing.",
+        description: "Rename or move a file or folder of the project, as the Files drawer does, and give the saved files that name it its new path. `to` is the whole new path, name included; missing folders are made and nothing is replaced. Refused while an editor that does not follow its file has it open, or while an open document that uses it would save the old path back. A level that uses it and has no unsaved changes does not refuse: it is loaded again with the new path, and its undo history is lost (with unsaved changes it refuses: save it first). `updated` are the files that got the new path, `failed` those that could not be written, and `by_hand` those that have to be changed by hand. Rewriting closed files cannot be undone; moving it back does the same the other way. Names a script builds while the game runs are not seen. `check_only` answers the same and changes nothing.",
         input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"The file or folder, absolute or relative to the project."},"to":{"type":"string","description":"Its new path, absolute or relative to the project."},"check_only":{"type":"boolean","description":"Only say what would change."}},"required":["path","to"]}"#,
         annotations: Annotations::DESTRUCTIVE,
         call: move_tool,

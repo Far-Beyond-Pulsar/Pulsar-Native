@@ -209,6 +209,11 @@ fn problems_list(arguments: &str) -> ToolResult {
         .get("min_severity")
         .and_then(Value::as_str)
         .map(str::to_ascii_lowercase);
+    // A dismissal just made may still be on its way to the file.
+    editor_task_queue::writes::wait_for_saves();
+    let dismissed = engine_state::get_project_path()
+        .map(|project| ui_problems::utils::dismissed::load(project.as_ref()))
+        .unwrap_or_default();
     let mut rows = Vec::new();
     for (source, set) in pulsar_findings::snapshot().iter() {
         for finding in set.iter() {
@@ -231,6 +236,9 @@ fn problems_list(arguments: &str) -> ToolResult {
             rows.push(json!({
                 "source": source,
                 "key": finding.key,
+                // Code diagnostics are fixed, not dismissed.
+                "dismissed": finding.category != pulsar_findings::Category::Code
+                    && ui_problems::utils::dismissed::holds(&dismissed, source, &finding.key),
                 "category": finding.category.label(),
                 "severity": finding.severity.label(),
                 "title": finding.title,
@@ -438,7 +446,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "problems_list",
         title: "List problems",
-        description: "The Problems panel's findings: failed builds and game crashes, plugin resolution problems, performance findings (streaming, frame budget, renderer warnings) and editor findings (stalled tasks, UI freezes). Each has a source, category, severity, title, detail (what to do) and subject.",
+        description: "The Problems panel's findings: failed builds and game crashes, plugin resolution problems, performance findings (streaming, frame budget, renderer warnings) and editor findings (stalled tasks, UI freezes). Each has a source, category, severity, title, detail (what to do) and subject. `dismissed` is true for one the project dismissed (problems_dismiss): the panel hides it.",
         input_schema: r#"{"type":"object","properties":{"category":{"type":"string","enum":["code","performance","project","editor"],"description":"Only this tab."},"min_severity":{"type":"string","enum":["error","warning","info"],"description":"This severity and worse."}}}"#,
         annotations: Annotations::READ_ONLY,
         call: problems_list,

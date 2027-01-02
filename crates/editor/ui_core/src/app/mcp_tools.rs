@@ -30,6 +30,7 @@ use plugin_editor_api::{DocumentId, EditorUndo, EditorUndoState, UndoService, Un
 use pulsar_mcp::{Annotations, McpToolRegistration, ToolResult};
 use serde_json::{json, Value};
 use ui::dock::{live_popouts, DockArea, LazyPanel, PanelView, TabPanel};
+use ui_level_editor::ai_sessions::LevelLoad;
 
 use super::open_editors;
 
@@ -123,6 +124,61 @@ fn file_to_open(path: &str, project: Option<&Path>) -> Result<PathBuf, String> {
     }
 }
 
+/// How long `editor_open_file` waits for the file's editor to show it.
+const LOAD_LIMIT: Duration = Duration::from_secs(60);
+
+/// How far along the editor of an opened file is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Progress {
+    Loading,
+    Loaded,
+    Failed,
+}
+
+/// Ask `look` until the file is loaded, for up to `limit`: `Ok(false)` when it
+/// is still loading then, an error when its load ended without it.
+fn wait_for_load(limit: Duration, mut look: impl FnMut() -> Progress) -> Result<bool, ()> {
+    let started = std::time::Instant::now();
+    loop {
+        match look() {
+            Progress::Loaded => return Ok(true),
+            Progress::Failed => return Err(()),
+            Progress::Loading if started.elapsed() >= limit => return Ok(false),
+            Progress::Loading => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
+}
+
+/// Where the editor of `path`, just shown, stands: a tab's editor is built when
+/// the tab is first drawn, and a level editor then loads its level. Not on the
+/// UI thread.
+fn load_progress(path: &Path) -> Progress {
+    let file = path.to_path_buf();
+    let built = ui_common::ui_call::call(Duration::from_secs(10), move |cx| {
+        let wanted = DocumentId::for_path(&file);
+        let tabs = file_tabs(cx)?;
+        let mut of_file = tabs
+            .iter()
+            .filter(|tab| DocumentId::for_path(&tab.file) == wanted)
+            .peekable();
+        // An editor may name another file than the one it was opened with:
+        // then there is no tab to wait for.
+        Ok::<_, String>(of_file.peek().is_none() || of_file.any(|tab| tab.loaded))
+    });
+    // A UI thread too busy to answer is most likely building the editor.
+    if !matches!(built, Ok(Ok(true))) {
+        return Progress::Loading;
+    }
+    if !is_level(path) {
+        return Progress::Loaded;
+    }
+    match ui_level_editor::ai_sessions::level_load(path) {
+        LevelLoad::Loading => Progress::Loading,
+        LevelLoad::Loaded => Progress::Loaded,
+        LevelLoad::NotShown => Progress::Failed,
+    }
+}
+
 fn open_file(arguments: &str) -> ToolResult {
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
     let Some(path) = arguments.get("path").and_then(Value::as_str) else {
@@ -141,6 +197,7 @@ fn open_file(arguments: &str) -> ToolResult {
         return ToolResult::error(format!("{} does not exist", path.display()));
     }
     let shown = path.display().to_string();
+    let file = path.clone();
     let opened = ui_common::ui_call::call(Duration::from_secs(60), move |cx| {
         let window = cx
             .try_global::<OpenTarget>()
@@ -152,10 +209,24 @@ fn open_file(arguments: &str) -> ToolResult {
         .map_err(|error| error.to_string())?
     });
     match opened {
-        Ok(Ok(already_open)) => ToolResult::json(&json!({
-            "opened": shown,
-            "already_open": already_open,
-        })),
+        Ok(Ok(already_open)) => match wait_for_load(LOAD_LIMIT, || load_progress(&file)) {
+            Ok(true) => ToolResult::json(&json!({
+                "opened": shown,
+                "already_open": already_open,
+                "loaded": true,
+            })),
+            Ok(false) => ToolResult::json(&json!({
+                "opened": shown,
+                "already_open": already_open,
+                "loaded": false,
+                "note": "its tab is open and still loading (a minimised window loads \
+                         nothing); call again to wait for it",
+            })),
+            Err(()) => ToolResult::error(format!(
+                "{shown} has a tab, but the level could not be loaded into it; logs_query \
+                     says why"
+            )),
+        },
         Ok(Err(message)) => ToolResult::error(format!("could not open {shown}: {message}")),
         // It may still open, if the UI thread had begun: the message says which.
         Err(message) => ToolResult::error(format!("{shown}: {message}")),
@@ -656,7 +727,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "editor_open_file",
         title: "Open a file in its editor",
-        description: "Open a file in the editor that handles its type, in a tab of the main window, as double-clicking it in the Content browser does: a .class folder opens in the Blueprint editor, a .level in the level editor, a material in the shader editor. The path names a file in the open project, absolute or relative to it; a plugin's mounted files (plugins/Gameplay/classes/PlayerCharacter.class) are valid. Shows the file to the person; a file that already has a tab gets that tab activated, not a second editor.",
+        description: "Open a file in the editor that handles its type, in a tab of the main window, as double-clicking it in the Content browser does: a .class folder opens in the Blueprint editor, a .level in the level editor, a material in the shader editor. The path names a file in the open project, absolute or relative to it; a plugin's mounted files (plugins/Gameplay/classes/PlayerCharacter.class) are valid. Shows the file to the person; a file that already has a tab gets that tab activated, not a second editor. The answer comes once the file's editor is built and, for a level, once the level is loaded (`loaded`: true), so that the tools that act on it can follow; after 60 s it says `loaded`: false and the load goes on.",
         input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"The file or class folder to open, absolute or project-relative (e.g. classes/Hero.class or plugins/Gameplay/classes/PlayerCharacter.class)."}},"required":["path"]}"#,
         annotations: Annotations::WRITES_IDEMPOTENT,
         call: open_file,
@@ -746,6 +817,17 @@ mod tests {
     use super::{file_to_open, show_file, step_editor, OpenTarget, StepCall};
     use crate::app::{open_editors, PulsarApp};
     use plugin_editor_api::{EditorUndo, EditorUndoState, UndoService, UndoStep};
+
+    #[test]
+    fn an_opened_file_is_waited_for_until_it_loaded_failed_or_took_too_long() {
+        use super::{wait_for_load, Progress};
+        let limit = std::time::Duration::from_secs(5);
+        let mut steps = [Progress::Loading, Progress::Loaded].into_iter();
+        assert_eq!(wait_for_load(limit, || steps.next().unwrap()), Ok(true));
+        assert_eq!(wait_for_load(limit, || Progress::Failed), Err(()));
+        let none = std::time::Duration::ZERO;
+        assert_eq!(wait_for_load(none, || Progress::Loading), Ok(false));
+    }
 
     #[test]
     fn only_a_file_in_the_open_project_is_named() {

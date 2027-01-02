@@ -34,17 +34,21 @@ pub(crate) fn text<'a>(arguments: &'a Value, name: &str) -> Option<&'a str> {
 }
 
 /// `offset` and `limit` of a call.
-fn page(arguments: &Value) -> (usize, usize) {
+fn page(arguments: &Value) -> Result<(usize, usize), String> {
     let number = |name: &str| {
         arguments
             .get(name)
             .and_then(Value::as_u64)
             .and_then(|given| usize::try_from(given).ok())
     };
-    (
-        number("offset").unwrap_or(0),
-        number("limit").unwrap_or(PAGE).clamp(1, MAX_PAGE),
-    )
+    let limit = match arguments.get("limit") {
+        None | Some(Value::Null) => PAGE,
+        Some(_) => number("limit")
+            .filter(|limit| *limit >= 1)
+            .ok_or("`limit` is a whole number, at least 1")?
+            .min(MAX_PAGE),
+    };
+    Ok((number("offset").unwrap_or(0), limit))
 }
 
 /// `path` below the project, checked, with `/`; empty for the project itself.
@@ -157,7 +161,7 @@ fn list(project: &Path, types: &[FileTypeDefinition], arguments: &Value) -> Resu
     let wanted_extension = text(arguments, "extension")
         .map(|given| given.trim_start_matches('.').to_ascii_lowercase());
     let wanted_name = text(arguments, "name").map(str::to_lowercase);
-    let (offset, limit) = page(arguments);
+    let (offset, limit) = page(arguments)?;
 
     // What the engine generates is not shown, whether it is named or not.
     let entries = if generated::is_generated_folder(project, &cloud_join(project, &folder)) {
@@ -304,7 +308,7 @@ fn references(project: &Path, arguments: &Value) -> Result<Value, String> {
     if !virtual_fs::exists(&target).unwrap_or(false) {
         return Err(format!("{given} does not exist"));
     }
-    let (offset, limit) = page(arguments);
+    let (offset, limit) = page(arguments)?;
     let root = project.to_path_buf();
     let found = in_task("Find references", move || {
         crate::utils::references::search(&root, &[target])

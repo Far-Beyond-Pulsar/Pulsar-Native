@@ -22,6 +22,8 @@ engine_state = { workspace = true }
 package_manager = { workspace = true }
 pulsar_settings = { workspace = true }
 ui_common = { workspace = true }
+# `problems_list` marks what the project dismissed.
+ui_problems = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 parking_lot = { workspace = true }
