@@ -77,7 +77,7 @@ pub fn project_opened<V: 'static>(window: &mut Window, cx: &mut Context<V>) {
 
 fn push_project(handle: AnyWindowHandle, project: PathBuf, offers: Vec<Offer>, cx: &mut App) {
     // What is here already starts checked; what must be installed does not.
-    let checked = offers.iter().map(|offer| offer.listing.is_none()).collect();
+    let checked: Vec<bool> = offers.iter().map(|offer| offer.listing.is_none()).collect();
     let checked = Arc::new(Mutex::new(checked));
     let _ = handle.update(cx, |_, window, cx| {
         let notice = Notification::info(t!("Recommend.Project.Explain").to_string())
