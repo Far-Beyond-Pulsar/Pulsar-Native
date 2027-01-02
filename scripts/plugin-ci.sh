@@ -17,8 +17,7 @@ fi
 
 if [ "$1" = lint ]; then
   cargo fmt "${crates[@]}" -- --check
-  # Tests may use the disk directly, so only libraries and binaries are linted.
-  cargo clippy "${crates[@]}" "${features[@]}" --no-deps --lib --bins -- -D warnings
+  cargo clippy "${crates[@]}" "${features[@]}" --no-deps --all-targets -- -D warnings
 elif [ "$1" = build ]; then
   cargo build --release "${crates[@]}" "${features[@]}"
 else
