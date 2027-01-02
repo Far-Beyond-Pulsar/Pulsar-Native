@@ -89,7 +89,51 @@ fn a_run_an_agent_gave_up_is_not_a_failed_compile() {
     assert!(alerts
         .iter()
         .all(|(severity, _)| *severity != Severity::Error));
-    assert!(alerts[0].1.contains("1 job was given up"), "{alerts:?}");
+    assert!(alerts[0].1.contains("1 job was run again"), "{alerts:?}");
+}
+
+#[test]
+fn a_compile_that_was_sent_again_is_amber_in_every_build_that_failed() {
+    let id = |n: u128| BuildId(format!("{n:032x}").parse().unwrap());
+    let failed = |n, start, end| Job {
+        build: Some(id(n)),
+        failed: true,
+        ..run("rustc syn", 0, start, Some(end))
+    };
+    // The times of the note do not reach the first run.
+    let sent = |builds: &str| Compile {
+        why: format!("the job failed: gone\nFailed builds: {builds}"),
+        ..compile("syn", "cluster", "retried", 0, 40, 50)
+    };
+    let both = format!("{} {}", id(1), id(2));
+    let good = Job {
+        failed: false,
+        ..failed(3, 41, 49)
+    };
+    let runs = vec![failed(1, 10, 12), failed(2, 20, 22), good];
+    let some = data(runs.clone(), vec![sent(&both)]);
+    let fates: Vec<_> = some.jobs.iter().map(|j| j.fate).collect();
+    assert_eq!(fates, [Some(Fate::Again), Some(Fate::Again), None]);
+    assert_eq!(some.troubles.len(), 1);
+    let trouble = &some.troubles[0];
+    assert_eq!(trouble.runs, [0, 1]);
+    assert_eq!(some.gist(trouble), "the job failed: gone");
+    assert_eq!(
+        some.verdict(trouble),
+        "2 tries of it failed on the cluster and were sent again. It compiled after that."
+    );
+    let alerts = some.alerts();
+    assert!(alerts.iter().all(|(s, _)| *s != Severity::Error));
+    assert!(alerts[0].1.contains("1 job was run again"), "{alerts:?}");
+
+    // A build that the note does not name stays red.
+    let one = data(runs, vec![sent(&id(1).to_string())]);
+    let fates: Vec<_> = one.jobs.iter().map(|j| j.fate).collect();
+    assert_eq!(fates, [Some(Fate::Again), Some(Fate::Failed), None]);
+
+    // The note and the compile's own line are two, whatever their times.
+    let line = compile("syn", "cluster", "", 0, 40, 50);
+    assert_ne!(line.told_apart(), sent(&both).told_apart());
 }
 
 #[test]
