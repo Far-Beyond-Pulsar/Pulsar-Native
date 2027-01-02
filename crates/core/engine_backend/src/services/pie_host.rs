@@ -239,6 +239,7 @@ impl PieHost {
         view: Option<crate::subsystems::render::EditorCameraState>,
         level_name: Option<&str>,
     ) -> Result<Self, String> {
+        // SAFETY: the caller upholds `load`'s contract, which is `entry_points`' own.
         let entry = unsafe { loaded::entry_points(&library, device) }?;
 
         let color_format = format_to_u32(format)
@@ -276,6 +277,9 @@ impl PieHost {
             level_name,
         });
 
+        // SAFETY: `init` comes from a library that passed the ABI check and is never unloaded, so
+        // it takes this context. `ctx` is a live box, and what it points at (the device and queue
+        // `Arc`s, the path strings, `level_name`, `world_bridge`) outlives the call.
         let ok = unsafe { (entry.init)(&mut *ctx as *mut PieContext) };
         // The path strings can drop now — the game has copied what it needs.
         drop(project_root_s);
@@ -287,6 +291,9 @@ impl PieHost {
             // path: `pulsar_game::embed` restores it when its init fails
             // after adopting the handle (`HostCountGuard`), so this is the
             // one release of that count.
+            // SAFETY: `shared_world_ptr` is from `Arc::into_raw` above, of this type. A failed
+            // `init` leaves that count for the host: `pulsar_game::embed` puts it back if it had
+            // adopted it (`HostCountGuard`), so this releases it once.
             drop(unsafe {
                 Arc::from_raw(shared_world_ptr as *const RwLock<pulsar_scenedb::SceneDb>)
             });
@@ -295,6 +302,8 @@ impl PieHost {
 
         let out_texture = ctx.out_texture;
 
+        // SAFETY: `entry.event_bus` is the library's own export, resolved after the ABI check, and
+        // `init` has succeeded.
         let session_bus = unsafe { loader::export_session_bus(entry.event_bus) };
         if let Some(bus) = &session_bus {
             pulsar_events::announce_session_started(bus);
@@ -503,6 +512,9 @@ impl PieHost {
     /// The returned reference borrows memory owned by the loaded library; it must
     /// not outlive `self`.
     pub unsafe fn out_texture(&self) -> Option<&wgpu::Texture> {
+        // SAFETY: `out_texture` is null or what `init` wrote: the address of the texture field in
+        // the game's view, which stays where it is (a resize replaces the texture in place) until
+        // `stop`, which nulls the pointer and needs `&mut self`.
         unsafe { (self.out_texture as *const wgpu::Texture).as_ref() }
     }
 
@@ -520,6 +532,8 @@ impl PieHost {
             // it runs at most once.
             unsafe { (self.shutdown)() };
             self.started = false;
+            // It pointed into the game that `shutdown` just dropped.
+            self.out_texture = std::ptr::null();
         }
         // Tear down the shared-world bridge only AFTER shutdown returned --
         // the guest's tick slices borrow through it for the whole session.
