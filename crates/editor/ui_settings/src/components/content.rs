@@ -12,6 +12,7 @@ use ui::{
     h_flex,
     label::Label,
     scroll::Scrollbar,
+    tab::{Tab, TabBar},
     v_flex, ActiveTheme as _, IconName, Sizable as _,
 };
 
@@ -68,6 +69,7 @@ impl SettingsScreen {
         };
         let body = match row {
             ContentRow::PageHeader => self.render_page_header(window, cx),
+            ContentRow::Tabs => self.render_tabs(cx),
             ContentRow::SectionHeader(section) => self.render_section_header(section, cx),
             ContentRow::Setting(section, setting) => {
                 self.render_setting(section, setting, window, cx)
@@ -126,6 +128,39 @@ impl SettingsScreen {
             .when(ai_page, |this| {
                 this.child(div().pt_4().children(self.ai_connections.clone()))
             })
+            .into_any_element()
+    }
+
+    fn render_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
+        let labels: Vec<SharedString> = self
+            .current_page()
+            .map(|(_, page)| {
+                let tabs = page.tabs().into_iter();
+                tabs.map(|tab| tab.to_string().into()).collect()
+            })
+            .unwrap_or_default();
+        let shown = crate::handlers::shown_tab(self);
+        let selected = labels
+            .iter()
+            .position(|l| Some(l.as_ref()) == shown.as_deref());
+        let named = labels.iter().map(|l| (Some(l.clone()), false)).collect();
+        let tabs = labels.clone();
+        div()
+            .pt_4()
+            .child(
+                TabBar::new("settings-tabs")
+                    .underline()
+                    .selected_index(selected.unwrap_or(0))
+                    .build_tabs(tabs.len(), named, move |ix, _, _| {
+                        Tab::new(tabs[ix].clone()).mr_5()
+                    })
+                    .on_click(cx.listener(move |this, ix: &usize, _, cx| {
+                        if let Some(label) = labels.get(*ix) {
+                            crate::handlers::select_tab(this, label.to_string());
+                            cx.notify();
+                        }
+                    })),
+            )
             .into_any_element()
     }
 
