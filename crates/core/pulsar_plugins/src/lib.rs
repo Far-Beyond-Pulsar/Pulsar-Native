@@ -92,7 +92,7 @@ pub struct PluginDescriptor {
     pub readme: Option<String>,
     /// Its web pages, shown with it ([`Facts`]). Each is an `https://`
     /// address. `homepage` and `repository` replace what its `Cargo.toml`
-    /// says, and `issues` replaces the GitHub issues of the repository.
+    /// says.
     #[serde(default)]
     pub homepage: Option<String>,
     #[serde(default)]
