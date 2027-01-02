@@ -30,6 +30,7 @@ mod config;
 mod job;
 mod local;
 mod machines;
+mod named;
 mod policy;
 #[cfg(feature = "record")]
 pub mod record;
@@ -47,6 +48,7 @@ pub use inventory;
 pub use job::{call, decode, encode, run_job};
 pub use local::{Lanes, Live, Local, Observer, Ran, Report, local};
 pub use machines::machine_name;
+pub use named::{Work, WorkGuard, name_builds, work};
 pub use policy::{BuildPolicy, Fallback, Place, PolicyGuard, StepPlace, policy, set_policy};
 #[cfg(feature = "disk")]
 pub use store::DirStore;

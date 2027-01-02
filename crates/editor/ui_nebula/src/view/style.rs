@@ -8,7 +8,9 @@ use ui::theme::Theme;
 use ui::PixelsExt as _;
 
 /// The colours job kinds are told apart by.
-pub const SERIES: [u32; 6] = [0x3987e5, 0x199e70, 0x9085e9, 0xd55181, 0xc98500, 0x2aa7b8];
+pub const SERIES: [u32; 7] = [
+    0x3987e5, 0x199e70, 0x9085e9, 0xd55181, 0xc98500, 0x2aa7b8, 0x7fb236,
+];
 
 pub fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
     let (a, b): (Rgba, Rgba) = (a.into(), b.into());
@@ -59,6 +61,16 @@ pub fn unit_of(title: &str) -> &str {
         .map(|(_, unit)| unit)
         .or_else(|| title.strip_prefix("rustc "));
     named.filter(|unit| !unit.is_empty()).unwrap_or(title)
+}
+
+/// [`unit_of`] without the version of a crate, for a bar, which has little
+/// room: "serde" of "Crate: serde 1.0.230".
+pub fn short_unit_of(title: &str) -> &str {
+    let unit = unit_of(title);
+    match unit.rsplit_once(' ') {
+        Some((name, version)) if version.starts_with(|c: char| c.is_ascii_digit()) => name,
+        _ => unit,
+    }
 }
 
 /// The relative luminance of an opaque colour, as contrast is judged.
@@ -200,11 +212,13 @@ pub fn local_x(at: Point<Pixels>, bounds: Bounds<Pixels>) -> f32 {
 mod tests {
     #[test]
     fn a_bar_says_the_unit_and_not_its_kind() {
-        use super::unit_of;
+        use super::{short_unit_of, unit_of};
         assert_eq!(unit_of("rustc serde_json"), "serde_json");
         assert_eq!(unit_of("Texture: brick"), "brick");
         assert_eq!(unit_of("cargo build"), "cargo build");
         assert_eq!(unit_of("rustc "), "rustc ");
+        assert_eq!(short_unit_of("Crate: serde 1.0.230"), "serde");
+        assert_eq!(short_unit_of("Texture: brick wall"), "brick wall");
     }
 
     // Not `super::*`: GPUI's `test` macro would replace `#[test]`.

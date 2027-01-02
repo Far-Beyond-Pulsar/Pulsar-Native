@@ -69,6 +69,8 @@ pub(crate) struct ClusterView {
     /// The colour of each build on the lanes and of each of its stages, as a
     /// place in the series.
     colors: BTreeMap<(String, String), usize>,
+    /// When the newest job of each build on the lanes began.
+    newest: BTreeMap<String, u64>,
     /// The build the lanes point out, when one is picked.
     picked: Option<String>,
     /// The lanes of this machine are closed.
@@ -143,6 +145,7 @@ impl ClusterView {
             shown_ns: watch::HISTORY_NS,
             window_end: None,
             colors: BTreeMap::new(),
+            newest: BTreeMap::new(),
             picked: None,
             here_closed: false,
             embedded: false,
@@ -192,6 +195,9 @@ impl ClusterView {
         snapshot.here_ended = here::here().ended();
         let units = here::here().units(now.saturating_sub(watch::HISTORY_NS));
         snapshot.here = here::merge(units, &mut snapshot.jobs, &mut snapshot.past, now);
+        if let Some(cargo) = here::here().compiling() {
+            here::take_in_running(&cargo, &mut snapshot.jobs, &mut snapshot.past, now);
+        }
         snapshot.here_cores = cores;
         self.color_builds(&snapshot);
         self.snapshot = Some(Rc::new(snapshot));
@@ -226,6 +232,18 @@ impl ClusterView {
         let shown: BTreeSet<(&str, &str)> = jobs
             .map(|job| (model::part_of(job), job.stage.as_str()))
             .collect();
+        self.newest.clear();
+        for job in snapshot
+            .past
+            .values()
+            .chain(snapshot.jobs.values())
+            .flatten()
+        {
+            self.saw(job);
+        }
+        for job in &snapshot.here {
+            self.saw(job);
+        }
         self.colors
             .retain(|(build, stage), _| shown.contains(&(build.as_str(), stage.as_str())));
         if let Some(picked) = self.picked.as_deref() {
@@ -239,6 +257,16 @@ impl ClusterView {
                 let used = |at: &usize| self.colors.values().filter(|c| *c == at).count();
                 let color = (0..SERIES.len()).min_by_key(used).unwrap_or(0);
                 self.colors.insert(key, color);
+            }
+        }
+    }
+
+    fn saw(&mut self, job: &watch::LaneJob) {
+        let build = model::part_of(job);
+        match self.newest.get_mut(build) {
+            Some(newest) => *newest = job.since_ns.max(*newest),
+            None => {
+                self.newest.insert(build.to_owned(), job.since_ns);
             }
         }
     }

@@ -21,7 +21,7 @@ use super::model::{
 use super::watch::{LaneJob, Snapshot, HISTORY_NS};
 use super::{here, ClusterView, Tab, TABS};
 use crate::view::panels::{fact, figure, heading, meter, SIDE};
-use crate::view::style::{heat, ink_on, mix, unit_of, Palette, SERIES};
+use crate::view::style::{heat, ink_on, mix, short_unit_of, unit_of, Palette, SERIES};
 use crate::view::tables::{list, row};
 use crate::view::time::{bytes, count, duration};
 use crate::view::{now_ns, tab_button, SessionEvent};
@@ -588,10 +588,10 @@ impl ClusterView {
             let name = (room >= NAME_PX).then(|| {
                 if shared {
                     let took = |j: &LaneJob| j.end_ns.unwrap_or(now).saturating_sub(j.since_ns);
-                    let of = inside.iter().map(|j| (unit_of(&j.title), took(j)));
+                    let of = inside.iter().map(|j| (short_unit_of(&j.title), took(j)));
                     names(of.collect(), ((room - 8.0) / CHAR_PX) as usize)
                 } else {
-                    unit_of(&named.title).to_owned()
+                    short_unit_of(&named.title).to_owned()
                 }
             });
             let faded = self
@@ -606,7 +606,8 @@ impl ClusterView {
                     .top_0p5()
                     .bottom_0p5()
                     .left(relative(left))
-                    .w(relative(wide))
+                    // A pixel between it and the next, which can begin at once.
+                    .w(relative((wide - 1.0 / px_wide.max(1.0)).max(0.0)))
                     // A job too short to see still shows that it was there.
                     .min_w_0p5()
                     .overflow_hidden()
@@ -786,6 +787,8 @@ impl ClusterView {
                 None => parts.push((build, vec![(stage, *color)])),
             }
         }
+        // The newest build first; the others can be scrolled to.
+        parts.sort_by_key(|(build, _)| std::cmp::Reverse(self.newest.get(*build)));
         let builds: Vec<_> = parts
             .into_iter()
             .enumerate()
@@ -828,13 +831,25 @@ impl ClusterView {
             .text_xs()
             .text_color(muted)
             .gap_3()
-            .overflow_hidden()
             .whitespace_nowrap()
-            .children(builds)
-            .child("Outlined: running")
-            .child("Grey: fetching inputs")
-            .child("Pale: short jobs together, click to zoom in")
-            .child(div().text_color(bad).child("Red: failed"))
+            .child(
+                h_flex()
+                    .id("nebula-lane-builds")
+                    .flex_1()
+                    .min_w_0()
+                    .gap_3()
+                    .overflow_x_scroll()
+                    .children(builds),
+            )
+            .children(
+                [
+                    "Outlined: running",
+                    "Grey: fetching inputs",
+                    "Pale: short jobs together",
+                ]
+                .map(|said| div().flex_none().child(said)),
+            )
+            .child(div().flex_none().text_color(bad).child("Red: failed"))
     }
 
     fn overview(&self, snapshot: &Snapshot, cx: &mut Context<Self>) -> AnyElement {

@@ -193,21 +193,20 @@ impl Render for NebulaWindow {
             None => body,
         };
         let theme = cx.theme();
+        // The cluster's errors, when what is open shows the cluster.
         #[cfg(feature = "cluster")]
-        let of_cluster = self.cluster.is_some();
+        let of_cluster = match (&self.cluster, &self.session) {
+            (Some((view, _)), _) => Some(view.read(cx).errors()),
+            (None, Some((view, _))) => view.read(cx).cluster_errors(cx),
+            (None, None) => None,
+        };
         #[cfg(not(feature = "cluster"))]
-        let of_cluster = false;
-        #[cfg(feature = "cluster")]
-        let errors = self
-            .cluster
-            .as_ref()
-            .map_or(0, |(v, _)| v.read(cx).errors());
-        #[cfg(not(feature = "cluster"))]
-        let errors = 0;
+        let of_cluster: Option<usize> = None;
+        let errors = of_cluster.unwrap_or(0);
         let subtitle = self
             .session
             .as_ref()
-            .filter(|_| !of_cluster)
+            .filter(|_| of_cluster.is_none())
             .map(|(v, _)| Self::file_name(v.read(cx).recording().path()))
             .or_else(|| {
                 let (path, _) = self.opening.as_ref()?;
@@ -228,7 +227,7 @@ impl Render for NebulaWindow {
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme.foreground)
-                                .child(if of_cluster {
+                                .child(if of_cluster.is_some() {
                                     "Build cluster".to_owned()
                                 } else {
                                     t!("Nebula.Title").to_string()
