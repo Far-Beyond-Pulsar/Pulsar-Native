@@ -511,7 +511,7 @@ fn cuts_loss_and_reordering_converge() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "a long soak over 2000 seeds, run on demand"]
 fn scene_soak() {
     for seed in 1000..3000 {
         soak(seed, rough());
