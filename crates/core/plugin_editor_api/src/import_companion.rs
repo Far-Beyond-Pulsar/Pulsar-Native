@@ -161,6 +161,9 @@ pub struct SourceFactors {
     /// `KHR_materials_clearcoat`: the coat's strength (0: none) and roughness.
     pub clearcoat: f32,
     pub clearcoat_roughness: f32,
+    /// The base colour is multiplied by the mesh's vertex colours (glTF's
+    /// `COLOR_0`), and a blended surface's coverage by their alpha.
+    pub vertex_colors: bool,
 }
 
 /// What a surface that states nothing has (glTF's neutral values): white,
@@ -187,6 +190,7 @@ impl Default for SourceFactors {
             specular_weight: 1.0,
             clearcoat: 0.0,
             clearcoat_roughness: 0.0,
+            vertex_colors: false,
         }
     }
 }
@@ -206,6 +210,9 @@ pub struct SourceSurface {
     /// format that says so without `factors` (which state it themselves).
     /// `false` is also what a source that says nothing gives.
     pub double_sided: bool,
+    /// The mesh's vertex colours multiply its base colour, for a format
+    /// without `factors` (which state it themselves).
+    pub vertex_colors: bool,
 }
 
 /// What kind of lamp a [`SourceLamp`] is.

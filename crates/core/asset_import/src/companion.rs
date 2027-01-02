@@ -300,6 +300,7 @@ mod tests {
             images: Vec::new(),
             factors: None,
             double_sided: false,
+            vertex_colors: false,
         }
     }
 

@@ -6782,6 +6782,7 @@ dependencies = [
  "helio-core",
  "helio-frame-api",
  "image",
+ "insta",
  "log",
  "naga",
  "pollster 1.0.3",
@@ -10697,6 +10698,7 @@ name = "materials_graph_editor"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "asset_export",
  "bytemuck",
  "chrono",
  "editor_task_queue",
