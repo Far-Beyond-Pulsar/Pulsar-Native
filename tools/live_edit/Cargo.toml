@@ -23,7 +23,7 @@ clap = { version = "4", features = ["derive"] }
 memchr = "2"
 memmap2 = "0.9"
 # Says when a source file is saved.
-notify = "8"
+notify = "9"
 # Reads the compiled crates and the running program's files.
 object = { version = "0.39", default-features = false, features = ["archive", "read", "std"] }
 rustc-demangle = "0.1"

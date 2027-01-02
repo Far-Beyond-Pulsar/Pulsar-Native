@@ -328,7 +328,7 @@ new_debug_unreachable = { version = "=1.0.6", default-features = false, features
 nohash-hasher = { version = "=0.2.0", default-features = false, features = ["default", "std"] }
 nonmax = { version = "=0.5.5", default-features = false, features = ["default", "std"] }
 normpath = { version = "=1.5.2", default-features = false, features = [] }
-notify = { version = "=8.2.2", default-features = false, features = ["default", "fsevent-sys", "macos_fsevent", "objc2-core-foundation", "objc2-core-services"] }
+notify = { version = "=9.0.1", default-features = false, features = ["default", "macos_fsevent", "objc2-core-foundation", "objc2-core-services"] }
 notify-types = { version = "=2.3.1", default-features = false, features = [] }
 nu-ansi-term = { version = "=0.50.3", default-features = false, features = ["default", "std"] }
 num = { version = "=0.4.3", default-features = false, features = ["default", "num-bigint", "std"] }
@@ -421,7 +421,7 @@ rawpointer = { version = "=0.2.1", default-features = false, features = [] }
 rayon = { version = "=1.12.0", default-features = false, features = [] }
 rayon-core = { version = "=1.13.0", default-features = false, features = [] }
 read-fonts-0_37_0 = { package = "read-fonts", version = "=0.37.0", default-features = false, features = ["libm", "std"] }
-read-fonts-0_41_0 = { package = "read-fonts", version = "=0.41.0", default-features = false, features = ["std"] }
+read-fonts-0_46_0 = { package = "read-fonts", version = "=0.46.0", default-features = false, features = ["std"] }
 ref-cast = { version = "=1.0.27", default-features = false, features = [] }
 ref-cast-impl = { version = "=1.0.27", default-features = false, features = [] }
 reflection_dylib = { path = "../../crates/external/pulsar-reflection/crates/reflection_dylib", default-features = false, features = ["gpui"] }
@@ -488,7 +488,7 @@ simdutf8 = { version = "=0.1.5", default-features = false, features = ["aarch64_
 simplecss = { version = "=0.2.2", default-features = false, features = ["default", "std"] }
 siphasher = { version = "=1.0.6", default-features = false, features = ["default", "std"] }
 skrifa-0_40_0 = { package = "skrifa", version = "=0.40.0", default-features = false, features = ["std"] }
-skrifa-0_44_0 = { package = "skrifa", version = "=0.44.0", default-features = false, features = ["std"] }
+skrifa-0_49_0 = { package = "skrifa", version = "=0.49.0", default-features = false, features = ["autohint_shaping", "std"] }
 slab = { version = "=0.4.12", default-features = false, features = ["default", "std"] }
 slotmap = { version = "=1.1.1", default-features = false, features = ["default", "std"] }
 smallvec = { version = "=1.16.8", default-features = false, features = ["const_generics", "const_new", "serde", "union", "write"] }
@@ -655,7 +655,7 @@ winnow-1_0_5 = { package = "winnow", version = "=1.0.5", default-features = fals
 writeable = { version = "=0.6.4", default-features = false, features = ["alloc"] }
 xml5ever = { version = "=0.39.0", default-features = false, features = [] }
 xmlwriter = { version = "=0.1.0", default-features = false, features = [] }
-xxhash-rust = { version = "=0.8.21", default-features = false, features = ["xxh32"] }
+xxhash-rust = { version = "=0.8.21", default-features = false, features = ["xxh3", "xxh32"] }
 yazi = { version = "=0.2.2", default-features = false, features = ["std"] }
 yoke = { version = "=0.8.3", default-features = false, features = ["alloc", "default", "derive", "zerofrom"] }
 yoke-derive = { version = "=0.8.2", default-features = false, features = [] }
@@ -792,6 +792,7 @@ windows-future-0_2_1 = { package = "windows-future", version = "=0.2.1", default
 windows-future-0_3_2 = { package = "windows-future", version = "=0.3.2", default-features = false, features = ["std"] }
 windows-implement = { version = "=0.60.2", default-features = false, features = [] }
 windows-interface = { version = "=0.59.3", default-features = false, features = [] }
+windows-link-0_101_0 = { package = "windows-link", version = "=0.101.0", default-features = false, features = [] }
 windows-link-0_1_3 = { package = "windows-link", version = "=0.1.3", default-features = false, features = [] }
 windows-link-0_2_1 = { package = "windows-link", version = "=0.2.1", default-features = false, features = [] }
 windows-numerics-0_2_0 = { package = "windows-numerics", version = "=0.2.0", default-features = false, features = [] }
@@ -802,6 +803,7 @@ windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default
 windows-strings-0_3_1 = { package = "windows-strings", version = "=0.3.1", default-features = false, features = ["std"] }
 windows-strings-0_4_2 = { package = "windows-strings", version = "=0.4.2", default-features = false, features = ["std"] }
 windows-strings-0_5_1 = { package = "windows-strings", version = "=0.5.1", default-features = false, features = ["std"] }
+windows-sys-0_101_0 = { package = "windows-sys", version = "=0.101.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_WindowsProgramming", "default"] }
 windows-sys-0_52_0 = { package = "windows-sys", version = "=0.52.0", default-features = false, features = ["Win32", "Win32_Devices", "Win32_Devices_HumanInterfaceDevice", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media", "Win32_Security", "Win32_System", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Input_Touch", "Win32_UI_Shell", "Win32_UI_TextServices", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-sys-0_61_2 = { package = "windows-sys", version = "=0.61.2", default-features = false, features = ["Wdk", "Wdk_Foundation", "Wdk_Storage", "Wdk_Storage_FileSystem", "Wdk_System", "Wdk_System_IO", "Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-targets-0_48_5 = { package = "windows-targets", version = "=0.48.5", default-features = false, features = [] }
@@ -865,6 +867,7 @@ windows-future-0_2_1 = { package = "windows-future", version = "=0.2.1", default
 windows-future-0_3_2 = { package = "windows-future", version = "=0.3.2", default-features = false, features = ["std"] }
 windows-implement = { version = "=0.60.2", default-features = false, features = [] }
 windows-interface = { version = "=0.59.3", default-features = false, features = [] }
+windows-link-0_101_0 = { package = "windows-link", version = "=0.101.0", default-features = false, features = [] }
 windows-link-0_1_3 = { package = "windows-link", version = "=0.1.3", default-features = false, features = [] }
 windows-link-0_2_1 = { package = "windows-link", version = "=0.2.1", default-features = false, features = [] }
 windows-numerics-0_2_0 = { package = "windows-numerics", version = "=0.2.0", default-features = false, features = [] }
@@ -875,6 +878,7 @@ windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default
 windows-strings-0_3_1 = { package = "windows-strings", version = "=0.3.1", default-features = false, features = ["std"] }
 windows-strings-0_4_2 = { package = "windows-strings", version = "=0.4.2", default-features = false, features = ["std"] }
 windows-strings-0_5_1 = { package = "windows-strings", version = "=0.5.1", default-features = false, features = ["std"] }
+windows-sys-0_101_0 = { package = "windows-sys", version = "=0.101.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_WindowsProgramming", "default"] }
 windows-sys-0_52_0 = { package = "windows-sys", version = "=0.52.0", default-features = false, features = ["Win32", "Win32_Devices", "Win32_Devices_HumanInterfaceDevice", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media", "Win32_Security", "Win32_System", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Input_Touch", "Win32_UI_Shell", "Win32_UI_TextServices", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-sys-0_61_2 = { package = "windows-sys", version = "=0.61.2", default-features = false, features = ["Wdk", "Wdk_Foundation", "Wdk_Storage", "Wdk_Storage_FileSystem", "Wdk_System", "Wdk_System_IO", "Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-targets-0_48_5 = { package = "windows-targets", version = "=0.48.5", default-features = false, features = [] }
@@ -938,6 +942,7 @@ windows-future-0_2_1 = { package = "windows-future", version = "=0.2.1", default
 windows-future-0_3_2 = { package = "windows-future", version = "=0.3.2", default-features = false, features = ["std"] }
 windows-implement = { version = "=0.60.2", default-features = false, features = [] }
 windows-interface = { version = "=0.59.3", default-features = false, features = [] }
+windows-link-0_101_0 = { package = "windows-link", version = "=0.101.0", default-features = false, features = [] }
 windows-link-0_1_3 = { package = "windows-link", version = "=0.1.3", default-features = false, features = [] }
 windows-link-0_2_1 = { package = "windows-link", version = "=0.2.1", default-features = false, features = [] }
 windows-numerics-0_2_0 = { package = "windows-numerics", version = "=0.2.0", default-features = false, features = [] }
@@ -948,6 +953,7 @@ windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default
 windows-strings-0_3_1 = { package = "windows-strings", version = "=0.3.1", default-features = false, features = ["std"] }
 windows-strings-0_4_2 = { package = "windows-strings", version = "=0.4.2", default-features = false, features = ["std"] }
 windows-strings-0_5_1 = { package = "windows-strings", version = "=0.5.1", default-features = false, features = ["std"] }
+windows-sys-0_101_0 = { package = "windows-sys", version = "=0.101.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_WindowsProgramming", "default"] }
 windows-sys-0_52_0 = { package = "windows-sys", version = "=0.52.0", default-features = false, features = ["Win32", "Win32_Devices", "Win32_Devices_HumanInterfaceDevice", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media", "Win32_Security", "Win32_System", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Input_Touch", "Win32_UI_Shell", "Win32_UI_TextServices", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-sys-0_61_2 = { package = "windows-sys", version = "=0.61.2", default-features = false, features = ["Wdk", "Wdk_Foundation", "Wdk_Storage", "Wdk_Storage_FileSystem", "Wdk_System", "Wdk_System_IO", "Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-targets-0_48_5 = { package = "windows-targets", version = "=0.48.5", default-features = false, features = [] }
@@ -1393,7 +1399,7 @@ new_debug_unreachable = { version = "=1.0.6", default-features = false, features
 nohash-hasher = { version = "=0.2.0", default-features = false, features = ["default", "std"] }
 nonmax = { version = "=0.5.5", default-features = false, features = ["default", "std"] }
 normpath = { version = "=1.5.2", default-features = false, features = [] }
-notify = { version = "=8.2.2", default-features = false, features = ["default", "fsevent-sys", "macos_fsevent", "objc2-core-foundation", "objc2-core-services"] }
+notify = { version = "=9.0.1", default-features = false, features = ["default", "macos_fsevent", "objc2-core-foundation", "objc2-core-services"] }
 notify-types = { version = "=2.3.1", default-features = false, features = [] }
 nu-ansi-term = { version = "=0.50.3", default-features = false, features = ["default", "std"] }
 num = { version = "=0.4.3", default-features = false, features = ["default", "num-bigint", "std"] }
@@ -1486,7 +1492,7 @@ rawpointer = { version = "=0.2.1", default-features = false, features = [] }
 rayon = { version = "=1.12.0", default-features = false, features = [] }
 rayon-core = { version = "=1.13.0", default-features = false, features = [] }
 read-fonts-0_37_0 = { package = "read-fonts", version = "=0.37.0", default-features = false, features = ["libm", "std"] }
-read-fonts-0_41_0 = { package = "read-fonts", version = "=0.41.0", default-features = false, features = ["std"] }
+read-fonts-0_46_0 = { package = "read-fonts", version = "=0.46.0", default-features = false, features = ["std"] }
 ref-cast = { version = "=1.0.27", default-features = false, features = [] }
 ref-cast-impl = { version = "=1.0.27", default-features = false, features = [] }
 reflection_dylib = { path = "../../crates/external/pulsar-reflection/crates/reflection_dylib", default-features = false, features = ["gpui"] }
@@ -1553,7 +1559,7 @@ simdutf8 = { version = "=0.1.5", default-features = false, features = ["aarch64_
 simplecss = { version = "=0.2.2", default-features = false, features = ["default", "std"] }
 siphasher = { version = "=1.0.6", default-features = false, features = ["default", "std"] }
 skrifa-0_40_0 = { package = "skrifa", version = "=0.40.0", default-features = false, features = ["std"] }
-skrifa-0_44_0 = { package = "skrifa", version = "=0.44.0", default-features = false, features = ["std"] }
+skrifa-0_49_0 = { package = "skrifa", version = "=0.49.0", default-features = false, features = ["autohint_shaping", "std"] }
 slab = { version = "=0.4.12", default-features = false, features = ["default", "std"] }
 slotmap = { version = "=1.1.1", default-features = false, features = ["default", "std"] }
 smallvec = { version = "=1.16.8", default-features = false, features = ["const_generics", "const_new", "serde", "union", "write"] }
@@ -1720,7 +1726,7 @@ winnow-1_0_5 = { package = "winnow", version = "=1.0.5", default-features = fals
 writeable = { version = "=0.6.4", default-features = false, features = ["alloc"] }
 xml5ever = { version = "=0.39.0", default-features = false, features = [] }
 xmlwriter = { version = "=0.1.0", default-features = false, features = [] }
-xxhash-rust = { version = "=0.8.21", default-features = false, features = ["xxh32"] }
+xxhash-rust = { version = "=0.8.21", default-features = false, features = ["xxh3", "xxh32"] }
 yazi = { version = "=0.2.2", default-features = false, features = ["std"] }
 yoke = { version = "=0.8.3", default-features = false, features = ["alloc", "default", "derive", "zerofrom"] }
 yoke-derive = { version = "=0.8.2", default-features = false, features = [] }
@@ -1857,6 +1863,7 @@ windows-future-0_2_1 = { package = "windows-future", version = "=0.2.1", default
 windows-future-0_3_2 = { package = "windows-future", version = "=0.3.2", default-features = false, features = ["std"] }
 windows-implement = { version = "=0.60.2", default-features = false, features = [] }
 windows-interface = { version = "=0.59.3", default-features = false, features = [] }
+windows-link-0_101_0 = { package = "windows-link", version = "=0.101.0", default-features = false, features = [] }
 windows-link-0_1_3 = { package = "windows-link", version = "=0.1.3", default-features = false, features = [] }
 windows-link-0_2_1 = { package = "windows-link", version = "=0.2.1", default-features = false, features = [] }
 windows-numerics-0_2_0 = { package = "windows-numerics", version = "=0.2.0", default-features = false, features = [] }
@@ -1867,6 +1874,7 @@ windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default
 windows-strings-0_3_1 = { package = "windows-strings", version = "=0.3.1", default-features = false, features = ["std"] }
 windows-strings-0_4_2 = { package = "windows-strings", version = "=0.4.2", default-features = false, features = ["std"] }
 windows-strings-0_5_1 = { package = "windows-strings", version = "=0.5.1", default-features = false, features = ["std"] }
+windows-sys-0_101_0 = { package = "windows-sys", version = "=0.101.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_WindowsProgramming", "default"] }
 windows-sys-0_52_0 = { package = "windows-sys", version = "=0.52.0", default-features = false, features = ["Win32", "Win32_Devices", "Win32_Devices_HumanInterfaceDevice", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media", "Win32_Security", "Win32_System", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Input_Touch", "Win32_UI_Shell", "Win32_UI_TextServices", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-sys-0_61_2 = { package = "windows-sys", version = "=0.61.2", default-features = false, features = ["Wdk", "Wdk_Foundation", "Wdk_Storage", "Wdk_Storage_FileSystem", "Wdk_System", "Wdk_System_IO", "Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-targets-0_48_5 = { package = "windows-targets", version = "=0.48.5", default-features = false, features = [] }
@@ -1930,6 +1938,7 @@ windows-future-0_2_1 = { package = "windows-future", version = "=0.2.1", default
 windows-future-0_3_2 = { package = "windows-future", version = "=0.3.2", default-features = false, features = ["std"] }
 windows-implement = { version = "=0.60.2", default-features = false, features = [] }
 windows-interface = { version = "=0.59.3", default-features = false, features = [] }
+windows-link-0_101_0 = { package = "windows-link", version = "=0.101.0", default-features = false, features = [] }
 windows-link-0_1_3 = { package = "windows-link", version = "=0.1.3", default-features = false, features = [] }
 windows-link-0_2_1 = { package = "windows-link", version = "=0.2.1", default-features = false, features = [] }
 windows-numerics-0_2_0 = { package = "windows-numerics", version = "=0.2.0", default-features = false, features = [] }
@@ -1940,6 +1949,7 @@ windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default
 windows-strings-0_3_1 = { package = "windows-strings", version = "=0.3.1", default-features = false, features = ["std"] }
 windows-strings-0_4_2 = { package = "windows-strings", version = "=0.4.2", default-features = false, features = ["std"] }
 windows-strings-0_5_1 = { package = "windows-strings", version = "=0.5.1", default-features = false, features = ["std"] }
+windows-sys-0_101_0 = { package = "windows-sys", version = "=0.101.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_WindowsProgramming", "default"] }
 windows-sys-0_52_0 = { package = "windows-sys", version = "=0.52.0", default-features = false, features = ["Win32", "Win32_Devices", "Win32_Devices_HumanInterfaceDevice", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media", "Win32_Security", "Win32_System", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Input_Touch", "Win32_UI_Shell", "Win32_UI_TextServices", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-sys-0_61_2 = { package = "windows-sys", version = "=0.61.2", default-features = false, features = ["Wdk", "Wdk_Foundation", "Wdk_Storage", "Wdk_Storage_FileSystem", "Wdk_System", "Wdk_System_IO", "Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-targets-0_48_5 = { package = "windows-targets", version = "=0.48.5", default-features = false, features = [] }
@@ -2003,6 +2013,7 @@ windows-future-0_2_1 = { package = "windows-future", version = "=0.2.1", default
 windows-future-0_3_2 = { package = "windows-future", version = "=0.3.2", default-features = false, features = ["std"] }
 windows-implement = { version = "=0.60.2", default-features = false, features = [] }
 windows-interface = { version = "=0.59.3", default-features = false, features = [] }
+windows-link-0_101_0 = { package = "windows-link", version = "=0.101.0", default-features = false, features = [] }
 windows-link-0_1_3 = { package = "windows-link", version = "=0.1.3", default-features = false, features = [] }
 windows-link-0_2_1 = { package = "windows-link", version = "=0.2.1", default-features = false, features = [] }
 windows-numerics-0_2_0 = { package = "windows-numerics", version = "=0.2.0", default-features = false, features = [] }
@@ -2013,6 +2024,7 @@ windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default
 windows-strings-0_3_1 = { package = "windows-strings", version = "=0.3.1", default-features = false, features = ["std"] }
 windows-strings-0_4_2 = { package = "windows-strings", version = "=0.4.2", default-features = false, features = ["std"] }
 windows-strings-0_5_1 = { package = "windows-strings", version = "=0.5.1", default-features = false, features = ["std"] }
+windows-sys-0_101_0 = { package = "windows-sys", version = "=0.101.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_WindowsProgramming", "default"] }
 windows-sys-0_52_0 = { package = "windows-sys", version = "=0.52.0", default-features = false, features = ["Win32", "Win32_Devices", "Win32_Devices_HumanInterfaceDevice", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media", "Win32_Security", "Win32_System", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Input_Touch", "Win32_UI_Shell", "Win32_UI_TextServices", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-sys-0_61_2 = { package = "windows-sys", version = "=0.61.2", default-features = false, features = ["Wdk", "Wdk_Foundation", "Wdk_Storage", "Wdk_Storage_FileSystem", "Wdk_System", "Wdk_System_IO", "Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-targets-0_48_5 = { package = "windows-targets", version = "=0.48.5", default-features = false, features = [] }
