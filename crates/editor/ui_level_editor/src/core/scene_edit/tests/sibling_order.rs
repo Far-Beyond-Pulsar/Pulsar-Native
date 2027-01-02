@@ -1,7 +1,7 @@
 //! Undo and redo keep objects in their places among their siblings.
 
 use crate::core::commands::{execute_command, SceneCommand};
-use crate::scene_edit::objects::get_children;
+use crate::scene_edit::objects::{get_children, reorder_object_siblings};
 use crate::scene_edit::{ObjectType, SceneObjectData, Transform};
 use crate::state::LevelEditorState;
 
@@ -89,6 +89,22 @@ fn undo_of_a_reparent_puts_the_object_back_in_its_place() {
     assert!(state.scene.redo());
     assert_eq!(under(&state, "row"), ["a", "c"]);
     assert_eq!(under(&state, "bin"), ["d", "b"]);
+}
+
+/// The order may have come from elsewhere, as from another program's save.
+#[test]
+fn undo_of_another_edit_leaves_the_order_alone() {
+    let mut state = row();
+    let (id, name) = ("a".to_owned(), "Lamp".to_owned());
+    run(&mut state, SceneCommand::SetName { id, name });
+    assert!(reorder_object_siblings(
+        &mut state.scene.world_mut(),
+        "a",
+        "c"
+    ));
+
+    assert!(state.scene.undo());
+    assert_eq!(under(&state, "row"), ["c", "b", "a"]);
 }
 
 /// Stop spawns the level anew; steps made before the Play still fit it.

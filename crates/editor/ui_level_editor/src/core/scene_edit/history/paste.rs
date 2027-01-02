@@ -106,6 +106,8 @@ impl SceneHistorySnapshot {
         let snapshot = SceneHistorySnapshot {
             objects: copies,
             components,
+            // Copies go after what is there.
+            places: HashMap::new(),
             class_instances: rekeyed(&self.class_instances, &ids),
             class_held: HashMap::new(),
             class_built: rekeyed(&self.class_built, &ids),
