@@ -192,3 +192,10 @@ Packages.Browse.Empty: "У списку ще немає пакетів. Паке
 Packages.Browse.NothingFound: "У списку немає пакетів із такими словами."
 Packages.Browse.More: "Ще %{count}. Введіть текст, щоб їх знайти."
 Packages.Browse.InProject: "у цьому проєкті"
+
+# Extensions window: plugin actions
+PluginActions.Settings: "Налаштування"
+PluginActions.EditorSettings: "Налаштування редактора"
+PluginActions.ProjectSettings: "Налаштування проєкту"
+PluginActions.Install: "Встановити"
+PluginActions.TryAgain: "Спробувати ще раз"

@@ -7,6 +7,7 @@
 //! answer is only ever sent to github.com.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -169,7 +170,11 @@ impl SignIn {
             repo.owner, repo.name
         );
         if let Some(login) = login {
-            text += &format!("username={}\npassword={}\n", login.username, login.password);
+            let _ = write!(
+                text,
+                "username={}\npassword={}\n",
+                login.username, login.password
+            );
         }
         text + "\n"
     }

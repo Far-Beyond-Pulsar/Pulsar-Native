@@ -3,8 +3,9 @@
 //! This is pure: no processes, no UI. The runner executes a [`Plan`]; the
 //! configurator shows one as a live preview, so what you see is what runs.
 
-use engine_state::build_config::{BuildConfiguration, BuildProfile, TargetPlatform};
+use engine_state::build_config::{BuildConfiguration, BuildPolicy, BuildProfile, TargetPlatform};
 use rust_i18n::t;
+use std::fmt::Write as _;
 
 use crate::text::platform_label;
 
@@ -32,7 +33,7 @@ impl Invocation {
         for arg in &self.args {
             line.push(' ');
             if arg.contains(char::is_whitespace) {
-                line.push_str(&format!("{arg:?}"));
+                let _ = write!(line, "{arg:?}");
             } else {
                 line.push_str(arg);
             }
@@ -125,6 +126,8 @@ impl Step {
 pub struct Plan {
     pub profile: BuildProfile,
     pub steps: Vec<Step>,
+    /// What of it runs on the build cluster.
+    pub cluster: BuildPolicy,
     /// Things the user should know that do not stop the build.
     pub warnings: Vec<String>,
 }
@@ -304,6 +307,7 @@ fn plan_with(
     let mut plan = Plan {
         profile: config.profile,
         steps: Vec::new(),
+        cluster: config.cluster.clone(),
         warnings: Vec::new(),
     };
 

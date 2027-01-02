@@ -132,6 +132,23 @@ pub(crate) fn descendants_of(world: &World, root: Option<Entity>) -> Vec<Entity>
     .0
 }
 
+/// How many objects are beneath `root`, not counting what is beneath an object
+/// that `stop` holds for (that object itself counts).
+pub(crate) fn count_beneath(world: &World, root: Entity, stop: impl Fn(Entity) -> bool) -> u32 {
+    with_links(world, |links| {
+        let mut count = 0;
+        let mut next: Vec<Entity> = links.children(Some(root)).collect();
+        while let Some(entity) = next.pop() {
+            count += 1;
+            if !stop(entity) {
+                next.extend(links.children(Some(entity)));
+            }
+        }
+        count
+    })
+    .0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

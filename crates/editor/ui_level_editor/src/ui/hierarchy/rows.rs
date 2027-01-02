@@ -508,6 +508,10 @@ impl HierarchyRows {
         }
         if walked.len() < self.open.len() {
             let gone = self.open.keys().filter(|it| !walked.contains(it));
+            #[expect(
+                clippy::needless_collect,
+                reason = "the loop removes from the map the filter reads"
+            )]
             for entity in gone.copied().collect::<Vec<_>>() {
                 self.forget_children(entity);
                 self.outdated.remove(&entity);

@@ -98,6 +98,7 @@ impl World {
                     self.search.met(by);
                 }
                 let again = server.parcels.iter().filter(|(_, to)| **to == from);
+                #[expect(clippy::needless_collect, reason = "`say` needs all of `self`")]
                 for player in again.map(|(player, _)| *player).collect::<Vec<_>>() {
                     self.say(zone, from, Said::Parcel(player));
                 }

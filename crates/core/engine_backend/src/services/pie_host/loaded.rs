@@ -165,9 +165,14 @@ pub(super) unsafe fn entry_points(
 /// library of another version nothing but its version is called.
 unsafe fn connect(library: &Library) -> Result<EntryPoints, String> {
     // First: what the runtimes hand over has the layout of this version.
-    unsafe { loader::check_abi_version(library) }?;
-    unsafe { loader::attach_host_runtimes(library) }?;
-    unsafe { loader::resolve_entry_points(library) }
+    // SAFETY: `library` is a game library that is never unloaded (the caller
+    // leaks it). The other two calls run only once the version check has
+    // passed, so its symbols have this ABI's types.
+    unsafe {
+        loader::check_abi_version(library)?;
+        loader::attach_host_runtimes(library)?;
+        loader::resolve_entry_points(library)
+    }
 }
 
 /// The file to load: a copy under a name of its own, never the build's file.
@@ -262,6 +267,7 @@ fn remove(copy: &Path) {
 #[expect(clippy::disallowed_methods)] // real files, as the loader uses them
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     const NOW: Duration = Duration::from_secs(1_800_000_000);
 
@@ -369,9 +375,10 @@ mod tests {
                 pulsar_pie_abi::SYM_INIT,
             ] {
                 let symbol = name(symbol);
-                code.push_str(&format!(
-                    "#[no_mangle] pub extern \"C\" fn {symbol}() {{ std::process::abort() }}\n"
-                ));
+                let _ = writeln!(
+                    code,
+                    "#[no_mangle] pub extern \"C\" fn {symbol}() {{ std::process::abort() }}"
+                );
             }
             let source = dir.path().join(format!("v{version}.rs"));
             let library = dir

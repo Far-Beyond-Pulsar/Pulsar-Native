@@ -8,6 +8,11 @@
 //! into `<out>`, one manifest for `nebula plugins add` for each plugin that has
 //! builders and one for the engine's builders.
 
+#![expect(
+    clippy::print_stderr,
+    reason = "stdout carries the host protocol, so what is said to a person goes to stderr"
+)]
+
 mod manifest;
 mod serve;
 

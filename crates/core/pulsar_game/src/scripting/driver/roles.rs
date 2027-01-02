@@ -405,6 +405,10 @@ impl ScriptDriver {
         leftovers.sort_by_key(|(entity, _)| entity.bits());
         let me = self.local_player_id();
         let spawns = world.query::<&PlayerSpawn>().map(|(entity, _)| entity);
+        #[expect(
+            clippy::needless_collect,
+            reason = "the loop changes the world the query borrows"
+        )]
         for spawn in spawns.collect::<Vec<_>>() {
             if replication::owner_of(world, spawn).is_none() {
                 replication::set_owner(world, spawn, Some(me));

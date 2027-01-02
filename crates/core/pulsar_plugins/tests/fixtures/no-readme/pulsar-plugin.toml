@@ -1,0 +1,3 @@
+id = "p.test.no-readme"
+name = "No readme test"
+root = "pulsar_plugins"

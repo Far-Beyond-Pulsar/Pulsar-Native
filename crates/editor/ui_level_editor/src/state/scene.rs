@@ -600,19 +600,9 @@ impl SceneDomain {
         &self.history
     }
 
-    /// Commit a previously captured pre-state as one undoable edit. Called
-    /// by `execute_command` only when the command it preceded actually
-    /// changed something.
-    pub fn commit_undo_checkpoint(
-        &mut self,
-        pre_state: SceneHistorySnapshot,
-        post_state: SceneHistorySnapshot,
-    ) {
-        self.commit_labeled_checkpoint(pre_state, post_state, None);
-    }
-
-    /// [`Self::commit_undo_checkpoint`], named for the Edit menu by the
-    /// locale key `label`.
+    /// Commit a previously captured pre-state as one undoable edit, named for
+    /// the Edit menu by the locale key `label`. Called by `execute_command`
+    /// only when the command it preceded actually changed something.
     pub fn commit_labeled_checkpoint(
         &mut self,
         pre_state: SceneHistorySnapshot,

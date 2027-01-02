@@ -667,6 +667,10 @@ impl DurableAssetIdManifest {
     /// what follows `key` in each.
     fn take(&mut self, key: &str) -> Vec<(String, BTreeMap<String, String>)> {
         let below = format!("{key}/");
+        #[expect(
+            clippy::needless_collect,
+            reason = "the entries are removed from the map the keys borrow"
+        )]
         let found: Vec<String> = self
             .assets
             .keys()

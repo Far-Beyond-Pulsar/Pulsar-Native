@@ -496,7 +496,6 @@ impl LevelEditorPanel {
             .scene_db(scene_store.clone())
             .construct_pump(state.scene.construct_pump.clone());
         let gpu_engine = Arc::new(Mutex::new(renderer_builder.build()));
-        let render_enabled = Arc::new(std::sync::atomic::AtomicBool::new(true));
 
         // The scene and HelioRenderer share the same store `Arc`, so every
         // add/remove/update made through the scene is visible to the
@@ -689,7 +688,6 @@ impl LevelEditorPanel {
             viewport,
             gpu_engine: gpu_engine.clone(),
             helio_mailbox,
-            render_enabled,
             extra_viewports,
             _class_updates: class_updates,
             _asset_reloads: asset_reloads,

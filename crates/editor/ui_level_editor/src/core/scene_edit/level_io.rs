@@ -39,22 +39,6 @@ pub fn save_to_file_with_editor_camera<P: AsRef<Path>>(
     save_with_classes_and_settings(world, path, editor_camera, settings, &project_registry())
 }
 
-/// Save a level with an explicit snapshot of its world settings.
-pub fn save_to_file_with_settings<P: AsRef<Path>>(
-    world: &World,
-    path: P,
-    editor_camera: Option<LevelEditorCameraState>,
-    world_settings: WorldSettingsData,
-) -> Result<(), String> {
-    save_with_classes_and_settings(
-        world,
-        path,
-        editor_camera,
-        world_settings,
-        &project_registry(),
-    )
-}
-
 /// The objects and component lists a save writes.
 ///
 /// Placed classes are saved by reference: a class root keeps its

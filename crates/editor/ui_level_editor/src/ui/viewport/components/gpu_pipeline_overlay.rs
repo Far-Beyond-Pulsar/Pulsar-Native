@@ -157,7 +157,12 @@ impl Render for GpuPipelineOverlay {
                 theme.danger,
             )
         };
-        let table = OverlayTable::new("gpu-pass-list", &self.scroll, "Render Pipeline", COLUMNS);
+        let table = OverlayTable::new(
+            "gpu-pass-list",
+            &self.scroll,
+            t!("LevelEditor.WorldSettings.RenderPipeline").to_string(),
+            COLUMNS,
+        );
         let Some(data) = &self.profile else {
             return table.render(cx);
         };

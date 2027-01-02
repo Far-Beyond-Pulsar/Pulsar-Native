@@ -38,6 +38,9 @@ mod macos {
             Retained::as_ptr(value).cast_mut().cast::<AnyObject>()
         });
 
+        // SAFETY: `view` is a live `NSView` on the main thread that responds to `setContentType:`
+        // (checked above), and the argument is nil or an `NSString` that `ns_content_type` keeps
+        // alive.
         unsafe {
             let _: () = msg_send![view, setContentType: ns_content_type];
         }
@@ -49,6 +52,8 @@ mod macos {
             return None;
         };
 
+        // SAFETY: an AppKit window handle's `ns_view` points at a view that lives as long as the
+        // window, which the returned borrow does not outlive.
         Some(unsafe { &*(handle.ns_view.as_ptr() as *const AnyObject) })
     }
 
@@ -56,6 +61,8 @@ mod macos {
         let class = view.class();
         let class = class as *const _ as *mut _;
 
+        // SAFETY: `class` is the live view's class, each function has the signature its type
+        // encoding gives (`@@:` and `v@:@`), and the runtime calls an `Imp` with that signature.
         unsafe {
             let protocol = AnyProtocol::get(c"NSTextContent");
             if let Some(protocol) = protocol {
@@ -97,6 +104,7 @@ mod macos {
             let mut content_types = content_types.borrow_mut();
             if value.is_null() {
                 content_types.remove(&key);
+            // SAFETY: not nil (checked above), and `setContentType:` is sent an `NSString`.
             } else if let Some(value) = unsafe { Retained::retain(value.cast::<NSString>()) } {
                 content_types.insert(key, value);
             }

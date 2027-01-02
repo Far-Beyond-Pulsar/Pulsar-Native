@@ -523,7 +523,7 @@ impl Render for Synth {
         let mut el: AnyElement = v_flex()
             .size_full()
             .gap_1()
-            .children(rows.collect::<Vec<_>>())
+            .children(rows)
             .into_any_element();
         for d in 0..depth {
             el = div()

@@ -136,6 +136,10 @@ pub enum RepairOutcome {
     Unchanged,
     /// The migrated form was saved.
     Saved,
+    /// The records were migrated in memory only, because the file is a
+    /// plugin's and only the plugin can change it. Every load migrates it to
+    /// the same form.
+    InPlugin,
     /// The migrated form is only in memory: the save failed.
     Failed(String),
 }
@@ -192,13 +196,20 @@ impl PrefabAsset {
 
     /// Read `<dir>/prefab.json` and, when migrating changed anything (a slot
     /// id assigned, a record migrated), save the migrated form back so every
-    /// later reader sees the same ids. For callers that must have stable
+    /// later reader sees the same ids. A plugin's file is left as it is. For callers that must have stable
     /// slot ids (placing a class in a level, cooking). A failed save does not
     /// fail the load (the ids work for this session) but is returned in
     /// [`RepairOutcome::Failed`] for the caller to report.
     pub fn load_and_repair(dir: &Path) -> Result<(Self, RepairOutcome), String> {
         let load = Self::read_migrated(dir)?;
-        let outcome = if load.needs_repair() {
+        // Fresh slot ids differ at each load, so those are still reported.
+        let in_plugin = !load.slots_changed
+            && engine_fs::virtual_fs::mount_of(&dir.join(PREFAB_FILE)).is_some();
+        let outcome = if !load.needs_repair() {
+            RepairOutcome::Unchanged
+        } else if in_plugin {
+            RepairOutcome::InPlugin
+        } else {
             match load.repair(dir) {
                 Ok(()) => {
                     tracing::info!(dir = %dir.display(), "Saved migrated prefab");
@@ -212,8 +223,6 @@ impl PrefabAsset {
                     RepairOutcome::Failed(error)
                 }
             }
-        } else {
-            RepairOutcome::Unchanged
         };
         Ok((load.prefab, outcome))
     }

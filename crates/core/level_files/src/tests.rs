@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashSet};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -743,7 +744,7 @@ fn otherwise(text: &str) -> String {
     let object: Value = serde_json::from_str(text).unwrap();
     let mut other = format!("{{\"object\":{}", object["object"]);
     if let Some(components) = object.get("components") {
-        other += &format!(",\"components\":{components}");
+        let _ = write!(other, ",\"components\":{components}");
     }
     other + &format!(",\"descriptor\":{}}}", object["descriptor"])
 }

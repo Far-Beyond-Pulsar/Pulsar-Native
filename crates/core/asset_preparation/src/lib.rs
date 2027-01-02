@@ -289,6 +289,10 @@ impl Report {
 /// of it. For packaging; never call it from the UI thread or from a job.
 pub fn prepare_all(project: &Path, assets: &[PathBuf]) -> Report {
     retry_failed();
+    #[expect(
+        clippy::needless_collect,
+        reason = "every asset is asked for before the first is waited for"
+    )]
     let tickets: Vec<_> = assets
         .iter()
         .map(|asset| (asset, prepare_asset(project, asset).asked()))

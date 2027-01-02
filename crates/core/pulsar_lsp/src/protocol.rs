@@ -10,13 +10,16 @@
 //! equalled a pending one was delivered as that request's answer.)
 
 use std::collections::HashMap;
-use std::io::{self, BufRead, Write};
+use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
+use parking_lot::Mutex;
 use serde_json::{json, Value};
 
 use pulsar_language::settings::TraceLevel;
+
+use crate::{LspError, Result};
 
 /// What happens with the answer to a request we sent.
 type ResponseCallback = Box<dyn FnOnce(Value) + Send>;
@@ -83,30 +86,35 @@ impl Connection {
     /// waiting for an answer that cannot come.
     pub fn close(&self) {
         self.closed.store(true, Ordering::Release);
-        if let Ok(mut pending) = self.pending.lock() {
-            pending.clear();
-        }
+        self.pending.lock().clear();
     }
 
-    fn write(&self, message: &Value) -> io::Result<()> {
+    fn write(&self, message: &Value) -> Result<()> {
         if self.is_closed() {
-            return Err(io::Error::new(
-                io::ErrorKind::BrokenPipe,
-                "the language server is not running",
-            ));
+            return Err(LspError::NotRunning {
+                server: self.label.clone(),
+            });
         }
         self.trace("->", message);
-        let body = serde_json::to_string(message)?;
-        let mut writer = self
-            .writer
-            .lock()
-            .map_err(|_| io::Error::other("the connection's writer is poisoned"))?;
-        write!(writer, "Content-Length: {}\r\n\r\n{body}", body.len())?;
-        writer.flush()
+        let body = serde_json::to_string(message).map_err(|error| LspError::Write {
+            server: self.label.clone(),
+            source: error.into(),
+        })?;
+        let mut writer = self.writer.lock();
+        write!(writer, "Content-Length: {}\r\n\r\n{body}", body.len()).map_err(|source| {
+            LspError::Write {
+                server: self.label.clone(),
+                source,
+            }
+        })?;
+        writer.flush().map_err(|source| LspError::Write {
+            server: self.label.clone(),
+            source,
+        })
     }
 
     /// Send a notification.
-    pub fn notify(&self, method: &str, params: Value) -> io::Result<()> {
+    pub fn notify(&self, method: &str, params: Value) -> Result<()> {
         self.write(&json!({ "jsonrpc": "2.0", "method": method, "params": params }))
     }
 
@@ -117,19 +125,14 @@ impl Connection {
         method: &str,
         params: Value,
         on_response: impl FnOnce(Value) + Send + 'static,
-    ) -> io::Result<i64> {
+    ) -> Result<i64> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        self.pending
-            .lock()
-            .map_err(|_| io::Error::other("the pending table is poisoned"))?
-            .insert(id, Box::new(on_response));
+        self.pending.lock().insert(id, Box::new(on_response));
         let sent = self.write(&json!({
             "jsonrpc": "2.0", "id": id, "method": method, "params": params
         }));
         if let Err(error) = sent {
-            if let Ok(mut pending) = self.pending.lock() {
-                pending.remove(&id);
-            }
+            self.pending.lock().remove(&id);
             return Err(error);
         }
         Ok(id)
@@ -137,7 +140,7 @@ impl Connection {
 
     /// Send a request and get a receiver for its response message. The
     /// receiver disconnects if the connection closes first.
-    pub fn request(&self, method: &str, params: Value) -> io::Result<flume::Receiver<Value>> {
+    pub fn request(&self, method: &str, params: Value) -> Result<flume::Receiver<Value>> {
         let (tx, rx) = flume::bounded(1);
         self.request_with(method, params, move |response| {
             let _ = tx.send(response);
@@ -146,10 +149,10 @@ impl Connection {
     }
 
     /// Answer a request the server sent (`id` is the server's, echoed).
-    pub fn respond(&self, id: &Value, outcome: Result<Value, (i64, String)>) -> io::Result<()> {
-        let message = match outcome {
-            Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-            Err((code, message)) => json!({
+    pub fn respond(&self, id: &Value, reply: Response) -> Result<()> {
+        let message = match reply {
+            Response::Result(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+            Response::Error { code, message } => json!({
                 "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message }
             }),
         };
@@ -165,11 +168,7 @@ impl Connection {
         else {
             return false;
         };
-        let callback = self
-            .pending
-            .lock()
-            .ok()
-            .and_then(|mut pending| pending.remove(&id));
+        let callback = self.pending.lock().remove(&id);
         match callback {
             Some(callback) => {
                 callback(response);
@@ -181,11 +180,17 @@ impl Connection {
 
     /// How many requests are waiting for an answer.
     pub fn pending_len(&self) -> usize {
-        self.pending
-            .lock()
-            .map(|pending| pending.len())
-            .unwrap_or(0)
+        self.pending.lock().len()
     }
+}
+
+/// The reply to send to a request the server sent.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Response {
+    /// Reply with a result.
+    Result(Value),
+    /// Reply with an error (`code`, `message`).
+    Error { code: i64, message: String },
 }
 
 /// What the host does about a request the server sent.
@@ -218,12 +223,16 @@ const MAX_MESSAGE_BYTES: usize = 256 << 20;
 /// Read one framed message. `Ok(None)` is the end of the stream. Header
 /// lines other than `Content-Length` are ignored; a body that is not JSON
 /// is skipped with a warning.
-pub fn read_message(reader: &mut impl BufRead) -> io::Result<Option<Value>> {
+pub fn read_message(reader: &mut impl BufRead) -> Result<Option<Value>> {
     loop {
         let mut content_length: Option<usize> = None;
         loop {
             let mut line = String::new();
-            if reader.read_line(&mut line)? == 0 {
+            if reader
+                .read_line(&mut line)
+                .map_err(|source| LspError::Read { source })?
+                == 0
+            {
                 return Ok(None);
             }
             let line = line.trim_end_matches(['\r', '\n']);
@@ -241,11 +250,15 @@ pub fn read_message(reader: &mut impl BufRead) -> io::Result<Option<Value>> {
         }
         let length = content_length.unwrap_or(0);
         if length > MAX_MESSAGE_BYTES {
-            let why = format!("a language server announced a message of {length} bytes");
-            return Err(io::Error::new(io::ErrorKind::InvalidData, why));
+            return Err(LspError::MessageTooLarge {
+                bytes: length,
+                limit: MAX_MESSAGE_BYTES,
+            });
         }
         let mut body = vec![0u8; length];
-        reader.read_exact(&mut body)?;
+        reader
+            .read_exact(&mut body)
+            .map_err(|source| LspError::Read { source })?;
         match serde_json::from_slice::<Value>(&body) {
             Ok(message) => return Ok(Some(message)),
             Err(error) => {
@@ -264,7 +277,7 @@ pub fn run_reader(mut reader: impl BufRead, connection: &Connection, handler: &m
             Ok(Some(message)) => message,
             Ok(None) => break,
             Err(error) => {
-                tracing::warn!("[{}] read failed: {error}", connection.label);
+                tracing::warn!("[{}] read failed: {}", connection.label, error.chain());
                 break;
             }
         };
@@ -279,13 +292,17 @@ pub fn run_reader(mut reader: impl BufRead, connection: &Connection, handler: &m
             (Some(method), Some(id)) => {
                 let params = message.get("params").cloned().unwrap_or(Value::Null);
                 let reply = match handler.request(&id, &method, &params) {
-                    RequestOutcome::Reply(result) => Some(Ok(result)),
-                    RequestOutcome::Error(code, text) => Some(Err((code, text))),
+                    RequestOutcome::Reply(result) => Some(Response::Result(result)),
+                    RequestOutcome::Error(code, message) => Some(Response::Error { code, message }),
                     RequestOutcome::Deferred => None,
                 };
                 if let Some(reply) = reply {
                     if let Err(error) = connection.respond(&id, reply) {
-                        tracing::warn!("[{}] could not answer {method}: {error}", connection.label);
+                        tracing::warn!(
+                            "[{}] could not answer {method}: {}",
+                            connection.label,
+                            error.chain()
+                        );
                     }
                 }
             }
@@ -322,14 +339,14 @@ pub(crate) mod fake {
     pub struct PipeWriter(pub flume::Sender<Vec<u8>>);
 
     impl Write for PipeWriter {
-        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
             self.0
                 .send(buf.to_vec())
-                .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "closed"))?;
+                .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "closed"))?;
             Ok(buf.len())
         }
 
-        fn flush(&mut self) -> io::Result<()> {
+        fn flush(&mut self) -> std::io::Result<()> {
             Ok(())
         }
     }
@@ -352,7 +369,7 @@ pub(crate) mod fake {
     }
 
     impl Read for PipeReader {
-        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
             if self.at >= self.buffer.len() {
                 match self.rx.recv() {
                     Ok(bytes) => {
@@ -411,8 +428,46 @@ mod tests {
         for length in ["1000000000000", "18446744073709551615"] {
             let sent = format!("Content-Length: {length}\r\n\r\n");
             let error = read_message(&mut sent.as_bytes()).expect_err("refused");
-            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert!(
+                matches!(error, LspError::MessageTooLarge { limit, .. } if limit == MAX_MESSAGE_BYTES),
+                "{error:?}"
+            );
         }
+    }
+
+    #[test]
+    fn a_read_failure_is_a_read_error() {
+        struct Failing;
+        impl std::io::Read for Failing {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "gone"))
+            }
+        }
+        let error = read_message(&mut std::io::BufReader::new(Failing)).expect_err("refused");
+        assert!(matches!(error, LspError::Read { .. }), "{error:?}");
+    }
+
+    #[test]
+    fn a_failed_write_names_the_server() {
+        let (tx, rx) = flume::unbounded::<Vec<u8>>();
+        drop(rx);
+        let connection = Connection::new(PipeWriter(tx), "srv");
+        let error = connection.notify("m", json!({})).unwrap_err();
+        assert!(
+            matches!(error, LspError::Write { ref server, .. } if server == "srv"),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_closed_connection_refuses_writes_as_not_running() {
+        let connection = wire().connection;
+        connection.close();
+        let error = connection.notify("m", json!({})).unwrap_err();
+        assert!(
+            matches!(error, LspError::NotRunning { ref server } if server == "fake"),
+            "{error:?}"
+        );
     }
     use std::thread;
     use std::time::Duration;
@@ -545,7 +600,10 @@ mod tests {
         reader.join().unwrap();
         assert!(wire.connection.is_closed());
         assert!(answer.recv_timeout(Duration::from_secs(5)).is_err());
-        assert!(wire.connection.notify("b", json!({})).is_err());
+        assert!(matches!(
+            wire.connection.notify("b", json!({})),
+            Err(LspError::NotRunning { .. })
+        ));
     }
 
     #[test]

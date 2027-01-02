@@ -1,5 +1,6 @@
 //! A pop-out environment mixer for the active level.
 
+use rust_i18n::t;
 use std::sync::Arc;
 
 use gpui::*;
@@ -39,7 +40,7 @@ impl Render for EnvironmentConfigWindow {
                         .px_3()
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM)
-                        .child("Environment Config"),
+                        .child(t!("LevelEditor.Menu.EnvironmentConfig").to_string()),
                 ),
             )
             .child(div().flex_1().min_h_0().child(self.panel.clone()))

@@ -14,6 +14,7 @@ use ui::{
     h_flex, v_flex, ActiveTheme as _, Icon, IconName,
 };
 use ui_common::chrome;
+use ui_common::code_language::SYNTAX_MAP;
 use ui_common::tokens;
 
 const FONT_SIZE: f32 = 13.0;
@@ -202,50 +203,6 @@ fn surface_color(color: Hsla) -> SurfaceColor {
     )
 }
 
-const SYNTAX_MAP: &[(&str, &[&str])] = &[
-    ("keyword", &["keyword"]),
-    ("keyword.operator", &["keyword", "operator"]),
-    ("function", &["function"]),
-    ("function.method", &["function"]),
-    ("function.macro", &["function", "preproc"]),
-    ("type", &["type", "enum"]),
-    ("type.builtin", &["type"]),
-    ("constructor", &["constructor", "type"]),
-    ("string", &["string"]),
-    ("character", &["string"]),
-    ("escape", &["string.escape", "string"]),
-    ("comment", &["comment"]),
-    ("comment.documentation", &["comment.doc", "comment"]),
-    ("constant", &["constant", "boolean"]),
-    ("constant.builtin", &["constant", "boolean"]),
-    ("number", &["number"]),
-    ("attribute", &["attribute"]),
-    ("property", &["property"]),
-    ("variable", &["variable"]),
-    ("variable.parameter", &["variable"]),
-    ("variable.builtin", &["variable.special", "variable"]),
-    ("operator", &["operator"]),
-    (
-        "punctuation.bracket",
-        &["punctuation.bracket", "punctuation"],
-    ),
-    (
-        "punctuation.delimiter",
-        &["punctuation.delimiter", "punctuation"],
-    ),
-    (
-        "punctuation.list_marker",
-        &["punctuation.list_marker", "punctuation"],
-    ),
-    ("label", &["label"]),
-    ("tag", &["tag"]),
-    ("title", &["title"]),
-    ("link_text", &["link_text"]),
-    ("link_uri", &["link_uri"]),
-    ("emphasis", &["emphasis"]),
-    ("emphasis.strong", &["emphasis.strong"]),
-];
-
 fn syntax_theme(theme: &ui::Theme) -> mockaco_language::Theme {
     let mut syntax = SurfaceTheme::default().syntax;
     for (kind, names) in SYNTAX_MAP {
@@ -422,7 +379,7 @@ impl DiffViewer {
         let success = surface_color(cx.theme().success);
         let danger = surface_color(cx.theme().danger);
         let neutral = surface_color(cx.theme().muted_foreground);
-        let language = Language::from_path(path);
+        let language = ui_common::code_language::language_for(path.as_ref());
         let apply = |view: &Entity<WgpuiEditorView>,
                      lines: &[String],
                      kinds: &[LineKind],

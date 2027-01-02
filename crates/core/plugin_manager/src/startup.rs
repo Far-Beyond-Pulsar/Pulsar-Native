@@ -94,6 +94,10 @@ pub fn run_plugin_preloads(
         return Vec::new();
     };
     std::thread::scope(|scope| {
+        #[expect(
+            clippy::needless_collect,
+            reason = "every preload starts before the first is waited for"
+        )]
         let workers: Vec<_> = targets
             .iter()
             .map(|(id, plugin)| {

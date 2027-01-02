@@ -25,7 +25,7 @@ use crate::LevelEditorState;
 pub const CONTINUE_FROM: &str = "PULSAR_CONTINUE_FROM";
 const LIST: &str = "levels.json";
 /// A viewport nobody sees does not say where its camera is.
-const CAMERA_WAIT: Duration = Duration::from_secs(2);
+const CAMERA_WAIT: Duration = Duration::from_secs(4);
 
 /// An open level.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

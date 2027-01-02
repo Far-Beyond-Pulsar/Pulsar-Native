@@ -3852,6 +3852,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ec4rs"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b31a881d38439026e3d5dd938ab20328d36e23caca8fd5981c42e4b677f5842"
+
+[[package]]
 name = "ecdsa"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4271,6 +4277,7 @@ dependencies = [
  "parking_lot",
  "pulsar-config",
  "pulsar_auth",
+ "pulsar_nebula",
  "pulsar_plugins",
  "pulsar_settings",
  "rust-discord-activity",
@@ -4629,6 +4636,20 @@ name = "fearless_simd"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
+
+[[package]]
+name = "ferroni"
+version = "2.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "052c4bfb36aac0fe1f4bdbab276e14c9eca89067e598ecd0331a8684cbc21df6"
+dependencies = [
+ "aho-corasick",
+ "bitflags 2.13.3",
+ "memchr",
+ "regex-automata",
+ "regex-syntax",
+ "smallvec",
+]
 
 [[package]]
 name = "ff"
@@ -9320,6 +9341,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 
 [[package]]
+name = "irosashi"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e7f3269b06ae14428880a0438faaa10e78a280e302c5708f96d1743467dd904"
+dependencies = [
+ "bitflags 2.13.3",
+ "ferroni",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.27",
+]
+
+[[package]]
 name = "is-docker"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9573,6 +9607,8 @@ dependencies = [
 name = "json_plugin"
 version = "0.1.0"
 dependencies = [
+ "mockaco-core",
+ "mockaco-language",
  "plugin_editor_api",
  "pulsar_language",
  "pulsar_plugins",
@@ -11206,7 +11242,7 @@ dependencies = [
 [[package]]
 name = "mockaco-core"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=030ab1534142df8d698665912f9184f8672829b7#030ab1534142df8d698665912f9184f8672829b7"
 dependencies = [
  "regex",
  "ropey 1.6.1",
@@ -11215,7 +11251,7 @@ dependencies = [
 [[package]]
 name = "mockaco-diff"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=030ab1534142df8d698665912f9184f8672829b7#030ab1534142df8d698665912f9184f8672829b7"
 dependencies = [
  "mockaco-core",
  "similar 3.3.0",
@@ -11224,7 +11260,7 @@ dependencies = [
 [[package]]
 name = "mockaco-gpui"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=030ab1534142df8d698665912f9184f8672829b7#030ab1534142df8d698665912f9184f8672829b7"
 dependencies = [
  "gpui-ce",
  "mockaco-core",
@@ -11236,8 +11272,9 @@ dependencies = [
 [[package]]
 name = "mockaco-language"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=030ab1534142df8d698665912f9184f8672829b7#030ab1534142df8d698665912f9184f8672829b7"
 dependencies = [
+ "irosashi",
  "mockaco-core",
  "streaming-iterator",
  "tree-sitter",
@@ -11247,7 +11284,7 @@ dependencies = [
 [[package]]
 name = "mockaco-renderer"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=030ab1534142df8d698665912f9184f8672829b7#030ab1534142df8d698665912f9184f8672829b7"
 dependencies = [
  "mockaco-core",
 ]
@@ -11512,6 +11549,7 @@ dependencies = [
  "clap",
  "nebula-net",
  "nebula-proto",
+ "nebula-web",
  "openraft",
  "serde",
  "thiserror 2.0.27",
@@ -11628,6 +11666,7 @@ dependencies = [
  "nebula-net",
  "nebula-proto",
  "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -11656,6 +11695,18 @@ dependencies = [
  "serde",
  "serde_json",
  "wgpu",
+]
+
+[[package]]
+name = "nebula-web"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "nebula-client",
+ "nebula-proto",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -15049,7 +15100,6 @@ dependencies = [
  "tracing-opentelemetry",
  "tracing-subscriber",
  "uuid",
- "webpki-roots",
  "wiremock",
 ]
 
@@ -15075,6 +15125,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "wiremock",
 ]
 
@@ -15180,11 +15231,16 @@ dependencies = [
  "engine_fs",
  "helio_textures",
  "image",
+ "nebula-agent",
+ "nebula-coordinator",
+ "nebula-net",
  "nebula-proto",
  "pulsar_content",
  "pulsar_nebula",
+ "rayon",
  "serde",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -15571,11 +15627,13 @@ dependencies = [
  "futures",
  "globset",
  "gpui-ce",
+ "parking_lot",
  "pulsar_language",
  "pulsar_plugins",
  "pulsar_settings",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.27",
  "tracing",
  "ui",
 ]
@@ -15585,6 +15643,7 @@ name = "pulsar_macros"
 version = "0.1.0"
 dependencies = [
  "proc-macro2",
+ "pulldown-cmark",
  "quote",
  "syn 2.0.119",
  "toml 1.2.3+spec-1.1.0",
@@ -15630,6 +15689,7 @@ version = "0.1.0"
 dependencies = [
  "bincode",
  "engine_fs",
+ "futures-util",
  "getrandom 0.2.17",
  "inventory",
  "nebula",
@@ -16875,36 +16935,12 @@ dependencies = [
  "tracing-serde",
  "tracing-subscriber",
  "tree-sitter",
- "tree-sitter-bash",
- "tree-sitter-c",
- "tree-sitter-c-sharp",
- "tree-sitter-cmake",
- "tree-sitter-cpp",
- "tree-sitter-css",
- "tree-sitter-diff",
- "tree-sitter-elixir",
- "tree-sitter-embedded-template",
- "tree-sitter-go",
- "tree-sitter-graphql",
- "tree-sitter-html",
- "tree-sitter-java",
- "tree-sitter-javascript",
- "tree-sitter-jsdoc",
  "tree-sitter-json",
  "tree-sitter-language",
- "tree-sitter-make",
- "tree-sitter-md",
- "tree-sitter-proto",
- "tree-sitter-python",
- "tree-sitter-ruby",
  "tree-sitter-rust",
- "tree-sitter-scala",
  "tree-sitter-sequel",
- "tree-sitter-swift",
  "tree-sitter-toml-ng",
  "tree-sitter-typescript",
- "tree-sitter-yaml",
- "tree-sitter-zig",
  "tree_magic_mini",
  "triomphe",
  "try-lock",
@@ -18600,11 +18636,13 @@ name = "script_editor_plugin"
 version = "0.1.5"
 dependencies = [
  "anyhow",
+ "ec4rs",
  "editor_task_queue",
  "engine_fs",
  "engine_state",
  "futures",
  "gpui-ce",
+ "ignore",
  "log",
  "mockaco-core",
  "mockaco-diff",
@@ -18617,6 +18655,7 @@ dependencies = [
  "pulsar_language",
  "pulsar_lsp",
  "pulsar_plugins",
+ "regex",
  "rust-i18n",
  "schemars",
  "serde",
@@ -21592,156 +21631,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tree-sitter-bash"
-version = "0.25.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e5ec769279cc91b561d3df0d8a5deb26b0ad40d183127f409494d6d8fc53062"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-c"
-version = "0.24.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a9b2eb57a55fed6b00812912e730b7a275cf4fe98bfd6a5d76263d4438371728"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-c-sharp"
-version = "0.23.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c1aac67f1ad71de1d6d39708d34811081c26dfa495658de6c14c34200849357c"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-cmake"
-version = "0.7.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "abb5544bc545a997a59f0b0c9fa58ff2b78f8b113fc7ea2ba185761c2cb1376a"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-cpp"
-version = "0.23.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df2196ea9d47b4ab4a31b9297eaa5a5d19a0b121dceb9f118f6790ad0ab94743"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-css"
-version = "0.25.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5cbc5e18f29a2c6d6435891f42569525cf95435a3e01c2f1947abcde178686f"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-diff"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dfe1e5ca280a65dfe5ba4205c1bcc84edf486464fed315db53dee6da9a335889"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-elixir"
-version = "0.3.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "66dd064a762ed95bfc29857fa3cb7403bb1e5cb88112de0f6341b7e47284ba40"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-embedded-template"
-version = "0.25.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "833d528e8fcb4e49ddb04d4d6450ddb8ac08f282a58fec94ce981c9c5dbf7e3a"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-go"
-version = "0.25.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c8560a4d2f835cc0d4d2c2e03cbd0dde2f6114b43bc491164238d333e28b16ea"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-graphql"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "efedc4cac157161cc23a0adc4553a2cedc908e1cd754b6cd033a919bb81ce5d6"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-html"
-version = "0.23.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "261b708e5d92061ede329babaaa427b819329a9d427a1d710abb0f67bbef63ee"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-java"
-version = "0.23.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0aa6cbcdc8c679b214e616fd3300da67da0e492e066df01bcf5a5921a71e90d6"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-javascript"
-version = "0.25.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68204f2abc0627a90bdf06e605f5c470aa26fdcb2081ea553a04bdad756693f5"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-jsdoc"
-version = "0.25.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7a70da85d41e05dae5d323a4b76fa0955d16fa0394415cea2034de046a21ea6a"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
 name = "tree-sitter-json"
 version = "0.24.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -21758,55 +21647,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"
 
 [[package]]
-name = "tree-sitter-make"
-version = "1.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c5998dc7cbcbdab19fae8aefef982bf2d6544513d8d2e69cc44aec4c63810104"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-md"
-version = "0.5.3"
-source = "git+https://github.com/tree-sitter-grammars/tree-sitter-markdown?tag=v0.5.3#f969cd3ae3f9fbd4e43205431d0ae286014c05b5"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-proto"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e410ccb5fa3cbd6bf7b8e512ecf7ad9d5254395b822bfe9f751b50fa978f31c"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-python"
-version = "0.25.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6bf85fd39652e740bf60f46f4cda9492c3a9ad75880575bf14960f775cb74a1c"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-ruby"
-version = "0.23.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be0484ea4ef6bb9c575b4fdabde7e31340a8d2dbc7d52b321ac83da703249f95"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
 name = "tree-sitter-rust"
 version = "0.24.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -21817,30 +21657,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "tree-sitter-scala"
-version = "0.26.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c5b7977ba9e6f0747363d02815f94b85156fce0ac60a9a66fc84b27d97e0122f"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
 name = "tree-sitter-sequel"
 version = "0.3.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "711e236e1ae0708f911d8413c3b5656f522416cba683ea91589aebc49eda1b5a"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-swift"
-version = "0.7.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b1189cdad97549bf91142e96acc8f2fcebdb88a7ce6f3fd791031534028b0c1"
 dependencies = [
  "cc",
  "tree-sitter-language",
@@ -21861,26 +21681,6 @@ name = "tree-sitter-typescript"
 version = "0.23.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c5f76ed8d947a75cc446d5fccd8b602ebf0cde64ccf2ffa434d873d7a575eff"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-yaml"
-version = "0.7.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "53c223db85f05e34794f065454843b0668ebc15d240ada63e2b5939f43ce7c97"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-zig"
-version = "1.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab11fc124851b0db4dd5e55983bbd9631192e93238389dcd44521715e5d53e28"
 dependencies = [
  "cc",
  "tree-sitter-language",
@@ -22065,35 +21865,11 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "tree-sitter",
- "tree-sitter-bash",
- "tree-sitter-c",
- "tree-sitter-c-sharp",
- "tree-sitter-cmake",
- "tree-sitter-cpp",
- "tree-sitter-css",
- "tree-sitter-diff",
- "tree-sitter-elixir",
- "tree-sitter-embedded-template",
- "tree-sitter-go",
- "tree-sitter-graphql",
- "tree-sitter-html",
- "tree-sitter-java",
- "tree-sitter-javascript",
- "tree-sitter-jsdoc",
  "tree-sitter-json",
- "tree-sitter-make",
- "tree-sitter-md",
- "tree-sitter-proto",
- "tree-sitter-python",
- "tree-sitter-ruby",
  "tree-sitter-rust",
- "tree-sitter-scala",
  "tree-sitter-sequel",
- "tree-sitter-swift",
  "tree-sitter-toml-ng",
  "tree-sitter-typescript",
- "tree-sitter-yaml",
- "tree-sitter-zig",
  "ui-macros",
  "unicode-segmentation",
  "uuid",
@@ -22209,12 +21985,17 @@ dependencies = [
  "engine_state",
  "gpui-ce",
  "image",
+ "irosashi",
+ "mockaco-core",
+ "mockaco-gpui",
+ "mockaco-language",
  "open",
  "parking_lot",
  "plugin_editor_api",
  "profiling_api",
  "pulsar_auth",
  "pulsar_language",
+ "pulsar_lsp",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_settings",
@@ -22812,18 +22593,21 @@ dependencies = [
 name = "ui_nebula"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "editor_task_queue",
  "engine_fs",
  "engine_state",
  "gpui-ce",
  "image",
  "inventory",
+ "parking_lot",
  "profiling_store",
  "pulsar_nebula",
  "pulsar_plugins",
  "pulsar_settings",
  "rust-i18n",
  "serde_json",
+ "sysinfo 0.39.6",
  "tempfile",
  "tracing",
  "ui",
@@ -22842,15 +22626,20 @@ dependencies = [
  "gpui-ce",
  "package_manager",
  "plugin_manager",
+ "pulldown-cmark",
+ "pulsar_language",
+ "pulsar_lsp",
  "pulsar_plugins",
  "pulsar_project",
  "reqwest",
  "rust-i18n",
+ "serde_json",
  "smol",
  "tempfile",
  "tracing",
  "ui",
  "ui_common",
+ "ui_settings",
  "window_manager",
 ]
 

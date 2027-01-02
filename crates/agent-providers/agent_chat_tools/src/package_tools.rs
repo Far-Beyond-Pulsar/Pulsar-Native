@@ -12,6 +12,7 @@
 use anyhow::{anyhow, bail, ensure, Context as _, Result};
 use package_manager::{AddRequest, Change, Context, Limits, Plan, Registry, Remotes};
 use serde_json::{json, Value};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use tool_registry::{PluginToolRegistry, ToolRegistry};
@@ -263,7 +264,7 @@ pub fn apply_preview(args: &Value) -> String {
     let mut out = String::new();
     for key in ["action", "repository", "folder", "version", "rev", "id"] {
         if let Some(value) = args.get(key).and_then(Value::as_str) {
-            out.push_str(&format!("{key}: {}\n", flat(value)));
+            let _ = writeln!(out, "{key}: {}", flat(value));
         }
     }
     if args.get("action").and_then(Value::as_str) == Some("return") {
@@ -274,7 +275,7 @@ pub fn apply_preview(args: &Value) -> String {
         .and_then(Value::as_array)
         .map_or(&[][..], Vec::as_slice);
     for change in changes.iter().filter_map(Value::as_str) {
-        out.push_str(&format!("  {}\n", flat(change)));
+        let _ = writeln!(out, "  {}", flat(change));
     }
     if args.get("turn_on_plugins").and_then(Value::as_bool) == Some(true) {
         out.push_str("Also turns on the engine plugins the content needs.\n");

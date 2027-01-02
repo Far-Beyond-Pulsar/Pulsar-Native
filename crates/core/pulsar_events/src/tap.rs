@@ -15,6 +15,7 @@
 //! when off, publishing costs one relaxed atomic load more.
 
 use std::collections::VecDeque;
+use std::fmt::Write as _;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -214,10 +215,10 @@ pub(crate) fn summarize(descriptor: Option<&EventDescriptor>, event: Option<&Dyn
         match value {
             DynValue::Bool(b) => out.push_str(&b.to_string()),
             DynValue::I64(v) => out.push_str(&v.to_string()),
-            DynValue::F64(v) => out.push_str(&format!("{v:.3}")),
-            DynValue::U64(v) => out.push_str(&format!("#{v:x}")),
-            DynValue::Str(s) => out.push_str(&format!("{s:?}")),
-            DynValue::Bytes(b) => out.push_str(&format!("<{} bytes>", b.len())),
+            DynValue::F64(v) => _ = write!(out, "{v:.3}"),
+            DynValue::U64(v) => _ = write!(out, "#{v:x}"),
+            DynValue::Str(s) => _ = write!(out, "{s:?}"),
+            DynValue::Bytes(b) => _ = write!(out, "<{} bytes>", b.len()),
         }
         if out.len() > 120 {
             let mut cut = 117;

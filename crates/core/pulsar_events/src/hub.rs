@@ -578,13 +578,11 @@ mod tests {
         assert!(hub.descriptor_by_name("main::Probe").is_none());
         assert!(hub.descriptor_by_name("other::Probe").is_none());
         // `events()` lists both.
-        let names: Vec<_> = hub
+        let named = hub
             .events()
             .into_iter()
-            .filter(|e| e.descriptor.name == "Probe")
-            .map(|e| e.descriptor.namespace.clone())
-            .collect();
-        assert_eq!(names.len(), 2);
+            .filter(|e| e.descriptor.name == "Probe");
+        assert_eq!(named.count(), 2);
         // Named publishes follow the same rule.
         assert!(
             hub.publish_named(Channel::Global, "physics::Probe", vec![DynValue::U64(1)])

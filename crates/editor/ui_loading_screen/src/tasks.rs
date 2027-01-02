@@ -488,6 +488,10 @@ fn task_warm_open_tabs(project: &Path) -> TaskResult {
     }
 
     let bytes: usize = std::thread::scope(|scope| {
+        #[expect(
+            clippy::needless_collect,
+            reason = "every file is started before the first is waited for"
+        )]
         let workers: Vec<_> = absolute
             .iter()
             .map(|path| scope.spawn(move || warm_path(path, 0)))

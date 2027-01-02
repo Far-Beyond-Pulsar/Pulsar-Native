@@ -22,6 +22,7 @@
 
 use crate::clock::Instant;
 use crate::stage_times::{interval, ms, StageTimes};
+use std::fmt::Write as _;
 use std::time::Duration;
 
 /// The CPU stages of one frame, in order.
@@ -231,7 +232,7 @@ fn top(passes: &mut [(&'static str, f64, u32)], count: usize) -> String {
     passes.sort_by(|a, b| (b.1 / f64::from(b.2)).total_cmp(&(a.1 / f64::from(a.2))));
     let mut out = String::new();
     for (name, total, samples) in passes.iter().take(count) {
-        out.push_str(&format!(" {name}={:.3}", total / f64::from(*samples)));
+        let _ = write!(out, " {name}={:.3}", total / f64::from(*samples));
     }
     out
 }
@@ -285,10 +286,7 @@ pub fn log_gpu_memory() {
             .map_or(String::new(), |fraction| {
                 format!(" {:.0}% used", fraction * 100.0)
             });
-        top.push_str(&format!(
-            " [{owner}: {label} x{count} {:.1}{used}]",
-            mb(*bytes)
-        ));
+        let _ = write!(top, " [{owner}: {label} x{count} {:.1}{used}]", mb(*bytes));
     }
     let unscoped: String = by_label
         .iter()

@@ -695,6 +695,10 @@ impl Merge {
             speaks && object.lost.is_some_and(|since| now > since + GRACE_US)
         };
         let over = self.objects.iter().filter(|(_, object)| waited(object));
+        #[expect(
+            clippy::needless_collect,
+            reason = "ending an object removes it from the map"
+        )]
         for net in over.map(|(net, _)| *net).collect::<Vec<_>>() {
             self.end(net);
         }

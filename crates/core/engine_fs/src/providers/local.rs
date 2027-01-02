@@ -649,6 +649,7 @@ fn move_file_ex(
     // A read-only destination is refused with the same code and stays so.
     let mut pause = Duration::from_millis(1);
     loop {
+        // SAFETY: both paths are NUL-terminated UTF-16 (`encode_path`) and live across the call.
         let result = unsafe { move_file_ex_w(staged_path.as_ptr(), destination.as_ptr(), flags) };
         if result != 0 {
             return Ok(());

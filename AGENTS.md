@@ -34,6 +34,7 @@ is empty, run `just submodule-init`.
 |---|---|
 | write or edit documentation | `Voice.md` |
 | add or move a crate, move a submodule pin | `docs/public/docs/engine-dev/foundations/crates.md` |
+| add or change a dependency | `docs/public/docs/engine-dev/building/dependencies.md` |
 | add a plugin, or use one plugin from another | `docs/public/docs/engine-dev/foundations/plugin-system.md` |
 | read or write scene data | `docs/public/docs/engine-dev/scene-data/scene-data.md`, `docs/public/docs/engine-dev/scene-data/ecs.md` |
 | draw or change anything in the editor's interface | the `design-system` skill ("Required for editor interface work" below), `docs/public/docs/engine-dev/editor/design-system.md` |
@@ -141,6 +142,11 @@ Submodule changes merge dependency-first: merge the dependency PR into its
 main, re-pin the submodule to that main commit, then merge the Pulsar PR (see
 "Submodule pins" in `docs/public/docs/engine-dev/foundations/crates.md`).
 
+## The app icon
+
+The "P" app icon was commissioned for Pulsar and paid for: the project may use it under any terms. Do not raise
+its licence as an open question again (`ASSET_ATTRIBUTION.md`).
+
 ## Everything written to disk has a limit
 
 Before adding a cache, log, database, recording or any folder under `.pulsar/`
@@ -155,7 +161,8 @@ add to its allow list to get past it.
 A debug build of this workspace is tens of GB per distinct build shape (measured: one test binary's closure is
 27 GB; a long-lived target directory reached 450 GB in `debug/deps` alone, 90% of it older copies of crates that
 the newest build no longer uses). Cargo never removes those. Rules, with the numbers in
-`docs/public/docs/engine-dev/building/build-lessons.md` section 10:
+`docs/public/docs/engine-dev/building/build-lessons.md` section 10. What can be deleted, and how sccache makes a
+clean build cheaper, is in `docs/public/docs/engine-dev/building-from-source.md`:
 
 - **One shared target directory, never one per task.** Agents and worktrees set the same `CARGO_TARGET_DIR`
   (for example `D:\cargo-target\pulsar`; `debug` and `release` live side by side in it). Do not create `tb_*`,

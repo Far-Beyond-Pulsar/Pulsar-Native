@@ -227,6 +227,10 @@ impl Worker {
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
+            #[expect(
+                clippy::needless_collect,
+                reason = "`tell` needs all of `self`, and only what has arrived is taken"
+            )]
             for order in self.orders.try_iter().collect::<Vec<_>>() {
                 self.tell(order);
             }

@@ -182,7 +182,7 @@ impl Render for CompatibilityNotice {
         let entity = cx.entity();
         let backend_alternatives = self.backend_alternatives.clone();
         let backend_dropdown = self.backend_dropdown.clone();
-        let switch_entity = entity.clone();
+        let switch_entity = entity;
         let switch_backend = Button::new("compatibility-switch-backend")
             .primary()
             .label("Switch and restart")

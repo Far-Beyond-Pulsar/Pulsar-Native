@@ -32,11 +32,12 @@ use process::run_server;
 
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures::{select_biased, FutureExt as _};
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Task};
+use parking_lot::Mutex;
 use serde_json::{json, Value};
 
 use engine_fs::watchers::{watch_file_boxed, watch_folder_boxed, WatchFile, WatchFolder};
@@ -120,6 +121,9 @@ pub struct LanguageServer {
     service: Option<editor_task_queue::ServiceHandle<()>>,
     /// The person-approved install in flight (see [`LanguageServer::install`]).
     installing: bool,
+    /// The message of the last install that failed, until another start or
+    /// install clears it.
+    install_failure: Option<String>,
     _install_pump: Option<Task<()>>,
     diagnostics: Entity<DiagnosticsStore>,
     capabilities: Value,
@@ -170,6 +174,7 @@ impl LanguageServer {
             child: Arc::new(Mutex::new(None)),
             service: None,
             installing: false,
+            install_failure: None,
             _install_pump: None,
             diagnostics,
             capabilities: Value::Null,
@@ -267,7 +272,7 @@ impl LanguageServer {
     }
 
     pub fn open_document_count(&self) -> usize {
-        self.documents.lock().map(|docs| docs.len()).unwrap_or(0)
+        self.documents.lock().len()
     }
 
     pub fn last_activity(&self) -> Instant {
@@ -298,9 +303,7 @@ impl LanguageServer {
     }
 
     fn on_process_gone(&mut self, cx: &mut Context<Self>) {
-        if let Ok(mut documents) = self.documents.lock() {
-            documents.forget_all();
-        }
+        self.documents.lock().forget_all();
         self.triggers.clear();
         self.capabilities = Value::Null;
         let id = self.id.clone();
@@ -326,6 +329,7 @@ impl LanguageServer {
     /// Set the initial status for the footer's Added event. A probe is not
     /// a failed start, so it should not emit an error toast.
     pub(crate) fn mark_unavailable(&mut self) {
+        self.install_failure = None;
         self.session.missing(format!(
             "{} or its runtime was not found.",
             self.spec.display_name
@@ -376,6 +380,7 @@ impl LanguageServer {
         self.started_at = Some(Instant::now());
         self.prepared.clear();
         self.detail.clear();
+        self.install_failure = None;
         let events = self.session.starting();
         for event in events {
             cx.emit(event);
@@ -462,7 +467,7 @@ impl LanguageServer {
         if let Some(service) = self.service.take() {
             service.request_stop();
         }
-        if let Some(mut child) = self.child.lock().ok().and_then(|mut slot| slot.take()) {
+        if let Some(mut child) = self.child.lock().take() {
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -478,6 +483,7 @@ impl LanguageServer {
         // relaunch a server that has been stopped or disabled.
         self._install_pump = None;
         self.installing = false;
+        self.install_failure = None;
         let events = self.session.stopped(reason);
         self.emit_all(events, cx);
     }
