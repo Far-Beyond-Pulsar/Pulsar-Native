@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::{
-    div, AnyElement, AnyWindowHandle, App, AppContext as _, Context, IntoElement,
-    ParentElement as _, SharedString, Styled as _, Window,
+    div, AnyElement, AnyWindowHandle, App, Context, IntoElement, ParentElement as _, SharedString,
+    Styled as _, Window,
 };
 use pulsar_language::LanguageRegistry;
 use rust_i18n::t;
