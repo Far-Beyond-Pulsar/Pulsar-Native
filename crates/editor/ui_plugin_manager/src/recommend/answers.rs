@@ -71,7 +71,7 @@ impl Answers {
             fs.create_dir_all(folder)
                 .map_err(|error| error.to_string())?;
         }
-        fs.write_file(&self.file, &text)
+        fs.write_file_atomically(&self.file, &text)
             .map_err(|error| error.to_string())
     }
 }
