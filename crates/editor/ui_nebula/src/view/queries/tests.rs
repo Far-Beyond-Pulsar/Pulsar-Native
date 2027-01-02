@@ -49,7 +49,7 @@ fn builds_are_read_as_they_are_written() {
     let lanes = Lanes { cpu: 2, gpu: 1 };
     let recorder = Arc::new(Recorder::create(lanes, &path));
     let executor = Local::new(lanes);
-    executor.observe(recorder.clone());
+    executor.observe(recorder);
     let first = run(&executor);
     let recording = Recording::open(&path).unwrap();
     let mut model = Model::default();
