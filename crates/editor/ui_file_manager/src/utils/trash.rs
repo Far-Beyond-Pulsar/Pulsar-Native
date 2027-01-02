@@ -6,6 +6,7 @@
 //! does with the sources it replaces. The trash is the user's: nothing trims
 //! it. Deleting an item that is already in it removes that item for good.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -332,7 +333,7 @@ fn report(
     };
     let mut message = t!(key, name = name_of(path), error = error).to_string();
     if failures.len() > 1 {
-        message.push_str(&format!(" (+{})", failures.len() - 1));
+        let _ = write!(message, " (+{})", failures.len() - 1);
     }
     window.push_notification(Notification::error(message).autohide(false), cx);
 }

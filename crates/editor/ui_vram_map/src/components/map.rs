@@ -3,6 +3,7 @@
 //! Fit to see everything).
 
 use std::cell::RefCell;
+use std::fmt::Write as _;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -328,14 +329,15 @@ impl Render for VramMapView {
                     .filter(|a| VramSnapshot::owner_of(a, &uses) == vram::UNSCOPED)
                     .map(|a| a.size)
                     .sum();
-                text.push_str(&format!(" · unscoped {}", bytes(unscoped)));
+                let _ = write!(text, " · unscoped {}", bytes(unscoped));
                 if tracking && claimed > 0 {
-                    text.push_str(&format!(
+                    let _ = write!(
+                        text,
                         " · owners report {} live of {} claimed ({})",
                         bytes(live),
                         bytes(claimed),
                         percent(live as f64 / claimed as f64)
-                    ));
+                    );
                 }
                 text
             }
@@ -540,7 +542,7 @@ fn paint(scene: &Scene, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
             text.push_str("  ");
             text.push_str(&bytes(placed.bytes));
             if let Some(fraction) = placed.used.filter(|_| !matches!(placed.tint, Tint::Free)) {
-                text.push_str(&format!(" · {}", percent(fraction)));
+                let _ = write!(text, " · {}", percent(fraction));
             }
             let run = TextRun {
                 len: text.len(),

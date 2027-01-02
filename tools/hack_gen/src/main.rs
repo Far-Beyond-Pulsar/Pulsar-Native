@@ -19,6 +19,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -426,17 +427,15 @@ fn generate(root: &Path, header: &str) -> Result<String> {
     // it) changes from one cargo invocation to the next.
     let mut body = table(&common);
     for (target, pinned) in &specific {
-        body.push_str(&format!(
-            "\n[target.{target}.dependencies]\n{}",
-            table(pinned)
-        ));
+        let _ = write!(body, "\n[target.{target}.dependencies]\n{}", table(pinned));
     }
-    body.push_str(&format!("\n[build-dependencies]\n{}", table(&common)));
+    let _ = write!(body, "\n[build-dependencies]\n{}", table(&common));
     for (target, pinned) in &specific {
-        body.push_str(&format!(
+        let _ = write!(
+            body,
             "\n[target.{target}.build-dependencies]\n{}",
             table(pinned)
-        ));
+        );
     }
     Ok(format!("{header}{body}"))
 }
