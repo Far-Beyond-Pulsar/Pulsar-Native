@@ -21,6 +21,7 @@ members = [
     "crates/external/nebula/crates/nebula-net",
     "crates/external/nebula/crates/nebula-client",
     # The cluster's own programs: what `pulsar_nebula`'s cluster test starts in process.
+    "crates/external/nebula/crates/nebula-web",
     "crates/external/nebula/crates/nebula-coordinator",
     "crates/external/nebula/crates/nebula-agent",
     "crates/external/nebula/crates/nebula-rustc",
@@ -1237,6 +1238,7 @@ nebula-proto = { path = "crates/external/nebula/crates/nebula-proto" }
 nebula-net = { path = "crates/external/nebula/crates/nebula-net" }
 nebula-client = { path = "crates/external/nebula/crates/nebula-client" }
 nebula-coordinator = { path = "crates/external/nebula/crates/nebula-coordinator" }
+nebula-web = { path = "crates/external/nebula/crates/nebula-web" }
 nebula-agent = { path = "crates/external/nebula/crates/nebula-agent" }
 nebula-rustc = { path = "crates/external/nebula/crates/nebula-rustc" }
 # What the Nebula swarm crates take from their workspace.
