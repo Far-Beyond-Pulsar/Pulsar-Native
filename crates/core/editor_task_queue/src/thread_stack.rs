@@ -380,6 +380,7 @@ mod tests {
             unsafe { assert_eq!(LdrLockLoaderLock(0, std::ptr::null_mut(), &mut cookie), 0) };
             id_tx.send(current_thread_id()).unwrap();
             std::thread::sleep(std::time::Duration::from_secs(1));
+            // SAFETY: `cookie` is the one the lock above gave, on the same thread.
             unsafe { assert_eq!(LdrUnlockLoaderLock(0, cookie), 0) };
             std::thread::sleep(std::time::Duration::from_secs(1));
         });

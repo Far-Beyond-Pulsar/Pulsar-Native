@@ -70,7 +70,8 @@ pub(super) fn locations(scope: &Scope) -> Locations {
 
 #[cfg(windows)]
 fn volumes() -> Vec<PathBuf> {
-    // GetLogicalDrives returns a bit per drive letter and takes no pointers.
+    // SAFETY: GetLogicalDrives takes no arguments and only returns a bit per
+    // drive letter.
     let mask = unsafe { windows::Win32::Storage::FileSystem::GetLogicalDrives() };
     (b'A'..=b'Z')
         .filter(|letter| mask & (1 << (letter - b'A')) != 0)
