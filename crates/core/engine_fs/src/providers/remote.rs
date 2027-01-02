@@ -56,7 +56,7 @@ struct ApiStatResponse {
 // ── RemoteConfig ──────────────────────────────────────────────────────────────
 
 /// Connection details required to reach a `pulsar-studio` server over HTTP.
-#[derive(Debug, Clone)]
+#[derive(derive_more::Debug, Clone)]
 pub struct RemoteConfig {
     /// Base HTTP URL, e.g. `http://studio.example.com:7700`.
     pub server_url: String,
@@ -67,6 +67,7 @@ pub struct RemoteConfig {
     /// changes appear in the web dashboard's per-environment file view.
     pub environment_id: String,
     /// Optional Bearer token for password-protected servers.
+    #[debug(skip)]
     pub auth_token: Option<String>,
 }
 

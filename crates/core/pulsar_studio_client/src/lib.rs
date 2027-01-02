@@ -128,12 +128,13 @@ pub struct PeerIdentity {
 }
 
 /// Messages sent from client to server
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientMessage {
     Join {
         session_id: String,
         peer_id: String,
+        #[debug(skip)]
         join_token: String,
         #[serde(default)]
         display_name: Option<String>,
@@ -255,7 +256,7 @@ pub enum ClientMessage {
 }
 
 /// Messages received from server
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMessage {
     Joined {
@@ -263,6 +264,7 @@ pub enum ServerMessage {
         peer_id: String,
         participants: Vec<String>,
         #[serde(default)]
+        #[debug(skip)]
         join_token: Option<String>,
         #[serde(default)]
         participant_profiles: Option<Vec<PeerProfile>>,
@@ -710,5 +712,32 @@ mod collab_frame_tests {
         )
         .unwrap();
         assert!(matches!(server, ServerMessage::CollabFrame { .. }));
+    }
+}
+
+#[cfg(test)]
+mod secret_tests {
+    use super::*;
+
+    #[test]
+    fn a_printed_message_has_no_join_token() {
+        let join = ClientMessage::Join {
+            session_id: "session".into(),
+            peer_id: "peer".into(),
+            join_token: "let-me-in".into(),
+            display_name: None,
+            avatar_url: None,
+            github_login: None,
+        };
+        let joined = ServerMessage::Joined {
+            session_id: "session".into(),
+            peer_id: "peer".into(),
+            participants: Vec::new(),
+            join_token: Some("let-me-in".into()),
+            participant_profiles: None,
+        };
+        let printed = format!("{join:?} {joined:?}");
+        assert!(!printed.contains("let-me-in"), "{printed}");
+        assert!(printed.contains("session"), "{printed}");
     }
 }

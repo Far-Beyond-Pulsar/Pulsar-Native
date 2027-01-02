@@ -20,10 +20,11 @@ pub const LIMIT: usize = 1 << 20;
 const ERRORS: usize = 50;
 const RENDERED: usize = 1500;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, derive_more::Debug, PartialEq, Serialize, Deserialize)]
 pub enum ToTool {
     /// Comes first.
     Hello {
+        #[debug(skip)]
         token: String,
         version: u32,
     },

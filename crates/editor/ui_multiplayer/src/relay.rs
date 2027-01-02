@@ -30,10 +30,11 @@ pub(crate) enum Phase {
 }
 
 /// What another participant needs to join.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, derive_more::Debug, Default)]
 pub(crate) struct Credentials {
     pub server: String,
     pub session_id: String,
+    #[debug(skip)]
     pub password: String,
 }
 

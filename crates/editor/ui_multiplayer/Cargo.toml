@@ -5,6 +5,8 @@ edition = "2021"
 publish = false
 
 [dependencies]
+# `Debug` that leaves passwords and tokens out.
+derive_more = { workspace = true }
 # The project-wide editing session this window starts, joins, shows and leaves.
 project_session = { workspace = true }
 ui_session_sync = { workspace = true }

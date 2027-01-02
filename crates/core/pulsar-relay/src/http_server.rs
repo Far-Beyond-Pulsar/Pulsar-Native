@@ -68,15 +68,17 @@ pub struct CreateSessionRequest {
     pub metadata: Option<serde_json::Value>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Serialize, Deserialize)]
 pub struct CreateSessionResponse {
     pub session_id: String,
+    #[debug(skip)]
     pub join_token: String,
     pub expires_at: u64,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Serialize, Deserialize)]
 pub struct JoinSessionRequest {
+    #[debug(skip)]
     pub join_token: String,
     pub peer_id: String,
 }
@@ -340,8 +342,6 @@ async fn create_session(
     );
 
     let metadata = req.metadata.unwrap_or_else(|| serde_json::json!({}));
-    info!("📋 Session metadata: {:?}", metadata);
-
     info!("🔨 Creating session in session manager...");
     let session = state
         .sessions

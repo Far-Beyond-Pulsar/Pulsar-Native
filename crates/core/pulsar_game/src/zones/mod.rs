@@ -70,5 +70,5 @@ pub(crate) trait Wire: Send {
 use crate::logs::rules::Says;
 
 pub use map::{Area, MapError, Zone, ZoneMap, MAX_ZONES};
-pub use view::{view, ZoneBox, ZoneView};
 pub use moves::ZoneError;
+pub use view::{view, ZoneBox, ZoneView};

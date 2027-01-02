@@ -133,15 +133,17 @@ const MAX_PENDING: usize = 100;
 /// People for whom notifications are kept.
 const MAX_RECIPIENTS: usize = 50_000;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct GitHubAuthRequest {
+    #[debug(skip)]
     pub token: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct GitHubAuthResponse {
     pub github_login: String,
     pub github_id: u64,
+    #[debug(skip)]
     pub server_token: String,
 }
 

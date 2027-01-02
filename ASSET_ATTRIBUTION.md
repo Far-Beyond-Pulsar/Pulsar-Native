@@ -4,7 +4,7 @@ This file lists where the media files of this repository and its plugins come fr
 redistributed. "The repository's licence" is the `LICENSE` file of the repository that holds the file. Where a row
 says that something is not recorded or was not checked, treat the file as not cleared until someone records the answer.
 
-Add a row here with every media file you add. A file whose source and licence you cannot state does not go in:
+Add a row here with every media file you add (CI refuses a media file that no name here covers). A file whose source and licence you cannot state does not go in:
 use one you can, or draw it with a script and commit the script.
 
 ## Project artwork
@@ -38,7 +38,10 @@ All of these are under the repository's licence.
 | `assets/sound/*.mp3`, `assets/UV_Grid_Sm.jpg` and its copies in the meshes and voxel plugins | `scripts/make_media.py` (the grid's digits are JetBrains Mono) |
 | `assets/meshes/cathedral/*.mesh`, `assets/default.level` | `crates/editor/ui_level_editor/src/core/scene_edit/default_level/` |
 | `assets/examples/*/audio/coin.wav` | Computed (two short tones), see the samples' `README.md` |
-| `plugins/installed/tests/fixtures/sounds/`, `door.gltf` | Test fixtures written for the tests |
+| `plugins/installed/tests/fixtures/sounds/`, `door.gltf`, `arm.gltf` | Test fixtures written for the tests |
+| `crates/core/pulsar_package/tests/fixtures/` | A test project written for the packaging tests |
+| `assets/examples/dense_rocks/assets/*.mesh` | Generated from noise for the sample, see its `README.md` |
+| `assets/examples/vehicle_yard/assets/vehicles/*.mesh` | `scripts/vehicle_yard_meshes.py` |
 | `plugins/vendor/meshes/examples/assets/test.fbx`, `examples/assets/cloud-engine/*.png`, `examples/models/source/` | `plugins/vendor/meshes/examples/tools/make_example_assets.py` |
 | `plugins/vendor/meshes/examples/assets/vg_stress/kit/` | Geometry authored for the demo, see `vg_stress/CREDITS.md` |
 | `plugins/vendor/meshes/examples_assets/`, `plugins/vendor/asset_viewer/examples_assets/`, the test fixtures and regression pictures of the plugins | Written by hand or generated, or rendered by the engine |
