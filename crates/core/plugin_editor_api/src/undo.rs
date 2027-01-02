@@ -812,4 +812,109 @@ mod tests {
         history.redo(|_| true);
         assert!(!history.is_dirty(), "the save is after 4, as 5 went");
     }
+
+    mod random {
+        use proptest::prelude::*;
+
+        use super::*;
+
+        const CELLS: usize = 3;
+
+        /// One cell of a document set from one value to another.
+        #[derive(Debug)]
+        struct Set {
+            at: usize,
+            old: i32,
+            new: i32,
+        }
+
+        impl UndoEntry for Set {
+            fn merge(&mut self, next: &Self) -> bool {
+                let same = self.at == next.at;
+                if same {
+                    self.new = next.new;
+                }
+                same
+            }
+        }
+
+        #[derive(Clone, Debug)]
+        enum Step {
+            Set(usize, i32),
+            Seal,
+            Save,
+            Undo,
+            Redo,
+        }
+
+        fn any_step() -> impl Strategy<Value = Step> {
+            prop_oneof![
+                4 => (0..CELLS, any::<i32>()).prop_map(|(at, value)| Step::Set(at, value)),
+                1 => Just(Step::Seal),
+                1 => Just(Step::Save),
+                1 => Just(Step::Undo),
+                1 => Just(Step::Redo),
+            ]
+        }
+
+        fn undo(history: &mut History<Set>, doc: &mut [i32; CELLS]) -> bool {
+            history
+                .undo(|set| {
+                    doc[set.at] = set.old;
+                    true
+                })
+                .is_some()
+        }
+
+        fn redo(history: &mut History<Set>, doc: &mut [i32; CELLS]) -> bool {
+            history
+                .redo(|set| {
+                    doc[set.at] = set.new;
+                    true
+                })
+                .is_some()
+        }
+
+        proptest! {
+            /// Fewer steps than the history keeps, so none is dropped.
+            #[test]
+            fn any_edits_undone_give_the_first_state_and_redone_the_last(
+                steps in prop::collection::vec(any_step(), 0..History::<Set>::DEFAULT_CAPACITY),
+            ) {
+                let mut history = History::default();
+                let mut doc = [0; CELLS];
+                let mut saved = Some(doc);
+                for step in steps {
+                    match step {
+                        Step::Set(at, new) => {
+                            history.push(Set { at, old: doc[at], new });
+                            doc[at] = new;
+                        }
+                        Step::Seal => history.seal(),
+                        Step::Save => {
+                            history.mark_saved();
+                            saved = Some(doc);
+                        }
+                        Step::Undo => {
+                            undo(&mut history, &mut doc);
+                        }
+                        Step::Redo => {
+                            redo(&mut history, &mut doc);
+                        }
+                    }
+                    // Clean means the document is what was saved.
+                    if !history.is_dirty() {
+                        prop_assert_eq!(Some(doc), saved);
+                    }
+                }
+                while redo(&mut history, &mut doc) {}
+                let last = doc;
+
+                while undo(&mut history, &mut doc) {}
+                prop_assert_eq!(doc, [0; CELLS]);
+                while redo(&mut history, &mut doc) {}
+                prop_assert_eq!(doc, last);
+            }
+        }
+    }
 }
