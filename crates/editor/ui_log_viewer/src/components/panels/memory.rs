@@ -51,14 +51,20 @@ impl Render for MemoryBreakdownPanel {
         }
 
         let snap = self.metrics.read().mem_snapshot.clone();
-        let committed_hist: Vec<f64> = self
-            .metrics
-            .read()
-            .committed_history
-            .iter()
-            .copied()
+        #[derive(Clone)]
+        struct Pt {
+            i: usize,
+            v: f64,
+        }
+        let point = |(i, v)| Pt { i, v };
+        let committed_pts: Vec<Pt> = (self.metrics.read().committed_history.iter().copied())
+            .enumerate()
+            .map(point)
             .collect();
-        let cached_hist: Vec<f64> = self.metrics.read().cached_history.iter().copied().collect();
+        let cached_pts: Vec<Pt> = (self.metrics.read().cached_history.iter().copied())
+            .enumerate()
+            .map(point)
+            .collect();
 
         let entry_count = self.cached_entries.len();
         let row_height = px(50.0);
@@ -108,22 +114,6 @@ impl Render for MemoryBreakdownPanel {
             v.map(|n| format!("{} MiB", n))
                 .unwrap_or_else(|| "N/A".to_string())
         };
-
-        #[derive(Clone)]
-        struct Pt {
-            i: usize,
-            v: f64,
-        }
-        let committed_pts: Vec<Pt> = committed_hist
-            .into_iter()
-            .enumerate()
-            .map(|(i, v)| Pt { i, v })
-            .collect();
-        let cached_pts: Vec<Pt> = cached_hist
-            .into_iter()
-            .enumerate()
-            .map(|(i, v)| Pt { i, v })
-            .collect();
 
         v_flex()
             .size_full()
