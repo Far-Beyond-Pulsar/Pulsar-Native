@@ -412,6 +412,32 @@ fn two_frames_with_one_key_do_not_open() {
         }
         let mut scene = new_scene();
         let error = load_from_file(&mut scene.world, &path).unwrap_err();
+        let error = format!("{error:#}");
         assert!(error.contains("Earth") && error.contains("Mars"), "{error}");
+    }
+}
+
+/// What the user is told when a level does not open: which file, and why.
+#[test]
+fn a_level_that_cannot_be_read_says_which_file_and_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let gone = dir.path().join("gone.level");
+    let not_json = dir.path().join("torn.level");
+    std::fs::write(&not_json, "{").unwrap();
+    let no_level = dir.path().join("odd.level");
+    std::fs::write(&no_level, r#"{"version": "2.0", "objects": 1}"#).unwrap();
+
+    let told = |path: &Path| {
+        let error = load_from_file(&mut new_scene().world, path).unwrap_err();
+        format!("{error:#}")
+    };
+    for (path, cause) in [
+        (&gone, "os error"),
+        (&not_json, "EOF while parsing"),
+        (&no_level, "invalid type"),
+    ] {
+        let error = told(path);
+        let name = path.file_name().unwrap().to_str().unwrap();
+        assert!(error.contains(name) && error.contains(cause), "{error}");
     }
 }

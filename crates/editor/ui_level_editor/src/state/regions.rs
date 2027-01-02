@@ -259,6 +259,7 @@ impl SceneDomain {
         match level_io::prepare_regions(&files, regions, &registry) {
             Ok(prepared) => self.bring_regions(&files, prepared),
             Err(error) => {
+                let error = format!("{error:#}");
                 tracing::error!("{error}");
                 self.pending_notice = Some(error);
                 return false;
@@ -298,7 +299,8 @@ pub(crate) async fn open_in_steps(
     loop {
         // Before the files are read: they change while a region is open.
         let closings = split_files::closings(files);
-        let prepared = level_io::prepare_regions(files, regions, &classes::project_registry())?;
+        let prepared = level_io::prepare_regions(files, regions, &classes::project_registry())
+            .map_err(|error| format!("{error:#}"))?;
         if open_prepared(state, files, prepared, closings, SLICE).await? {
             return Ok(());
         }
@@ -428,7 +430,8 @@ pub(crate) async fn bring_closed_regions(
     };
     if let Some(files) = files.filter(|_| !regions.is_empty()) {
         let registry = classes::project_registry();
-        let prepared = level_io::prepare_regions(&files, &regions, &registry)?;
+        let prepared = level_io::prepare_regions(&files, &regions, &registry)
+            .map_err(|error| format!("{error:#}"))?;
         let (_held, loading) = {
             let state = state.read();
             (state.scene.hold(), begin_loading(&state))

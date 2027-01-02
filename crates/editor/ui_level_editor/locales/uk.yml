@@ -60,6 +60,7 @@ LevelEditor.ToolMode.LevelEdit: "Редагування рівня"
 LevelEditor.ToolMode.LevelEditDesc: "Вибір, переміщення, обертання та масштабування об'єктів сцени"
 LevelEditor.Common.None: "Немає"
 
+Notification.Title.OpenSceneFailed: "Не вдалося відкрити рівень"
 Notification.Title.PlayInEditorBuildFailed: "Помилка збірки Play In Editor"
 Notification.Title.PlayInEditorDrawFailed: "Не вдалося відмалювати гру"
 Notification.Title.PlayInEditor: "Відтворити в редакторі"
