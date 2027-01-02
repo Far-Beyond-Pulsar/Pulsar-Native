@@ -393,11 +393,6 @@ fn send_compiles(
         StepError::Failed(t!("Build.Error.CouldNotWait", error = error).to_string())
     })?;
     cmd.envs(env).env("NEBULA_RUSTC_REPORT", told.path());
-    // A variable, so that the configuration's own `--jobs` still counts.
-    if let Some(jobs) = pulsar_nebula::compiles_at_once() {
-        tracing::info!(target: LOG_TARGET, "Up to {jobs} compiles at once, on the build cluster");
-        cmd.env("CARGO_BUILD_JOBS", jobs.to_string());
-    }
     Ok(Ok(told))
 }
 

@@ -156,7 +156,13 @@ pub fn compiles() -> Compiles {
         Ok(wrapper) => wrapper,
         Err(why) => return Compiles::Cannot(why),
     };
+    let jobs = match compiles_at_once(&config, &policy) {
+        Ok(jobs) => jobs,
+        Err(why) => return Compiles::Cannot(why),
+    };
     let mut env = policy.compile_env();
+    // A variable, so that the configuration's own `--jobs` still counts.
+    env.extend(jobs.map(|jobs| ("CARGO_BUILD_JOBS", jobs.to_string())));
     env.extend([
         ("RUSTC_WRAPPER", wrapper.to_string_lossy().into_owned()),
         ("NEBULA_COORDINATORS", config.coordinators.join(",")),
@@ -184,22 +190,28 @@ pub fn cargo_env() -> Result<Vec<(&'static str, String)>, String> {
 
 /// How many compiles to start at once for a build on the cluster: what the
 /// policy says, else as many as the cluster has lanes and this machine has
-/// threads, whichever is more. `None` when the cluster does not answer, which
-/// leaves it to cargo.
-pub fn compiles_at_once() -> Option<u32> {
-    let policy = crate::policy();
-    if policy.jobs > 0 {
-        return Some(policy.jobs);
+/// threads, whichever is more. An error when the cluster cannot compile: it is
+/// asked once here, and not by every compile.
+#[cfg(feature = "cluster")]
+fn compiles_at_once(
+    config: &ClusterConfig,
+    policy: &crate::BuildPolicy,
+) -> Result<Option<u32>, String> {
+    let lanes = crate::cluster::cpu_lanes(config, policy)?;
+    if lanes == 0 {
+        return Err("no machine that may do the work is on the cluster now".to_owned());
     }
-    #[cfg(feature = "cluster")]
-    {
-        let here = crate::Lanes::of_this_machine().cpu;
-        match crate::cluster::cpu_lanes(&cluster_config()?, &policy) {
-            Ok(lanes) => return Some(lanes.max(here)),
-            Err(why) => tracing::warn!("the cluster's lanes are not known: {why}"),
-        }
-    }
-    None
+    let wanted = match policy.jobs {
+        0 => lanes.max(crate::Lanes::of_this_machine().cpu),
+        jobs => jobs,
+    };
+    Ok(Some(wanted))
+}
+
+/// Without cluster support only `nebula-rustc` asks the cluster.
+#[cfg(not(feature = "cluster"))]
+fn compiles_at_once(_: &ClusterConfig, policy: &crate::BuildPolicy) -> Result<Option<u32>, String> {
+    Ok((policy.jobs > 0).then_some(policy.jobs))
 }
 
 #[cfg(test)]
