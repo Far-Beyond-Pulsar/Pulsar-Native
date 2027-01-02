@@ -1,0 +1,4 @@
+id = "p.test.readme"
+name = "Readme test"
+readme = "README.md"
+root = "pulsar_plugins"

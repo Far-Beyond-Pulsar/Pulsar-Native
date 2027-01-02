@@ -15607,6 +15607,7 @@ name = "pulsar_macros"
 version = "0.1.0"
 dependencies = [
  "proc-macro2",
+ "pulldown-cmark",
  "quote",
  "syn 2.0.119",
  "toml 1.2.3+spec-1.1.0",
@@ -22868,6 +22869,7 @@ dependencies = [
  "gpui-ce",
  "package_manager",
  "plugin_manager",
+ "pulldown-cmark",
  "pulsar_plugins",
  "pulsar_project",
  "reqwest",

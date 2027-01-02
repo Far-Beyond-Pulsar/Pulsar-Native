@@ -84,6 +84,7 @@ mod tests {
             license: "MIT",
             homepage: "https://example.com",
             repository: "https://github.com/acme/a",
+            readme: "README.md",
         };
         let filled = with_cargo(BASE, &cargo);
         assert_eq!(filled.version.as_deref(), Some("1.2.3"));
@@ -95,12 +96,14 @@ mod tests {
             Some("https://github.com/acme/a")
         );
         assert!(!filled.authors.unwrap().contains('@'));
+        assert_eq!(filled.readme.as_deref(), Some("README.md"));
 
         let own = with_cargo(
             &format!(
                 "{BASE}version = \"9.9.9\"\nauthors = \"Carol\"\nlicense = \"BSD\"\n\
                  homepage = \"https://own.example\"\n\
-                 repository = \"https://gitlab.com/c/d\"\n"
+                 repository = \"https://gitlab.com/c/d\"\n\
+                 readme = \"docs/page.md\"\n"
             ),
             &cargo,
         );
@@ -109,6 +112,7 @@ mod tests {
         assert_eq!(own.license.as_deref(), Some("BSD"));
         assert_eq!(own.homepage.as_deref(), Some("https://own.example"));
         assert_eq!(own.repository.as_deref(), Some("https://gitlab.com/c/d"));
+        assert_eq!(own.readme.as_deref(), Some("docs/page.md"));
 
         let empty = crate::InstalledCargo::EMPTY;
         let missing = with_cargo(BASE, &empty);
@@ -117,6 +121,7 @@ mod tests {
         assert_eq!(missing.license, None);
         assert_eq!(missing.homepage, None);
         assert_eq!(missing.repository, None);
+        assert_eq!(missing.readme, None);
     }
 
     #[test]
@@ -188,6 +193,7 @@ mod tests {
             license: "MIT",
             homepage: "https://example.com/home",
             repository: "https://github.com/acme/a",
+            readme: "README.md",
         };
         let source = PluginDescriptor::source_with_cargo(BASE, &cargo);
         let parsed = PluginDescriptor::parse(&source).unwrap();
@@ -199,6 +205,7 @@ mod tests {
             parsed.repository.as_deref(),
             Some("https://github.com/acme/a")
         );
+        assert_eq!(parsed.readme.as_deref(), Some("README.md"));
         assert!(!source.contains("alice@example.com"));
     }
 
