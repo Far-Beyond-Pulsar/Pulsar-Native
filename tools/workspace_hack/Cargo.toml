@@ -484,7 +484,7 @@ shlex = { version = "=2.0.1", default-features = false, features = ["default", "
 signal-hook-registry = { version = "=1.4.9", default-features = false, features = [] }
 simba = { version = "=0.10.2", default-features = false, features = ["libm", "std", "wide"] }
 simd-adler32 = { version = "=0.3.10", default-features = false, features = ["const-generics", "default", "std"] }
-simdutf8 = { version = "=0.1.5", default-features = false, features = ["aarch64_neon", "public_imp"] }
+simdutf8 = { version = "=0.1.5", default-features = false, features = ["aarch64_neon", "default", "public_imp", "std"] }
 simplecss = { version = "=0.2.2", default-features = false, features = ["default", "std"] }
 siphasher = { version = "=1.0.6", default-features = false, features = ["default", "std"] }
 skrifa-0_40_0 = { package = "skrifa", version = "=0.40.0", default-features = false, features = ["std"] }
@@ -1553,7 +1553,7 @@ shlex = { version = "=2.0.1", default-features = false, features = ["default", "
 signal-hook-registry = { version = "=1.4.9", default-features = false, features = [] }
 simba = { version = "=0.10.2", default-features = false, features = ["libm", "std", "wide"] }
 simd-adler32 = { version = "=0.3.10", default-features = false, features = ["const-generics", "default", "std"] }
-simdutf8 = { version = "=0.1.5", default-features = false, features = ["aarch64_neon", "public_imp"] }
+simdutf8 = { version = "=0.1.5", default-features = false, features = ["aarch64_neon", "default", "public_imp", "std"] }
 simplecss = { version = "=0.2.2", default-features = false, features = ["default", "std"] }
 siphasher = { version = "=1.0.6", default-features = false, features = ["default", "std"] }
 skrifa-0_40_0 = { package = "skrifa", version = "=0.40.0", default-features = false, features = ["std"] }

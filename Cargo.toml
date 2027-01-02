@@ -1291,10 +1291,10 @@ objc2-avf-audio = { version = "0.3", default-features = false }
 objc2-core-audio = { version = "0.3.1", default-features = false }
 objc2-core-audio-types = { version = "0.3.1", default-features = false }
 ort = { version = "=2.0.0-rc.15", default-features = false }
-oxc_allocator = "=0.152.0"
-oxc_ast = "=0.152.0"
-oxc_parser = "=0.152.0"
-oxc_span = "=0.152.0"
+oxc_allocator = "=0.164.0"
+oxc_ast = "=0.164.0"
+oxc_parser = "=0.164.0"
+oxc_span = "=0.164.0"
 profiling_impl_web = { path = "crates/external/pulsar-profiling/crates/profiling_impl_web" }
 pulsar_image_format = { git = "https://github.com/Far-Beyond-Pulsar/PIF-rs", rev = "01038358552251f72d9b99ece44d776931a201c3" }
 pulsar_script_conformance = { path = "crates/core/pulsar_script_conformance" }
