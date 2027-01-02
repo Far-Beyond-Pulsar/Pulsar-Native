@@ -41,8 +41,8 @@ pub use options::{Choice, FieldKind, ImportField, OptionsSchema};
 pub use presets::{FormatPresets, ImportPresets, ImportSettings};
 pub use scan::{affects_scan, scan_project, still_unlinked, OfferedOnce, ScanReport};
 pub use service::{
-    ignore_sources, submit, submit_import, submit_import_with_companions, submit_reimport,
-    submit_scan, unignore_sources, unlink_source, ImportError, ImportMode, ImportOutcome,
-    ImportRequest, Written, TRASH_DIR,
+    follow_moves, ignore_sources, submit, submit_import, submit_import_with_companions,
+    submit_reimport, submit_scan, unignore_sources, unlink_source, ImportError, ImportMode,
+    ImportOutcome, ImportRequest, Written, TRASH_DIR,
 };
 pub use state::{db_revision, import_states, is_importable, FileImportState};
