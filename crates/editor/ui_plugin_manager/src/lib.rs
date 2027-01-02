@@ -9,8 +9,8 @@ pub mod model;
 pub mod packages;
 mod page;
 mod readme;
-mod report;
 pub mod recommend;
+mod report;
 mod screen;
 
 pub use screen::PluginManagerWindow;
