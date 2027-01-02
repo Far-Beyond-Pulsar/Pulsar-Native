@@ -1363,6 +1363,10 @@ todo = "deny"
 too_many_arguments = "allow"
 type_complexity = "allow"
 wrong_self_convention = "allow"
+# These find nothing today (#3644).
+rc_mutex = "warn"
+set_contains_or_insert = "warn"
+suspicious_xor_used_as_pow = "warn"
 
 ###################################
 # Typos
