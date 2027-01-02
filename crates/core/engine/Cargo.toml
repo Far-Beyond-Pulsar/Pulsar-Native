@@ -123,6 +123,8 @@ dhat = { workspace = true, optional = true }
 # `pulsar.render_graph`) in the installed set, which a project enables.
 default = ["shared-dylibs", "nebula-cluster"]
 dhat-heap = ["dep:dhat"]
+# mimalloc instead of the system allocator, to measure it (Pulsar-Native#3599). Static bundle only.
+mimalloc = ["ui_log_viewer/mimalloc"]
 # Bakes, cooking and packing run on a Nebula cluster when one is configured. On
 # in the editor, and games do not link this crate, so they hold no networking code
 # (docs/public/docs/engine-dev/foundations/nebula.md).

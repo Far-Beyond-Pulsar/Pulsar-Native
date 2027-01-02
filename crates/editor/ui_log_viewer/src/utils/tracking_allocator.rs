@@ -8,11 +8,16 @@ use crate::utils::atomic_memory_tracking::ATOMIC_MEMORY_COUNTERS;
 use crate::utils::caller_tracking;
 use crate::utils::large_allocs;
 use crate::utils::memory_tracking::MemoryCategory;
-use std::alloc::{GlobalAlloc, Layout, System};
+use std::alloc::{GlobalAlloc, Layout};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-/// Global flag to enable/disable tracking. When false, allocator behaves exactly like System allocator.
+#[cfg(feature = "mimalloc")]
+use mimalloc::MiMalloc as Heap;
+#[cfg(not(feature = "mimalloc"))]
+use std::alloc::System as Heap;
+
+/// Global flag to enable/disable tracking. When false, allocator behaves exactly like the heap under it.
 static TRACKING_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// Enable allocation tracking (captures backtraces and records stats).
@@ -177,13 +182,13 @@ impl TrackingAllocator {
 }
 
 // SAFETY: every method forwards the caller's layout and pointer unchanged to
-// `System`, which upholds the `GlobalAlloc` contract. The tracking around the
+// `Heap`, which upholds the `GlobalAlloc` contract. The tracking around the
 // calls runs behind a thread-local re-entrancy guard and never changes the
 // returned pointer; `realloc` rebuilds a layout from the original alignment
 // (already valid) and `new_size` that the caller must have made valid.
 unsafe impl GlobalAlloc for TrackingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let ptr = unsafe { System.alloc(layout) };
+        let ptr = unsafe { Heap.alloc(layout) };
         if !ptr.is_null() {
             self.record_alloc(ptr, layout);
         }
@@ -192,11 +197,11 @@ unsafe impl GlobalAlloc for TrackingAllocator {
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         self.record_dealloc(ptr, layout);
-        unsafe { System.dealloc(ptr, layout) };
+        unsafe { Heap.dealloc(ptr, layout) };
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        let ptr = unsafe { System.alloc_zeroed(layout) };
+        let ptr = unsafe { Heap.alloc_zeroed(layout) };
         if !ptr.is_null() {
             self.record_alloc(ptr, layout);
         }
@@ -204,7 +209,7 @@ unsafe impl GlobalAlloc for TrackingAllocator {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        let new_ptr = unsafe { System.realloc(ptr, layout, new_size) };
+        let new_ptr = unsafe { Heap.realloc(ptr, layout, new_size) };
         if !new_ptr.is_null() {
             self.record_dealloc(ptr, layout);
             let new_layout = unsafe { Layout::from_size_align_unchecked(new_size, layout.align()) };

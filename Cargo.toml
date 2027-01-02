@@ -1205,6 +1205,7 @@ chacha20 = { version = "0.10", default-features = false }
 collab = { path = "crates/ui/wgpui-component/crates/collab" }
 device_query = "4.0.1"
 dhat = "0.3"
+mimalloc = "0.1"
 env_logger = "0.11.11"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.3"
