@@ -3,7 +3,7 @@
 # engine repository, with its submodules.
 
 # The compiler of `rust-toolchain.toml`: plugins and compiles match the editor's.
-FROM rust:1.99.1-slim-trixie AS rust
+FROM rust:1.101.0-slim-trixie AS rust
 
 # Ubuntu 24.04, which the engine's own Linux builds use.
 FROM ubuntu:24.04 AS base
@@ -27,7 +27,7 @@ FROM base AS build
 ARG JOBS=4
 ENV CARGO_BUILD_JOBS=$JOBS CARGO_INCREMENTAL=0
 # The tools the repository pins, without the wasm target, which nothing here builds.
-ENV RUSTUP_TOOLCHAIN=1.99.1
+ENV RUSTUP_TOOLCHAIN=1.101.0
 WORKDIR /src
 COPY . .
 # The secret is a certificate to trust while fetching, for machines behind a
