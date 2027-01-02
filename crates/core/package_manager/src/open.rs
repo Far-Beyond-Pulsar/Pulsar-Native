@@ -246,6 +246,9 @@ pub fn mount_project_packages(cache: &Path, project: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The largest file of a package that is read to show it.
+const MAX_SHOWN: usize = 64 * 1024;
+
 /// A package of the project, as its two files and its store say.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PackageInfo {
@@ -276,6 +279,11 @@ pub struct PackageInfo {
     pub downloaded: bool,
     /// What can be copied into the project; known once downloaded.
     pub samples: Vec<Sample>,
+    /// Its `README.md`, once downloaded.
+    pub readme: Option<String>,
+    /// The `pulsar-plugin.toml` and `Cargo.toml` of its first plugin, once
+    /// downloaded.
+    pub plugin_files: Option<(String, Option<String>)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -326,13 +334,33 @@ pub fn overview(cache: &Path, project: &Path) -> Result<Overview> {
                     let downloaded = locked
                         .zip(folder.as_deref())
                         .is_some_and(|(p, folder)| trust::is_trusted(cache, folder, p));
-                    let manifest = folder.filter(|_| downloaded).and_then(|folder| {
+                    let manifest = folder.as_ref().filter(|_| downloaded).and_then(|folder| {
                         let text = virtual_fs::read_to_string(&folder.join(MANIFEST_FILE)).ok()?;
                         Manifest::parse_downloaded(&text).ok()
                     });
                     (downloaded, manifest)
                 }
             };
+            // Of the package's own folder, once it is here.
+            let files_in = match &local {
+                Some(path) => Some(project.join(path)),
+                None => folder.clone(),
+            }
+            .filter(|_| downloaded);
+            let text = |name: &str| {
+                let path = files_in.as_ref()?.join(name);
+                virtual_fs::read_to_string(&path)
+                    .ok()
+                    .filter(|text| text.len() <= MAX_SHOWN)
+            };
+            let plugin_files = text(MANIFEST_FILE)
+                .and_then(|manifest| Declared::parse(&manifest).ok())
+                .and_then(|declared| {
+                    let plugin = declared.plugins.first()?;
+                    let descriptor = text(&format!("{plugin}/pulsar-plugin.toml"))?;
+                    Some((descriptor, text(&format!("{plugin}/Cargo.toml"))))
+                });
+            let readme = text("README.md");
             let (repository, source_folder) = match (locked, entry) {
                 (Some(p), _) => (p.github.clone(), p.folder.clone()),
                 (None, Some(e)) => (e.source.repo.to_string(), e.source.folder.clone()),
@@ -367,6 +395,8 @@ pub fn overview(cache: &Path, project: &Path) -> Result<Overview> {
                 listed: entry.is_some() || locals.contains_key(id),
                 pinned: entry.is_some_and(|e| matches!(e.asked, Asked::Rev(_))),
                 downloaded,
+                readme,
+                plugin_files,
             }
         })
         .collect();

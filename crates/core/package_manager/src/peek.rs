@@ -10,6 +10,7 @@ use crate::fetch::{releases, Release};
 use crate::id::{check_folder, check_package_id, is_commit, GitHubRepo};
 use crate::manifest::{Declared, MANIFEST_FILE, MAX_MANIFEST};
 use crate::plan::{release_candidates, AddRequest, MAX_OLDER_TRIED};
+use crate::registry;
 use crate::resolve::Source;
 use crate::{refused, Context, Error, Result};
 
@@ -24,6 +25,12 @@ pub struct Peek {
     pub version: String,
     /// `owner/repository`, and the folder in it.
     pub source: String,
+    /// `owner/repository`.
+    pub repository: String,
+    pub folder: Option<String>,
+    /// The `pulsar-plugin.toml` of its first plugin, and that plugin's
+    /// `Cargo.toml`: what its links are read from.
+    pub plugin_files: Option<(String, Option<String>)>,
     pub commit: String,
     pub description: String,
     pub license: String,
@@ -69,7 +76,8 @@ pub fn peek_add(ctx: &Context<'_>, request: &AddRequest) -> Result<Peek> {
         // The newest this engine is new enough for, else the newest.
         let mut newest = None;
         let mut fitting = None;
-        for release in release_candidates(&releases, &source, request)?
+        let withdrawn = registry::listed(ctx).withdrawn(&source);
+        for release in release_candidates(&releases, &source, request, &withdrawn)?
             .into_iter()
             .take(MAX_OLDER_TRIED)
         {
@@ -99,6 +107,35 @@ pub fn peek_add(ctx: &Context<'_>, request: &AddRequest) -> Result<Peek> {
         }
     };
     let has_code = !declared.plugins.is_empty();
+    let plugin_files = match declared.plugins.first() {
+        Some(plugin) => {
+            let mut read = |name: &str| -> Result<Option<String>> {
+                let found = ctx.remotes.raw_file(
+                    ctx,
+                    &source.repo,
+                    &commit,
+                    source.folder.as_deref(),
+                    &format!("{plugin}/{name}"),
+                    MAX_MANIFEST,
+                );
+                match found {
+                    Ok(data) => Ok(data
+                        .filter(|data| data.len() <= MAX_MANIFEST)
+                        .and_then(|data| String::from_utf8(data).ok())),
+                    Err(Error::Cancelled) => Err(Error::Cancelled),
+                    Err(error) => {
+                        notes.push(error.to_string());
+                        Ok(None)
+                    }
+                }
+            };
+            match read("pulsar-plugin.toml")? {
+                Some(descriptor) => Some((descriptor, read("Cargo.toml")?)),
+                None => None,
+            }
+        }
+        None => None,
+    };
     let manifest = declared.manifest;
     if request.id.as_ref().is_some_and(|id| *id != manifest.id) {
         return refused(format!("{} holds `{}`", source.repo, manifest.id));
@@ -125,6 +162,9 @@ pub fn peek_add(ctx: &Context<'_>, request: &AddRequest) -> Result<Peek> {
         String::from_utf8_lossy(&data).into_owned()
     });
     Ok(Peek {
+        repository: source.repo.to_string(),
+        folder: source.folder.clone(),
+        plugin_files,
         source: match &source.folder {
             Some(folder) => format!("{}/{folder}", source.repo),
             None => source.repo.to_string(),

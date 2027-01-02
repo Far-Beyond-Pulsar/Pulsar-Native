@@ -1,21 +1,26 @@
-//! The selected entry, one measured list row per section: identity and
-//! state, description, problems, contracts and every contribution by
-//! category, all from the catalog snapshot. The window's `gpui::list` sizes
-//! each row by its content, so a long description or a big contribution
-//! group never overlaps the next section, and every section spans the pane.
+//! The selected entry's page: a header and its problems, then tabs
+//! ([`crate::page`]). The README and what the plugin adds are measured list
+//! rows, which the window's `gpui::list` sizes by content; the links and facts
+//! stand beside the README, or above it in a narrow window.
+
+use std::path::PathBuf;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use pulsar_project::external::State;
 use ui::{
     button::{Button, ButtonVariants as _},
-    h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt,
+    h_flex,
+    text::TextView,
+    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt,
 };
 use ui_common::tokens;
 
 use super::plugin_card::render_plugin_icon;
 use crate::license_window::{megabytes, LicenseWindow, VendorFiles};
 use crate::model::{Entry, EntryKind, Extensions, Group, RowState};
+use crate::page::{self, Tab};
+use crate::report;
 use crate::screen::PluginManagerWindow;
 use ui_common::PulsarWindowExt as _;
 
@@ -26,42 +31,73 @@ const MAX_WIDTH: f32 = 820.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DetailRow {
     Header,
-    Description,
-    Links,
     Problems,
     External,
+    /// The links and facts, above the README in a narrow pane.
+    Facts,
+    /// A block of the README.
+    Readme(usize),
+    NoReadme,
+    Feature(usize),
+    NoFeatures,
+    /// The heading that opens and closes what follows.
+    Developers,
     Requires,
     Provides,
     RequiredBy,
     Group(usize),
     Nothing,
+    Changelog(usize),
 }
 
-/// The sections `entry` shows, in order.
-pub fn detail_rows(entry: &Entry) -> Vec<DetailRow> {
+/// What stays above the tabs.
+pub fn fixed_rows(entry: &Entry) -> Vec<DetailRow> {
     let mut rows = vec![DetailRow::Header];
-    if !entry.description.is_empty() {
-        rows.push(DetailRow::Description);
-    }
-    if !entry.links.is_empty() {
-        rows.push(DetailRow::Links);
-    }
     if !entry.problems.is_empty() {
         rows.push(DetailRow::Problems);
     }
     if !entry.external.is_empty() {
         rows.push(DetailRow::External);
     }
-    rows.push(DetailRow::Requires);
-    if !entry.provides.is_empty() {
-        rows.push(DetailRow::Provides);
-    }
-    if !entry.required_by.is_empty() {
-        rows.push(DetailRow::RequiredBy);
-    }
-    rows.extend((0..entry.groups.len()).map(DetailRow::Group));
-    if entry.groups.is_empty() {
-        rows.push(DetailRow::Nothing);
+    rows
+}
+
+/// The sections of `tab`, in order. `developers`: that section is open.
+/// `stacked`: the pane is too narrow for a column beside the README.
+pub fn detail_rows(entry: &Entry, tab: Tab, developers: bool, stacked: bool) -> Vec<DetailRow> {
+    let mut rows = Vec::new();
+    match tab {
+        Tab::Details => {
+            if stacked {
+                rows.push(DetailRow::Facts);
+            }
+            rows.extend((0..entry.readme.len()).map(DetailRow::Readme));
+            if entry.readme.is_empty() {
+                rows.push(DetailRow::NoReadme);
+            }
+        }
+        Tab::Features => {
+            let features = page::features(entry).len();
+            rows.extend((0..features).map(DetailRow::Feature));
+            if features == 0 {
+                rows.push(DetailRow::NoFeatures);
+            }
+            rows.push(DetailRow::Developers);
+            if developers {
+                rows.push(DetailRow::Requires);
+                if !entry.provides.is_empty() {
+                    rows.push(DetailRow::Provides);
+                }
+                if !entry.required_by.is_empty() {
+                    rows.push(DetailRow::RequiredBy);
+                }
+                rows.extend((0..entry.groups.len()).map(DetailRow::Group));
+                if entry.groups.is_empty() {
+                    rows.push(DetailRow::Nothing);
+                }
+            }
+        }
+        Tab::Changelog => rows.extend((0..entry.changelog.len()).map(DetailRow::Changelog)),
     }
     rows
 }
@@ -71,28 +107,40 @@ pub fn render_detail_row(
     entry: &Entry,
     model: &Extensions,
     row: DetailRow,
+    developers: bool,
+    window: &mut Window,
     cx: &mut Context<PluginManagerWindow>,
 ) -> AnyElement {
     let body = match row {
         DetailRow::Header => render_header(entry, cx).into_any_element(),
-        DetailRow::Description => div()
-            .w_full()
-            .text_sm()
-            .text_color(cx.theme().muted_foreground)
-            .child(pulsar_plugins::translated(&entry.description))
+        DetailRow::Facts => render_facts(entry, cx).into_any_element(),
+        DetailRow::Readme(ix) => block(entry, "readme", entry.readme.get(ix), ix, window, cx),
+        DetailRow::Changelog(ix) => {
+            block(entry, "changelog", entry.changelog.get(ix), ix, window, cx)
+        }
+        DetailRow::NoReadme => muted("This plugin has no README.", cx).into_any_element(),
+        DetailRow::Feature(ix) => match page::features(entry).into_iter().nth(ix) {
+            Some(feature) => section(
+                feature.title,
+                line(feature.text, cx.theme().foreground, cx).into_any_element(),
+                cx,
+            )
             .into_any_element(),
-        DetailRow::Links => h_flex()
-            .flex_wrap()
-            .gap_2()
-            .children(entry.links.iter().enumerate().map(|(ix, link)| {
-                let url = link.url.clone();
-                Button::new(("plugin-link", ix))
-                    .small()
-                    .icon(IconName::ExternalLink)
-                    .label(link.label.clone())
-                    .tooltip(link.url.clone())
-                    .on_click(move |_, _, cx| cx.open_url(&url))
-            }))
+            None => div().into_any_element(),
+        },
+        DetailRow::NoFeatures => {
+            muted("Adds nothing that you work with directly.", cx).into_any_element()
+        }
+        DetailRow::Developers => Button::new("plugin-developers")
+            .small()
+            .ghost()
+            .icon(if developers {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            })
+            .label("For developers")
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_developers(cx)))
             .into_any_element(),
         DetailRow::Problems => {
             let color = cx.theme().danger;
@@ -168,7 +216,10 @@ pub fn render_detail_row(
         .into_any_element()
 }
 
-fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl IntoElement {
+pub(crate) fn render_header(
+    entry: &Entry,
+    cx: &mut Context<PluginManagerWindow>,
+) -> impl IntoElement {
     let byline = match (&entry.version, &entry.author) {
         (Some(version), Some(author)) => Some(format!("{version} · by {author}")),
         (Some(version), None) => Some(version.clone()),
@@ -178,6 +229,9 @@ fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl I
     let state = match (entry.kind, entry.enabled) {
         (EntryKind::Engine, _) => "Always present",
         (EntryKind::Library, _) => "Loaded",
+        // A look at a release has no row in the list yet.
+        (EntryKind::Package, _) if entry.package.is_some() => "In this project",
+        (EntryKind::Package, _) => "Not in this project",
         (EntryKind::Project, true) => "Built into this project's game",
         (EntryKind::Project, false) => "Not built into this project's game",
         (_, true) => "Enabled by this project",
@@ -216,14 +270,117 @@ fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl I
                         .child(tag(&entry.kind.label(), cx))
                         .child(tag(state, cx)),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .font_family(tokens::MONO)
-                        .text_color(cx.theme().muted_foreground)
-                        .child(format!("{} · {}", entry.id, entry.source)),
-                ),
+                .when(!entry.description.is_empty(), |this| {
+                    this.child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(pulsar_plugins::translated(&entry.description)),
+                    )
+                }),
         )
+        .children(super::settings_button::render(entry))
+}
+
+/// A top-level block of a README, changelog or release's notes, of the
+/// entry `id`.
+pub(crate) fn render_readme_block(
+    id: &str,
+    document: &str,
+    text: &str,
+    ix: usize,
+    window: &mut Window,
+    cx: &mut Context<PluginManagerWindow>,
+) -> AnyElement {
+    let key = SharedString::from(format!("plugin-{document}-{id}-{ix}"));
+    TextView::markdown(key, text.to_owned(), window, cx)
+        .selectable()
+        .into_any_element()
+}
+
+fn block(
+    entry: &Entry,
+    document: &str,
+    text: Option<&String>,
+    ix: usize,
+    window: &mut Window,
+    cx: &mut Context<PluginManagerWindow>,
+) -> AnyElement {
+    match text {
+        Some(text) => render_readme_block(&entry.id, document, text, ix, window, cx),
+        None => div().into_any_element(),
+    }
+}
+
+/// Copies what an issue about the plugin needs ([`report::issue_details`]).
+fn copy_details_button(entry: &Entry) -> Button {
+    let entry = entry.clone();
+    Button::new("plugin-copy-details")
+        .small()
+        .ghost()
+        .icon(IconName::Copy)
+        .label("Copy details")
+        .tooltip("Copy the plugin, versions, system and problems to paste into an issue")
+        .on_click(move |_, _, cx| {
+            let text = report::issue_details(
+                &entry,
+                &report::Host::this(),
+                dirs::home_dir().as_deref(),
+                engine_state::get_project_path()
+                    .map(PathBuf::from)
+                    .as_deref(),
+            );
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        })
+}
+
+/// The links, in their fixed order, and what else is known of the plugin.
+pub(crate) fn render_facts(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> AnyElement {
+    let links = v_flex()
+        .gap_1()
+        .items_start()
+        .children(entry.links.iter().enumerate().map(|(ix, link)| {
+            let url = link.url.clone();
+            Button::new(("plugin-link", ix))
+                .small()
+                .ghost()
+                .icon(IconName::ExternalLink)
+                .label(link.label.clone())
+                .tooltip(link.url.clone())
+                .on_click(move |_, _, cx| cx.open_url(&url))
+        }))
+        .when(
+            !matches!(entry.kind, EntryKind::Engine | EntryKind::Package),
+            |this| this.child(copy_details_button(entry)),
+        );
+    let source = format!("Source: {}", entry.source);
+    let license = entry
+        .license
+        .as_ref()
+        .map(|license| format!("License: {license}"));
+    let facts = v_flex()
+        .gap_1()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(div().font_family(tokens::MONO).child(entry.id.clone()))
+        .child(entry.kind.label())
+        .child(source)
+        .children(license);
+    let heading = |text: &'static str, cx: &mut Context<PluginManagerWindow>| {
+        div()
+            .text_sm()
+            .font_semibold()
+            .text_color(cx.theme().foreground)
+            .child(text)
+    };
+    v_flex()
+        .w_full()
+        .gap_2()
+        .child(heading("Resources", cx))
+        .child(links)
+        .child(heading("About", cx))
+        .child(facts)
+        .into_any_element()
 }
 
 /// Each set of a vendor's files that `entry` needs, with the way to its license.

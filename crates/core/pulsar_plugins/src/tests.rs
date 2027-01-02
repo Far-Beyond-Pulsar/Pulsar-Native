@@ -8,6 +8,8 @@ fn plugin(id: &str, requires: &[&str], by_default: bool) -> PluginDescriptor {
         name: id.into(),
         description: String::new(),
         icon: None,
+        readme: None,
+        changelog: None,
         version: None,
         authors: None,
         license: None,
@@ -15,6 +17,7 @@ fn plugin(id: &str, requires: &[&str], by_default: bool) -> PluginDescriptor {
         documentation: None,
         repository: None,
         issues: None,
+        contributes: Contributes::default(),
         enabled_by_default: by_default,
         provides: vec![ProvidedContract {
             id: format!("{id}.rows"),

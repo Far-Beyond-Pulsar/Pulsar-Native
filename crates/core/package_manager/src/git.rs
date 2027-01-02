@@ -144,6 +144,17 @@ enum Origin {
     Folder(PathBuf),
 }
 
+/// The most of GitHub's list of releases that is read.
+const MAX_RELEASE_NOTES: u64 = 4 * 1024 * 1024;
+
+/// A release as GitHub's web API tells of it.
+#[derive(serde::Deserialize)]
+pub(crate) struct ReleaseNote {
+    pub(crate) tag_name: String,
+    pub(crate) published_at: Option<String>,
+    pub(crate) body: Option<String>,
+}
+
 /// Where repositories are, and where they are kept.
 #[derive(Clone, Debug)]
 pub struct Remotes {
@@ -305,6 +316,42 @@ impl Remotes {
                 lfs::read_body(ctx, &mut response, most as u64).map(Some)
             }
         }
+    }
+
+    /// What GitHub shows of the releases of `repo`: each tag's day and notes.
+    /// Empty where GitHub's web API is not asked: offline, tests and a
+    /// repository that needs a sign-in.
+    pub(crate) fn release_notes(
+        &self,
+        ctx: &Context<'_>,
+        repo: &GitHubRepo,
+    ) -> Result<Vec<ReleaseNote>> {
+        if !matches!(self.origin, Origin::GitHub) || self.sign_in.of(repo).is_some() {
+            return Ok(Vec::new());
+        }
+        let fail = |why: String| Error::Fetch(format!("{repo}, releases: {why}"));
+        let mut url =
+            reqwest::Url::parse("https://api.github.com").map_err(|e| fail(e.to_string()))?;
+        url.path_segments_mut()
+            .map_err(|()| fail("cannot be addressed".to_owned()))?
+            .extend(["repos", repo.owner.as_str(), repo.name.as_str(), "releases"]);
+        url.set_query(Some("per_page=100"));
+        let client = lfs::client_builder()
+            .timeout(Duration::from_secs(30))
+            // Never to another host.
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| fail(e.to_string()))?;
+        let mut response = client
+            .get(url)
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .map_err(|e| fail(e.to_string()))?;
+        if !response.status().is_success() {
+            return Err(fail(response.status().to_string()));
+        }
+        let body = lfs::read_body(ctx, &mut response, MAX_RELEASE_NOTES)?;
+        serde_json::from_slice(&body).map_err(|e| fail(e.to_string()))
     }
 
     /// Whether GitHub shows `repo` only to those who sign in, which this then

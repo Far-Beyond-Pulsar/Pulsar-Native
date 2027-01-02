@@ -57,6 +57,7 @@ mod snapshot;
 mod store;
 mod trust;
 mod uses;
+mod versions;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -90,10 +91,11 @@ pub use plan::{
 };
 pub use preview::{preview_add, Preview};
 pub use project::switch_plugins;
-pub use registry::{registry, registry_of, Listing, Registry, REGISTRY};
+pub use registry::{registry, registry_of, Category, Links, Listing, Registry, REGISTRY};
 pub use resolve::{resolve, Catalog, Chosen, Loaded, Requirement, Source, Want};
 pub use samples::{copy_sample, sample_destination};
 pub use store::{while_packages_rest, Lease, STORE_DIR};
+pub use versions::{versions, ReleaseInfo};
 
 /// The download cache below the per-user app data: a bare repository for each
 /// GitHub repository, for a second project and for a restore without network.

@@ -7,7 +7,7 @@ use ui_common::tokens;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use package_manager::{AddRequest, Incoming, Listing, Overview, Peek, Plan};
+use package_manager::{AddRequest, Category, Incoming, Listing, Overview, Peek, Plan};
 use pulsar_project::local_plugins::TrustStore;
 use pulsar_project::package_plugins::Review;
 use rust_i18n::t;
@@ -20,17 +20,20 @@ use ui::{
 use ui_common::in_task::InTask as _;
 
 use super::ops::{self, News, Running};
-use super::state::{size, Activity, Failure, FailureKind, Job, Notice, Preview, Session};
+use super::state::{
+    size, Activity, Failure, FailureKind, Job, Notice, Preview, Session, VersionsOf,
+};
 use super::CodeState;
 use crate::components::render_external;
 use crate::model::{Entry, PackageRow, PackageState};
 use crate::screen::PluginManagerWindow;
+use page::{peek_entry, PackagePage};
+
+mod page;
 use editor_task_queue::{TaskDescription, TaskDuration};
 
 /// The most files of one package the review lists.
 const FILES_SHOWN: usize = 200;
-/// The most lines of a README a look shows.
-const README_LINES: usize = 200;
 
 /// The most packages of the registry shown at once; typing finds the others.
 const LISTED_SHOWN: usize = 100;
@@ -58,7 +61,9 @@ pub(crate) struct Packages {
     commit: Entity<InputState>,
     folder: Entity<InputState>,
     id: Entity<InputState>,
-    /// The version to move a package to, in its details.
+    /// The page whose Versions tab is open.
+    versions_tab: Option<VersionsOf>,
+    /// The version to move a package to, chosen on its Versions tab.
     new_version: Entity<InputState>,
     /// The person asked for the engine plugins of the review to be turned on.
     turn_on: bool,
@@ -68,6 +73,8 @@ pub(crate) struct Packages {
     browsing: bool,
     /// What to find among them.
     find: Entity<InputState>,
+    /// Only the listed packages of this category are shown.
+    category: Option<Category>,
     _find_changed: Subscription,
     /// The new-package form is open.
     making: bool,
@@ -111,11 +118,13 @@ impl Packages {
             commit: input(""),
             folder: input(""),
             id: input(""),
+            versions_tab: None,
             new_version: input("2.0.0"),
             turn_on: false,
             sample: None,
             browsing: false,
             find,
+            category: None,
             _find_changed: find_changed,
             making: false,
             local_id: input("studio.name"),
@@ -123,6 +132,13 @@ impl Packages {
             stale: false,
             watch: None,
         }
+    }
+}
+
+impl Packages {
+    /// A project is open, and no package is being looked at or changed.
+    pub(crate) fn ready_to_add(&self) -> bool {
+        self.project.is_some() && !self.adding && self.session.is_idle()
     }
 }
 
@@ -155,6 +171,7 @@ fn title_of(job: &Job) -> String {
         Job::ReviewCode(id) => t!("Packages.Progress.ReviewCode", id = id),
         Job::AllowCode(id) => t!("Packages.Progress.AllowCode", id = id),
         Job::TakeBackCode(id) => t!("Packages.Progress.TakeBackCode", id = id),
+        Job::Versions(of) => t!("Packages.Progress.Versions", id = of.id),
     }
     .into_owned()
 }
@@ -191,6 +208,7 @@ impl PluginManagerWindow {
             self.packages.adding = false;
             self.packages.loaded = None;
             self.packages.sample = None;
+            self.packages.versions_tab = None;
             self.packages.making = false;
             self.packages.browsing = false;
             self.packages.edit = None;
@@ -274,7 +292,10 @@ impl PluginManagerWindow {
             return;
         };
         // None of these changes the project.
-        if !matches!(job, Job::CheckUpdates | Job::Look | Job::Browse { .. }) {
+        if !matches!(
+            job,
+            Job::CheckUpdates | Job::Look | Job::Browse { .. } | Job::Versions(_)
+        ) {
             if let Some(kind) = blocked() {
                 self.refuse(kind, cx);
                 return;
@@ -283,6 +304,12 @@ impl PluginManagerWindow {
         let request = match &job {
             Job::Add | Job::Look => self.add_request(cx),
             Job::ChangeVersion(id) => self.version_request(id, cx),
+            Job::Versions(of) => AddRequest {
+                github: of.repository.clone(),
+                folder: of.folder.clone(),
+                id: Some(of.id.clone()),
+                ..AddRequest::default()
+            },
             _ => AddRequest::default(),
         };
         if matches!(job, Job::Add | Job::Look | Job::ChangeVersion(_)) && request.github.is_empty()
@@ -304,6 +331,7 @@ impl PluginManagerWindow {
         let title = title_of(&job);
         self.packages.running = Some(match job {
             Job::CheckUpdates => ops::check_updates(title, project, news),
+            Job::Versions(_) => ops::versions(title, request, news),
             Job::Look => ops::look(title, request, news),
             Job::Browse { now } => ops::browse(title, now, news),
             Job::CopySample(id) => {
@@ -384,6 +412,7 @@ impl PluginManagerWindow {
                 self.reload(cx);
             }
             News::Copied(result) => self.packages.session.copied(token, result),
+            News::Versioned(result) => self.packages.session.versioned(token, result),
             News::Browsed(result) => self.packages.session.browsed(token, result),
             News::Looked(result) => self
                 .packages
@@ -499,6 +528,35 @@ impl PluginManagerWindow {
         }
     }
 
+    /// A version chosen on the Versions tab: an added package is moved to it,
+    /// after the review; otherwise its page is shown.
+    fn choose_version(
+        &mut self,
+        id: &str,
+        version: &str,
+        added: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.packages.versions_tab = None;
+        let (input, job) = if added {
+            (
+                &self.packages.new_version,
+                Job::ChangeVersion(id.to_owned()),
+            )
+        } else {
+            // A commit typed in the form would contradict the version.
+            self.packages
+                .commit
+                .update(cx, |input, cx| input.set_value("", window, cx));
+            (&self.packages.version, Job::Look)
+        };
+        input.update(cx, |input, cx| {
+            input.set_value(version.to_owned(), window, cx)
+        });
+        self.start_package_job(job, cx);
+    }
+
     fn open_add_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for input in [
             &self.packages.address,
@@ -510,6 +568,7 @@ impl PluginManagerWindow {
             input.update(cx, |input, cx| input.set_value("", window, cx));
         }
         self.packages.session.peek = None;
+        self.packages.versions_tab = None;
         self.packages.making = false;
         self.packages.browsing = false;
         self.packages.adding = true;
@@ -536,7 +595,12 @@ impl PluginManagerWindow {
     }
 
     /// Look at a listed package: the add form, filled in for it.
-    fn open_listing(&mut self, listing: &Listing, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_listing(
+        &mut self,
+        listing: &Listing,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.open_add_form(window, cx);
         let request = listing.request();
         for (input, text) in [
@@ -592,7 +656,45 @@ impl PluginManagerWindow {
             body.push(warning_line(text, cx));
         }
         let text = self.packages.find.read(cx).text().to_string();
-        let found = registry.search(&text);
+        let mut found = registry.search(&text);
+        // Only those that a listed package has; with none, there is no filter.
+        let listed = |category: &Category| {
+            let categories = registry.packages.iter().flat_map(|p| &p.categories);
+            categories.into_iter().any(|listed| listed == category)
+        };
+        let categories: Vec<Category> = Category::ALL.into_iter().filter(listed).collect();
+        let chosen = self.packages.category.filter(|c| categories.contains(c));
+        if let Some(chosen) = chosen {
+            found.retain(|listing| listing.categories.contains(&chosen));
+        }
+        if !categories.is_empty() {
+            let buttons = std::iter::once(None)
+                .chain(categories.into_iter().map(Some))
+                .enumerate()
+                .map(|(n, category)| {
+                    Button::new(("package-category", n))
+                        .xsmall()
+                        .label(category_label(category))
+                        .map(|button| {
+                            if category == chosen {
+                                button.primary()
+                            } else {
+                                button.ghost()
+                            }
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.packages.category = category;
+                            cx.notify();
+                        }))
+                });
+            body.push(
+                h_flex()
+                    .gap_1()
+                    .flex_wrap()
+                    .children(buttons)
+                    .into_any_element(),
+            );
+        }
         if found.is_empty() {
             let why = if registry.packages.is_empty() {
                 t!("Packages.Browse.Empty")
@@ -615,15 +717,56 @@ impl PluginManagerWindow {
     }
 
     fn render_listing(&self, n: usize, listing: &Listing, cx: &mut Context<Self>) -> AnyElement {
-        let mut from = vec![listing.id.clone(), listing.repository.clone()];
-        if !listing.author.is_empty() {
-            from.push(listing.author.clone());
+        let mut from = Vec::new();
+        if let Some(version) = &listing.version {
+            from.push(version.to_string());
         }
+        from.extend(listing.released.clone());
+        from.extend([listing.author.clone(), listing.id.clone()]);
+        if let Some(has_code) = listing.has_code {
+            let kind = if has_code {
+                t!("Packages.Browse.Code")
+            } else {
+                t!("Packages.Browse.Content")
+            };
+            from.push(kind.into_owned());
+        }
+        let too_new = listing
+            .version
+            .as_ref()
+            .filter(|_| listing.needs_newer_engine(&package_manager::engine_version()));
         let packages = &self.packages.overview.packages;
         if packages.iter().any(|package| package.id == listing.id) {
             from.push(t!("Packages.Browse.InProject").into_owned());
         }
         let chosen = listing.clone();
+        let replaced = listing.replaced_by.clone().map(|other| {
+            let registry = self.packages.session.registry.as_ref();
+            let name = registry
+                .and_then(|registry| registry.packages.iter().find(|p| p.id == other))
+                .map_or_else(|| other.clone(), |p| p.name.clone());
+            h_flex()
+                .gap_2()
+                .items_center()
+                .child(warning_line(
+                    t!("Packages.Browse.ReplacedBy", name = name).into_owned(),
+                    cx,
+                ))
+                .child(
+                    Button::new(("show-replacement", n))
+                        .xsmall()
+                        .ghost()
+                        .label(t!("Packages.Button.ShowReplacement").into_owned())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.packages.category = None;
+                            let other = other.clone();
+                            this.packages
+                                .find
+                                .update(cx, |find, cx| find.set_value(other, window, cx));
+                            cx.notify();
+                        })),
+                )
+        });
         h_flex()
             .w_full()
             .p_3()
@@ -632,16 +775,22 @@ impl PluginManagerWindow {
             .rounded_md()
             .border_1()
             .border_color(cx.theme().border)
+            .child(listing_icon(listing, cx))
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
                     .gap_1()
                     .child(heading(listing.name.clone(), cx))
-                    .child(text_line(from.join(" · "), cx))
                     .when(!listing.description.is_empty(), |this| {
                         this.child(text_line(listing.description.clone(), cx))
-                    }),
+                    })
+                    .child(text_line(from.join(" · "), cx))
+                    .when_some(too_new, |this, version| {
+                        let text = t!("Packages.Browse.NeedsNewer", version = version.to_string());
+                        this.child(warning_line(text.into_owned(), cx))
+                    })
+                    .children(replaced),
             )
             .child(
                 Button::new(("open-listed-package", n))
@@ -893,11 +1042,19 @@ impl PluginManagerWindow {
     }
 
     /// The registry, a form or the review, in place of the list while one is open.
-    pub(crate) fn render_package_pane(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn render_package_pane(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let body = match &self.packages.session.activity {
             Activity::Review { job, preview, .. } => self.render_review(job, preview, cx),
             Activity::Consent { review } => self.render_consent(review, cx),
-            _ if self.packages.adding => self.render_add_form(cx),
+            _ if self.packages.adding => match &self.packages.session.peek {
+                // A look shows the package's page in place of the form.
+                Some(peek) => self.render_peek(peek, window, cx),
+                None => self.render_add_form(cx),
+            },
             _ if self.packages.making => self.render_new_form(cx),
             _ if self.packages.browsing => self.render_browse(cx),
             _ => return None,
@@ -973,9 +1130,6 @@ impl PluginManagerWindow {
                 )
                 .into_any_element(),
         );
-        if let Some(peek) = &self.packages.session.peek {
-            body.push(render_peek(peek, cx));
-        }
         body
     }
 
@@ -1015,7 +1169,8 @@ impl PluginManagerWindow {
             | Job::EditInProject(_)
             | Job::ReviewCode(_)
             | Job::AllowCode(_)
-            | Job::TakeBackCode(_) => (
+            | Job::TakeBackCode(_)
+            | Job::Versions(_) => (
                 t!("Packages.Review.Title.Restore"),
                 t!("Packages.Button.Confirm.Restore"),
             ),
@@ -1296,6 +1451,7 @@ impl PluginManagerWindow {
         &self,
         entry: &Entry,
         row: &PackageRow,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let info = &row.info;
@@ -1308,25 +1464,13 @@ impl PluginManagerWindow {
                 ids.join(", ")
             }
         };
-        let source = entry.source.clone();
-        let mut lines = vec![
-            info.description.clone(),
-            match &info.version {
-                Some(version) => t!("Packages.Details.Version", version = version).into_owned(),
-                None => t!("Packages.Details.NotLocked").into_owned(),
-            },
-            match &info.local {
-                Some(folder) => t!("Packages.Details.Local", folder = folder).into_owned(),
-                None => t!("Packages.Details.Source", source = source).into_owned(),
-            },
-        ];
-        if info.downloaded {
-            let license = if info.license.is_empty() {
-                t!("Packages.Details.NoLicense").into_owned()
-            } else {
-                info.license.clone()
-            };
-            lines.push(t!("Packages.Details.License", license = license).into_owned());
+        // The version, license, source and description are on the page.
+        let mut lines = Vec::new();
+        if let Some(folder) = &info.local {
+            lines.push(t!("Packages.Details.Local", folder = folder).into_owned());
+        }
+        if info.version.is_none() {
+            lines.push(t!("Packages.Details.NotLocked").into_owned());
         }
         if info.version.is_some() && info.local.is_none() {
             let bytes = size(info.bytes);
@@ -1406,17 +1550,6 @@ impl PluginManagerWindow {
                     .into_any_element(),
             );
         }
-        if info.local.is_none() {
-            let address = format!("https://github.com/{}", info.repository);
-            actions.push(
-                Button::new("open-package-repository")
-                    .small()
-                    .ghost()
-                    .label(t!("Packages.Button.GitHub").into_owned())
-                    .on_click(move |_, _, cx| cx.open_url(&address))
-                    .into_any_element(),
-            );
-        }
         // A second press, after saying where the copy goes.
         let mut edit = Vec::new();
         if info.local.is_none() && info.downloaded && info.version.is_some() {
@@ -1465,51 +1598,112 @@ impl PluginManagerWindow {
             );
         }
 
-        let mut change_version = None;
-        if info.listed && info.version.is_some() && info.local.is_none() {
-            let id = info.id.clone();
-            change_version = Some(
-                h_flex()
-                    .pt_2()
-                    .gap_2()
-                    .max_w(px(420.))
-                    .child(TextInput::new(&self.packages.new_version).small())
-                    .child(
-                        Button::new("change-package-version")
-                            .small()
-                            .ghost()
-                            .label(t!("Packages.Button.ChangeVersion").into_owned())
-                            .disabled(!idle)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.start_package_job(Job::ChangeVersion(id.clone()), cx)
-                            })),
-                    )
-                    .into_any_element(),
-            );
-        }
         let samples = self.render_samples(info, idle, cx);
         let vendors = (!entry.external.is_empty()).then(|| render_external(entry, cx));
 
+        // Below the README: what only a package in the project has.
+        let mut below = vec![heading(t!("Packages.Details.InProject").into_owned(), cx)];
+        below.extend(
+            lines
+                .into_iter()
+                .filter(|line| !line.is_empty())
+                .map(|line| text_line(line, cx)),
+        );
+        below.extend(edit);
+        below.extend(samples);
+        actions.insert(0, text_line(state_label(row), cx));
+        let versions = (info.local.is_none() && !info.repository.is_empty()).then(|| VersionsOf {
+            repository: info.repository.clone(),
+            folder: info.folder.clone(),
+            id: info.id.clone(),
+        });
+        // Only a listed, locked package is moved to another version.
+        let change = (info.listed && info.version.is_some()).then_some(true);
+        let page = PackagePage {
+            versions,
+            current: info.version.clone(),
+            change,
+            actions,
+            above: vendors.into_iter().collect(),
+            below,
+        };
         v_flex()
             .id("package-details")
             .size_full()
             .overflow_y_scroll()
             .p_5()
-            .gap_2()
-            .child(heading(entry.name.clone(), cx))
-            .child(text_line(format!("{} · {}", info.id, state_label(row)), cx))
-            .children(
-                lines
-                    .into_iter()
-                    .filter(|line| !line.is_empty())
-                    .map(|line| text_line(line, cx)),
-            )
-            .child(h_flex().pt_2().gap_2().flex_wrap().children(actions))
-            .children(vendors)
-            .children(change_version)
-            .children(edit)
-            .children(samples)
+            .gap_3()
+            .children(self.render_package_page(entry, page, window, cx))
             .into_any_element()
+    }
+
+    /// The page of a release that is not added yet.
+    fn render_peek(
+        &self,
+        peek: &Peek,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let entry = peek_entry(peek);
+        let mut below = Vec::new();
+        if let Some(engine) = &peek.newer_engine {
+            below.push(warning_line(
+                t!("Packages.Peek.Engine", engine = engine).into_owned(),
+                cx,
+            ));
+        }
+        if peek.has_code {
+            below.push(warning_line(t!("Packages.Peek.Code").into_owned(), cx));
+        }
+        if !peek.dependencies.is_empty() {
+            let ids = peek.dependencies.join(", ");
+            below.push(text_line(
+                t!("Packages.Details.Needs", ids = ids).into_owned(),
+                cx,
+            ));
+        }
+        if !peek.requires.is_empty() {
+            let plugins = peek.requires.join(", ");
+            below.push(text_line(
+                t!("Packages.Peek.Plugins", plugins = plugins).into_owned(),
+                cx,
+            ));
+        }
+        below.extend(peek.notes.iter().map(|note| text_line(note.clone(), cx)));
+        below.push(text_line(t!("Packages.Peek.Unchecked").into_owned(), cx));
+        let idle = self.packages.session.is_idle();
+        let actions = vec![Button::new("add-shown-package")
+            .small()
+            .primary()
+            .label(t!("Packages.Button.Add").into_owned())
+            .disabled(!idle)
+            .on_click(cx.listener(|this, _, _, cx| this.start_package_job(Job::Add, cx)))
+            .into_any_element()];
+        let page = PackagePage {
+            versions: Some(VersionsOf {
+                repository: peek.repository.clone(),
+                folder: peek.folder.clone(),
+                id: peek.id.clone(),
+            }),
+            current: Some(peek.version.clone()),
+            change: Some(false),
+            actions,
+            above: Vec::new(),
+            below,
+        };
+        let back = Button::new("back-to-add-form")
+            .small()
+            .ghost()
+            .label(t!("Packages.Button.Back").into_owned())
+            .disabled(!idle)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.packages.session.peek = None;
+                this.packages.versions_tab = None;
+                cx.notify();
+            }));
+        let mut body = vec![h_flex().child(back).into_any_element()];
+        body.extend(self.render_package_page(&entry, page, window, cx));
+        body
     }
 
     /// A downloaded package's samples, each to be copied into the project
@@ -1581,6 +1775,52 @@ pub(crate) fn state_label(row: &PackageRow) -> String {
         PackageState::Update(version) => t!("Packages.State.Update", version = version),
     }
     .into_owned()
+}
+
+/// The name of a category; of `None`, of all of them.
+fn category_label(category: Option<Category>) -> String {
+    match category {
+        None => t!("Packages.Category.All"),
+        Some(Category::Languages) => t!("Packages.Category.Languages"),
+        Some(Category::Rendering) => t!("Packages.Category.Rendering"),
+        Some(Category::Gameplay) => t!("Packages.Category.Gameplay"),
+        Some(Category::Assets) => t!("Packages.Category.Assets"),
+        Some(Category::EditorTools) => t!("Packages.Category.EditorTools"),
+    }
+    .into_owned()
+}
+
+/// A listing's icon, framed like a plugin's in the list.
+fn listing_icon(listing: &Listing, cx: &App) -> AnyElement {
+    let frame = div()
+        .size_11()
+        .flex_shrink_0()
+        .rounded_lg()
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .justify_center();
+    match &listing.icon {
+        Some((format, bytes)) => {
+            let image = Image::from_bytes(ui_common::image_format(*format), bytes.clone());
+            frame
+                .child(
+                    img(std::sync::Arc::new(image))
+                        .size_full()
+                        .object_fit(ObjectFit::Contain),
+                )
+                .into_any_element()
+        }
+        None => frame
+            .border_1()
+            .border_color(cx.theme().border)
+            .child(
+                Icon::new(IconName::Box)
+                    .size(tokens::ICON_LARGE)
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .into_any_element(),
+    }
 }
 
 fn heading(text: String, cx: &App) -> AnyElement {
@@ -1662,69 +1902,6 @@ fn banner(
                 .children(detail.map(|detail| text_line(detail, cx))),
         )
         .when_some(button, |this, button| this.child(button))
-        .into_any_element()
-}
-
-/// What a release says about itself. Everything in it is the package
-/// author's text, shown as plain text.
-fn render_peek(peek: &Peek, cx: &App) -> AnyElement {
-    let license = if peek.license.is_empty() {
-        t!("Packages.Details.NoLicense").into_owned()
-    } else {
-        peek.license.clone()
-    };
-    let mut lines = vec![
-        format!("{} · {}", peek.id, peek.source),
-        peek.description.clone(),
-        t!("Packages.Details.License", license = license).into_owned(),
-    ];
-    if let Some(engine) = &peek.newer_engine {
-        lines.push(t!("Packages.Peek.Engine", engine = engine).into_owned());
-    }
-    if peek.has_code {
-        lines.push(t!("Packages.Peek.Code").into_owned());
-    }
-    if !peek.dependencies.is_empty() {
-        let ids = peek.dependencies.join(", ");
-        lines.push(t!("Packages.Details.Needs", ids = ids).into_owned());
-    }
-    if !peek.requires.is_empty() {
-        let plugins = peek.requires.join(", ");
-        lines.push(t!("Packages.Peek.Plugins", plugins = plugins).into_owned());
-    }
-    lines.extend(peek.notes.iter().cloned());
-    lines.push(t!("Packages.Peek.Unchecked").into_owned());
-    let readme = match &peek.readme {
-        Some(readme) => readme
-            .lines()
-            .take(README_LINES)
-            .map(|line| text_line(line.to_owned(), cx))
-            .collect(),
-        None => vec![text_line(t!("Packages.Peek.NoReadme").into_owned(), cx)],
-    };
-    v_flex()
-        .w_full()
-        .p_3()
-        .gap_1()
-        .rounded_md()
-        .border_1()
-        .border_color(cx.theme().border)
-        .child(heading(format!("{} {}", peek.name, peek.version), cx))
-        .children(
-            lines
-                .into_iter()
-                .filter(|line| !line.is_empty())
-                .map(|line| text_line(line, cx)),
-        )
-        .child(
-            v_flex()
-                .id("package-readme")
-                .w_full()
-                .pt_2()
-                .max_h(px(320.))
-                .overflow_y_scroll()
-                .children(readme),
-        )
         .into_any_element()
 }
 

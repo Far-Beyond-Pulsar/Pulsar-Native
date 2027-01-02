@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use package_manager::{Change, Incoming, Peek, Registry};
+use package_manager::{Change, Incoming, Peek, Registry, ReleaseInfo};
 use pulsar_project::package_plugins::Review;
 
 /// One thing the person asked for.
@@ -39,6 +39,17 @@ pub enum Job {
     AllowCode(String),
     /// Take that permission back.
     TakeBackCode(String),
+    /// Read which releases a package has.
+    Versions(VersionsOf),
+}
+
+/// The package whose releases are listed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VersionsOf {
+    /// `owner/repository`.
+    pub repository: String,
+    pub folder: Option<String>,
+    pub id: String,
 }
 
 /// Which message heads a failure.
@@ -155,6 +166,8 @@ pub struct Session<P> {
     pub updates: BTreeMap<String, String>,
     /// What the last look showed, until another job starts.
     pub peek: Option<Peek>,
+    /// The releases last read, and of which package.
+    pub versions: Option<(VersionsOf, Vec<ReleaseInfo>)>,
     /// The packages the registry lists, as last read.
     pub registry: Option<Registry>,
     next: u64,
@@ -167,6 +180,7 @@ impl<P> Default for Session<P> {
             notice: None,
             updates: BTreeMap::new(),
             peek: None,
+            versions: None,
             registry: None,
             next: 0,
         }
@@ -198,7 +212,10 @@ impl<P> Session<P> {
         }
         self.next += 1;
         self.notice = None;
-        self.peek = None;
+        // The releases are read for the page that a look shows.
+        if !matches!(job, Job::Versions(_)) {
+            self.peek = None;
+        }
         self.activity = Activity::Working {
             job,
             token: self.next,
@@ -358,6 +375,19 @@ impl<P> Session<P> {
             _ if cancelled => self.stopped(Stop::Cancelled),
             Ok(peek) => self.peek = Some(peek),
             Err(stop) => self.stopped(stop),
+        }
+    }
+
+    /// The releases were read, or were not: then what was read before stays.
+    pub fn versioned(&mut self, from: u64, result: Result<Vec<ReleaseInfo>, Stop>) {
+        let Some((job, cancelled, _)) = self.finished(from) else {
+            return;
+        };
+        match (job, result) {
+            _ if cancelled => self.stopped(Stop::Cancelled),
+            (Job::Versions(of), Ok(releases)) => self.versions = Some((of, releases)),
+            (_, Ok(_)) => {}
+            (_, Err(stop)) => self.stopped(stop),
         }
     }
 
@@ -667,6 +697,9 @@ mod tests {
             name: "A".into(),
             version: "1.0.0".into(),
             source: "o/r".into(),
+            repository: "o/r".into(),
+            folder: None,
+            plugin_files: None,
             commit: "c".into(),
             description: String::new(),
             license: String::new(),

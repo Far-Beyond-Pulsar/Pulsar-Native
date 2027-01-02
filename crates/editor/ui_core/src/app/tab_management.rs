@@ -202,6 +202,10 @@ impl PulsarApp {
         if record_history {
             self.state.push_navigation(path.clone());
         }
+        // Developer source browsing is not a file of the project.
+        if editor_project_root.is_none() {
+            ui_plugin_manager::recommend::file_opened(&path, window, cx);
+        }
 
         if activate_editor_for_path(&self.state.dock_area, &path, window, cx) {
             tracing::debug!("Activated existing editor for: {:?}", path);

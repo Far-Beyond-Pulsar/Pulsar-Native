@@ -245,6 +245,8 @@ fn search_json(registry: &Registry, words: &str) -> Value {
                 "repository": listing.repository,
                 "folder": listing.folder,
                 "tags": listing.tags,
+                "version": listing.version.as_ref().map(ToString::to_string),
+                "replaced_by": listing.replaced_by,
             })
         })
         .collect();
@@ -526,7 +528,7 @@ mod tests {
             author: "Acme".into(),
             repository: "acme/packs".into(),
             folder: Some(format!("pack{n}")),
-            tags: Vec::new(),
+            ..Default::default()
         };
         let registry = Registry {
             packages: (0..FOUND + 2).map(listing).collect(),

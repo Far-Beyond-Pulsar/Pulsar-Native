@@ -3,6 +3,8 @@ name = "sprite_editor_plugin"
 license = "MPL-2.0"
 version = "0.1.0"
 edition = "2024"
+authors = ["Far Beyond Pulsar"]
+repository = "https://github.com/Far-Beyond-Pulsar/Pulsar-Native"
 publish = false
 description = "Sprite editor (pulsar.sprite_editor): the plugin's root crate, the one place it registers the .sprite file type, its editor and the sprite animator component"
 # `examples/` would be the plugin's examples crate, not this package's examples.

@@ -10,11 +10,13 @@
 //! their nodes and the buffers they read, settings, editors, importers...),
 //! as the registrations summarize themselves.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use package_manager::{Overview, PackageInfo};
 use plugin_manager::{CatalogPlugin, CatalogSnapshot, PluginDetails, Provider, RequirementState};
-use pulsar_plugins::{PluginDescriptor, ProjectPlugins, Summary};
+use pulsar_plugins::{
+    Contribution as _, PluginDescriptor, PluginDocument, PluginLink, ProjectPlugins, Summary,
+};
 use pulsar_project::external::{ExternalStore, State};
 use pulsar_project::local_plugins::editor::{LoadState, Status};
 use pulsar_project::local_plugins::LocalPlugins;
@@ -64,7 +66,14 @@ pub struct Entry {
     /// Who made it, when known.
     pub author: Option<String>,
     /// Web pages about it, in the fixed order and with the fixed labels.
-    pub links: Vec<pulsar_plugins::PluginLink>,
+    pub links: Vec<PluginLink>,
+    /// Its license, when it names one.
+    pub license: Option<String>,
+    /// Its README, by top-level block ([`crate::readme::blocks`]). Shared, as
+    /// the view copies entries to draw them.
+    pub readme: std::sync::Arc<Vec<String>>,
+    /// Its changelog, likewise.
+    pub changelog: std::sync::Arc<Vec<String>>,
     pub kind: EntryKind,
     /// Whether the open project has it (the engine and loaded libraries
     /// always do).
@@ -155,6 +164,54 @@ impl Entry {
                 .any(|requirement| requirement.state == RowState::Unmet)
     }
 
+    /// The group of the list that this entry is in.
+    pub fn section(&self) -> Section {
+        if self.needs_attention() {
+            return Section::NeedsAttention;
+        }
+        match self.kind {
+            EntryKind::Library | EntryKind::Project | EntryKind::Package => Section::Installed,
+            EntryKind::Plugin | EntryKind::EditorTool | EntryKind::Engine => {
+                Section::ComesWithPulsar
+            }
+        }
+    }
+
+    /// How good a match of `query` (lower case) this entry is, best first: in
+    /// the name, a file type, the description, then anything else. A query
+    /// with a leading dot is a file type, so it matches a name only as a
+    /// whole word.
+    fn match_rank(&self, query: &str) -> u8 {
+        let term = query.trim_start_matches('.');
+        let name = self.name.to_lowercase();
+        let in_name = if term == query {
+            name.contains(query)
+        } else {
+            name.split(|c: char| !c.is_alphanumeric())
+                .any(|word| word == term)
+        };
+        if in_name {
+            0
+        } else if self.handles_file_type(term) {
+            1
+        } else if self.description.to_lowercase().contains(query) {
+            2
+        } else {
+            3
+        }
+    }
+
+    /// Whether a contribution names the file type `extension`, which it writes
+    /// as `(.extension)` at its end.
+    fn handles_file_type(&self, extension: &str) -> bool {
+        let suffix = format!("(.{extension})");
+        self.groups
+            .iter()
+            .flat_map(|group| &group.items)
+            .flat_map(|item| std::iter::once(&item.label).chain(&item.details))
+            .any(|text| text.to_lowercase().ends_with(&suffix))
+    }
+
     fn matches(&self, query: &str) -> bool {
         let hit = |text: &str| text.to_lowercase().contains(query);
         hit(&self.id)
@@ -170,6 +227,51 @@ impl Entry {
             || self.provides.iter().any(|c| hit(c))
             || self.requirements.iter().any(|r| hit(&r.contract))
     }
+}
+
+/// A group of the list, in the order the list shows them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Section {
+    NeedsAttention,
+    /// What was added to the engine: packages, the project's own plugins and
+    /// loaded libraries.
+    Installed,
+    ComesWithPulsar,
+}
+
+impl Section {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::NeedsAttention => "Needs attention",
+            Self::Installed => "Installed",
+            Self::ComesWithPulsar => "Comes with Pulsar",
+        }
+    }
+}
+
+/// One row of the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListRow {
+    /// A group's heading, with how many entries it holds.
+    Section(Section, usize),
+    /// An index into [`Extensions::entries`].
+    Entry(usize),
+}
+
+/// The first sentence of `text`, for a row of the list.
+pub fn first_sentence(text: &str) -> &str {
+    let line = text.trim().lines().next().unwrap_or_default();
+    let end = line.char_indices().find_map(|(at, c)| match c {
+        '\u{3002}' => Some(at + c.len_utf8()),
+        // Not the dot of "e.g. this".
+        '.' => {
+            let mut rest = line[at + 1..].chars();
+            (rest.next() == Some(' ') && rest.next().is_some_and(char::is_uppercase))
+                .then_some(at + 1)
+        }
+        _ => None,
+    });
+    &line[..end.unwrap_or(line.len())]
 }
 
 /// Which entries the list shows.
@@ -257,6 +359,9 @@ impl Extensions {
             version: None,
             author: None,
             links: Vec::new(),
+            license: None,
+            readme: Default::default(),
+            changelog: Default::default(),
             kind: EntryKind::Engine,
             enabled: true,
             source: "engine crates".into(),
@@ -348,6 +453,9 @@ impl Extensions {
                 version: descriptor.version.clone(),
                 author: descriptor.authors.clone(),
                 links: descriptor.links(),
+                license: descriptor.license.clone(),
+                readme: blocks_of(plugin.readme.as_ref(), descriptor.repository.as_deref()),
+                changelog: blocks_of(plugin.changelog.as_ref(), descriptor.repository.as_deref()),
                 kind: EntryKind::Project,
                 enabled: wanted && allowed && !taken,
                 source: plugin.dir.clone(),
@@ -368,6 +476,9 @@ impl Extensions {
                 version: None,
                 author: None,
                 links: Vec::new(),
+                license: None,
+                readme: Default::default(),
+                changelog: Default::default(),
                 kind: EntryKind::Project,
                 enabled: false,
                 source: broken.dir.clone(),
@@ -458,13 +569,24 @@ impl Extensions {
                 (None, Some(folder)) => format!("{}/{folder}", info.repository),
                 (None, None) => info.repository.clone(),
             };
+            let shown = of_package(PackageText {
+                version: info.version.as_deref(),
+                license: &info.license,
+                repository: Some(&info.repository).filter(|_| info.local.is_none()),
+                folder: info.folder.as_deref(),
+                readme: info.readme.as_deref(),
+                plugin_files: info.plugin_files.as_ref(),
+            });
             self.entries.push(Entry {
                 id: format!("package:{}", info.id),
                 name: info.name.clone(),
                 description: info.description.clone(),
-                version: None,
-                author: None,
-                links: Vec::new(),
+                version: shown.version,
+                author: shown.author,
+                links: shown.links,
+                license: shown.license,
+                readme: shown.readme,
+                changelog: Default::default(),
                 kind: EntryKind::Package,
                 enabled: info.downloaded,
                 source,
@@ -498,7 +620,37 @@ impl Extensions {
             .count()
     }
 
-    /// The entries to list, as indices into [`Self::entries`].
+    /// The rows that show `visible` (from [`Self::visible`] with the same
+    /// `query`): each group under its heading, without the entries of a
+    /// `closed` one. A search is one list, so that the best match is first.
+    pub fn rows(&self, visible: &[usize], query: &str, closed: &HashSet<Section>) -> Vec<ListRow> {
+        if !query.trim().is_empty() {
+            return visible.iter().copied().map(ListRow::Entry).collect();
+        }
+        let mut rows = Vec::new();
+        for section in [
+            Section::NeedsAttention,
+            Section::Installed,
+            Section::ComesWithPulsar,
+        ] {
+            let members: Vec<usize> = visible
+                .iter()
+                .copied()
+                .filter(|&index| self.entries[index].section() == section)
+                .collect();
+            if members.is_empty() {
+                continue;
+            }
+            rows.push(ListRow::Section(section, members.len()));
+            if !closed.contains(&section) {
+                rows.extend(members.into_iter().map(ListRow::Entry));
+            }
+        }
+        rows
+    }
+
+    /// The entries to list, as indices into [`Self::entries`]: by group, or by
+    /// how well they match a search, and then by `sort`.
     pub fn visible(&self, filter: Filter, query: &str, sort: Sort) -> Vec<usize> {
         let query = query.trim().to_lowercase();
         let mut indices: Vec<usize> = self
@@ -530,6 +682,12 @@ impl Extensions {
                     })
                     .then_with(|| name(a).cmp(&name(b)))
             }),
+        }
+        // Both keep the order above among equals.
+        if query.is_empty() {
+            indices.sort_by_key(|&index| self.entries[index].section());
+        } else {
+            indices.sort_by_key(|&index| self.entries[index].match_rank(&query));
         }
         indices
     }
@@ -598,6 +756,15 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
             }
         }
     }
+    let repository = descriptor.repository.as_deref();
+    let readme = blocks_of(
+        pulsar_plugins::document_of(&descriptor.id, PluginDocument::README).as_ref(),
+        repository,
+    );
+    let changelog = blocks_of(
+        pulsar_plugins::document_of(&descriptor.id, PluginDocument::CHANGELOG).as_ref(),
+        repository,
+    );
     Entry {
         id: descriptor.id.clone(),
         name: descriptor.name.clone(),
@@ -605,6 +772,9 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
         version: descriptor.version.clone(),
         author: descriptor.authors.clone(),
         links: descriptor.links(),
+        license: descriptor.license.clone(),
+        readme,
+        changelog,
         kind: if descriptor.editor_only {
             EntryKind::EditorTool
         } else {
@@ -632,6 +802,87 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
         problems,
         package: None,
     }
+}
+
+/// What is read of a package to show its page.
+pub(crate) struct PackageText<'a> {
+    pub version: Option<&'a str>,
+    pub license: &'a str,
+    /// `owner/repository`; `None` for a folder of the project.
+    pub repository: Option<&'a String>,
+    pub folder: Option<&'a str>,
+    pub readme: Option<&'a str>,
+    /// The `pulsar-plugin.toml` and `Cargo.toml` of its first plugin.
+    pub plugin_files: Option<&'a (String, Option<String>)>,
+}
+
+/// What a package's page says about it.
+pub(crate) struct PackageShown {
+    pub version: Option<String>,
+    pub author: Option<String>,
+    pub license: Option<String>,
+    pub links: Vec<PluginLink>,
+    pub readme: std::sync::Arc<Vec<String>>,
+}
+
+/// The facts and README of a package, the same before and after it is added.
+pub(crate) fn of_package(package: PackageText<'_>) -> PackageShown {
+    let repository = package
+        .repository
+        .filter(|repository| !repository.is_empty())
+        .map(|repository| format!("https://github.com/{repository}"));
+    // What its first plugin's files say; without them, only where it is.
+    let mut plugin = package
+        .plugin_files
+        .and_then(|(descriptor, _)| PluginDescriptor::parse(descriptor).ok())
+        .unwrap_or_else(|| {
+            PluginDescriptor::parse("id = \"package\"\nname = \"package\"\nroot = \"package\"")
+                .expect("an empty descriptor parses")
+        });
+    let manifest = package
+        .plugin_files
+        .and_then(|(_, manifest)| manifest.as_deref())
+        .and_then(|manifest| toml::from_str::<toml::Table>(manifest).ok());
+    if let Some(manifest) = manifest {
+        plugin.apply_manifest(&manifest);
+    }
+    if plugin.repository.is_none() {
+        plugin.repository.clone_from(&repository);
+    }
+    let links = plugin.links();
+    // Relative links start where the README is in the repository.
+    let path = match package.folder {
+        Some(folder) => format!("{folder}/README.md"),
+        None => "README.md".to_owned(),
+    };
+    let readme = package
+        .readme
+        .map(|text| crate::readme::blocks(text, &path, repository.as_deref()))
+        .unwrap_or_default();
+    // The package's version and license, not its plugin's.
+    let license = Some(package.license)
+        .filter(|license| !license.is_empty())
+        .map(str::to_owned)
+        .or(plugin.license);
+    PackageShown {
+        version: package.version.map(str::to_owned),
+        author: plugin.authors,
+        license,
+        links,
+        readme: std::sync::Arc::new(readme),
+    }
+}
+
+/// The blocks of `document`, its relative links going to `repository`.
+fn blocks_of(
+    document: Option<&pulsar_plugins::Document>,
+    repository: Option<&str>,
+) -> std::sync::Arc<Vec<String>> {
+    std::sync::Arc::new(
+        document
+            .map(|document| crate::readme::blocks(&document.text, &document.path, repository))
+            .unwrap_or_default(),
+    )
 }
 
 /// Whether a catalog problem names `descriptor`'s plugin.
@@ -722,6 +973,9 @@ fn library_entry(library: &PluginDetails) -> Entry {
         version: (!metadata.version.trim().is_empty()).then(|| metadata.version.clone()),
         author: (!metadata.author.trim().is_empty()).then(|| metadata.author.clone()),
         links: Vec::new(),
+        license: None,
+        readme: Default::default(),
+        changelog: Default::default(),
         kind: EntryKind::Library,
         enabled: true,
         source: library.library_path.display().to_string(),
@@ -750,6 +1004,10 @@ fn groups(summaries: &[Summary]) -> Vec<Group> {
             }),
         };
     for summary in summaries {
+        // Shown in the page's header and links, not as something it adds.
+        if summary.category == PluginDocument::CATEGORY {
+            continue;
+        }
         if summary.category == "render.features" {
             for feature in &summary.children {
                 push(
@@ -832,6 +1090,8 @@ mod project_plugin_tests {
                     "id = \"game.spinner\"\nname = \"Spinner\"\nroot = \"spinner_plugin\"\n",
                 )
                 .unwrap(),
+                readme: None,
+                changelog: None,
                 crates: Vec::new(),
             }],
             broken: vec![BrokenPlugin {
@@ -1089,6 +1349,9 @@ mod tests {
             version: None,
             author: None,
             links: Vec::new(),
+            license: None,
+            readme: Default::default(),
+            changelog: Default::default(),
             kind: EntryKind::Library,
             enabled: true,
             source: format!("plugins/editor/{id}.dll"),
@@ -1190,6 +1453,99 @@ mod tests {
         assert!(model.entry("package:b.gone").unwrap().needs_attention());
         assert_eq!(model.count(Filter::Updates), 1);
         assert_eq!(model.visible(Filter::All, "acme/pack", Sort::Name).len(), 4);
+    }
+
+    fn entry(id: &str, name: &str, description: &str, detail: &str) -> Entry {
+        Entry {
+            id: id.into(),
+            name: name.into(),
+            description: description.into(),
+            version: None,
+            author: None,
+            links: Vec::new(),
+            license: None,
+            readme: Default::default(),
+            changelog: Default::default(),
+            kind: EntryKind::Plugin,
+            enabled: true,
+            source: String::new(),
+            groups: vec![Group {
+                category: "language".into(),
+                title: "Language".into(),
+                items: vec![Item {
+                    id: id.into(),
+                    label: id.into(),
+                    details: vec![detail.into()],
+                }],
+            }],
+            provides: Vec::new(),
+            requirements: Vec::new(),
+            required_by: Vec::new(),
+            problems: Vec::new(),
+            external: Vec::new(),
+            package: None,
+        }
+    }
+
+    #[test]
+    fn a_search_puts_the_best_match_first() {
+        let model = Extensions {
+            entries: vec![
+                entry("a", "Alpha", "Reads scene.json files.", ""),
+                entry("b", "Beta", "", "Editor file type: Data (.json)"),
+                entry("c", "Aardvark", "", "writes a.json"),
+                entry("d", "JSON tools", "", ""),
+            ],
+            ..Extensions::default()
+        };
+        let found = |query: &str| -> Vec<&str> {
+            model
+                .visible(Filter::All, query, Sort::Name)
+                .into_iter()
+                .map(|index| model.entries[index].id.as_str())
+                .collect()
+        };
+        assert_eq!(found("json"), ["d", "b", "a", "c"]);
+        // "JSON tools" has no ".json" anywhere, so the dot leaves it out.
+        assert_eq!(found(".json"), ["b", "a", "c"]);
+    }
+
+    #[test]
+    fn the_list_is_grouped_until_a_search() {
+        let mut broken = entry("broken", "Broken", "", "");
+        broken.problems.push("does not load".into());
+        let mut own = entry("own", "Own", "", "");
+        own.kind = EntryKind::Project;
+        let model = Extensions {
+            entries: vec![entry("shipped", "Apple", "", ""), own, broken],
+            ..Extensions::default()
+        };
+        let visible = model.visible(Filter::All, "", Sort::Name);
+        assert_eq!(
+            model.rows(&visible, "", &HashSet::new()),
+            [
+                ListRow::Section(Section::NeedsAttention, 1),
+                ListRow::Entry(2),
+                ListRow::Section(Section::Installed, 1),
+                ListRow::Entry(1),
+                ListRow::Section(Section::ComesWithPulsar, 1),
+                ListRow::Entry(0),
+            ]
+        );
+        let closed = HashSet::from([Section::Installed]);
+        assert_eq!(model.rows(&visible, "", &closed).len(), 5);
+        let found = model.visible(Filter::All, "apple", Sort::Name);
+        assert_eq!(model.rows(&found, "apple", &closed), [ListRow::Entry(0)]);
+    }
+
+    #[test]
+    fn a_row_shows_the_first_sentence() {
+        assert_eq!(
+            first_sentence("Edits e.g. json files. Needs jjp: https://x.test"),
+            "Edits e.g. json files."
+        );
+        assert_eq!(first_sentence("One line\nand another"), "One line");
+        assert_eq!(first_sentence(""), "");
     }
 
     /// A disabled provider: its consumer is disabled too, and both entries

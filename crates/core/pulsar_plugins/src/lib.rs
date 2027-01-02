@@ -86,6 +86,14 @@ pub struct PluginDescriptor {
     /// [`installed!`].
     #[serde(default)]
     pub icon: Option<String>,
+    /// The README of its page, relative to this file, in place of the one
+    /// Cargo finds for the root crate. Compiled in by [`installed!`].
+    #[serde(default)]
+    pub readme: Option<String>,
+    /// The changelog of its page, relative to this file. Compiled in by
+    /// [`installed!`]; without one the page has no such tab.
+    #[serde(default)]
+    pub changelog: Option<String>,
     /// The root crate's version, from Cargo unless the descriptor names one.
     #[serde(default)]
     pub version: Option<String>,
@@ -108,6 +116,10 @@ pub struct PluginDescriptor {
     /// Where to report a problem; only this names the Report a problem link.
     #[serde(default)]
     pub issues: Option<String>,
+    /// What it handles, for those who cannot run it: the package registry
+    /// reads this from the file ([`Contributes`]).
+    #[serde(default)]
+    pub contributes: Contributes,
     /// Whether a project that does not name it has it.
     #[serde(default = "enabled_by_default")]
     pub enabled_by_default: bool,
@@ -144,6 +156,16 @@ pub struct PluginDescriptor {
 
 fn enabled_by_default() -> bool {
     true
+}
+
+/// `contributes` of a descriptor. A registration says the same to the engine;
+/// this is for readers of the file alone.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Contributes {
+    /// The file extensions it handles, without a dot (`["json", "jsonc"]`).
+    #[serde(default)]
+    pub extensions: Vec<String>,
 }
 
 impl PluginDescriptor {
@@ -228,7 +250,7 @@ impl PluginDescriptor {
 
     /// Parse a descriptor and fill what it leaves out from the root crate's
     /// Cargo fields.
-    pub fn parse_with_cargo(source: &str, cargo: &InstalledCargo) -> Result<Self, String> {
+    pub fn parse_with_cargo(source: &str, cargo: &InstalledCargo<'_>) -> Result<Self, String> {
         let mut descriptor = Self::parse(source)?;
         descriptor.apply_cargo(cargo);
         Ok(descriptor)
@@ -236,7 +258,7 @@ impl PluginDescriptor {
 
     /// Use `cargo`'s values where the descriptor names none. Bad addresses from
     /// Cargo are left out.
-    pub fn apply_cargo(&mut self, cargo: &InstalledCargo) {
+    pub fn apply_cargo(&mut self, cargo: &InstalledCargo<'_>) {
         if self.version.is_none() {
             self.version = non_empty(cargo.version.to_owned());
         }
@@ -252,6 +274,29 @@ impl PluginDescriptor {
         if self.repository.is_none() {
             self.repository = checked_cargo_address("repository", cargo.repository);
         }
+    }
+
+    /// [`apply_cargo`](Self::apply_cargo) from a `Cargo.toml` read as a file,
+    /// for a plugin that is not built. A value inherited from a workspace is
+    /// not known.
+    pub fn apply_manifest(&mut self, manifest: &toml::Table) {
+        let package = manifest.get("package").and_then(toml::Value::as_table);
+        let value = |key: &str| package.and_then(|package| package.get(key));
+        let text = |key: &str| value(key).and_then(toml::Value::as_str).unwrap_or_default();
+        let authors = value("authors")
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(toml::Value::as_str)
+            .collect::<Vec<_>>()
+            .join(":");
+        self.apply_cargo(&InstalledCargo {
+            version: text("version"),
+            authors: &authors,
+            license: text("license"),
+            homepage: text("homepage"),
+            repository: text("repository"),
+        });
     }
 
     /// The links shown on its page, in their fixed order and with their fixed
@@ -287,7 +332,7 @@ impl PluginDescriptor {
 
     /// The descriptor source with the resolved Cargo fields filled in, for a
     /// library export to pass to the host.
-    pub(crate) fn source_with_cargo(source: &str, cargo: &InstalledCargo) -> String {
+    pub(crate) fn source_with_cargo(source: &str, cargo: &InstalledCargo<'_>) -> String {
         let Ok(descriptor) = Self::parse_with_cargo(source, cargo) else {
             return source.to_owned();
         };
@@ -374,15 +419,16 @@ fn checked_cargo_address(field: &str, value: &str) -> Option<String> {
 
 /// The Cargo package fields of a plugin's root crate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub struct InstalledCargo {
-    pub version: &'static str,
-    pub authors: &'static str,
-    pub license: &'static str,
-    pub homepage: &'static str,
-    pub repository: &'static str,
+pub struct InstalledCargo<'a> {
+    pub version: &'a str,
+    /// Separated by `:`, as `CARGO_PKG_AUTHORS`.
+    pub authors: &'a str,
+    pub license: &'a str,
+    pub homepage: &'a str,
+    pub repository: &'a str,
 }
 
-impl InstalledCargo {
+impl InstalledCargo<'_> {
     /// No package fields set (for tests and literals without Cargo).
     pub const EMPTY: Self = Self {
         version: "",
@@ -404,7 +450,7 @@ pub struct InstalledPlugin {
     /// registers.
     pub build: Option<fn(&mut PluginBuilder)>,
     /// The root crate's package fields Cargo set at build time.
-    pub cargo: InstalledCargo,
+    pub cargo: InstalledCargo<'static>,
 }
 
 inventory::collect!(InstalledPlugin);
@@ -415,8 +461,9 @@ inventory::collect!(InstalledPlugin);
 /// the plugin is then installed there, and its build runs the first time a
 /// registry is read. The plugin's root crate calls it once, at its root;
 /// the crate then has `PLUGIN_DESCRIPTOR` (the source) and
-/// `plugin_descriptor()` (parsed). A descriptor's `icon` is compiled in and
-/// registered by the plugin's build.
+/// `plugin_descriptor()` (parsed). The plugin's build also registers a
+/// descriptor's `icon`, the README and the changelog ([`PluginDocument`]),
+/// all compiled in.
 #[macro_export]
 macro_rules! installed {
     ($path:literal, $build:path) => {
@@ -447,10 +494,29 @@ macro_rules! installed {
         const __PLUGIN_ICON: ::core::option::Option<($crate::IconFormat, &'static [u8])> =
             $crate::plugin_icon!($path);
 
+        const __PLUGIN_README: ::core::option::Option<(&'static str, &'static str)> =
+            $crate::plugin_document!($path, "readme");
+
+        const __PLUGIN_CHANGELOG: ::core::option::Option<(&'static str, &'static str)> =
+            $crate::plugin_document!($path, "changelog");
+
         fn __plugin_build(p: &mut $crate::PluginBuilder) {
             let build: ::core::option::Option<fn(&mut $crate::PluginBuilder)> = $build;
             if let ::core::option::Option::Some(build) = build {
                 build(p);
+            }
+            for (kind, document) in [
+                ($crate::PluginDocument::README, __PLUGIN_README),
+                ($crate::PluginDocument::CHANGELOG, __PLUGIN_CHANGELOG),
+            ] {
+                if let ::core::option::Option::Some((path, text)) = document {
+                    p.add($crate::PluginDocument {
+                        origin: p.origin(),
+                        kind,
+                        path,
+                        text,
+                    });
+                }
             }
             if let ::core::option::Option::Some((format, bytes)) = __PLUGIN_ICON {
                 p.add($crate::PluginIcon {
@@ -473,7 +539,7 @@ macro_rules! installed {
 }
 
 #[doc(hidden)]
-pub use pulsar_macros::plugin_icon;
+pub use pulsar_macros::{plugin_document, plugin_icon};
 
 /// The origin of a registration: the package that submits it, a plugin's
 /// root crate. Every registration names it, so the registries can skip a
@@ -535,13 +601,15 @@ pub use listeners::{Listeners, Subscription};
 
 mod credit;
 pub use credit::{credit_logo, Credit, CreditLogo};
+mod document;
+pub use document::{document_of, Document, PluginDocument, DOCUMENT_LIMIT};
 mod external;
 pub use external::{External, ExternalFile};
 mod icon;
 mod link;
 mod unreadable;
 pub use icon::{icon_of, IconFormat, PluginIcon};
-pub use link::PluginLink;
+pub use link::{github_repository, PluginLink};
 pub use unreadable::UnreadableList;
 mod translation;
 pub use translation::{translated, translated_by, Translations};
@@ -665,6 +733,27 @@ pub(crate) fn add_installed(descriptor: PluginDescriptor) {
     *set = Box::leak(plugins.into_boxed_slice());
     drop(set);
     reactivate_for_installed();
+}
+
+/// The plugins a project suggests to its team: `plugins` of `[recommended]` in
+/// its `Pulsar.toml`, each once. A suggestion only: nothing is turned on by it.
+pub fn recommended_plugins(project_file: &str) -> Vec<String> {
+    let Ok(table) = toml::from_str::<toml::Table>(project_file) else {
+        return Vec::new();
+    };
+    let listed = table
+        .get("recommended")
+        .and_then(|recommended| recommended.get("plugins"))
+        .and_then(toml::Value::as_array);
+    let mut seen = BTreeSet::new();
+    listed
+        .into_iter()
+        .flatten()
+        .filter_map(toml::Value::as_str)
+        .filter(|id| !id.is_empty() && seen.insert(*id))
+        .take(64)
+        .map(str::to_owned)
+        .collect()
 }
 
 /// A project's `[plugins]` list: the plugins it names, enabled or not.
@@ -1030,6 +1119,15 @@ pub fn restrict_to_project(id: &str, project_root: &Path) {
         .write()
         .unwrap_or_else(|poison| poison.into_inner())
         .insert(id.to_owned(), project_root.to_path_buf());
+}
+
+/// Whether plugin `id` was said to belong to a project
+/// ([`restrict_to_project`]): one of its own, or of its packages.
+pub fn belongs_to_a_project(id: &str) -> bool {
+    RESTRICTED
+        .read()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .contains_key(id)
 }
 
 /// `project`, with every plugin that belongs to a project other than the one

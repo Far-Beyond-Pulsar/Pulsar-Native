@@ -23,6 +23,15 @@ pub(crate) fn repository_base(url: &str) -> &str {
     url.strip_suffix(".git").unwrap_or(url)
 }
 
+/// `owner` and `name` of a repository on GitHub.
+pub fn github_repository(url: &str) -> Option<(&str, &str)> {
+    let path = repository_base(url).strip_prefix("https://github.com/")?;
+    let mut parts = path.split(['/', '?', '#']);
+    let (owner, name) = (parts.next()?, parts.next()?);
+    let name = name.strip_suffix(".git").unwrap_or(name);
+    (!owner.is_empty() && !name.is_empty()).then_some((owner, name))
+}
+
 /// Whether two addresses name the same page, ignoring a trailing slash or `.git`.
 pub(crate) fn same_address(a: &str, b: &str) -> bool {
     repository_base(a).trim_end_matches('/') == repository_base(b).trim_end_matches('/')
@@ -129,6 +138,24 @@ mod tests {
         let plugin = with_cargo(BASE, &cargo);
         assert_eq!(plugin.homepage, None);
         assert_eq!(plugin.repository, None);
+    }
+
+    #[test]
+    fn a_manifest_read_as_a_file_fills_the_same_fields() {
+        let manifest: toml::Table = toml::from_str(
+            "[package]\nversion = \"0.1.0\"\nauthors = [\"Ada <ada@example.com>\", \"Bob\"]\n\
+             license.workspace = true\nrepository = \"https://github.com/x/y\"\n",
+        )
+        .unwrap();
+        let mut plugin = PluginDescriptor::parse(BASE).unwrap();
+        plugin.apply_manifest(&manifest);
+        assert_eq!(plugin.version.as_deref(), Some("0.1.0"));
+        assert_eq!(plugin.authors.as_deref(), Some("Ada, Bob"));
+        assert_eq!(plugin.license, None);
+        assert_eq!(
+            links(&plugin),
+            [pair("Repository", "https://github.com/x/y")]
+        );
     }
 
     fn links(plugin: &PluginDescriptor) -> Vec<(String, String)> {

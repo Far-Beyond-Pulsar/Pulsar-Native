@@ -1,10 +1,11 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 use ui_common::tokens;
 
 use editor_task_queue::{TaskDescription, TaskDuration};
 
 use gpui::prelude::FluentBuilder;
-use gpui::{uniform_list, *};
+use gpui::*;
 use pulsar_project::external;
 use pulsar_project::local_plugins::editor::{self, LoadState};
 use pulsar_project::local_plugins::{self, TrustStore};
@@ -14,6 +15,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{InputEvent, InputState, TextInput},
+    tab::TabBar,
     v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, StyledExt, TitleBar,
 };
 use ui_common::chrome;
@@ -21,12 +23,14 @@ use ui_common::in_task::InTask as _;
 use ui_common::PulsarWindowExt as _;
 
 use crate::components::{
-    detail_rows, render_detail_row, render_empty_state, render_plugin_item, DetailRow,
+    detail_rows, fixed_rows, render_detail_row, render_empty_state, render_facts,
+    render_plugin_item, DetailRow,
 };
 use crate::handlers;
 use crate::license_window::{LicenseRequest, LicenseWindow, VendorFiles};
-use crate::model::{Entry, EntryKind, Extensions, Filter, PackageState, Sort};
+use crate::model::{Entry, EntryKind, Extensions, Filter, ListRow, PackageState, Section, Sort};
 use crate::packages::{warning_line, Packages};
+use crate::page::{self, Tab};
 
 /// Below this width the viewer switches from side-by-side list and details to
 /// one pane at a time (the list, then an entry's details on click): narrow
@@ -34,6 +38,10 @@ use crate::packages::{warning_line, Packages};
 /// The same rule applies wherever the view is laid out — standalone window or
 /// embedded panel — so there is only one layout to keep in step.
 const NARROW_BREAKPOINT: f32 = 760.;
+
+/// Below this width of the details pane, the links and facts stand above the
+/// README rather than beside it.
+const PANE_NARROW_BREAKPOINT: f32 = 640.;
 
 /// The Extensions viewer: every installed plugin, loaded plugin library and
 /// the engine's own registrations, with what each contributes and the
@@ -56,7 +64,22 @@ pub struct PluginManagerWindow {
     detail_rows: Vec<DetailRow>,
     details: ListState,
     details_scrollbar: ui::scroll::ScrollbarState,
+    /// The tab of the selected entry's page, and whether its developer section
+    /// is open.
+    tab: Tab,
+    developers: bool,
+    /// The entry and search the tab was chosen for: a reload keeps it.
+    page_of: (Option<String>, String),
+    /// Whether the pane that shows a page is too narrow for a column beside
+    /// the README (measured each frame).
+    pub(crate) pane_narrow: bool,
     visible: Vec<usize>,
+    /// The rows of the list that shows them: group headings and entries.
+    rows: Vec<ListRow>,
+    list: ListState,
+    list_scrollbar: ui::scroll::ScrollbarState,
+    /// The groups the person closed.
+    closed: HashSet<Section>,
     search_input: Entity<InputState>,
     search_query: String,
     filter: Filter,
@@ -69,6 +92,8 @@ pub struct PluginManagerWindow {
     pub(crate) project: Option<ProjectExtensions>,
     /// The project's packages from GitHub.
     pub(crate) packages: Packages,
+    /// The Recommended section.
+    pub(crate) recommended: crate::recommend::Section,
     /// The read of the catalog in flight: one at a time.
     catalog_task: Option<Task<()>>,
     /// Something changed while it ran, so what it brings may be old.
@@ -228,7 +253,15 @@ impl PluginManagerWindow {
             detail_rows: Vec::new(),
             details: ListState::new(0, ListAlignment::Top, px(600.)),
             details_scrollbar: ui::scroll::ScrollbarState::default(),
+            tab: Tab::default(),
+            developers: false,
+            page_of: (None, String::new()),
+            pane_narrow: false,
             visible: Vec::new(),
+            rows: Vec::new(),
+            list: ListState::new(0, ListAlignment::Top, px(600.)),
+            list_scrollbar: ui::scroll::ScrollbarState::default(),
+            closed: HashSet::new(),
             search_input,
             search_query: String::new(),
             filter: Filter::All,
@@ -236,6 +269,7 @@ impl PluginManagerWindow {
             loaded_from: (0, 0, 0, 0),
             project: None,
             packages: Packages::new(window, cx),
+            recommended: Default::default(),
             catalog_task: None,
             reload_again: false,
             trust_error: None,
@@ -269,7 +303,29 @@ impl PluginManagerWindow {
                 .first()
                 .map(|index| self.model.entries[*index].id.clone());
         }
+        self.refresh_rows();
         self.refresh_details();
+    }
+
+    /// The list keeps its place while its rows stay the same.
+    fn refresh_rows(&mut self) {
+        let rows = self
+            .model
+            .rows(&self.visible, &self.search_query, &self.closed);
+        if rows != self.rows {
+            self.list.reset(rows.len());
+            self.rows = rows;
+        }
+    }
+
+    fn toggle_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        if !self.closed.remove(&section) {
+            self.closed.insert(section);
+        }
+        let top = self.list.logical_scroll_top();
+        self.refresh_rows();
+        self.list.scroll_to(top);
+        cx.notify();
     }
 
     pub(crate) fn select(&mut self, entry: Option<String>, cx: &mut Context<Self>) {
@@ -285,18 +341,52 @@ impl PluginManagerWindow {
         cx.notify();
     }
 
-    /// The selected entry's sections, shown from the top.
+    /// The selected entry's sections, shown from the top. A newly selected
+    /// entry or a new search opens the page where it belongs.
     fn refresh_details(&mut self) {
-        self.detail_rows = self
-            .selected
-            .as_deref()
-            .and_then(|id| self.model.entry(id))
-            .map(detail_rows)
+        let entry = self.selected.as_deref().and_then(|id| self.model.entry(id));
+        if let Some(entry) = entry {
+            let page_of = (self.selected.clone(), self.search_query.clone());
+            if self.page_of != page_of {
+                (self.tab, self.developers) = page::opens_at(entry, &self.search_query);
+                self.page_of = page_of;
+            }
+            if !page::tabs(entry).contains(&self.tab) {
+                self.tab = Tab::Details;
+            }
+        }
+        self.detail_rows = entry
+            .map(|entry| detail_rows(entry, self.tab, self.developers, self.pane_narrow))
             .unwrap_or_default();
         self.details.reset(self.detail_rows.len());
     }
 
-    fn render_details(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn select_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.tab = tab;
+        self.refresh_details();
+        cx.notify();
+    }
+
+    /// Open or close the developer section, keeping the place in the page.
+    pub(crate) fn toggle_developers(&mut self, cx: &mut Context<Self>) {
+        self.developers = !self.developers;
+        let Some(entry) = self.selected.as_deref().and_then(|id| self.model.entry(id)) else {
+            return;
+        };
+        let rows = detail_rows(entry, self.tab, self.developers, self.pane_narrow);
+        // Everything up to the heading, which is drawn again, stays.
+        let keep = self
+            .detail_rows
+            .iter()
+            .position(|row| *row == DetailRow::Developers)
+            .unwrap_or_default();
+        self.details
+            .splice(keep..self.detail_rows.len(), rows.len() - keep);
+        self.detail_rows = rows;
+        cx.notify();
+    }
+
+    fn render_details(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let package = self
             .selected
             .as_deref()
@@ -305,16 +395,58 @@ impl PluginManagerWindow {
             .cloned();
         if let Some(entry) = &package {
             if let Some(row) = &entry.package {
-                return self.render_package_details(entry, row, cx);
+                return self.render_package_details(entry, row, window, cx);
             }
         }
-        div()
+        let Some(entry) = self
+            .selected
+            .as_deref()
+            .and_then(|id| self.model.entry(id))
+            .cloned()
+        else {
+            return div().into_any_element();
+        };
+        let fixed: Vec<AnyElement> = fixed_rows(&entry)
+            .into_iter()
+            .map(|row| render_detail_row(&entry, &self.model, row, self.developers, window, cx))
+            .collect();
+        let tabs = page::tabs(&entry);
+        let selected = tabs.iter().position(|tab| *tab == self.tab).unwrap_or(0);
+        let labels = tabs
+            .iter()
+            .map(|tab| (Some(SharedString::from(tab.label())), false))
+            .collect();
+        let shown = tabs.clone();
+        let tab_bar = TabBar::new("plugin-tabs")
+            .underline()
+            .selected_index(selected)
+            .build_tabs(tabs.len(), labels, move |ix, _, _| {
+                ui::tab::Tab::new(shown[ix].label()).mr_5()
+            })
+            .on_click(cx.listener(move |this, ix: &usize, _, cx| {
+                if let Some(tab) = tabs.get(*ix) {
+                    this.select_tab(*tab, cx);
+                }
+            }));
+        let beside = (self.tab == Tab::Details && !self.pane_narrow).then(|| {
+            div()
+                .id("plugin-facts")
+                .w(px(220.))
+                .flex_shrink_0()
+                .h_full()
+                .overflow_y_scroll()
+                .p_3()
+                .border_l_1()
+                .border_color(cx.theme().border.opacity(0.7))
+                .child(render_facts(&entry, cx))
+        });
+        let rows = div()
             .relative()
             .size_full()
             .child(
                 list(
                     self.details.clone(),
-                    cx.processor(|this, ix: usize, _window, cx| {
+                    cx.processor(|this, ix: usize, window, cx| {
                         let (Some(row), Some(entry)) = (
                             this.detail_rows.get(ix).copied(),
                             this.selected
@@ -324,7 +456,7 @@ impl PluginManagerWindow {
                         ) else {
                             return div().into_any_element();
                         };
-                        render_detail_row(&entry, &this.model, row, cx)
+                        render_detail_row(&entry, &this.model, row, this.developers, window, cx)
                     }),
                 )
                 .size_full(),
@@ -340,6 +472,29 @@ impl PluginManagerWindow {
                         &self.details_scrollbar,
                         &self.details,
                     )),
+            )
+            .into_any_element();
+
+        v_flex()
+            .size_full()
+            .child(measure_pane(cx))
+            .child(
+                div()
+                    .id("plugin-above-tabs")
+                    .w_full()
+                    .flex_shrink_0()
+                    .max_h(px(260.))
+                    .overflow_y_scroll()
+                    .children(fixed),
+            )
+            .child(div().w_full().flex_shrink_0().px_5().child(tab_bar))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(div().flex_1().min_w_0().h_full().pt_3().child(rows))
+                    .children(beside),
             )
             .into_any_element()
     }
@@ -448,6 +603,28 @@ impl PluginManagerWindow {
     }
 }
 
+/// Measures the width of the pane that shows a page, for
+/// [`PluginManagerWindow::pane_narrow`]. It takes no height.
+pub(crate) fn measure_pane(cx: &mut Context<PluginManagerWindow>) -> impl IntoElement {
+    let weak = cx.entity().downgrade();
+    canvas(
+        move |bounds, _, cx| {
+            let Some(this) = weak.upgrade() else { return };
+            this.update(cx, |this, cx| {
+                let narrow = bounds.size.width < px(PANE_NARROW_BREAKPOINT);
+                if this.pane_narrow != narrow {
+                    this.pane_narrow = narrow;
+                    this.refresh_details();
+                    cx.notify();
+                }
+            });
+        },
+        |_, (), _, _| {},
+    )
+    .w_full()
+    .h(px(0.))
+}
+
 impl Focusable for PluginManagerWindow {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
@@ -455,9 +632,11 @@ impl Focusable for PluginManagerWindow {
 }
 
 impl Render for PluginManagerWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.reload_if_changed(cx);
         self.sync_packages(cx);
+        self.sync_recommended(cx);
+        self.add_recommended(window, cx);
         let total = self
             .model
             .entries
@@ -490,7 +669,8 @@ impl Render for PluginManagerWindow {
             .collect();
         let package_buttons = self.render_package_buttons(cx);
         let package_banners = self.render_package_banners(cx);
-        let package_pane = self.render_package_pane(cx);
+        let package_pane = self.render_package_pane(window, cx);
+        let recommended = self.render_recommended(cx);
         let narrow = self.narrow;
 
         // Measure the width this view is laid out at — a standalone window or
@@ -585,6 +765,7 @@ impl Render for PluginManagerWindow {
                             .map(|project| self.render_project_banner(project, cx)),
                     )
                     .children(package_banners)
+                    .children(recommended.filter(|_| package_pane.is_none()))
                     .when(package_pane.is_none(), |this| {
                         this.child(render_extension_toolbar(
                             &search_input,
@@ -600,7 +781,7 @@ impl Render for PluginManagerWindow {
                     })
                     .child(match package_pane {
                         Some(pane) => pane,
-                        None => render_extension_workspace(self, selected.as_ref(), cx),
+                        None => render_extension_workspace(self, selected.as_ref(), window, cx),
                     })
                     .child(render_footer(
                         self.visible.len(),
@@ -879,15 +1060,14 @@ fn render_problem_banner(
 fn render_extension_workspace(
     this: &mut PluginManagerWindow,
     selected: Option<&Entry>,
+    window: &mut Window,
     cx: &mut Context<PluginManagerWindow>,
 ) -> AnyElement {
     if this.narrow {
-        return render_narrow_workspace(this, selected, cx);
+        return render_narrow_workspace(this, selected, window, cx);
     }
 
-    let total_count = this.model.entries.len();
-    let visible_count = this.visible.len();
-    let details = this.render_details(cx);
+    let details = this.render_details(window, cx);
 
     h_flex()
         .flex_1()
@@ -902,7 +1082,7 @@ fn render_extension_workspace(
                 .overflow_hidden()
                 .border_r_1()
                 .border_color(cx.theme().border)
-                .child(render_list_pane(total_count, visible_count, cx)),
+                .child(render_list_pane(this, cx)),
         )
         .child(
             v_flex()
@@ -924,10 +1104,11 @@ fn render_extension_workspace(
 fn render_narrow_workspace(
     this: &mut PluginManagerWindow,
     selected: Option<&Entry>,
+    window: &mut Window,
     cx: &mut Context<PluginManagerWindow>,
 ) -> AnyElement {
     if this.detail_open && selected.is_some() {
-        let details = this.render_details(cx);
+        let details = this.render_details(window, cx);
         return v_flex()
             .flex_1()
             .min_h_0()
@@ -965,24 +1146,23 @@ fn render_narrow_workspace(
             .into_any_element();
     }
 
-    let total_count = this.model.entries.len();
-    let visible_count = this.visible.len();
     v_flex()
         .flex_1()
         .min_h_0()
         .w_full()
         .overflow_hidden()
-        .child(render_list_pane(total_count, visible_count, cx))
+        .child(render_list_pane(this, cx))
         .into_any_element()
 }
 
-/// The extensions list: its header row and the uniform list (or the empty
-/// search state). Shared by both layouts.
+/// The extensions list: its header row and the list (or the empty search
+/// state). Shared by both layouts.
 fn render_list_pane(
-    total_count: usize,
-    visible_count: usize,
+    this: &PluginManagerWindow,
     cx: &mut Context<PluginManagerWindow>,
 ) -> AnyElement {
+    let total_count = this.model.entries.len();
+    let visible_count = this.visible.len();
     v_flex()
         .w_full()
         .flex_1()
@@ -1021,33 +1201,70 @@ fn render_list_pane(
                 .min_h_0()
                 .overflow_hidden()
                 .child(
-                    uniform_list(
-                        "plugin-manager-list",
-                        visible_count,
-                        cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
-                            range
-                                .filter_map(|visible_index| {
-                                    this.visible
-                                        .get(visible_index)
-                                        .and_then(|index| this.model.entries.get(*index))
-                                })
-                                .map(|entry| {
-                                    let is_selected = this.selected.as_ref() == Some(&entry.id);
-                                    div()
-                                        .w_full()
-                                        .h(px(76.))
-                                        .px_2()
-                                        .child(render_plugin_item(entry, is_selected, cx))
-                                        .into_any_element()
-                                })
-                                .collect::<Vec<_>>()
-                        }),
+                    list(
+                        this.list.clone(),
+                        cx.processor(|this, ix: usize, _window, cx| this.render_list_row(ix, cx)),
                     )
                     .size_full(),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .bottom_0()
+                        .w(px(12.))
+                        .child(ui::scroll::Scrollbar::vertical(
+                            &this.list_scrollbar,
+                            &this.list,
+                        )),
                 )
                 .into_any_element()
         })
         .into_any_element()
+}
+
+impl PluginManagerWindow {
+    fn render_list_row(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        match self.rows.get(ix).copied() {
+            Some(ListRow::Section(section, count)) => {
+                let icon = if self.closed.contains(&section) {
+                    IconName::ChevronRight
+                } else {
+                    IconName::ChevronDown
+                };
+                h_flex()
+                    .id(SharedString::from(section.label()))
+                    .w_full()
+                    .px_2()
+                    .py_1()
+                    .gap_1()
+                    .items_center()
+                    .cursor_pointer()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(cx.theme().muted_foreground)
+                    .hover(|style| style.bg(cx.theme().secondary.opacity(0.4)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(section, cx)))
+                    .child(Icon::new(icon).size(tokens::ICON_ROW))
+                    .child(format!("{} \u{b7} {count}", section.label()))
+                    .into_any_element()
+            }
+            Some(ListRow::Entry(index)) => match self.model.entries.get(index) {
+                Some(entry) => {
+                    let is_selected = self.selected.as_ref() == Some(&entry.id);
+                    div()
+                        .w_full()
+                        .h(px(76.))
+                        .px_2()
+                        .child(render_plugin_item(entry, is_selected, cx))
+                        .into_any_element()
+                }
+                None => div().into_any_element(),
+            },
+            None => div().into_any_element(),
+        }
+    }
 }
 
 fn render_footer(

@@ -46,6 +46,10 @@ pub struct LocalPlugin {
     /// Its folder, project-relative (`extensions/<folder>`).
     pub dir: String,
     pub descriptor: PluginDescriptor,
+    /// Its README, read from its files.
+    pub readme: Option<pulsar_plugins::Document>,
+    /// Its changelog, read from its files.
+    pub changelog: Option<pulsar_plugins::Document>,
     /// Its root crate and the crates it depends on by path.
     pub crates: Vec<LocalCrate>,
 }
@@ -185,7 +189,7 @@ pub fn discover(project_root: &Path) -> LocalPlugins {
 pub(crate) fn read_plugin(path: &Path, dir: &str) -> Result<LocalPlugin, String> {
     let descriptor = virtual_fs::read_to_string(&path.join(DESCRIPTOR_FILE))
         .map_err(|_| format!("it has no {DESCRIPTOR_FILE}"))?;
-    let descriptor = PluginDescriptor::parse(&descriptor)
+    let mut descriptor = PluginDescriptor::parse(&descriptor)
         .map_err(|error| format!("{DESCRIPTOR_FILE}: {error}"))?;
     if descriptor.editor_only {
         return Err(
@@ -221,10 +225,52 @@ pub(crate) fn read_plugin(path: &Path, dir: &str) -> Result<LocalPlugin, String>
         krate.built_with_the_workspace = built.contains(&krate.name);
         krate.engine_dependencies = named.remove(&krate.name).unwrap_or_default();
     }
+    let manifest = read_manifest(path)?;
+    descriptor.apply_manifest(&manifest);
     Ok(LocalPlugin {
         dir: dir.to_owned(),
+        readme: read_readme(path, &descriptor, &manifest),
+        changelog: descriptor
+            .changelog
+            .as_deref()
+            .and_then(|name| read_document(path, name)),
         descriptor,
         crates,
+    })
+}
+
+/// The README in `path`: the one the descriptor names, else the one Cargo
+/// would find. None when it is outside the folder, over
+/// [`pulsar_plugins::DOCUMENT_LIMIT`] or unreadable: the page does without.
+fn read_readme(
+    path: &Path,
+    descriptor: &PluginDescriptor,
+    manifest: &toml::Table,
+) -> Option<pulsar_plugins::Document> {
+    let stated = manifest.get("package").and_then(|p| p.get("readme"));
+    let name = match (&descriptor.readme, stated) {
+        (Some(name), _) => name.as_str(),
+        (None, Some(value)) => value.as_str()?,
+        (None, None) => "README.md",
+    };
+    read_document(path, name)
+}
+
+/// The file `name` of the plugin in `path`, under the same limits.
+fn read_document(path: &Path, name: &str) -> Option<pulsar_plugins::Document> {
+    let inside = Path::new(name).components().all(|part| {
+        matches!(
+            part,
+            std::path::Component::Normal(_) | std::path::Component::CurDir
+        )
+    });
+    let text = inside
+        .then(|| virtual_fs::read_to_string(&path.join(name)).ok())
+        .flatten()
+        .filter(|text| text.len() <= pulsar_plugins::DOCUMENT_LIMIT)?;
+    Some(pulsar_plugins::Document {
+        path: name.to_owned(),
+        text,
     })
 }
 

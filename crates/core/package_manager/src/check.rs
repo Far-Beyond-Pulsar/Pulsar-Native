@@ -64,8 +64,69 @@ pub fn new_package(folder: &Path, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Every file below `folder`, `/` separated, without git's own folder.
+/// What a commit of a package folder leaves out: what git ignores and does not
+/// track, such as the `target/` of a plugin its author built. A person who adds
+/// the package never gets these files.
+struct LeftOut {
+    repository: Repository,
+    /// The folder in the work tree: empty, or ending in `/`.
+    root: String,
+    /// Everything git tracks, relative to the work tree.
+    tracked: BTreeSet<String>,
+}
+
+impl LeftOut {
+    /// `None` when git does not say what of `folder` it leaves out: the folder
+    /// is in no work tree, or is ignored there as a whole.
+    fn of(folder: &Path) -> Option<Self> {
+        let repository = Repository::discover(folder).ok()?;
+        let workdir = virtual_fs::canonicalize(repository.workdir()?).ok()?;
+        let folder = virtual_fs::canonicalize(folder).ok()?;
+        let mut root = String::new();
+        for part in folder.strip_prefix(&workdir).ok()?.components() {
+            root.push_str(part.as_os_str().to_str()?);
+            root.push('/');
+        }
+        if !root.is_empty()
+            && repository
+                .is_path_ignored(root.trim_end_matches('/'))
+                .ok()?
+        {
+            return None;
+        }
+        let tracked = repository
+            .index()
+            .ok()?
+            .iter()
+            .filter_map(|entry| String::from_utf8(entry.path).ok())
+            .collect();
+        Some(Self {
+            repository,
+            root,
+            tracked,
+        })
+    }
+
+    /// Whether the file or folder at `relative` in the package is left out.
+    fn has(&self, relative: &str, is_dir: bool) -> bool {
+        let path = format!("{}{relative}", self.root);
+        let tracked = if is_dir {
+            let inside = format!("{path}/");
+            self.tracked
+                .range(inside.clone()..)
+                .next()
+                .is_some_and(|first| first.starts_with(&inside))
+        } else {
+            self.tracked.contains(&path)
+        };
+        !tracked && self.repository.is_path_ignored(&path).unwrap_or(false)
+    }
+}
+
+/// Every file below `folder` that a commit of it would hold, `/` separated,
+/// without git's own folder.
 fn files_of(ctx: &Context<'_>, folder: &Path) -> Result<Vec<String>> {
+    let left_out = LeftOut::of(folder);
     let mut found = Vec::new();
     let mut folders = vec![String::new()];
     while let Some(prefix) = folders.pop() {
@@ -84,9 +145,23 @@ fn files_of(ctx: &Context<'_>, folder: &Path) -> Result<Vec<String>> {
                 return refused(format!("{} is a link", path.display()));
             }
             let relative = format!("{prefix}{}", entry.name);
+            if left_out
+                .as_ref()
+                .is_some_and(|left_out| left_out.has(&relative, entry.is_dir))
+            {
+                continue;
+            }
             if entry.is_dir {
                 folders.push(format!("{relative}/"));
             } else {
+                // Refused here as adding it would be, before it is read.
+                let size = virtual_fs::base_provider()
+                    .metadata(&path)
+                    .map_err(|e| disk_error(&path, e))?
+                    .size;
+                if size > ctx.limits.file_bytes {
+                    return refused(format!("`{relative}` is too large for a package"));
+                }
                 found.push(relative);
             }
             if found.len() > ctx.limits.files {
@@ -257,11 +332,27 @@ fn check_published_ids(
         .find_commit(last.commit)
         .and_then(|c| c.tree())
         .map_err(git)?;
-    let inside = root.join(&manifest.content);
-    match tree.get_path(&inside) {
+    // The content folder is the one that version named: it may have been
+    // renamed since.
+    let published_manifest = tree
+        .get_path(&root.join(MANIFEST_FILE))
+        .ok()
+        .and_then(|entry| repository.find_blob(entry.id()).ok())
+        .and_then(|blob| {
+            Manifest::parse_downloaded(std::str::from_utf8(blob.content()).ok()?).ok()
+        });
+    let Some(published_manifest) = published_manifest else {
+        unchecked(report, "the manifest of the last version cannot be read");
+        return Ok(());
+    };
+    // A version of plugins alone published no id.
+    if published_manifest.content.is_empty() {
+        return Ok(());
+    }
+    match tree.get_path(&root.join(&published_manifest.content)) {
         Ok(entry) => tree = repository.find_tree(entry.id()).map_err(git)?,
         Err(_) => {
-            unchecked(report, "the last version has no such content folder");
+            unchecked(report, "the last version has no content folder");
             return Ok(());
         }
     }
@@ -296,7 +387,8 @@ fn check_published_ids(
             let last = name.rsplit('/').next();
             last.is_some_and(|last| last.eq_ignore_ascii_case(CLASS_FILE))
         });
-    for name in classes.chain(["asset_ids.json"]) {
+    let table = (!manifest.content.is_empty()).then_some("asset_ids.json");
+    for name in classes.chain(table) {
         if let Ok(data) = virtual_fs::read_file(&join(&content, name)) {
             add_ids(&mut current, name, &data)?;
         }

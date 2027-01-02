@@ -25,8 +25,23 @@ smol = { workspace = true }
 package_manager = { workspace = true }
 # When the files that say how the packages stand were written, to notice a change.
 engine_fs = { workspace = true }
+# Which settings a plugin registered, for the Settings button on its page.
+ui_settings = { workspace = true }
 # The texts of the packages part, in `locales/`.
 rust-i18n.workspace = true
+# A plugin's README, read as the renderer reads it (`readme.rs`).
+# A package's plugin manifest, read for its page.
+toml = { workspace = true }
+pulldown-cmark = { version = "0.13", default-features = false }
+# The system and the home folder, for the details an issue needs (`report.rs`).
+sysinfo = { workspace = true, features = ["system"] }
+dirs = { workspace = true }
+# Which files a plugin's language server handles, for suggesting it.
+pulsar_language = { workspace = true }
+# Where the per-user app data is (the answers about suggested plugins).
+pulsar_install_layout = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
