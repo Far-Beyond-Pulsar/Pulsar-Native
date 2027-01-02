@@ -189,7 +189,6 @@ gpui_refineable = { version = "=0.2.2", default-features = false, features = [] 
 gpui_sum_tree = { version = "=0.2.2", default-features = false, features = [] }
 gpui_util = { version = "=0.3.0", default-features = false, features = [] }
 granit-parser = { version = "=1.3.0", default-features = false, features = ["default", "error_messages", "std"] }
-grid = { version = "=0.18.0", default-features = false, features = ["std"] }
 h2 = { version = "=0.4.21", default-features = false, features = [] }
 half = { version = "=2.7.1", default-features = false, features = ["alloc", "bytemuck", "default", "num-traits", "std"] }
 harfrust = { version = "=0.5.2", default-features = false, features = ["std"] }
@@ -535,7 +534,7 @@ synstructure = { version = "=0.13.2", default-features = false, features = ["def
 sys-locale = { version = "=0.3.2", default-features = false, features = [] }
 sysinfo-0_39_6 = { package = "sysinfo", version = "=0.39.6", default-features = false, features = ["component", "default", "disk", "network", "system", "user"] }
 system-fonts = { version = "=0.1.2", default-features = false, features = [] }
-taffy = { version = "=0.9.0", default-features = false, features = ["alloc", "block_layout", "calc", "content_size", "default", "detailed_layout_info", "flexbox", "grid", "std", "taffy_tree"] }
+taffy = { version = "=0.17.0", default-features = false, features = ["block_layout", "calc", "content_size", "default", "detailed_layout_info", "flexbox", "flexbox_balance", "float_layout", "grid", "std", "taffy_tree"] }
 tendril = { version = "=0.5.1", default-features = false, features = [] }
 thiserror-1_0_69 = { package = "thiserror", version = "=1.0.69", default-features = false, features = [] }
 thiserror-2_0_27 = { package = "thiserror", version = "=2.0.27", default-features = false, features = ["default", "std"] }
@@ -1260,7 +1259,6 @@ gpui_refineable = { version = "=0.2.2", default-features = false, features = [] 
 gpui_sum_tree = { version = "=0.2.2", default-features = false, features = [] }
 gpui_util = { version = "=0.3.0", default-features = false, features = [] }
 granit-parser = { version = "=1.3.0", default-features = false, features = ["default", "error_messages", "std"] }
-grid = { version = "=0.18.0", default-features = false, features = ["std"] }
 h2 = { version = "=0.4.21", default-features = false, features = [] }
 half = { version = "=2.7.1", default-features = false, features = ["alloc", "bytemuck", "default", "num-traits", "std"] }
 harfrust = { version = "=0.5.2", default-features = false, features = ["std"] }
@@ -1606,7 +1604,7 @@ synstructure = { version = "=0.13.2", default-features = false, features = ["def
 sys-locale = { version = "=0.3.2", default-features = false, features = [] }
 sysinfo-0_39_6 = { package = "sysinfo", version = "=0.39.6", default-features = false, features = ["component", "default", "disk", "network", "system", "user"] }
 system-fonts = { version = "=0.1.2", default-features = false, features = [] }
-taffy = { version = "=0.9.0", default-features = false, features = ["alloc", "block_layout", "calc", "content_size", "default", "detailed_layout_info", "flexbox", "grid", "std", "taffy_tree"] }
+taffy = { version = "=0.17.0", default-features = false, features = ["block_layout", "calc", "content_size", "default", "detailed_layout_info", "flexbox", "flexbox_balance", "float_layout", "grid", "std", "taffy_tree"] }
 tendril = { version = "=0.5.1", default-features = false, features = [] }
 thiserror-1_0_69 = { package = "thiserror", version = "=1.0.69", default-features = false, features = [] }
 thiserror-2_0_27 = { package = "thiserror", version = "=2.0.27", default-features = false, features = ["default", "std"] }
