@@ -14,16 +14,15 @@ just style --update                 lower the baseline after fixing violations
 just style --update --allow-increase   only for a pure file move or split
 ```
 
-It is one stdlib-only Python file, `scripts/style-check.py` (Python 3.8+). `--root DIR` points it
-at another tree (a plain directory walk when it is not a git checkout), which
-is how the gate is tested.
+It is `cargo repo-check style` (`tools/repo_check/src/style.rs`). `--root DIR`
+points it at another git checkout.
 
 ## Scope
 
 Tracked `.rs` files, minus `plugins/vendor/`, `crates/renderer/helio/`,
 `crates/third-party/`, `crates/ui/wgpui*`, `crates/external/` and `target/`.
 Those are separate repositories or vendored; each audits itself (a plugin
-repository can carry its own copy of the script and baseline).
+repository can keep its own baseline and check it with `--root`).
 
 **Test code** is a file under `tests/` or `benches/`, named `tests.rs`,
 `*_tests.rs`, `*_test.rs` or `test_*.rs`, declared `#[cfg(test)] mod x;`, or
@@ -62,7 +61,7 @@ its `fn` keyword to its closing brace, comments and blanks included. Functions
 written inside a `macro_rules!` body are measured as written there. Treat the
 numbers as stable orderings: the same code always measures the same, which is
 all a ratchet needs. A false positive is fixed by changing the code, or, if the
-measurement is wrong, by fixing the script.
+measurement is wrong, by fixing the check.
 
 ## The ratchet
 
@@ -101,7 +100,6 @@ They are in the report and can be added as further rules.
 
 ## Wiring
 
-`just style` is separate from `just arch` on purpose. CI does not run it yet:
-it belongs in `.github/workflows/ci.yml` right after the "Layer gate" step, as
-a step running `python3 scripts/style-check.py`. It needs the git checkout, not
-the submodules.
+`just style` is separate from `just arch` on purpose. CI runs
+`cargo repo-check style` right after the "Layer gate" step of
+`.github/workflows/ci.yml`. It needs the git checkout, not the submodules.

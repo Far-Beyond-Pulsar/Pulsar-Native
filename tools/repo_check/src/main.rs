@@ -9,6 +9,7 @@
 //! - `docs`: the pages in the `docs` submodule link to what exists ([`docs`]);
 //! - `design [--update]`: the editor's panels follow the design system ([`design`]);
 //! - `shaders [--update]`: a shader's buffer structs have their Rust layouts ([`shaders`]);
+//! - `style [--update [--allow-increase]] [--report]`: the style ratchet ([`style`]);
 //! - `arch [--update]`: `layers`, `fs`, `plugins`, `sdk`, `manifests`, `design` and `shaders`.
 //!
 //! `--root DIR` names the repository to check; the current directory otherwise. `layers` and `fs`
@@ -27,6 +28,7 @@ mod metadata;
 mod plugins;
 mod sdk;
 mod shaders;
+mod style;
 
 use std::error::Error;
 use std::path::PathBuf;
@@ -34,7 +36,7 @@ use std::process::ExitCode;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-const USAGE: &str = "usage: repo_check <fmt [--fix] [--plugins] | layers [--update] | fs | plugins | sdk | manifests | docs | design [--update] | shaders [--update] | arch [--update]> [--root DIR]";
+const USAGE: &str = "usage: repo_check <fmt [--fix] [--plugins] | layers [--update] | fs | plugins | sdk | manifests | docs | design [--update] | shaders [--update] | style [--update [--allow-increase]] [--report] | arch [--update]> [--root DIR]";
 
 struct Args {
     command: String,
@@ -49,6 +51,7 @@ impl Args {
         let allowed: &[&str] = match command.as_str() {
             "fmt" => &["--fix", "--plugins"],
             "layers" | "design" | "shaders" | "arch" => &["--update"],
+            "style" => &["--update", "--allow-increase", "--report"],
             "fs" | "plugins" | "sdk" | "manifests" | "docs" => &[],
             _ => return Err(format!("unknown command: {command}\n{USAGE}").into()),
         };
@@ -85,6 +88,12 @@ impl Args {
             "docs" => docs::run(&self.root),
             "design" => design::run(&self.root, self.has("--update")),
             "shaders" => shaders::run(&self.root, self.has("--update")),
+            "style" => style::run(
+                &self.root,
+                self.has("--update"),
+                self.has("--allow-increase"),
+                self.has("--report"),
+            ),
             _ => {
                 // Every gate reports, whatever the others find.
                 let layers = layers::run(&self.root, self.has("--update"))?;
