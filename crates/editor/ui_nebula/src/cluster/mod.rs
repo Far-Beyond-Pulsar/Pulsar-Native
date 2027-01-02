@@ -336,6 +336,7 @@ impl ClusterView {
             return bar.child("Cluster");
         };
         let lost = data.is_some_and(|data| data.lost.is_some());
+        let (ended, cached) = data.map_or((0, 0), |data| data.answered);
         bar.child(match &status.cell {
             Some(cell) => format!("Cell {cell}"),
             None if !status.cells.is_empty() => "Root of the cells".to_owned(),
@@ -347,6 +348,10 @@ impl ClusterView {
         ))
         .child(format!("Term {}", status.term))
         .child(format!("Plugin set {}", status.set))
+        .when(ended > 0, |bar| {
+            let share = cached * 100 / ended.max(1);
+            bar.child(format!("Cache {share}% hits in this editor's builds"))
+        })
         .child(div().flex_1())
         .child(if lost {
             "not updating".to_owned()

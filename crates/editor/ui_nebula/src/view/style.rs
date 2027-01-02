@@ -64,6 +64,7 @@ pub fn unit_of(title: &str) -> &str {
 
 /// [`unit_of`] without the version of a crate, for a bar, which has little
 /// room: "serde" of "Crate: serde 1.0.230".
+#[cfg(any(feature = "cluster", test))]
 pub fn short_unit_of(title: &str) -> &str {
     let unit = unit_of(title);
     match unit.rsplit_once(' ') {

@@ -884,7 +884,7 @@ impl ClusterView {
                     .filter(|key| data.trouble(key).is_some());
                 match known {
                     Some(key) => self.open_trouble(key.clone(), cx),
-                    None => self.pick(&job.part().to_owned(), cx),
+                    None => self.pick(job.part(), cx),
                 }
             }
         }
@@ -949,7 +949,7 @@ impl ClusterView {
                 .child(
                     v_flex()
                         .max_w(d(560.0))
-                        .gap(px(1.0))
+                        .gap(d(1.0))
                         .px(d(10.0))
                         .py(d(8.0))
                         .rounded(radius)

@@ -36,6 +36,8 @@ struct Build {
     running: HashMap<JobId, (MachineId, Job)>,
     done: Vec<(JobId, MachineId, Job)>,
     last_ns: u64,
+    /// How many jobs ended, and how many of those the cache answered.
+    answered: (usize, usize),
 }
 
 impl Build {
@@ -130,6 +132,13 @@ impl Here {
             );
         }
         units
+    }
+
+    /// How many jobs ended, and how many of those the cache answered.
+    pub fn answered(&self) -> (usize, usize) {
+        let inner = self.0.lock();
+        let of = inner.builds.values().map(|build| build.answered);
+        of.fold((0, 0), |all, one| (all.0 + one.0, all.1 + one.1))
     }
 
     /// What the lanes call `build`, once it has begun.
@@ -240,12 +249,14 @@ impl Observer for Here {
                 };
                 build.running.insert(event.job, (*machine, job));
             }
-            EventKind::Step(Step::Run) => {
+            EventKind::Step(step) => {
                 if let Some((_, job)) = build.running.get_mut(&event.job) {
-                    job.run_ns = Some(event.at_ns);
+                    job.step = Some(*step);
+                    if *step == Step::Run {
+                        job.run_ns = Some(event.at_ns);
+                    }
                 }
             }
-            EventKind::Step(_) => {}
             EventKind::Log(line) => {
                 if let (Some(why), Some((_, job))) =
                     (line.strip_prefix(KEPT), build.running.get_mut(&event.job))
@@ -258,7 +269,10 @@ impl Observer for Here {
                 }
             }
             EventKind::Finished(outcome) => {
+                build.answered.0 += 1;
+                build.answered.1 += usize::from(matches!(outcome, Outcome::Cached));
                 if let Some((machine, mut job)) = build.running.remove(&event.job) {
+                    job.step = None;
                     job.end_ns = Some(event.at_ns.max(job.start_ns));
                     job.failed = matches!(outcome, Outcome::Failed(_));
                     if build.done.len() < KEPT_JOBS {
@@ -380,7 +394,11 @@ mod tests {
         let done = EventKind::Finished(Outcome::Succeeded);
         here.event(id, &all, &event(1, 30, done));
         here.event(id, &all, &event(2, 31, started(1)));
+        here.event(id, &all, &event(2, 32, EventKind::Step(Step::Run)));
         let units = here.units();
+        let serde = units.iter().find(|u| u.job.title == "Crate: serde");
+        let serde = &serde.unwrap().job;
+        assert_eq!((serde.step, serde.run_ns), (Some(Step::Run), Some(32)));
         let mut titles: Vec<_> = units.iter().map(|u| u.job.title.as_str()).collect();
         titles.sort_unstable();
         assert_eq!(titles, ["Crate: serde", "Crate: syn"]);
@@ -388,6 +406,9 @@ mod tests {
         assert_eq!(syn.job.kept.as_ref().unwrap().why, "a build script");
         assert_eq!(syn.job.part(), "cargo build");
         assert_eq!(here.name(id).as_deref(), Some("cargo build"));
+        let cached = EventKind::Finished(Outcome::Cached);
+        here.event(id, &all, &event(2, 40, cached));
+        assert_eq!(here.answered(), (2, 1));
     }
 
     fn told(title: &str, start: u64, end: Option<u64>) -> Job {

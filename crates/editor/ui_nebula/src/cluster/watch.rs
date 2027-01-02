@@ -648,6 +648,7 @@ impl Watch {
         let data = Data::new(
             Facts {
                 data: Data {
+                    answered: here().answered(),
                     status: seen.status.clone(),
                     gone: seen.gone.iter().cloned().collect(),
                     builds: seen

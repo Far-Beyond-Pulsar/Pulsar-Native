@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use pulsar_nebula::proto::wire::{
     AgentStatus, BuildSummary, CheckAnswer, ClusterStatus, CompileNote, RefusedPlugin,
 };
-use pulsar_nebula::proto::{BuildId, SetInfo};
+use pulsar_nebula::proto::{BuildId, SetInfo, Step};
 use ui_common::chrome::Severity;
 
 use super::time::dur;
@@ -106,6 +106,8 @@ pub struct Job {
     pub fate: Option<Fate>,
     /// The key of the [`Trouble`] it is part of.
     pub trouble: Option<String>,
+    /// What it is doing, while it runs, if this editor was told.
+    pub step: Option<Step>,
 }
 
 impl Job {
@@ -131,6 +133,7 @@ impl Job {
             timed: true,
             fate: None,
             trouble: None,
+            step: None,
         }
     }
 
@@ -351,6 +354,9 @@ pub struct ThisMachine {
 /// The cluster as it was last asked, with what was seen before.
 #[derive(Clone, Debug, Default)]
 pub struct Data {
+    /// How many jobs of this editor ended, and how many of those the cache
+    /// answered.
+    pub answered: (usize, usize),
     /// What the coordinators the settings name say of themselves.
     pub status: Option<ClusterStatus>,
     /// The agents of every known cell. One of another cell than the settings'
@@ -1408,6 +1414,9 @@ impl Data {
             let mut said = took(job);
             if job.end_ns.is_none() {
                 said.push_str(" so far");
+                if let Some(step) = job.step {
+                    said.push_str(&format!(" · {}", step.name()));
+                }
             }
             let fetched = job.run_ns.map_or(0, |run| run.saturating_sub(job.start_ns));
             if fetched > SECOND / 10 {
