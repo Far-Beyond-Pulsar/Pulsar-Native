@@ -1,7 +1,7 @@
 //! The Render Graph window: the passes each live renderer runs, what each one
 //! reads, writes and waits for, how long it took, and over which passes each
-//! of the graph's textures lives. It draws a snapshot, taken when it opens and
-//! on Refresh.
+//! of the graph's textures and buffers lives. It draws a snapshot, taken when
+//! it opens and on Refresh.
 
 use engine_backend::services::render_runtimes::{self, GraphTimelineData};
 use gpui::prelude::FluentBuilder;
@@ -183,23 +183,11 @@ impl RenderGraphWindow {
 
     /// A row per texture, with a bar over the passes it is live in.
     fn textures(&self, graph: &GraphTimelineData, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let theme = cx.theme();
-        let selected = self.pass.and_then(|pass| graph.passes.get(pass));
-        let count = graph.passes.len().max(1) as f32;
         graph
             .resources
             .iter()
             .map(|texture| {
-                let used = selected.is_some_and(|pass| {
-                    pass.reads.contains(&texture.name) || pass.writes.contains(&texture.name)
-                });
-                // A texture kept for the next frame is live over every pass.
-                let (first, last) = if texture.kept {
-                    (0, graph.passes.len().saturating_sub(1))
-                } else {
-                    (texture.first_write_pass, texture.last_read_pass)
-                };
-                let mut size = format!(
+                let size = format!(
                     "{}x{}x{} {}, {:.1} MB",
                     texture.width,
                     texture.height,
@@ -207,47 +195,106 @@ impl RenderGraphWindow {
                     texture.format_name,
                     texture.size_kb as f64 / 1024.0
                 );
-                if texture.kept {
-                    size = format!("{size}, {}", t!("RenderGraph.Kept"));
-                }
-                h_flex()
-                    .w_full()
-                    .px_3()
-                    .py_0p5()
-                    .gap_2()
-                    .text_xs()
-                    .when(used, |row| row.bg(theme.muted))
-                    .child(
-                        div()
-                            .w_48()
-                            .flex_none()
-                            .truncate()
-                            .text_color(theme.foreground)
-                            .child(texture.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .w_72()
-                            .flex_none()
-                            .truncate()
-                            .font_family(tokens::MONO)
-                            .text_color(theme.muted_foreground)
-                            .child(size),
-                    )
-                    .child(
-                        div().flex_1().h_2().relative().bg(theme.border).child(
-                            div()
-                                .absolute()
-                                .h_full()
-                                .left(relative(first as f32 / count))
-                                .w(relative((last.saturating_sub(first) + 1) as f32 / count))
-                                .bg(theme.info),
-                        ),
-                    )
-                    .into_any_element()
+                let live = Lifetime {
+                    first: texture.first_write_pass,
+                    last: texture.last_read_pass,
+                    kept: texture.kept,
+                };
+                self.lifetime_row(graph, texture.name.clone(), size, live, cx)
             })
             .collect()
     }
+
+    /// A row per buffer the graph lent in the last recorded frame. Rows with
+    /// the same allocation number share memory.
+    fn buffers(&self, graph: &GraphTimelineData, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        graph
+            .buffers
+            .iter()
+            .map(|buffer| {
+                let size = format!(
+                    "{} KB, {} {}",
+                    buffer.size_kb,
+                    t!("RenderGraph.Allocation"),
+                    buffer.memory
+                );
+                let live = Lifetime {
+                    first: buffer.first_write_pass,
+                    last: buffer.last_read_pass,
+                    kept: buffer.kept,
+                };
+                self.lifetime_row(graph, buffer.name.clone(), size, live, cx)
+            })
+            .collect()
+    }
+
+    /// A resource's name and size, and a bar over the passes it is live in.
+    fn lifetime_row(
+        &self,
+        graph: &GraphTimelineData,
+        name: String,
+        mut size: String,
+        live: Lifetime,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme();
+        let selected = self.pass.and_then(|pass| graph.passes.get(pass));
+        let used =
+            selected.is_some_and(|pass| pass.reads.contains(&name) || pass.writes.contains(&name));
+        let count = graph.passes.len().max(1) as f32;
+        // A resource kept for the next frame is live over every pass.
+        let (first, last) = if live.kept {
+            (0, graph.passes.len().saturating_sub(1))
+        } else {
+            (live.first, live.last)
+        };
+        if live.kept {
+            size = format!("{size}, {}", t!("RenderGraph.Kept"));
+        }
+        h_flex()
+            .w_full()
+            .px_3()
+            .py_0p5()
+            .gap_2()
+            .text_xs()
+            .when(used, |row| row.bg(theme.muted))
+            .child(
+                div()
+                    .w_48()
+                    .flex_none()
+                    .truncate()
+                    .text_color(theme.foreground)
+                    .child(name),
+            )
+            .child(
+                div()
+                    .w_72()
+                    .flex_none()
+                    .truncate()
+                    .font_family(tokens::MONO)
+                    .text_color(theme.muted_foreground)
+                    .child(size),
+            )
+            .child(
+                div().flex_1().h_2().relative().bg(theme.border).child(
+                    div()
+                        .absolute()
+                        .h_full()
+                        .left(relative(first as f32 / count))
+                        .w(relative((last.saturating_sub(first) + 1) as f32 / count))
+                        .bg(theme.info),
+                ),
+            )
+            .into_any_element()
+    }
+}
+
+/// The passes a resource is live over.
+struct Lifetime {
+    first: usize,
+    last: usize,
+    /// Kept for the next frame.
+    kept: bool,
 }
 
 impl Render for RenderGraphWindow {
@@ -257,6 +304,7 @@ impl Render for RenderGraphWindow {
             Some((_, graph)) => {
                 let passes = self.passes(graph, cx);
                 let textures = self.textures(graph, cx);
+                let buffers = self.buffers(graph, cx);
                 let facts = format!(
                     "{}: {}  {}: {}  {}: {:.0} MB",
                     t!("RenderGraph.Passes"),
@@ -294,6 +342,19 @@ impl Render for RenderGraphWindow {
                             .flex_none()
                             .overflow_y_scroll()
                             .children(textures),
+                    )
+                    .child(chrome::titled_header(
+                        IconName::Network,
+                        t!("RenderGraph.BufferLifetimes").to_string(),
+                        cx,
+                    ))
+                    .child(
+                        v_flex()
+                            .id("buffers")
+                            .h_40()
+                            .flex_none()
+                            .overflow_y_scroll()
+                            .children(buffers),
                     )
                     .child(chrome::status_bar(cx).text_xs().child(facts))
                     .into_any_element()
@@ -340,7 +401,7 @@ impl window_manager::PulsarWindow for RenderGraphWindow {
     }
 
     fn window_options(_: &()) -> gpui::WindowOptions {
-        window_manager::default_window_options(1100.0, 820.0)
+        window_manager::default_window_options(1100.0, 960.0)
     }
 
     fn build(_: (), _window: &mut gpui::Window, cx: &mut gpui::App) -> gpui::Entity<Self> {
