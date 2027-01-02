@@ -54,6 +54,8 @@ pulsar_state_sync = { workspace = true }
 # Engine
 engine_state.workspace = true
 editor_task_queue.workspace = true
+# Play builds the game library as the editor's builds do, on a cluster when one is configured.
+ui_build.workspace = true
 # What a streaming level keeps loaded, listed in the Problems panel.
 pulsar_findings.workspace = true
 engine_backend.workspace = true

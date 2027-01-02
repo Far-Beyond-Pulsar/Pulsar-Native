@@ -557,13 +557,15 @@ pub fn recover_killed_build(checkout: &SourceCheckout) -> Result<Option<Recovery
 /// Build `plugin` and return its library. Blocks for as long as Cargo runs:
 /// call it in a task, whose log gets Cargo's output. A library left by an
 /// earlier build is removed first, so a failed build loads nothing. `key` is
-/// recorded for the library when it succeeds.
+/// recorded for the library when it succeeds. `envs` are set for the builder
+/// and the Cargo it runs, such as those that send compiles to a build cluster.
 pub fn build(
     checkout: &SourceCheckout,
     target: &BuildTarget,
     plugin: &Buildable,
     out: &Path,
     key: &str,
+    envs: &[(String, String)],
 ) -> Result<PathBuf, String> {
     forget_build(out);
     let library = library_path(out, &plugin.root);
@@ -576,6 +578,7 @@ pub fn build(
         })?;
     }
     let mut command = build_command(checkout, target, plugin, out);
+    command.envs(envs.iter().map(|(k, v)| (k, v)));
     if let Some(package) = &plugin.package {
         let lock = allowed_lockfile(checkout, target, plugin, package, out)?;
         command.arg("--lock").arg(lock);

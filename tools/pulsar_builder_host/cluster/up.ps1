@@ -39,7 +39,8 @@ docker compose @compose run --rm publish; Check "publishing the plugins"
 docker compose @compose run --rm --no-deps publish nebula status
 
 Write-Host ""
-Write-Host "The cluster is up. In the editor, open Editor Settings > Build Cluster:"
+Write-Host "The cluster is up, and in a browser at http://127.0.0.1:7481/ (also 7482 and 7483)."
+Write-Host "In the editor, open Editor Settings > Build Cluster:"
 Write-Host "  Coordinators: 127.0.0.1:7440,127.0.0.1:7441,127.0.0.1:7442"
 Write-Host "  Submit Key:   the NEBULA_SUBMIT_KEY line of $cluster"
 Write-Host "Stop it with: docker compose -f `"$(Join-Path $here 'compose.yaml')`" down"

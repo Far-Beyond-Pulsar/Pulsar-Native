@@ -22677,6 +22677,7 @@ dependencies = [
  "tool_registry_macros",
  "tracing",
  "ui",
+ "ui_build",
  "ui_common",
  "ui_helio_viewport",
  "ui_vr",
