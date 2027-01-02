@@ -257,11 +257,18 @@ fn launch_prefix(alternative: &ServerAlternative) -> String {
     format!("{}_", alternative.name)
 }
 
+/// The heading and the tab of the settings Pulsar gives every server. The
+/// server's own settings come before them, on the page's first tab.
+const PAGE: &str = "Language server";
+
+fn tab() -> String {
+    format!("{}{PAGE}", pulsar_settings::project::TAB_PREFIX)
+}
+
 /// The settings that say how one server is launched: its executable, its
 /// arguments and its initialization options, keyed under `prefix`. `server`
 /// names it in the labels when the group configures more than one.
 fn launch_settings(schema: NamespaceSchema, prefix: &str, server: Option<&str>) -> NamespaceSchema {
-    let page = "Language server";
     let label = |text: &str| match server {
         Some(server) => format!("{server}: {}", text.to_lowercase()),
         None => text.to_string(),
@@ -274,7 +281,8 @@ fn launch_settings(schema: NamespaceSchema, prefix: &str, server: Option<&str>) 
                 "",
             )
             .label(label("Executable path"))
-            .page(page)
+            .page(PAGE)
+            .tag(tab())
             .field_type(FieldType::PathSelector { directory: false })
             .requires_restart(),
         )
@@ -282,7 +290,8 @@ fn launch_settings(schema: NamespaceSchema, prefix: &str, server: Option<&str>) 
             format!("{prefix}args"),
             SchemaEntry::new("Extra command-line arguments", "")
                 .label(label("Arguments"))
-                .page(page)
+                .page(PAGE)
+                .tag(tab())
                 .field_type(FieldType::TextInput {
                     placeholder: Some("--flag value".into()),
                     multiline: false,
@@ -295,7 +304,8 @@ fn launch_settings(schema: NamespaceSchema, prefix: &str, server: Option<&str>) 
                 "",
             )
             .label(label("Initialization options"))
-            .page(page)
+            .page(PAGE)
+            .tag(tab())
             .field_type(FieldType::TextInput {
                 placeholder: Some("{ \"key\": \"value\" }".into()),
                 multiline: true,
@@ -336,7 +346,8 @@ fn server_choice(own: &str, alternatives: &[&ServerAlternative]) -> SchemaEntry 
         .collect();
     SchemaEntry::new(description, "")
         .label("Server")
-        .page("Language server")
+        .page(PAGE)
+        .tag(tab())
         .field_type(FieldType::Dropdown { options })
         .validator(Validator::string_one_of(names))
         .requires_restart()
@@ -373,12 +384,12 @@ pub fn server_settings_schema(
     description: &str,
     alternatives: &[&ServerAlternative],
 ) -> NamespaceSchema {
-    let page = "Language server";
     let mut schema = NamespaceSchema::new(display_name, description).setting(
         "enabled",
         SchemaEntry::new("Run this language server", true)
             .label("Enabled")
-            .page(page)
+            .page(PAGE)
+            .tag(tab())
             .field_type(FieldType::Checkbox),
     );
     let several = !alternatives.is_empty();
@@ -390,7 +401,8 @@ pub fn server_settings_schema(
             "trace",
             SchemaEntry::new("How much of the protocol conversation is logged", "off")
                 .label("Trace")
-                .page(page)
+                .page(PAGE)
+                .tag(tab())
                 .field_type(FieldType::Dropdown {
                     options: vec![
                         DropdownOption::new("Off", "off"),
@@ -404,7 +416,8 @@ pub fn server_settings_schema(
             "start",
             SchemaEntry::new("When the server starts", "auto")
                 .label("Start")
-                .page(page)
+                .page(PAGE)
+                .tag(tab())
                 .field_type(FieldType::Dropdown {
                     options: vec![
                         DropdownOption::new("Automatic (the language decides)", "auto"),
@@ -421,7 +434,8 @@ pub fn server_settings_schema(
                 0_i64,
             )
             .label("Stop when idle (minutes)")
-            .page(page)
+            .page(PAGE)
+            .tag(tab())
             .field_type(FieldType::NumberInput {
                 min: Some(0.0),
                 max: Some(1440.0),
@@ -569,6 +583,21 @@ mod tests {
         assert_eq!(other.path, None, "the other server's path does not apply");
         assert_eq!(other.args, ["--other"]);
         assert!(own.needs_restart(&other));
+    }
+
+    #[test]
+    fn what_every_server_has_is_on_a_tab_of_its_own() {
+        let cfg = ConfigManager::new();
+        for (ns, schema) in [
+            ("plugin", server_settings_schema("T", "", &[&ALTERNATIVE])),
+            ("editor", server_launch_schema("T", "", &[&ALTERNATIVE])),
+        ] {
+            cfg.register(ns, "t", schema).unwrap();
+            for info in cfg.list_settings(ns, "t").unwrap() {
+                let tab = pulsar_settings::project::tab_of(&info.tags);
+                assert_eq!(tab, Some("Language server"), "{}", info.key);
+            }
+        }
     }
 
     #[test]
