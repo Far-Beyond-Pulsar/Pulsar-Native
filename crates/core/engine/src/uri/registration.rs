@@ -170,7 +170,7 @@ fn quote_desktop_program(program: &std::path::Path) -> Result<()> {
     if exec != program {
         let desktop = virtual_fs::read_to_string(&file)?;
         let quoted = desktop.replace(&format!("Exec={program} %u"), &format!("Exec={exec} %u"));
-        virtual_fs::write_file(&file, quoted.as_bytes())?;
+        virtual_fs::save_file(&file, quoted.as_bytes())?;
     }
     Ok(())
 }
