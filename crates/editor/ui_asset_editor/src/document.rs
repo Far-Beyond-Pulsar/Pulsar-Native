@@ -16,11 +16,16 @@
 //! file with what was last read or written here, and when they differ it writes
 //! nothing and asks ([`Document::changed_on_disk`]) until the person answers
 //! with [`Document::keep_mine`], [`Document::load_theirs`] or
-//! [`Document::cancel_save`].
+//! [`Document::cancel_save`]. It asks as soon as it sees the change, without
+//! waiting for a save.
+//!
+//! A file that could not be read is read-only until [`Document::start_fresh`],
+//! and one of a newer format ([`Kind::format`]) stays read-only.
 //!
 //! What differs between editors is in [`Kind`], which a plugin implements on a
 //! marker type of its own, once for all its asset types.
 
+use std::borrow::Cow;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -116,6 +121,12 @@ pub trait Kind<A>: 'static {
         None
     }
 
+    /// What the banner says of a file that a newer version wrote; `error` is
+    /// why [`Self::parse`] refused it.
+    fn newer_text(error: &str) -> String {
+        Self::text(Text::BannerUnreadable(error))
+    }
+
     /// A save of this editor's file reached the disk.
     fn saved(_cx: &mut App) {}
 }
@@ -153,7 +164,7 @@ pub struct AssetEdit<K, A> {
     change: Change,
     kind: PhantomData<fn() -> (K, A)>,
     label: &'static str,
-    key: Option<&'static str>,
+    key: Option<Cow<'static, str>>,
     /// How close together same-key edits must be to fold into this entry.
     window: Duration,
     /// When the latest edit folded into this entry happened.
@@ -305,6 +316,10 @@ pub struct Document<K, A> {
     /// Set when the file existed but couldn't be read as this asset. The file
     /// is left alone until the user chooses to start over.
     unreadable: Option<String>,
+    /// The unreadable file is of a newer format than this build writes.
+    newer: bool,
+    /// How often an asset was read from the file.
+    loads: u64,
     status: Option<Status>,
     /// The running read of the file; dropping it skips it. While there is
     /// one, nothing edits or saves the document.
@@ -321,6 +336,9 @@ pub struct Document<K, A> {
     on_disk: OnDisk,
     /// What a save found in the file instead, until the person answers.
     theirs: Option<Vec<u8>>,
+    /// The version the person chose not to answer about; only a save asks of
+    /// it again.
+    dismissed: Option<Vec<u8>>,
     /// Writes that have not ended.
     writing: usize,
     /// [`Self::live`] changed the asset and no gesture has ended since.
@@ -358,6 +376,8 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
             revision: 0,
             load_notes: Vec::new(),
             unreadable: None,
+            newer: false,
+            loads: 0,
             status: None,
             loading: None,
             unread: false,
@@ -367,6 +387,7 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
             remote_dirty: false,
             on_disk: Default::default(),
             theirs: None,
+            dismissed: None,
             writing: 0,
             in_gesture: false,
             looking: None,
@@ -394,6 +415,7 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
             |path| read_file::<K, A>(path, true),
             move |doc, found, cx| {
                 *lock_disk(&doc.on_disk) = found.bytes;
+                doc.newer = found.newer;
                 doc.loaded(found.read, reverting, cx);
             },
         ));
@@ -441,13 +463,18 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
 
     /// Nothing here would be lost by taking what the file holds now.
     fn can_follow(&self) -> bool {
-        self.loading.is_none() && self.writing == 0 && !self.in_gesture && !self.is_dirty()
+        !self.in_gesture && !self.is_dirty()
     }
 
     /// Read the file again if it may have changed elsewhere. A document with
-    /// unsaved changes stays as it is; its next save asks.
+    /// unsaved changes stays as it is and asks ([`Self::changed_on_disk`]).
     pub fn look_again(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = self.path.clone().filter(|_| self.can_follow()) else {
+        // A running read or write brings the document up to date itself.
+        let Some(path) = self
+            .path
+            .clone()
+            .filter(|_| self.loading.is_none() && self.writing == 0)
+        else {
             return;
         };
         self.looking = Some(document_io::read(
@@ -459,7 +486,14 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
     }
 
     fn follow(&mut self, found: Found<A>, cx: &mut Context<Self>) {
-        if !self.can_follow() || *lock_disk(&self.on_disk) == found.bytes {
+        if self.loading.is_some() || self.writing != 0 {
+            return;
+        }
+        if *lock_disk(&self.on_disk) == found.bytes {
+            // Put back as it was: nothing left to ask.
+            if self.theirs.take().is_some() {
+                cx.notify();
+            }
             return;
         }
         // A file that is gone, or caught half written, leaves what is shown;
@@ -467,6 +501,14 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
         let FileRead::Asset(asset, notes) = found.read else {
             return;
         };
+        if !self.can_follow() {
+            if found.bytes != self.dismissed && found.bytes != self.theirs {
+                self.theirs = found.bytes;
+                self.status = None;
+                cx.notify();
+            }
+            return;
+        }
         *lock_disk(&self.on_disk) = found.bytes;
         self.theirs = None;
         if asset == self.asset && self.unreadable.is_none() {
@@ -475,6 +517,7 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
         lock(&self.history).clear();
         lock(&self.history).mark_saved();
         self.status = None;
+        self.newer = false;
         // A new id is not written without being asked for: the file has none.
         self.remote_dirty = found.stamped;
         self.loaded(FileRead::Asset(asset, notes), false, cx);
@@ -484,6 +527,7 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
         self.loading = None;
         self.unread = false;
         self.theirs = None;
+        self.dismissed = None;
         self.in_gesture = false;
         // Reverting drops unsaved work only for what the file gave: a file that
         // is gone or can't be read leaves it, still unsaved.
@@ -493,6 +537,7 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
                 self.asset = asset;
                 self.load_notes = notes;
                 self.unreadable = None;
+                self.loads += 1;
             }
             FileRead::Missing => {}
             FileRead::Unreadable(error) => self.unreadable = Some(error),
@@ -511,6 +556,21 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
     /// Whether the file is being read.
     pub fn is_loading(&self) -> bool {
         self.loading.is_some()
+    }
+
+    /// Whether the file has been read and may be edited.
+    pub fn is_open(&self) -> bool {
+        self.loading.is_none() && self.unreadable.is_none()
+    }
+
+    /// How often an asset was read from the file: a change of it is no edit.
+    pub fn loads(&self) -> u64 {
+        self.loads
+    }
+
+    /// Whether the file is unreadable because a newer version wrote it.
+    pub fn is_newer(&self) -> bool {
+        self.newer
     }
 
     /// For tests: make same-key edits fold together however far apart they are,
@@ -600,7 +660,30 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
         cx: &mut Context<Self>,
         change: impl FnOnce(&mut A),
     ) {
-        if self.loading.is_some() {
+        self.push_edit(label, merge_key.map(Cow::Borrowed), cx, change);
+    }
+
+    /// [`Self::edit`] with a merge key made at run time, such as the path of
+    /// one value in a list. An empty `key` is a step of its own.
+    pub fn edit_field(
+        &mut self,
+        label: &'static str,
+        key: impl Into<Cow<'static, str>>,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut A),
+    ) {
+        let key = Some(key.into()).filter(|key| !key.is_empty());
+        self.push_edit(label, key, cx, change);
+    }
+
+    fn push_edit(
+        &mut self,
+        label: &'static str,
+        merge_key: Option<Cow<'static, str>>,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut A),
+    ) {
+        if !self.is_open() {
             return;
         }
         let before = self.asset.clone();
@@ -621,6 +704,12 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
         cx.notify();
     }
 
+    /// The next edit is an undo step of its own, whatever its key: a drag
+    /// made of [`Self::edit`]s ended.
+    pub fn end_gesture(&mut self) {
+        lock(&self.history).seal();
+    }
+
     // ── Gestures ───────────────────────────────────────────────────────────
     //
     // A drag changes the asset many times but should undo as one step. The
@@ -636,7 +725,7 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
 
     /// Change the asset without recording history.
     pub fn live(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut A)) {
-        if self.loading.is_some() {
+        if !self.is_open() {
             return;
         }
         change(&mut self.asset);
@@ -714,7 +803,7 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
     /// Replace the unreadable file's contents with a fresh asset (the user
     /// chose to give up on what was there).
     pub fn start_fresh(&mut self, cx: &mut Context<Self>) {
-        if self.loading.is_some() {
+        if self.loading.is_some() || self.newer {
             return;
         }
         self.unreadable = None;
@@ -812,6 +901,7 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
         self.writing -= 1;
         match result {
             _ if theirs.is_some() => {
+                self.dismissed = None;
                 self.theirs = theirs;
                 self.status = None;
             }
@@ -859,7 +949,7 @@ impl<K: Kind<A>, A: Clone + PartialEq + Send + 'static> Document<K, A> {
     /// Write nothing; the document stays unsaved, and the next save asks
     /// again.
     pub fn cancel_save(&mut self, cx: &mut Context<Self>) {
-        self.theirs = None;
+        self.dismissed = self.theirs.take();
         cx.notify();
     }
 
@@ -914,6 +1004,8 @@ fn check_not_newer(path: &Path, format: Option<(&str, u32)>) -> Result<(), Strin
 struct Found<A> {
     read: FileRead<A>,
     bytes: Option<Vec<u8>>,
+    /// Unreadable, and of a newer format than this build writes.
+    newer: bool,
     /// [`Kind::stamp`] changed the asset and the file does not have that.
     stamped: bool,
 }
@@ -958,7 +1050,10 @@ fn read_file<K: Kind<A>, A>(path: &Path, write_stamp: bool) -> Found<A> {
         Err(_) if !engine_fs::virtual_fs::exists(path).unwrap_or(true) => (FileRead::Missing, None),
         Err(error) => (FileRead::Unreadable(error.to_string()), None),
     };
+    let newer =
+        matches!(read, FileRead::Unreadable(_)) && check_not_newer(path, K::format()).is_err();
     Found {
+        newer,
         read,
         bytes,
         stamped,
