@@ -633,6 +633,79 @@ struct ResolvedLinks {
 
 static RESOLVED_LINKS: LazyLock<Mutex<ResolvedLinks>> = LazyLock::new(Default::default);
 
+/// What [`resolve_link`] remembers about a link. Asks no index, so the UI
+/// thread may call it.
+fn known_link(project_root: &Path, kind: &'static str, id: &str) -> Option<Option<PathBuf>> {
+    let links = RESOLVED_LINKS.lock().unwrap_or_else(|p| p.into_inner());
+    if links.generation != engine_fs::asset_link_generation() {
+        return None;
+    }
+    let key = (project_root.to_path_buf(), kind, id.to_owned());
+    links.paths.get(&key).cloned()
+}
+
+/// Follows the link a property editor shows to its file. The file index is
+/// opened and queried in an editor task, never while the editor is built or
+/// synced.
+#[derive(Default)]
+pub(crate) struct LinkLookup {
+    /// The link last looked up in a task, and the
+    /// [`engine_fs::asset_link_generation`] then: not asked again until links
+    /// change, even when no index answered.
+    asked: Option<(String, u64)>,
+    /// The lookup in flight. Dropping it drops its answer.
+    load: Option<Task<()>>,
+}
+
+impl LinkLookup {
+    /// The file `id` names, if it is known now. Otherwise `apply` gets it
+    /// later (empty when the link names no file), and must call
+    /// [`Self::finish`].
+    pub(crate) fn follow<V: 'static>(
+        &mut self,
+        project_root: &Path,
+        kind: &'static str,
+        id: &str,
+        cx: &mut Context<V>,
+        apply: impl FnOnce(&mut V, String, &mut Context<V>) + 'static,
+    ) -> Option<String> {
+        let path_text = |path: Option<PathBuf>| {
+            path.map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        if let Some(path) = known_link(project_root, kind, id) {
+            self.cancel();
+            return Some(path_text(path));
+        }
+        let asked = (id.to_owned(), engine_fs::asset_link_generation());
+        if self.asked.as_ref() == Some(&asked) {
+            return None;
+        }
+        self.asked = Some(asked);
+        let (root, id) = (project_root.to_path_buf(), id.to_owned());
+        self.load = Some(cx.in_task(
+            TaskDescription::new("Find a linked asset", "assets", TaskDuration::Short),
+            move |_| resolve_link(&root, kind, &id),
+            move |view: &mut V, path, cx| apply(view, path_text(path), cx),
+        ));
+        None
+    }
+
+    /// The answer of a lookup has arrived.
+    pub(crate) fn finish(&mut self) {
+        self.load = None;
+    }
+
+    /// The editor shows something else now: drop the lookup.
+    pub(crate) fn cancel(&mut self) {
+        *self = Self::default();
+    }
+
+    pub(crate) fn pending(&self) -> bool {
+        self.load.is_some()
+    }
+}
+
 /// The project file carrying `id` of `kind`. A property editor asks on every
 /// sync of its value, so the index answers once until it says links changed.
 fn resolve_link(project_root: &Path, kind: &'static str, id: &str) -> Option<PathBuf> {
@@ -880,6 +953,58 @@ mod tests {
 
         engine_fs::virtual_fs::delete_path(&dir.join("old.tileset")).unwrap();
         offers(&["new.tileset"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[derive(Default)]
+    struct Slot {
+        link: super::LinkLookup,
+        path: String,
+    }
+
+    #[gpui::test]
+    fn an_editor_follows_a_link_in_a_task(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+
+        let dir = std::env::temp_dir().join(format!("picker_follow_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("body.skeleton");
+        std::fs::write(&file, "{}").unwrap();
+        let id = "2f8b6a10-9c4d-4e21-8a57-6d0e1b3c5f79";
+        let index = engine_fs::open_project_file_index(&dir).unwrap().unwrap();
+        index
+            .record_typed_asset_id(SkeletonAssetKind::KIND, id, &file)
+            .unwrap();
+        // From here on as the UI thread. The calls it must not make are counted
+        // by the test above, for all tests of this file together.
+        let _ui = register_current_thread(ThreadSpec::new("test-ui", ThreadRole::Main));
+
+        let slot = cx.new(|_| Slot::default());
+        let follow = |slot: &mut Slot, cx: &mut gpui::Context<Slot>| {
+            slot.link.follow(
+                &dir,
+                SkeletonAssetKind::KIND,
+                id,
+                cx,
+                |slot: &mut Slot, path, _| {
+                    slot.link.finish();
+                    slot.path = path;
+                },
+            )
+        };
+        assert_eq!(slot.update(cx, follow), None, "asked for in a task");
+        let started = std::time::Instant::now();
+        while slot.read_with(cx, |slot, _| slot.link.pending()) {
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(30),
+                "the link was not resolved"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            cx.run_until_parked();
+        }
+        let path = slot.read_with(cx, |slot, _| slot.path.clone());
+        assert!(path.ends_with("body.skeleton"), "resolved to {path:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
