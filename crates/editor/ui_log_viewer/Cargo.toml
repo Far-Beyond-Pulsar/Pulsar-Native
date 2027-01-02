@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[features]
+# The editor's allocator passes to mimalloc instead of the system allocator (static bundle only, see build.rs).
+mimalloc = ["dep:mimalloc"]
+
 [package.metadata.cargo-shear]
 ignored = ["tokio"]
 
@@ -43,6 +47,7 @@ sysinfo = { workspace = true, features = ["default"] }
 parking_lot = { workspace = true }
 dashmap = { workspace = true }
 backtrace = { workspace = true }
+mimalloc = { workspace = true, optional = true }
 
 # Async
 futures = { workspace = true }
