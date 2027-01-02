@@ -67,6 +67,7 @@ Notification.Title.SaveAsDefaultLevel: "डिफ़ॉल्ट लेवल �
 Notification.Title.AddingToScene: "सीन में जोड़ा जा रहा है"
 Notification.Title.AddedToScene: "सीन में जोड़ा गया"
 Notification.Title.PlacementFailed: "प्लेसमेंट विफल"
+Notification.Title.OpenSceneFailed: "लेवल नहीं खोला जा सका"
 Notification.Title.MeshLoadFailed: "मेश लोड विफल"
 Notification.Message.NoProjectOpenForPlay: "कोई प्रोजेक्ट खुला नहीं है, इसलिए गेम बिल्ड नहीं हो सकता। पहले कोई प्रोजेक्ट खोलें; केवल सीन स्नैपशॉट चलाया जा रहा है।"
 Notification.Message.FailedToWriteScene: "सीन लिखने में विफल: %{error}"

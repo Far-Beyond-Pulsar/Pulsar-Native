@@ -376,7 +376,7 @@
    "crates/editor/ui_level_editor/src/ai/sessions.rs": 1,
    "crates/editor/ui_level_editor/src/core/scene_edit/classes.rs": 1,
    "crates/editor/ui_level_editor/src/core/scene_edit/history.rs": 2,
-   "crates/editor/ui_level_editor/src/core/scene_edit/level_io.rs": 8,
+   "crates/editor/ui_level_editor/src/core/scene_edit/level_io.rs": 4,
    "crates/editor/ui_level_editor/src/core/scene_edit/objects.rs": 2,
    "crates/editor/ui_level_editor/src/extend/mod.rs": 2,
    "crates/editor/ui_level_editor/src/extend/starter_content.rs": 2,

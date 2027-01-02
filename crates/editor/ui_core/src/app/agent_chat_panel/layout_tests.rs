@@ -51,6 +51,10 @@ fn native_chat_layout_keeps_the_stack_above_the_composer(cx: &mut TestAppContext
                     is_streaming: false,
                 },
             ];
+            // A chat of this test's own: when another test left a project open,
+            // the panel loads the chat saved there, which already has its
+            // (empty) suggestion stack, and `restore` would keep that one.
+            chat.current_chat_id = format!("layout-test-{width}");
             chat.next_steps.restore(
                 &chat.current_chat_id,
                 vec![

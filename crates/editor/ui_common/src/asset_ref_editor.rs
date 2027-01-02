@@ -8,7 +8,7 @@
 //! screen stay until the new ones arrive, and are read again when the file or
 //! the project's asset links change.
 
-use crate::asset_picker::{AssetPickedEvent, AssetPicker, AssetQuery};
+use crate::asset_picker::{AssetPickedEvent, AssetPicker, AssetQuery, LinkLookup};
 use crate::in_task::InTask as _;
 use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::{prelude::*, *};
@@ -30,6 +30,8 @@ struct AssetRefEditor<K: AssetKind> {
     empty_text: &'static str,
     picker: Entity<AssetPicker>,
     path: String,
+    /// Finds `path` from the reference, off the UI thread.
+    link: LinkLookup,
     details: Entity<Details>,
     write_back: pulsar_reflection::PropertyWriteBack,
     _subscriptions: Vec<Subscription>,
@@ -143,15 +145,6 @@ impl Details {
     }
 }
 
-fn path_of<K: AssetKind>(value: &Option<AssetRef<K>>) -> String {
-    let (Some(reference), Some(root)) = (value.as_ref(), project_root()) else {
-        return String::new();
-    };
-    AssetPicker::resolve_asset_ref_path(&root, reference)
-        .map(|path| path.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
 impl<K: AssetKind> AssetRefEditor<K> {
     fn new(
         args: &PropertyEditorArgs<'_>,
@@ -165,10 +158,9 @@ impl<K: AssetKind> AssetRefEditor<K> {
             .downcast_ref::<Option<AssetRef<K>>>()
             .cloned()
             .flatten();
-        let path = path_of(&value);
         let picker = cx.new(|cx| {
             AssetPicker::new(
-                path.clone(),
+                String::new(),
                 Vec::new(),
                 project_root(),
                 AssetQuery::for_kind::<K>(),
@@ -185,6 +177,7 @@ impl<K: AssetKind> AssetRefEditor<K> {
                 window,
                 |this: &mut Self, picker, _event: &AssetPickedEvent, window, cx| {
                     let selected = picker.read(cx).selected_path().to_owned();
+                    this.link.cancel();
                     if this.path == selected {
                         return;
                     }
@@ -200,22 +193,47 @@ impl<K: AssetKind> AssetRefEditor<K> {
                 },
             ),
         ];
-        Self {
+        let mut editor = Self {
             label: args.display_name.to_owned(),
             id_prefix: args.id_prefix.to_owned(),
             prop_name: args.prop_name.to_owned(),
             empty_text,
             picker,
-            path,
+            path: String::new(),
+            link: LinkLookup::default(),
             details,
             write_back: args.write_back.clone(),
             _subscriptions: subscriptions,
             _kind: std::marker::PhantomData,
-        }
+        };
+        editor.set_value(&value, cx);
+        editor
     }
 
     fn set_value(&mut self, value: &Option<AssetRef<K>>, cx: &mut Context<Self>) {
-        let path = path_of(value);
+        let (Some(reference), Some(root)) = (value.as_ref(), project_root()) else {
+            self.link.cancel();
+            self.show_path(String::new(), cx);
+            return;
+        };
+        let found = self.link.follow(
+            &root,
+            K::KIND,
+            reference.as_str(),
+            cx,
+            |this: &mut Self, path, cx| {
+                this.link.finish();
+                this.show_path(path, cx);
+                // The "Loading…" label goes even when the path did not change.
+                cx.notify();
+            },
+        );
+        if let Some(path) = found {
+            self.show_path(path, cx);
+        }
+    }
+
+    fn show_path(&mut self, path: String, cx: &mut Context<Self>) {
         if self.path == path {
             return;
         }
@@ -228,7 +246,9 @@ impl<K: AssetKind> AssetRefEditor<K> {
 
 impl<K: AssetKind> Render for AssetRefEditor<K> {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let display = if self.path.is_empty() {
+        let display = if self.path.is_empty() && self.link.pending() {
+            "Loading…".to_owned()
+        } else if self.path.is_empty() {
             self.empty_text.to_owned()
         } else {
             Path::new(&self.path)
@@ -280,6 +300,7 @@ impl<K: AssetKind> Render for AssetRefEditor<K> {
                             picker_for_clear
                                 .update(cx, |picker, _| picker.set_selected_path(String::new()));
                             entity.update(cx, |this, cx| {
+                                this.link.cancel();
                                 this.path.clear();
                                 cx.notify();
                             });

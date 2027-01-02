@@ -226,3 +226,41 @@ fn only_a_document_with_nothing_unsaved_follows_the_file(cx: &mut TestAppContext
         assert_eq!((*d.asset(), d.is_dirty()), (6, true));
     });
 }
+
+#[gpui::test]
+fn a_change_seen_over_unsaved_work_is_asked_about_at_once(cx: &mut TestAppContext) {
+    let (path, doc) = changed_under(cx, "seen");
+    doc.update(cx, |d, cx| d.look_again(cx));
+    settle(cx);
+    assert!(doc.read_with(cx, |d, _| d.changed_on_disk()));
+
+    // Dismissed: looking again at the same version is no new question.
+    doc.update(cx, |d, cx| d.cancel_save(cx));
+    doc.update(cx, |d, cx| d.look_again(cx));
+    settle(cx);
+    assert!(!doc.read_with(cx, |d, _| d.changed_on_disk()));
+    assert!(save(cx, &doc).is_err(), "a save asks again");
+
+    // Put back as it was read.
+    virtual_fs::write_file(&path, br#"{"value":1}"#).unwrap();
+    doc.update(cx, |d, cx| d.look_again(cx));
+    settle(cx);
+    doc.read_with(cx, |d, _| {
+        assert_eq!((d.changed_on_disk(), *d.asset()), (false, 2));
+    });
+}
+
+#[gpui::test]
+fn a_newer_file_is_read_only_and_cannot_be_started_over(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let path = temp("newer_open");
+    write(&path, r#"{"version":2}"#);
+    let doc = open(cx, path.clone());
+    doc.update(cx, |d, cx| {
+        assert!(d.is_newer() && !d.is_open());
+        d.start_fresh(cx);
+        d.edit("set", None, cx, |v| *v = 3);
+        assert_eq!((*d.asset(), d.can_save()), (0, false));
+    });
+    assert_eq!(read(&path), r#"{"version":2}"#);
+}

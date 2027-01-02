@@ -119,7 +119,9 @@ helio-pass-shelter = { workspace = true }
 helio-graph-asset = { workspace = true }
 helio-pass-debug-overlay = { workspace = true }
 helio-pass-denoise = { workspace = true }
-helio-pass-external-upscaler = { workspace = true }
+# `conformance` is on here so that the check for upscaler plugins' tests keeps compiling: no plugin in
+# the workspace turns it on.
+helio-pass-external-upscaler = { workspace = true, features = ["conformance"] }
 helio-pass-fxaa = { workspace = true }
 helio-pass-history = { workspace = true }
 helio-pass-light-tree = { workspace = true }

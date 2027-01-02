@@ -60,6 +60,7 @@ LevelEditor.ToolMode.LevelEdit: "レベル編集"
 LevelEditor.ToolMode.LevelEditDesc: "シーン内のオブジェクトを選択、移動、回転、拡大縮小します"
 LevelEditor.Common.None: "なし"
 
+Notification.Title.OpenSceneFailed: "レベルを開けませんでした"
 Notification.Title.PlayInEditorBuildFailed: "エディタ内プレイのビルドに失敗しました"
 Notification.Title.PlayInEditorDrawFailed: "ゲームを描画できませんでした"
 Notification.Title.PlayInEditor: "エディタ内プレイ"

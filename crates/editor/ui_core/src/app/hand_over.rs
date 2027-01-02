@@ -58,7 +58,7 @@ fn call(arguments: &str) -> ToolResult {
     };
     let written = ui_common::ui_call::call(PATIENCE, |cx| would_lose(cx)).and_then(|names| {
         if names.is_empty() {
-            hand_over::write(Path::new(folder))
+            hand_over::write(Path::new(folder)).map_err(|error| format!("{error:#}"))
         } else {
             Err(format!(
                 "save these first, their changes would be lost: {}",

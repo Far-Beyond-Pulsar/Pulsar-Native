@@ -9,6 +9,8 @@ version = "0.1.34"
 ignored = ["crossbeam-channel", "pulsar_script_object_model", "ui"]
 
 [dev-dependencies]
+# Tests read the coming ground and register passages as the rest of the engine does.
+pulsar_solids = { workspace = true }
 gpu_test = { workspace = true }
 pulsar_language = { workspace = true }
 pulsar_library_image = { workspace = true, features = ["test-support"] }
@@ -63,8 +65,9 @@ pulsar_scenedb.workspace = true
 pulsar_scene_model = { workspace = true }
 # Which way is up under a camera.
 pulsar_gravity = { workspace = true }
-# What is solid: a level says there where ground is still to come.
-pulsar_solids = { workspace = true }
+# A level says there where ground is still to come, and a pick ray goes through
+# the openings of its passages.
+pulsar_places = { workspace = true }
 pulsar_class = { workspace = true }
 pulsar_world_registry.workspace = true
 pulsar_component_lifecycle.workspace = true

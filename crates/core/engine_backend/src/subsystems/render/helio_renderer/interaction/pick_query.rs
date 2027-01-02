@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use crate::scene::pick::DeferredRayTest;
-use pulsar_solids::Leg;
+use pulsar_places::Leg;
 
 /// An object the ray may hit.
 pub(super) struct Candidate {

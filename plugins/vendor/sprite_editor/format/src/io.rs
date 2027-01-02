@@ -465,7 +465,7 @@ mod tests {
     #[test]
     fn a_sheet_of_empty_frames_too_large_to_hold_is_refused() {
         let mut s = Sprite::new(MAX_DIM, MAX_DIM).unwrap();
-        s.frames = vec![s.frames[0].clone(); 1000];
+        s.frames = vec![s.frames[0]; 1000];
         assert!(export_sheet(&s).is_err());
     }
 

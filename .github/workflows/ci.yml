@@ -128,7 +128,7 @@ jobs:
         with:
           tool: cargo-shear@1.14.1,cargo-deny@0.22.3
 
-      # Submodule crates are checked by their own repositories.
+      # Submodule crates are left out: a plugin's own CI checks it (scripts/plugin-ci.sh).
       - name: Unused dependencies
         if: ${{ !cancelled() }}
         shell: bash

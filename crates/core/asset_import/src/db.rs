@@ -77,7 +77,8 @@ pub struct ImportDb {
     pub ignored: Vec<String>,
 }
 
-fn path(project_root: &Path) -> std::path::PathBuf {
+/// The database's file in `project_root`.
+pub fn path(project_root: &Path) -> std::path::PathBuf {
     project_root.join(DIR).join(FILE)
 }
 
@@ -165,6 +166,46 @@ impl ImportDb {
 
     pub fn remove_source(&mut self, source: &str) {
         self.records.retain(|r| r.source != source);
+    }
+
+    /// Give every path that moved its new one: the sources, the assets and the
+    /// other outputs, and the ignored sources. `moves` are files or folders,
+    /// as (from, to) keys ([`relative_key`]). Returns whether anything
+    /// changed.
+    pub fn follow_moves(&mut self, moves: &[(String, String)]) -> bool {
+        let moved = |path: &str| {
+            moves.iter().find_map(|(from, to)| {
+                let rest = path.strip_prefix(from.as_str())?;
+                (rest.is_empty() || rest.starts_with('/')).then(|| format!("{to}{rest}"))
+            })
+        };
+        // A record left by a source that once was where one moved to, and is
+        // gone, would stand before the one that is there now.
+        let arrived: std::collections::HashSet<String> = self
+            .records
+            .iter()
+            .filter_map(|record| moved(&record.source))
+            .collect();
+        let before = self.records.len();
+        self.records
+            .retain(|record| moved(&record.source).is_some() || !arrived.contains(&record.source));
+        let mut changed = self.records.len() != before;
+        let paths = self
+            .records
+            .iter_mut()
+            .flat_map(|record| {
+                [&mut record.source, &mut record.asset]
+                    .into_iter()
+                    .chain(record.outputs.iter_mut().map(|output| &mut output.path))
+            })
+            .chain(&mut self.ignored);
+        for path in paths {
+            if let Some(new) = moved(path) {
+                *path = new;
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub fn ignore(&mut self, source: &str) {
@@ -277,6 +318,41 @@ mod tests {
         let loaded = ImportDb::load(dir.path());
         assert_eq!(loaded.find_source("m/a.fbx").unwrap().source_hash, "2");
         assert!(loaded.find_asset("m/a.mesh").is_some());
+    }
+
+    #[test]
+    fn records_follow_renamed_and_moved_files() {
+        let mesh = |path: &str| ImportOutput {
+            path: path.into(),
+            kind: "mesh".into(),
+            id: None,
+            source_name: Some("Door".into()),
+            source_skin: None,
+        };
+        let mut db = ImportDb::default();
+        db.upsert(ImportRecord {
+            asset: "m/a_Door.mesh".into(),
+            outputs: vec![mesh("m/a_Door.mesh"), mesh("m/a_Wall.mesh")],
+            ..record("m/a.fbx", "1")
+        });
+        // Left by a source that is gone, where `a.fbx` is about to move.
+        db.upsert(record("n/a.fbx", "2"));
+        db.ignore("m/c.fbx");
+        let to = |from: &str, to: &str| (from.to_owned(), to.to_owned());
+
+        assert!(!db.follow_moves(&[to("m/a", "x"), to("m/other.mesh", "x")]));
+        assert!(db.follow_moves(&[to("m/a_Door.mesh", "m/Front.mesh")]));
+        assert_eq!(db.find_asset("m/Front.mesh").unwrap().asset, "m/Front.mesh");
+        assert!(db.find_asset("m/a_Door.mesh").is_none());
+
+        assert!(db.follow_moves(&[to("m", "n")]));
+        assert_eq!(db.records.len(), 1);
+        let moved = db.find_source("n/a.fbx").unwrap();
+        assert_eq!(moved.source_hash, "1");
+        assert_eq!(moved.asset, "n/Front.mesh");
+        let outputs: Vec<&str> = moved.outputs.iter().map(|o| o.path.as_str()).collect();
+        assert_eq!(outputs, ["n/Front.mesh", "n/a_Wall.mesh"]);
+        assert!(db.is_ignored("n/c.fbx"));
     }
 
     #[test]

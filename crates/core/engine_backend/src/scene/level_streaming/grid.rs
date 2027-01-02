@@ -4,12 +4,12 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use glam::{DMat4, DVec3};
+use pulsar_places::Placement;
 use pulsar_scenedb::stream::{
     self, Area, Body, Channel, ChannelConfig, Chunk, ChunkId, ChunkState, FrameKey, Keep, Pose,
     Source, SourceKey, StreamGrid, Tag,
 };
 use pulsar_scenedb::{Entity, World};
-use pulsar_solids::Placement;
 
 use super::layers::LayerState;
 use super::plan::{rigid, Cell, StreamedCells, StreamingSettings};

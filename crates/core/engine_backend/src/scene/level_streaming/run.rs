@@ -7,6 +7,7 @@ use std::sync::mpsc::TryRecvError;
 use std::task::Poll;
 use std::time::Duration;
 
+use pulsar_places::Region;
 use pulsar_scene::format::{SceneFile, SceneObject};
 use pulsar_scene_model::attachments;
 use pulsar_scene_model::components::Name;
@@ -15,7 +16,6 @@ use pulsar_scenedb::stream::{
 };
 use pulsar_scenedb::ChangeRead;
 use pulsar_scenedb::{Entity, World};
-use pulsar_solids::Region;
 use pulsar_world_registry::component_id_for_class;
 use pulsar_world_registry::instances::decode_record;
 use pulsar_world_registry::{instance_engine_class, value_engine_class};

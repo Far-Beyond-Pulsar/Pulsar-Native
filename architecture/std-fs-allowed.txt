@@ -95,3 +95,4 @@ plugins/vendor/neural_fluids/sim/nf_neural/src/bin/train/main.rs | the standalon
 plugins/vendor/neural_fluids/sim/nf_solver/src/casedump.rs | the standalone solver's headless tools (feature `standalone`, off in the engine): recorded cases
 plugins/vendor/neural_fluids/sim/nf_solver/src/imgdump.rs | the standalone solver's headless tools (feature `standalone`, off in the engine): slice pictures
 plugins/vendor/neural_fluids/sim/nf_solver/src/projection.rs | the standalone solver's headless tools (feature `standalone`, off in the engine): one projection case (1 fn)
+plugins/vendor/meshes/asset-compat/src/fbx_guard.rs | checks an import source on this machine's disk before the FBX loader, which opens the same file by path
