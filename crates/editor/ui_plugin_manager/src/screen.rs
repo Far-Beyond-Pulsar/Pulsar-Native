@@ -359,7 +359,7 @@ impl PluginManagerWindow {
             .cloned();
         if let Some(entry) = &package {
             if let Some(row) = &entry.package {
-                return self.render_package_details(entry, row, cx);
+                return self.render_package_details(entry, row, window, cx);
             }
         }
         let Some(entry) = self
@@ -627,7 +627,7 @@ impl Render for PluginManagerWindow {
             .collect();
         let package_buttons = self.render_package_buttons(cx);
         let package_banners = self.render_package_banners(cx);
-        let package_pane = self.render_package_pane(cx);
+        let package_pane = self.render_package_pane(window, cx);
         let narrow = self.narrow;
 
         // Measure the width this view is laid out at — a standalone window or

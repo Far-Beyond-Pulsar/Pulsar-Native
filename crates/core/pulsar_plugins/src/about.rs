@@ -165,11 +165,42 @@ impl Facts {
     /// The label of the link to the code.
     pub const REPOSITORY: &'static str = "Repository";
 
+    /// The facts of what is not built, read from the text of its files: the
+    /// `pulsar-plugin.toml` and root `Cargo.toml` of a plugin, where it has
+    /// one. `repository` is where it was found, for what they do not say
+    /// (empty: nowhere).
+    pub fn of_files(descriptor: Option<&str>, manifest: Option<&str>, repository: &str) -> Self {
+        let mut package = manifest
+            .and_then(|manifest| toml::from_str::<toml::Table>(manifest).ok())
+            .map(|manifest| Package::of_manifest(&manifest))
+            .unwrap_or_default();
+        if package.repository.is_empty() {
+            repository.clone_into(&mut package.repository);
+        }
+        match descriptor.and_then(|source| PluginDescriptor::parse(source).ok()) {
+            Some(descriptor) => Self::new(&descriptor, Some(&package)),
+            None => Self::build([&None, &None, &None, &None], &package),
+        }
+    }
+
     /// The facts of the plugin `descriptor` describes, whose root crate's
     /// manifest says `package` (`None`: not known).
     pub fn new(descriptor: &PluginDescriptor, package: Option<&Package>) -> Self {
         let none = Package::default();
-        let package = package.unwrap_or(&none);
+        Self::build(
+            [
+                &descriptor.homepage,
+                &descriptor.repository,
+                &descriptor.documentation,
+                &descriptor.issues,
+            ],
+            package.unwrap_or(&none),
+        )
+    }
+
+    /// `own`: the descriptor's homepage, repository, documentation and issues.
+    fn build(own: [&Option<String>; 4], package: &Package) -> Self {
+        let [own_homepage, own_repository, documentation, own_issues] = own;
         let stated = |value: &str| (!value.is_empty()).then(|| value.to_owned());
         // A descriptor's addresses are checked when it is parsed; Cargo's are
         // checked here.
@@ -177,19 +208,18 @@ impl Facts {
             own.clone()
                 .or_else(|| is_web_address(cargo).then(|| cargo.to_owned()))
         };
-        let repository = address(&descriptor.repository, &package.repository);
+        let repository = address(own_repository, &package.repository);
         // As for Cargo, `homepage` is only for a site of its own.
-        let homepage = address(&descriptor.homepage, &package.homepage).filter(|homepage| {
+        let homepage = address(own_homepage, &package.homepage).filter(|homepage| {
             repository
                 .as_deref()
                 .is_none_or(|repository| bare(homepage) != bare(repository))
         });
-        let issues = descriptor
-            .issues
+        let issues = own_issues
             .clone()
             .or_else(|| repository.as_deref().and_then(github_issues));
         let links = [
-            ("Documentation", descriptor.documentation.clone()),
+            ("Documentation", documentation.clone()),
             ("Homepage", homepage),
             (Self::REPOSITORY, repository),
             ("Report a problem", issues),
@@ -306,6 +336,26 @@ mod tests {
             links(&Facts::new(&plugin("").unwrap(), Some(&elsewhere))),
             [("Repository", "https://gitlab.com/x/y")]
         );
+    }
+
+    #[test]
+    fn a_package_that_is_not_built_has_the_links_of_its_files() {
+        let repository = "https://github.com/x/y";
+        assert_eq!(
+            links(&Facts::of_files(None, None, repository)),
+            [
+                ("Repository", repository),
+                ("Report a problem", "https://github.com/x/y/issues"),
+            ]
+        );
+        let facts = Facts::of_files(
+            Some("id = \"p.a\"\nname = \"A\"\nroot = \"a\"\ndocumentation = \"https://example.com/d\"\n"),
+            Some("[package]\nauthors = [\"Ada\"]\n"),
+            repository,
+        );
+        assert_eq!(facts.authors, ["Ada"]);
+        assert_eq!(facts.links[0].label, "Documentation");
+        assert!(links(&Facts::of_files(None, None, "")).is_empty());
     }
 
     #[test]

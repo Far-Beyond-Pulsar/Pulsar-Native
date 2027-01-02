@@ -467,12 +467,20 @@ impl Extensions {
                 (None, Some(folder)) => format!("{}/{folder}", info.repository),
                 (None, None) => info.repository.clone(),
             };
+            let shown = of_package(PackageText {
+                version: info.version.as_deref(),
+                license: &info.license,
+                repository: Some(&info.repository).filter(|_| info.local.is_none()),
+                folder: info.folder.as_deref(),
+                readme: info.readme.as_deref(),
+                plugin_files: info.plugin_files.as_ref(),
+            });
             self.entries.push(Entry {
                 id: format!("package:{}", info.id),
                 name: info.name.clone(),
                 description: info.description.clone(),
-                facts: Default::default(),
-                readme: Default::default(),
+                facts: shown.0,
+                readme: shown.1,
                 changelog: Default::default(),
                 kind: EntryKind::Package,
                 enabled: info.downloaded,
@@ -653,6 +661,52 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
         problems,
         package: None,
     }
+}
+
+/// What is read of a package to show its page.
+pub(crate) struct PackageText<'a> {
+    pub version: Option<&'a str>,
+    pub license: &'a str,
+    /// `owner/repository`; `None` for a folder of the project.
+    pub repository: Option<&'a String>,
+    pub folder: Option<&'a str>,
+    pub readme: Option<&'a str>,
+    /// The `pulsar-plugin.toml` and `Cargo.toml` of its first plugin.
+    pub plugin_files: Option<&'a (String, Option<String>)>,
+}
+
+/// The facts and README of a package, the same before and after it is added.
+pub(crate) fn of_package(
+    package: PackageText<'_>,
+) -> (pulsar_plugins::Facts, std::sync::Arc<Vec<String>>) {
+    let repository = package
+        .repository
+        .filter(|repository| !repository.is_empty())
+        .map(|repository| format!("https://github.com/{repository}"));
+    let (descriptor, manifest) = match package.plugin_files {
+        Some((descriptor, manifest)) => (Some(descriptor.as_str()), manifest.as_deref()),
+        None => (None, None),
+    };
+    let mut facts = pulsar_plugins::Facts::of_files(
+        descriptor,
+        manifest,
+        repository.as_deref().unwrap_or_default(),
+    );
+    // The package's version and license, not its plugin's.
+    facts.version = package.version.map(str::to_owned);
+    if !package.license.is_empty() {
+        facts.license = Some(package.license.to_owned());
+    }
+    // Relative links start where the README is in the repository.
+    let path = match package.folder {
+        Some(folder) => format!("{folder}/README.md"),
+        None => "README.md".to_owned(),
+    };
+    let readme = package
+        .readme
+        .map(|text| crate::readme::blocks(text, &path, repository.as_deref()))
+        .unwrap_or_default();
+    (facts, std::sync::Arc::new(readme))
 }
 
 /// The blocks of `document`, its relative links going to the repository in

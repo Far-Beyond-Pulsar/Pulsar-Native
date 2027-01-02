@@ -216,10 +216,16 @@ pub fn render_detail_row(
         .into_any_element()
 }
 
-fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl IntoElement {
+pub(crate) fn render_header(
+    entry: &Entry,
+    cx: &mut Context<PluginManagerWindow>,
+) -> impl IntoElement {
     let state = match (entry.kind, entry.enabled) {
         (EntryKind::Engine, _) => "Always present",
         (EntryKind::Library, _) => "Loaded",
+        // A look at a release has no row in the list yet.
+        (EntryKind::Package, _) if entry.package.is_some() => "In this project",
+        (EntryKind::Package, _) => "Not in this project",
         (EntryKind::Project, true) => "Built into this project's game",
         (EntryKind::Project, false) => "Not built into this project's game",
         (_, true) => "Enabled by this project",
@@ -274,7 +280,22 @@ fn byline(facts: &pulsar_plugins::Facts) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
-/// A top-level block of a README or changelog.
+/// A top-level block of a README, changelog or release's notes, of the
+/// entry `id`.
+pub(crate) fn render_readme_block(
+    id: &str,
+    document: &str,
+    text: &str,
+    ix: usize,
+    window: &mut Window,
+    cx: &mut Context<PluginManagerWindow>,
+) -> AnyElement {
+    let key = SharedString::from(format!("plugin-{document}-{id}-{ix}"));
+    TextView::markdown(key, text.to_owned(), window, cx)
+        .selectable()
+        .into_any_element()
+}
+
 fn block(
     entry: &Entry,
     document: &str,
@@ -283,13 +304,10 @@ fn block(
     window: &mut Window,
     cx: &mut Context<PluginManagerWindow>,
 ) -> AnyElement {
-    let Some(text) = text else {
-        return div().into_any_element();
-    };
-    let id = SharedString::from(format!("plugin-{document}-{}-{ix}", entry.id));
-    TextView::markdown(id, text.clone(), window, cx)
-        .selectable()
-        .into_any_element()
+    match text {
+        Some(text) => render_readme_block(&entry.id, document, text, ix, window, cx),
+        None => div().into_any_element(),
+    }
 }
 
 /// Copies what an issue about the plugin needs ([`report::issue_details`]).
@@ -329,9 +347,10 @@ pub(crate) fn render_facts(entry: &Entry, cx: &mut Context<PluginManagerWindow>)
                 .tooltip(link.url.clone())
                 .on_click(move |_, _, cx| cx.open_url(&url))
         }))
-        .when(entry.kind != EntryKind::Engine, |this| {
-            this.child(copy_details_button(entry))
-        });
+        .when(
+            !matches!(entry.kind, EntryKind::Engine | EntryKind::Package),
+            |this| this.child(copy_details_button(entry)),
+        );
     let source = format!("Source: {}", entry.source);
     let license = entry
         .facts

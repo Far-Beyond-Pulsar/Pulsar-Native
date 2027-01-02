@@ -24,6 +24,12 @@ pub struct Peek {
     pub version: String,
     /// `owner/repository`, and the folder in it.
     pub source: String,
+    /// `owner/repository`.
+    pub repository: String,
+    pub folder: Option<String>,
+    /// The `pulsar-plugin.toml` of its first plugin, and that plugin's
+    /// `Cargo.toml`: what its links are read from.
+    pub plugin_files: Option<(String, Option<String>)>,
     pub commit: String,
     pub description: String,
     pub license: String,
@@ -99,6 +105,35 @@ pub fn peek_add(ctx: &Context<'_>, request: &AddRequest) -> Result<Peek> {
         }
     };
     let has_code = !declared.plugins.is_empty();
+    let plugin_files = match declared.plugins.first() {
+        Some(plugin) => {
+            let mut read = |name: &str| -> Result<Option<String>> {
+                let found = ctx.remotes.raw_file(
+                    ctx,
+                    &source.repo,
+                    &commit,
+                    source.folder.as_deref(),
+                    &format!("{plugin}/{name}"),
+                    MAX_MANIFEST,
+                );
+                match found {
+                    Ok(data) => Ok(data
+                        .filter(|data| data.len() <= MAX_MANIFEST)
+                        .and_then(|data| String::from_utf8(data).ok())),
+                    Err(Error::Cancelled) => Err(Error::Cancelled),
+                    Err(error) => {
+                        notes.push(error.to_string());
+                        Ok(None)
+                    }
+                }
+            };
+            match read("pulsar-plugin.toml")? {
+                Some(descriptor) => Some((descriptor, read("Cargo.toml")?)),
+                None => None,
+            }
+        }
+        None => None,
+    };
     let manifest = declared.manifest;
     if request.id.as_ref().is_some_and(|id| *id != manifest.id) {
         return refused(format!("{} holds `{}`", source.repo, manifest.id));
@@ -125,6 +160,9 @@ pub fn peek_add(ctx: &Context<'_>, request: &AddRequest) -> Result<Peek> {
         String::from_utf8_lossy(&data).into_owned()
     });
     Ok(Peek {
+        repository: source.repo.to_string(),
+        folder: source.folder.clone(),
+        plugin_files,
         source: match &source.folder {
             Some(folder) => format!("{}/{folder}", source.repo),
             None => source.repo.to_string(),
