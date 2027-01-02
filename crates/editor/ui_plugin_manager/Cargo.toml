@@ -27,6 +27,12 @@ package_manager = { workspace = true }
 engine_fs = { workspace = true }
 # The texts of the packages part, in `locales/`.
 rust-i18n.workspace = true
+# Which files a plugin's language server handles, for suggesting it.
+pulsar_language = { workspace = true }
+# Where the per-user app data is (the answers about suggested plugins).
+pulsar_install_layout = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

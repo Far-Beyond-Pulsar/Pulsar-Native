@@ -1323,3 +1323,54 @@ fn a_chain_of_dependencies_stops_downloading_past_the_projects_limit() {
     assert!(error.to_string().contains("would download"), "{error}");
     assert_eq!(world.snapshot(), before);
 }
+
+/// A withdrawn release is not offered to a project that does not have it, and
+/// a project with it in its lock still gets it.
+#[test]
+fn a_withdrawn_release_is_not_offered_and_still_restores() {
+    let world = World::new();
+    world.package("pack", "1.0.0", "one", "");
+    world.package("pack", "1.1.0", "two", "");
+    world.add("pack", None).unwrap();
+    assert_eq!(world.data("pack"), "two");
+
+    let list = world.temp.path().join("github/Far-Beyond-Pulsar/Plugins");
+    let list = Repository::init_bare(list).unwrap();
+    let index: &[u8] = br#"{ "packages": [ { "id": "acme.pack", "name": "Pack",
+        "repo_url": "acme/pack", "withdrawn": ["1.1.0"] } ] }"#;
+    let files = tree(&list, &[("index.json", index, FILE)]);
+    let signature = Signature::now("t", "t@example.invalid").unwrap();
+    list.commit(
+        Some("refs/heads/main"),
+        &signature,
+        &signature,
+        "listed",
+        &list.find_tree(files).unwrap(),
+        &[],
+    )
+    .unwrap();
+    list.set_head("refs/heads/main").unwrap();
+
+    // The project that has it keeps it, also with nothing downloaded.
+    std::fs::remove_dir_all(world.project().join(".pulsar")).unwrap();
+    world.with(|ctx| restore(ctx, &world.project(), true).unwrap());
+    assert_eq!(world.data("pack"), "two");
+
+    // A project that does not have it gets the release before it.
+    world.with(|ctx| remove(ctx, &world.project(), "acme.pack").unwrap());
+    world.add("pack", None).unwrap();
+    assert_eq!(world.data("pack"), "one");
+    // And is not updated to it.
+    world.with(|ctx| update(ctx, &world.project(), None).unwrap());
+    assert_eq!(world.data("pack"), "one");
+
+    // Asked for by its version, it is added and said to be withdrawn.
+    world.with(|ctx| remove(ctx, &world.project(), "acme.pack").unwrap());
+    let request = AddRequest {
+        github: "acme/pack".into(),
+        version: Some("1.1.0".into()),
+        ..AddRequest::default()
+    };
+    let plan = world.with(|ctx| plan_add(ctx, &world.project(), &request).unwrap());
+    assert!(plan.notes.iter().any(|note| note.contains("withdrawn")));
+}

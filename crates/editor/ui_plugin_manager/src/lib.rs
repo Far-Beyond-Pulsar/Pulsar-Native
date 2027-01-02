@@ -7,6 +7,7 @@ mod handlers;
 mod license_window;
 pub mod model;
 pub mod packages;
+pub mod recommend;
 mod screen;
 
 pub use screen::PluginManagerWindow;

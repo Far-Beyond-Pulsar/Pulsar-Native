@@ -5,3 +5,7 @@ name = "Two Zones"
 version = "0.1.0"
 
 [plugins]
+
+# Its JSON files are edited by hand: the JSON plugin, off by default, helps.
+[recommended]
+plugins = ["pulsar.json"]
