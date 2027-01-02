@@ -46,8 +46,6 @@ pub struct LocalPlugin {
     /// Its folder, project-relative (`extensions/<folder>`).
     pub dir: String,
     pub descriptor: PluginDescriptor,
-    /// What its root crate's `Cargo.toml` says about it.
-    pub package: pulsar_plugins::Package,
     /// Its README, read from its files.
     pub readme: Option<pulsar_plugins::Document>,
     /// Its changelog, read from its files.
@@ -191,7 +189,7 @@ pub fn discover(project_root: &Path) -> LocalPlugins {
 pub(crate) fn read_plugin(path: &Path, dir: &str) -> Result<LocalPlugin, String> {
     let descriptor = virtual_fs::read_to_string(&path.join(DESCRIPTOR_FILE))
         .map_err(|_| format!("it has no {DESCRIPTOR_FILE}"))?;
-    let descriptor = PluginDescriptor::parse(&descriptor)
+    let mut descriptor = PluginDescriptor::parse(&descriptor)
         .map_err(|error| format!("{DESCRIPTOR_FILE}: {error}"))?;
     if descriptor.editor_only {
         return Err(
@@ -228,6 +226,7 @@ pub(crate) fn read_plugin(path: &Path, dir: &str) -> Result<LocalPlugin, String>
         krate.engine_dependencies = named.remove(&krate.name).unwrap_or_default();
     }
     let manifest = read_manifest(path)?;
+    descriptor.apply_manifest(&manifest);
     Ok(LocalPlugin {
         dir: dir.to_owned(),
         readme: read_readme(path, &descriptor, &manifest),
@@ -235,7 +234,6 @@ pub(crate) fn read_plugin(path: &Path, dir: &str) -> Result<LocalPlugin, String>
             .changelog
             .as_deref()
             .and_then(|name| read_document(path, name)),
-        package: pulsar_plugins::Package::of_manifest(&manifest),
         descriptor,
         crates,
     })

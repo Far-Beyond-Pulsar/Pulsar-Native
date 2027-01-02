@@ -38,7 +38,7 @@ pub(super) struct PackagePage {
 
 /// The entry that a look at a release shows.
 pub(super) fn peek_entry(peek: &Peek) -> Entry {
-    let (facts, readme) = of_package(PackageText {
+    let shown = of_package(PackageText {
         version: Some(&peek.version),
         license: &peek.license,
         repository: Some(&peek.repository),
@@ -50,8 +50,11 @@ pub(super) fn peek_entry(peek: &Peek) -> Entry {
         id: format!("package:{}", peek.id),
         name: peek.name.clone(),
         description: peek.description.clone(),
-        facts,
-        readme,
+        version: shown.version,
+        author: shown.author,
+        links: shown.links,
+        license: shown.license,
+        readme: shown.readme,
         changelog: Default::default(),
         kind: EntryKind::Package,
         enabled: false,

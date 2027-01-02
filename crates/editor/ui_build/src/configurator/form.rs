@@ -3,8 +3,8 @@
 
 use engine_state::build_config::{BuildConfiguration, BuildProfile};
 use gpui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div, px,
+    AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use rust_i18n::t;
 use ui::input::TextInput;
@@ -50,6 +50,43 @@ pub(super) fn labeled(label: String, p: Palette, control: impl IntoElement) -> i
         .child(control)
 }
 
+/// One of a row of cards, of which one is chosen.
+pub(super) fn choice_card(
+    id: String,
+    selected: bool,
+    title: String,
+    summary: String,
+    p: Palette,
+    choose: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(SharedString::from(id))
+        .flex_1()
+        .min_w_0()
+        .p_3()
+        .gap_1()
+        .flex()
+        .flex_col()
+        .rounded_md()
+        .border_1()
+        .border_color(if selected { p.primary } else { p.border })
+        .bg(if selected {
+            p.primary.opacity(0.09)
+        } else {
+            p.card.opacity(0.0)
+        })
+        .cursor_pointer()
+        .hover(|s| s.bg(p.hover))
+        .on_click(choose)
+        .child(
+            div()
+                .text_sm()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(title),
+        )
+        .child(div().text_xs().text_color(p.muted).child(summary))
+}
+
 impl BuildConfiguratorWindow {
     pub(super) fn render_general(
         &mut self,
@@ -88,38 +125,14 @@ impl BuildConfiguratorWindow {
     ) -> AnyElement {
         let current = config.profile;
         let cards = BuildProfile::ALL.map(|profile| {
-            let selected = profile == current;
-            div()
-                .id(SharedString::from(format!("bc-profile-{profile:?}")))
-                .flex_1()
-                .min_w_0()
-                .p_3()
-                .gap_1()
-                .flex()
-                .flex_col()
-                .rounded_md()
-                .border_1()
-                .border_color(if selected { p.primary } else { p.border })
-                .bg(if selected {
-                    p.primary.opacity(0.09)
-                } else {
-                    p.card.opacity(0.0)
-                })
-                .cursor_pointer()
-                .hover(|s| s.bg(p.hover))
-                .on_click(cx.listener(move |this, _, _, cx| this.edit(cx, |c| c.profile = profile)))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(profile_label(profile)),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(p.muted)
-                        .child(profile_summary(profile)),
-                )
+            choice_card(
+                format!("bc-profile-{profile:?}"),
+                profile == current,
+                profile_label(profile),
+                profile_summary(profile),
+                p,
+                cx.listener(move |this, _, _, cx| this.edit(cx, |c| c.profile = profile)),
+            )
         });
         section(
             t!("Build.Profile.Title").to_string(),

@@ -36,8 +36,6 @@
 //! `--check` builds and writes nothing: it fails when a plugin root is not set up
 //! to build as a library (no `dll` feature, or no `cdylib` crate type).
 //!
-//! Every run warns about a plugin root whose manifest does not set `repository`.
-//!
 //! `--plugin-dir <folder>` (repeatable, with `--out`) builds a project's own
 //! plugin instead, which the editor runs for a project whose plugins the user
 //! allowed (`pulsar_project::local_plugins::editor`): the folder is copied under
@@ -89,8 +87,6 @@ struct Plugin {
     manifest: PathBuf,
     /// Whether the root builds as a library: a `dll` feature and a `cdylib` crate type.
     library_ready: bool,
-    /// Whether the root manifest sets `package.repository`.
-    has_repository: bool,
 }
 
 struct Options {
@@ -224,36 +220,7 @@ fn read_plugin(dir: &Path) -> Result<Plugin> {
         root: root_crate,
         manifest,
         library_ready: has_dll_feature && has_cdylib,
-        has_repository: sets_repository(&manifest_table),
     })
-}
-
-/// Whether the manifest sets `package.repository`, as an address or inherited from its workspace.
-fn sets_repository(manifest: &toml::Table) -> bool {
-    match manifest
-        .get("package")
-        .and_then(|package| package.get("repository"))
-    {
-        Some(toml::Value::String(address)) => !address.trim().is_empty(),
-        Some(toml::Value::Table(inherited)) => {
-            inherited.get("workspace").and_then(toml::Value::as_bool) == Some(true)
-        }
-        _ => false,
-    }
-}
-
-/// Warns, without failing the build, about each plugin whose root manifest names no
-/// repository: nothing else says where its source is or where to report a problem.
-fn warn_without_repository<'a>(plugins: impl IntoIterator<Item = &'a Plugin>) {
-    for plugin in plugins {
-        if !plugin.has_repository {
-            eprintln!(
-                "[plugin_builder] warning: {} ({}): `repository` is not set under [package]",
-                plugin.id,
-                plugin.manifest.display()
-            );
-        }
-    }
 }
 
 /// A library cargo built, and where.
@@ -751,7 +718,6 @@ fn run_project(root: &Path, mut options: Options) -> Result<()> {
         .iter()
         .map(|dir| read_plugin(dir))
         .collect::<Result<Vec<_>>>()?;
-    warn_without_repository(&plugins);
     if let Some(plugin) = plugins.iter().find(|plugin| !plugin.library_ready) {
         return Err(format!(
             "{}: needs a `dll` feature and a `cdylib` crate type",
@@ -811,7 +777,6 @@ fn run() -> Result<()> {
         )
         .into());
     }
-    warn_without_repository(selected.iter().copied());
     if options.check {
         return Ok(());
     }
@@ -906,16 +871,6 @@ mod tests {
                 "{prefix}test-0123456789abcdef.{extension}"
             )));
         }
-    }
-
-    #[test]
-    fn a_repository_is_an_address_or_inherited() {
-        let sets =
-            |package: &str| sets_repository(&format!("[package]\n{package}").parse().unwrap());
-        assert!(sets("repository = \"https://github.com/a/b\""));
-        assert!(sets("repository.workspace = true"));
-        assert!(!sets("repository = \"\""));
-        assert!(!sets("name = \"b\""));
     }
 
     #[test]

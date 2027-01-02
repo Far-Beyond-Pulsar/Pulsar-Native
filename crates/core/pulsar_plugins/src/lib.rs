@@ -94,16 +94,26 @@ pub struct PluginDescriptor {
     /// [`installed!`]; without one the page has no such tab.
     #[serde(default)]
     pub changelog: Option<String>,
-    /// Its web pages, shown with it ([`Facts`]). Each is an `https://`
-    /// address. `homepage` and `repository` replace what its `Cargo.toml`
-    /// says.
+    /// The root crate's version, from Cargo unless the descriptor names one.
+    #[serde(default)]
+    pub version: Option<String>,
+    /// Its authors, from Cargo unless the descriptor names them. Email
+    /// addresses are not shown.
+    #[serde(default)]
+    pub authors: Option<String>,
+    /// The root crate's license, from Cargo unless the descriptor names one.
+    #[serde(default)]
+    pub license: Option<String>,
+    /// The project's own site, when it has one.
     #[serde(default)]
     pub homepage: Option<String>,
-    #[serde(default)]
-    pub repository: Option<String>,
+    /// Where its documentation is.
     #[serde(default)]
     pub documentation: Option<String>,
-    /// Where its known problems are listed and new ones reported.
+    /// Its source repository.
+    #[serde(default)]
+    pub repository: Option<String>,
+    /// Where to report a problem; only this names the Report a problem link.
     #[serde(default)]
     pub issues: Option<String>,
     /// What it handles, for those who cannot run it: the package registry
@@ -161,7 +171,10 @@ pub struct Contributes {
 impl PluginDescriptor {
     /// Parse a descriptor.
     pub fn parse(source: &str) -> Result<Self, String> {
-        let descriptor: Self = toml::from_str(source).map_err(|error| error.to_string())?;
+        let mut descriptor: Self = toml::from_str(source).map_err(|error| error.to_string())?;
+        descriptor.version = descriptor.version.and_then(non_empty);
+        descriptor.authors = descriptor.authors.as_deref().and_then(clean_authors);
+        descriptor.license = descriptor.license.and_then(non_empty);
         if descriptor.id.trim().is_empty() {
             return Err("a plugin descriptor needs an `id`".into());
         }
@@ -199,17 +212,15 @@ impl PluginDescriptor {
                 descriptor.id, own.id
             ));
         }
-        for (key, url) in [
+        for (field, value) in [
             ("homepage", &descriptor.homepage),
-            ("repository", &descriptor.repository),
             ("documentation", &descriptor.documentation),
+            ("repository", &descriptor.repository),
             ("issues", &descriptor.issues),
         ] {
-            if url.as_deref().is_some_and(|url| !is_web_address(url)) {
-                return Err(format!(
-                    "plugin `{}`: `{key}` is not an https:// address",
-                    descriptor.id
-                ));
+            if let Some(url) = value {
+                link::check_address(field, url)
+                    .map_err(|why| format!("plugin `{}`: {why}", descriptor.id))?;
             }
         }
         for credit in &descriptor.credits {
@@ -235,6 +246,118 @@ impl PluginDescriptor {
             }
         }
         Ok(descriptor)
+    }
+
+    /// Parse a descriptor and fill what it leaves out from the root crate's
+    /// Cargo fields.
+    pub fn parse_with_cargo(source: &str, cargo: &InstalledCargo<'_>) -> Result<Self, String> {
+        let mut descriptor = Self::parse(source)?;
+        descriptor.apply_cargo(cargo);
+        Ok(descriptor)
+    }
+
+    /// Use `cargo`'s values where the descriptor names none. Bad addresses from
+    /// Cargo are left out.
+    pub fn apply_cargo(&mut self, cargo: &InstalledCargo<'_>) {
+        if self.version.is_none() {
+            self.version = non_empty(cargo.version.to_owned());
+        }
+        if self.authors.is_none() {
+            self.authors = clean_authors(cargo.authors);
+        }
+        if self.license.is_none() {
+            self.license = non_empty(cargo.license.to_owned());
+        }
+        if self.homepage.is_none() {
+            self.homepage = checked_cargo_address("homepage", cargo.homepage);
+        }
+        if self.repository.is_none() {
+            self.repository = checked_cargo_address("repository", cargo.repository);
+        }
+    }
+
+    /// [`apply_cargo`](Self::apply_cargo) from a `Cargo.toml` read as a file,
+    /// for a plugin that is not built. A value inherited from a workspace is
+    /// not known.
+    pub fn apply_manifest(&mut self, manifest: &toml::Table) {
+        let package = manifest.get("package").and_then(toml::Value::as_table);
+        let value = |key: &str| package.and_then(|package| package.get(key));
+        let text = |key: &str| value(key).and_then(toml::Value::as_str).unwrap_or_default();
+        let authors = value("authors")
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(toml::Value::as_str)
+            .collect::<Vec<_>>()
+            .join(":");
+        self.apply_cargo(&InstalledCargo {
+            version: text("version"),
+            authors: &authors,
+            license: text("license"),
+            homepage: text("homepage"),
+            repository: text("repository"),
+        });
+    }
+
+    /// The links shown on its page, in their fixed order and with their fixed
+    /// names.
+    pub fn links(&self) -> Vec<PluginLink> {
+        let mut links = Vec::new();
+        let mut push = |label: &str, url: &str| {
+            links.push(PluginLink {
+                label: label.to_owned(),
+                url: url.to_owned(),
+            });
+        };
+        if let Some(url) = self.documentation.as_deref() {
+            push("Documentation", url);
+        }
+        if let Some(url) = self.homepage.as_deref() {
+            let same = self
+                .repository
+                .as_deref()
+                .is_some_and(|repository| link::same_address(url, repository));
+            if !same {
+                push("Homepage", url);
+            }
+        }
+        if let Some(url) = self.repository.as_deref() {
+            push("Repository", url);
+        }
+        if let Some(url) = self.issues.as_deref() {
+            push("Report a problem", url);
+        }
+        links
+    }
+
+    /// The descriptor source with the resolved Cargo fields filled in, for a
+    /// library export to pass to the host.
+    pub(crate) fn source_with_cargo(source: &str, cargo: &InstalledCargo<'_>) -> String {
+        let Ok(descriptor) = Self::parse_with_cargo(source, cargo) else {
+            return source.to_owned();
+        };
+        let Ok(mut table) = toml::from_str::<toml::Table>(source) else {
+            return source.to_owned();
+        };
+        for (key, value) in [
+            ("version", &descriptor.version),
+            ("authors", &descriptor.authors),
+            ("license", &descriptor.license),
+            ("homepage", &descriptor.homepage),
+            ("documentation", &descriptor.documentation),
+            ("repository", &descriptor.repository),
+            ("issues", &descriptor.issues),
+        ] {
+            match value {
+                Some(text) => {
+                    table.insert(key.to_owned(), toml::Value::String(text.clone()));
+                }
+                None => {
+                    table.remove(key);
+                }
+            }
+        }
+        toml::to_string(&table).unwrap_or_else(|_| source.to_owned())
     }
 
     /// Whether `package` is its root crate: the package its registrations
@@ -270,6 +393,52 @@ pub(crate) fn same_package(a: &str, b: &str) -> bool {
             .all(|(x, y)| x == y || (x == b'-' || x == b'_') && (y == b'-' || y == b'_'))
 }
 
+fn non_empty(value: String) -> Option<String> {
+    (!value.trim().is_empty()).then(|| value.trim().to_owned())
+}
+
+fn clean_authors(raw: &str) -> Option<String> {
+    let authors: Vec<&str> = raw
+        .split(':')
+        .filter_map(|author| {
+            let name = author.split('<').next().unwrap_or(author).trim();
+            (!name.is_empty()).then_some(name)
+        })
+        .collect();
+    (!authors.is_empty()).then(|| authors.join(", "))
+}
+
+fn checked_cargo_address(field: &str, value: &str) -> Option<String> {
+    if value.is_empty() {
+        return None;
+    }
+    link::check_address(field, value)
+        .ok()
+        .map(|()| value.to_owned())
+}
+
+/// The Cargo package fields of a plugin's root crate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct InstalledCargo<'a> {
+    pub version: &'a str,
+    /// Separated by `:`, as `CARGO_PKG_AUTHORS`.
+    pub authors: &'a str,
+    pub license: &'a str,
+    pub homepage: &'a str,
+    pub repository: &'a str,
+}
+
+impl InstalledCargo<'_> {
+    /// No package fields set (for tests and literals without Cargo).
+    pub const EMPTY: Self = Self {
+        version: "",
+        authors: "",
+        license: "",
+        homepage: "",
+        repository: "",
+    };
+}
+
 /// A plugin's descriptor and its root's `build`, linked with its root crate
 /// ([`installed!`]).
 pub struct InstalledPlugin {
@@ -280,6 +449,8 @@ pub struct InstalledPlugin {
     /// The root's `build` ([`PluginBuilder`]): everything the plugin
     /// registers.
     pub build: Option<fn(&mut PluginBuilder)>,
+    /// The root crate's package fields Cargo set at build time.
+    pub cargo: InstalledCargo<'static>,
 }
 
 inventory::collect!(InstalledPlugin);
@@ -290,10 +461,9 @@ inventory::collect!(InstalledPlugin);
 /// the plugin is then installed there, and its build runs the first time a
 /// registry is read. The plugin's root crate calls it once, at its root;
 /// the crate then has `PLUGIN_DESCRIPTOR` (the source) and
-/// `plugin_descriptor()` (parsed). The plugin's build also registers the
-/// crate's version, authors, license and web pages ([`PluginPackage`]), and
-/// compiles in a descriptor's `icon`, the README and the changelog
-/// ([`PluginDocument`]).
+/// `plugin_descriptor()` (parsed). The plugin's build also registers a
+/// descriptor's `icon`, the README and the changelog ([`PluginDocument`]),
+/// all compiled in.
 #[macro_export]
 macro_rules! installed {
     ($path:literal, $build:path) => {
@@ -307,9 +477,17 @@ macro_rules! installed {
         pub const PLUGIN_DESCRIPTOR: &str =
             include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $path));
 
-        /// This plugin's descriptor, parsed.
+        const __PLUGIN_CARGO: $crate::InstalledCargo = $crate::InstalledCargo {
+            version: env!("CARGO_PKG_VERSION"),
+            authors: env!("CARGO_PKG_AUTHORS"),
+            license: env!("CARGO_PKG_LICENSE"),
+            homepage: env!("CARGO_PKG_HOMEPAGE"),
+            repository: env!("CARGO_PKG_REPOSITORY"),
+        };
+
+        /// This plugin's descriptor, parsed with its Cargo defaults.
         pub fn plugin_descriptor() -> $crate::PluginDescriptor {
-            $crate::PluginDescriptor::parse(PLUGIN_DESCRIPTOR)
+            $crate::PluginDescriptor::parse_with_cargo(PLUGIN_DESCRIPTOR, &__PLUGIN_CARGO)
                 .expect("the plugin's pulsar-plugin.toml parses")
         }
 
@@ -327,14 +505,6 @@ macro_rules! installed {
             if let ::core::option::Option::Some(build) = build {
                 build(p);
             }
-            p.add($crate::PluginPackage {
-                origin: p.origin(),
-                version: env!("CARGO_PKG_VERSION"),
-                authors: env!("CARGO_PKG_AUTHORS"),
-                license: env!("CARGO_PKG_LICENSE"),
-                homepage: env!("CARGO_PKG_HOMEPAGE"),
-                repository: env!("CARGO_PKG_REPOSITORY"),
-            });
             for (kind, document) in [
                 ($crate::PluginDocument::README, __PLUGIN_README),
                 ($crate::PluginDocument::CHANGELOG, __PLUGIN_CHANGELOG),
@@ -362,6 +532,7 @@ macro_rules! installed {
                 descriptor: PLUGIN_DESCRIPTOR,
                 root: env!("CARGO_PKG_NAME"),
                 build: ::core::option::Option::Some(__plugin_build),
+                cargo: __PLUGIN_CARGO,
             }
         }
     };
@@ -430,18 +601,15 @@ pub use listeners::{Listeners, Subscription};
 
 mod credit;
 pub use credit::{credit_logo, Credit, CreditLogo};
-mod about;
-pub use about::{
-    document_of, github_repository, package_of, Document, Facts, Package, PluginDocument,
-    PluginPackage, DOCUMENT_LIMIT,
-};
+mod document;
+pub use document::{document_of, Document, PluginDocument, DOCUMENT_LIMIT};
 mod external;
 pub use external::{External, ExternalFile};
 mod icon;
 mod link;
 mod unreadable;
 pub use icon::{icon_of, IconFormat, PluginIcon};
-pub use link::{is_web_address, Link};
+pub use link::{github_repository, PluginLink};
 pub use unreadable::UnreadableList;
 mod translation;
 pub use translation::{translated, translated_by, Translations};
@@ -535,7 +703,7 @@ fn installed_set() -> &'static RwLock<&'static [PluginDescriptor]> {
     INSTALLED.get_or_init(|| {
         let mut plugins: BTreeMap<String, PluginDescriptor> = BTreeMap::new();
         for linked in inventory::iter::<InstalledPlugin> {
-            match PluginDescriptor::parse(linked.descriptor) {
+            match PluginDescriptor::parse_with_cargo(linked.descriptor, &linked.cargo) {
                 Ok(descriptor) => {
                     plugins.insert(descriptor.id.clone(), descriptor);
                 }

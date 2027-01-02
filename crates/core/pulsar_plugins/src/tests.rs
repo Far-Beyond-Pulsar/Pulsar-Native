@@ -10,9 +10,12 @@ fn plugin(id: &str, requires: &[&str], by_default: bool) -> PluginDescriptor {
         icon: None,
         readme: None,
         changelog: None,
+        version: None,
+        authors: None,
+        license: None,
         homepage: None,
-        repository: None,
         documentation: None,
+        repository: None,
         issues: None,
         contributes: Contributes::default(),
         enabled_by_default: by_default,
@@ -448,6 +451,7 @@ inventory::submit! {
         descriptor: "id = \"p.library\"\nname = \"Library\"\nroot = \"probe_library_plugin\"\n",
         root: "probe_library_plugin",
         build: Some(probe_build),
+        cargo: InstalledCargo::EMPTY,
     }
 }
 

@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashSet};
 use package_manager::{Overview, PackageInfo};
 use plugin_manager::{CatalogPlugin, CatalogSnapshot, PluginDetails, Provider, RequirementState};
 use pulsar_plugins::{
-    Contribution as _, PluginDescriptor, PluginDocument, PluginPackage, ProjectPlugins, Summary,
+    Contribution as _, PluginDescriptor, PluginDocument, PluginLink, ProjectPlugins, Summary,
 };
 use pulsar_project::external::{ExternalStore, State};
 use pulsar_project::local_plugins::editor::{LoadState, Status};
@@ -61,8 +61,14 @@ pub struct Entry {
     pub id: String,
     pub name: String,
     pub description: String,
-    /// Its version, authors, license and web pages.
-    pub facts: pulsar_plugins::Facts,
+    /// Its version, when it names one.
+    pub version: Option<String>,
+    /// Who made it, when known.
+    pub author: Option<String>,
+    /// Web pages about it, in the fixed order and with the fixed labels.
+    pub links: Vec<PluginLink>,
+    /// Its license, when it names one.
+    pub license: Option<String>,
     /// Its README, by top-level block ([`crate::readme::blocks`]). Shared, as
     /// the view copies entries to draw them.
     pub readme: std::sync::Arc<Vec<String>>,
@@ -350,7 +356,10 @@ impl Extensions {
             description: "What the engine itself registers: its own editors, roles, \
                           settings and scene seams."
                 .into(),
-            facts: Default::default(),
+            version: None,
+            author: None,
+            links: Vec::new(),
+            license: None,
             readme: Default::default(),
             changelog: Default::default(),
             kind: EntryKind::Engine,
@@ -433,7 +442,6 @@ impl Extensions {
             let wanted = listed
                 .says(&descriptor.id)
                 .unwrap_or(descriptor.enabled_by_default);
-            let facts = pulsar_plugins::Facts::new(descriptor, Some(&plugin.package));
             self.entries.push(Entry {
                 id: if taken {
                     plugin.dir.clone()
@@ -442,9 +450,12 @@ impl Extensions {
                 },
                 name: descriptor.name.clone(),
                 description: descriptor.description.clone(),
-                readme: blocks_of(plugin.readme.as_ref(), &facts),
-                changelog: blocks_of(plugin.changelog.as_ref(), &facts),
-                facts,
+                version: descriptor.version.clone(),
+                author: descriptor.authors.clone(),
+                links: descriptor.links(),
+                license: descriptor.license.clone(),
+                readme: blocks_of(plugin.readme.as_ref(), descriptor.repository.as_deref()),
+                changelog: blocks_of(plugin.changelog.as_ref(), descriptor.repository.as_deref()),
                 kind: EntryKind::Project,
                 enabled: wanted && allowed && !taken,
                 source: plugin.dir.clone(),
@@ -462,7 +473,10 @@ impl Extensions {
                 id: broken.dir.clone(),
                 name: broken.dir.clone(),
                 description: "A plugin of this project that cannot be built.".into(),
-                facts: Default::default(),
+                version: None,
+                author: None,
+                links: Vec::new(),
+                license: None,
                 readme: Default::default(),
                 changelog: Default::default(),
                 kind: EntryKind::Project,
@@ -567,8 +581,11 @@ impl Extensions {
                 id: format!("package:{}", info.id),
                 name: info.name.clone(),
                 description: info.description.clone(),
-                facts: shown.0,
-                readme: shown.1,
+                version: shown.version,
+                author: shown.author,
+                links: shown.links,
+                license: shown.license,
+                readme: shown.readme,
                 changelog: Default::default(),
                 kind: EntryKind::Package,
                 enabled: info.downloaded,
@@ -739,23 +756,23 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
             }
         }
     }
-    let facts = pulsar_plugins::Facts::new(
-        descriptor,
-        pulsar_plugins::package_of(&descriptor.id).as_ref(),
-    );
+    let repository = descriptor.repository.as_deref();
     let readme = blocks_of(
         pulsar_plugins::document_of(&descriptor.id, PluginDocument::README).as_ref(),
-        &facts,
+        repository,
     );
     let changelog = blocks_of(
         pulsar_plugins::document_of(&descriptor.id, PluginDocument::CHANGELOG).as_ref(),
-        &facts,
+        repository,
     );
     Entry {
         id: descriptor.id.clone(),
         name: descriptor.name.clone(),
         description: descriptor.description.clone(),
-        facts,
+        version: descriptor.version.clone(),
+        author: descriptor.authors.clone(),
+        links: descriptor.links(),
+        license: descriptor.license.clone(),
         readme,
         changelog,
         kind: if descriptor.editor_only {
@@ -799,28 +816,40 @@ pub(crate) struct PackageText<'a> {
     pub plugin_files: Option<&'a (String, Option<String>)>,
 }
 
+/// What a package's page says about it.
+pub(crate) struct PackageShown {
+    pub version: Option<String>,
+    pub author: Option<String>,
+    pub license: Option<String>,
+    pub links: Vec<PluginLink>,
+    pub readme: std::sync::Arc<Vec<String>>,
+}
+
 /// The facts and README of a package, the same before and after it is added.
-pub(crate) fn of_package(
-    package: PackageText<'_>,
-) -> (pulsar_plugins::Facts, std::sync::Arc<Vec<String>>) {
+pub(crate) fn of_package(package: PackageText<'_>) -> PackageShown {
     let repository = package
         .repository
         .filter(|repository| !repository.is_empty())
         .map(|repository| format!("https://github.com/{repository}"));
-    let (descriptor, manifest) = match package.plugin_files {
-        Some((descriptor, manifest)) => (Some(descriptor.as_str()), manifest.as_deref()),
-        None => (None, None),
-    };
-    let mut facts = pulsar_plugins::Facts::of_files(
-        descriptor,
-        manifest,
-        repository.as_deref().unwrap_or_default(),
-    );
-    // The package's version and license, not its plugin's.
-    facts.version = package.version.map(str::to_owned);
-    if !package.license.is_empty() {
-        facts.license = Some(package.license.to_owned());
+    // What its first plugin's files say; without them, only where it is.
+    let mut plugin = package
+        .plugin_files
+        .and_then(|(descriptor, _)| PluginDescriptor::parse(descriptor).ok())
+        .unwrap_or_else(|| {
+            PluginDescriptor::parse("id = \"package\"\nname = \"package\"\nroot = \"package\"")
+                .expect("an empty descriptor parses")
+        });
+    let manifest = package
+        .plugin_files
+        .and_then(|(_, manifest)| manifest.as_deref())
+        .and_then(|manifest| toml::from_str::<toml::Table>(manifest).ok());
+    if let Some(manifest) = manifest {
+        plugin.apply_manifest(&manifest);
     }
+    if plugin.repository.is_none() {
+        plugin.repository.clone_from(&repository);
+    }
+    let links = plugin.links();
     // Relative links start where the README is in the repository.
     let path = match package.folder {
         Some(folder) => format!("{folder}/README.md"),
@@ -830,20 +859,25 @@ pub(crate) fn of_package(
         .readme
         .map(|text| crate::readme::blocks(text, &path, repository.as_deref()))
         .unwrap_or_default();
-    (facts, std::sync::Arc::new(readme))
+    // The package's version and license, not its plugin's.
+    let license = Some(package.license)
+        .filter(|license| !license.is_empty())
+        .map(str::to_owned)
+        .or(plugin.license);
+    PackageShown {
+        version: package.version.map(str::to_owned),
+        author: plugin.authors,
+        license,
+        links,
+        readme: std::sync::Arc::new(readme),
+    }
 }
 
-/// The blocks of `document`, its relative links going to the repository in
-/// `facts`.
+/// The blocks of `document`, its relative links going to `repository`.
 fn blocks_of(
     document: Option<&pulsar_plugins::Document>,
-    facts: &pulsar_plugins::Facts,
+    repository: Option<&str>,
 ) -> std::sync::Arc<Vec<String>> {
-    let repository = facts
-        .links
-        .iter()
-        .find(|link| link.label == pulsar_plugins::Facts::REPOSITORY)
-        .map(|link| link.url.as_str());
     std::sync::Arc::new(
         document
             .map(|document| crate::readme::blocks(&document.text, &document.path, repository))
@@ -902,6 +936,12 @@ fn fold_library(plugin: &mut Entry, library: Entry) {
         }
     }
     plugin.groups.sort_by(|a, b| a.category.cmp(&b.category));
+    if plugin.version.is_none() {
+        plugin.version = library.version;
+    }
+    if plugin.author.is_none() {
+        plugin.author = library.author;
+    }
     plugin.source = format!("{} · {}", plugin.source, library.source);
 }
 
@@ -930,14 +970,10 @@ fn library_entry(library: &PluginDetails) -> Entry {
         id: metadata.id.to_string(),
         name: metadata.name.clone(),
         description: metadata.description.clone(),
-        facts: pulsar_plugins::Facts {
-            version: Some(metadata.version.clone()).filter(|version| !version.is_empty()),
-            authors: Some(metadata.author.clone())
-                .filter(|author| !author.is_empty())
-                .into_iter()
-                .collect(),
-            ..Default::default()
-        },
+        version: (!metadata.version.trim().is_empty()).then(|| metadata.version.clone()),
+        author: (!metadata.author.trim().is_empty()).then(|| metadata.author.clone()),
+        links: Vec::new(),
+        license: None,
         readme: Default::default(),
         changelog: Default::default(),
         kind: EntryKind::Library,
@@ -969,7 +1005,7 @@ fn groups(summaries: &[Summary]) -> Vec<Group> {
         };
     for summary in summaries {
         // Shown in the page's header and links, not as something it adds.
-        if [PluginPackage::CATEGORY, PluginDocument::CATEGORY].contains(&summary.category) {
+        if summary.category == PluginDocument::CATEGORY {
             continue;
         }
         if summary.category == "render.features" {
@@ -1054,7 +1090,6 @@ mod project_plugin_tests {
                     "id = \"game.spinner\"\nname = \"Spinner\"\nroot = \"spinner_plugin\"\n",
                 )
                 .unwrap(),
-                package: Default::default(),
                 readme: None,
                 changelog: None,
                 crates: Vec::new(),
@@ -1263,6 +1298,41 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_plugin_entry_uses_its_metadata_and_link_list() {
+        let parse = |source: &str| PluginDescriptor::parse(source).unwrap();
+        let installed: &'static [PluginDescriptor] = Box::leak(Box::new([parse(
+            r#"
+            id = "p.links"
+            name = "Links"
+            root = "links_plugin"
+            version = "1.2.3"
+            authors = "Alice <alice@example.com>: Bob <bob@example.com>"
+            documentation = "https://docs.example/a"
+            homepage = "https://home.example/a"
+            repository = "https://github.com/acme/a"
+            "#,
+        )]));
+        let resolution = pulsar_plugins::resolve(installed, &ProjectPlugins::default());
+        let catalog = CatalogSnapshot::from_parts(installed, Vec::new(), Some(resolution));
+        let model = Extensions::from_snapshot(&catalog);
+        let entry = model.entry("p.links").unwrap();
+        assert_eq!(entry.version.as_deref(), Some("1.2.3"));
+        assert_eq!(entry.author.as_deref(), Some("Alice, Bob"));
+        assert_eq!(
+            entry
+                .links
+                .iter()
+                .map(|link| (link.label.as_str(), link.url.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("Documentation", "https://docs.example/a"),
+                ("Homepage", "https://home.example/a"),
+                ("Repository", "https://github.com/acme/a"),
+            ]
+        );
+    }
+
     /// One library per plugin: the library's row folds into its plugin's (so
     /// the list shows each plugin once), and a library no descriptor owns
     /// keeps a row of its own.
@@ -1276,7 +1346,10 @@ mod tests {
             id: id.into(),
             name: "lib".into(),
             description: String::new(),
-            facts: Default::default(),
+            version: None,
+            author: None,
+            links: Vec::new(),
+            license: None,
             readme: Default::default(),
             changelog: Default::default(),
             kind: EntryKind::Library,
@@ -1387,7 +1460,10 @@ mod tests {
             id: id.into(),
             name: name.into(),
             description: description.into(),
-            facts: Default::default(),
+            version: None,
+            author: None,
+            links: Vec::new(),
+            license: None,
             readme: Default::default(),
             changelog: Default::default(),
             kind: EntryKind::Plugin,

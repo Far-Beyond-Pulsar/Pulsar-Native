@@ -18,7 +18,12 @@ use pulsar_class::{find_class_dirs, project_root_of_class_dir};
 const DESCRIPTOR: &str = "id = \"test.classes\"\nname = \"Class fixture\"\ndescription = \"A fixture that provides classes\"\nenabled_by_default = true\nrequires = []\nroot = \"pulsar_class\"\n";
 
 pulsar_plugins::inventory::submit! {
-    pulsar_plugins::InstalledPlugin { descriptor: DESCRIPTOR, root: env!("CARGO_PKG_NAME"), build: None }
+    pulsar_plugins::InstalledPlugin {
+        descriptor: DESCRIPTOR,
+        root: env!("CARGO_PKG_NAME"),
+        build: None,
+        cargo: pulsar_plugins::InstalledCargo::EMPTY,
+    }
 }
 
 const FILES: &[EmbeddedFile] = &[

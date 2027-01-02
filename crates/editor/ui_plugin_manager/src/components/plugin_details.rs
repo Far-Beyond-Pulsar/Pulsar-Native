@@ -220,6 +220,12 @@ pub(crate) fn render_header(
     entry: &Entry,
     cx: &mut Context<PluginManagerWindow>,
 ) -> impl IntoElement {
+    let byline = match (&entry.version, &entry.author) {
+        (Some(version), Some(author)) => Some(format!("{version} · by {author}")),
+        (Some(version), None) => Some(version.clone()),
+        (None, Some(author)) => Some(format!("by {author}")),
+        (None, None) => None,
+    };
     let state = match (entry.kind, entry.enabled) {
         (EntryKind::Engine, _) => "Always present",
         (EntryKind::Library, _) => "Loaded",
@@ -253,12 +259,14 @@ pub(crate) fn render_header(
                                 .text_color(cx.theme().foreground)
                                 .child(pulsar_plugins::translated(&entry.name)),
                         )
-                        .children(byline(&entry.facts).map(|byline| {
-                            div()
-                                .text_sm()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(byline)
-                        }))
+                        .when_some(byline, |this, byline| {
+                            this.child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(byline),
+                            )
+                        })
                         .child(tag(&entry.kind.label(), cx))
                         .child(tag(state, cx)),
                 )
@@ -272,13 +280,6 @@ pub(crate) fn render_header(
                 }),
         )
         .children(super::settings_button::render(entry))
-}
-
-/// The version and who made it, as shown after the name.
-fn byline(facts: &pulsar_plugins::Facts) -> Option<String> {
-    let authors = (!facts.authors.is_empty()).then(|| format!("by {}", facts.authors.join(", ")));
-    let parts: Vec<String> = facts.version.clone().into_iter().chain(authors).collect();
-    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// A top-level block of a README, changelog or release's notes, of the
@@ -338,13 +339,13 @@ pub(crate) fn render_facts(entry: &Entry, cx: &mut Context<PluginManagerWindow>)
     let links = v_flex()
         .gap_1()
         .items_start()
-        .children(entry.facts.links.iter().enumerate().map(|(ix, link)| {
+        .children(entry.links.iter().enumerate().map(|(ix, link)| {
             let url = link.url.clone();
             Button::new(("plugin-link", ix))
                 .small()
                 .ghost()
                 .icon(IconName::ExternalLink)
-                .label(link.label)
+                .label(link.label.clone())
                 .tooltip(link.url.clone())
                 .on_click(move |_, _, cx| cx.open_url(&url))
         }))
@@ -354,7 +355,6 @@ pub(crate) fn render_facts(entry: &Entry, cx: &mut Context<PluginManagerWindow>)
         );
     let source = format!("Source: {}", entry.source);
     let license = entry
-        .facts
         .license
         .as_ref()
         .map(|license| format!("License: {license}"));

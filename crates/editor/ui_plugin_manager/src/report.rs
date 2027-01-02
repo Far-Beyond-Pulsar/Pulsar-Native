@@ -37,7 +37,7 @@ pub fn issue_details(
     home: Option<&Path>,
     project: Option<&Path>,
 ) -> String {
-    let plugin = [Some(entry.id.as_str()), entry.facts.version.as_deref()]
+    let plugin = [Some(entry.id.as_str()), entry.version.as_deref()]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
@@ -104,7 +104,7 @@ mod tests {
         .remove(0);
         assert_eq!(entry.kind, EntryKind::Engine);
         entry.id = "pulsar.json".into();
-        entry.facts.version = Some("0.1.0".into());
+        entry.version = Some("0.1.0".into());
         entry.problems = problems.iter().map(|p| (*p).to_owned()).collect();
         entry
     }

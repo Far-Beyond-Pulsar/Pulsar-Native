@@ -10,16 +10,13 @@ mod plugin {
 fn a_descriptor_with_icon_gives_the_plugin_its_icon() {
     let descriptor = plugin::plugin_descriptor();
     assert_eq!(descriptor.icon.as_deref(), Some("icon.svg"));
+    assert_eq!(
+        descriptor.version.as_deref(),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
     let icon = pulsar_plugins::icon_of(&descriptor.id).unwrap();
     assert_eq!(icon.format, pulsar_plugins::IconFormat::Svg);
     assert_eq!(icon.bytes, include_bytes!("fixtures/icon/icon.svg"));
-}
-
-#[test]
-fn installed_carries_what_cargo_says_about_the_crate() {
-    let id = plugin::plugin_descriptor().id;
-    let package = pulsar_plugins::package_of(&id).unwrap();
-    assert_eq!(package.version, env!("CARGO_PKG_VERSION"));
 }
 
 #[test]
