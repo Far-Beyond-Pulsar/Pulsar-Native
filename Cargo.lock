@@ -270,7 +270,6 @@ dependencies = [
  "rustls",
  "serde_json",
  "tokio",
- "tracing",
  "wiremock",
 ]
 
@@ -495,7 +494,6 @@ dependencies = [
  "pulsar_events",
  "pulsar_reflection",
  "pulsar_scene_model",
- "pulsar_scenedb_derive",
  "pulsar_timeline",
  "pulsar_world_registry",
  "rayon",
@@ -2033,7 +2031,6 @@ dependencies = [
  "glam 0.33.12",
  "helio_component",
  "physics_api",
- "pulsar_events",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_world_registry",
@@ -4892,12 +4889,9 @@ dependencies = [
  "example_scene",
  "glam 0.33.12",
  "helio",
- "helio-core",
  "helio-feature-api",
  "helio-light-api",
- "helio-light-host",
  "helio-mats",
- "helio-mesh-api",
  "helio-mesh-host",
  "helio-pass-gi",
  "helio-pass-post-volumes",
@@ -5557,7 +5551,6 @@ dependencies = [
  "glam 0.33.12",
  "gpui-ce",
  "helio-mesh-api",
- "image",
  "meshes_component",
  "parking_lot",
  "physics_api",
@@ -5600,8 +5593,6 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_plugins",
- "pulsar_world_registry",
- "scenedb_api",
  "ui_level_editor",
 ]
 
@@ -5698,7 +5689,6 @@ dependencies = [
  "helio-pass-transparent",
  "helio-presets",
  "helio-vg-stream",
- "image",
  "log",
  "meshes-examples",
  "pollster 1.0.3",
@@ -6618,8 +6608,6 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
- "serde_json",
- "wgpu",
 ]
 
 [[package]]
@@ -6714,7 +6702,6 @@ dependencies = [
  "pulsar_scenedb_derive",
  "rustc-hash 2.1.5",
  "scenedb_api",
- "serde_json",
  "wgpu",
 ]
 
@@ -6791,7 +6778,6 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
- "serde_json",
  "uuid",
  "wgpu",
 ]
@@ -6897,7 +6883,6 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
- "serde_json",
  "view-icons-api",
  "wgpu",
 ]
@@ -6951,7 +6936,6 @@ dependencies = [
  "helio-settings",
  "naga",
  "pollster 1.0.3",
- "pulsar_reflection",
  "scenedb_api",
  "wgpu",
 ]
@@ -7004,7 +6988,6 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
- "serde_json",
  "wgpu",
 ]
 
@@ -7297,7 +7280,6 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
- "serde_json",
  "wgpu",
 ]
 
@@ -7571,7 +7553,6 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
- "serde_json",
  "wgpu",
 ]
 
@@ -7738,7 +7719,6 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
- "serde_json",
  "tracing",
  "weather_sim",
  "wgpu",
@@ -7757,11 +7737,8 @@ dependencies = [
  "helio-pass-sprite-cull",
  "helio-scene-join",
  "helio-settings",
- "log",
  "naga",
- "pulsar_reflection",
  "scenedb_api",
- "serde_json",
  "wgpu",
 ]
 
@@ -7981,7 +7958,6 @@ dependencies = [
  "helio-mesh-api",
  "helio-pass-post-volumes",
  "helio-pass-volumetric-fog",
- "helio-portal-api",
  "helio-scene-join",
  "helio-settings",
  "helio-tasks",
@@ -7989,7 +7965,6 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
- "serde_json",
  "wgpu",
 ]
 
@@ -8063,7 +8038,6 @@ dependencies = [
  "pulsar_scenedb_derive",
  "rayon",
  "scenedb_api",
- "serde_json",
  "wgpu",
 ]
 
@@ -8372,7 +8346,6 @@ dependencies = [
  "helio-mats",
  "helio-mesh-api",
  "helio-mesh-host",
- "helio-pass-fxaa",
  "helio-pass-materials",
  "helio-pass-postprocess",
  "helio-wasm",
@@ -9738,7 +9711,6 @@ dependencies = [
  "image",
  "log",
  "pollster 1.0.3",
- "pulsar_reflection",
  "scenedb-inspector-agent",
  "scenedb_api",
  "wgpu",
@@ -9994,7 +9966,6 @@ dependencies = [
  "helio-mesh-api",
  "helio-mesh-host",
  "helio-pass-reference",
- "image",
  "log",
  "pollster 1.0.3",
  "scenedb-inspector-agent",
@@ -10036,7 +10007,6 @@ dependencies = [
  "serde_json",
  "tracing",
  "ui",
- "ui_common",
  "view-icons-api",
  "wgpu",
 ]
@@ -10267,7 +10237,6 @@ version = "0.1.0"
 dependencies = [
  "engine_backend",
  "glam 0.33.12",
- "helio",
  "helio-feature-api",
  "helio-loose-ground-api",
  "helio-pass-loose-ground",
@@ -11037,7 +11006,6 @@ dependencies = [
  "serde_json",
  "skeletal_assets",
  "tempfile",
- "ui",
  "ui_common",
  "ui_level_editor",
  "wgpu",
@@ -14438,7 +14406,6 @@ dependencies = [
 name = "portals-examples"
 version = "0.1.0"
 dependencies = [
- "bytemuck",
  "env_logger",
  "glam 0.33.12",
  "helio",
@@ -14458,8 +14425,6 @@ dependencies = [
  "image",
  "log",
  "pollster 1.0.3",
- "pulsar_reflection",
- "pulsar_scenedb_derive",
  "scenedb-inspector-agent",
  "scenedb_api",
  "wgpu",
@@ -14470,7 +14435,6 @@ dependencies = [
 name = "portals_component"
 version = "0.1.0"
 dependencies = [
- "bytemuck",
  "engine_backend",
  "engine_class_derive",
  "glam 0.33.12",
@@ -14486,7 +14450,6 @@ dependencies = [
  "pulsar_findings",
  "pulsar_reflection",
  "pulsar_scene_model",
- "pulsar_scenedb_derive",
  "pulsar_settings",
  "pulsar_solids",
  "pulsar_world_registry",
@@ -18663,7 +18626,6 @@ dependencies = [
  "tracing-subscriber",
  "ui",
  "ui_common",
- "uuid",
 ]
 
 [[package]]
@@ -18816,7 +18778,6 @@ dependencies = [
  "pulsar_install_layout",
  "pulsar_mcp",
  "pulsar_movie",
- "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_timeline",
  "pulsar_world_registry",
@@ -18887,7 +18848,6 @@ dependencies = [
  "pulsar_movie",
  "pulsar_reflection",
  "pulsar_scene_model",
- "pulsar_scenedb_derive",
  "pulsar_script_vm",
  "pulsar_timeline",
  "pulsar_world_registry",
@@ -19410,7 +19370,6 @@ dependencies = [
  "helio-pass-gi",
  "helio-pass-sky",
  "helio-presets",
- "image",
  "log",
  "pollster 1.0.3",
  "scenedb-inspector-agent",
@@ -19431,7 +19390,6 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "glam 0.33.12",
- "helio",
  "helio-feature-api",
  "helio-light-api",
  "helio-pass-sky",
@@ -19889,7 +19847,6 @@ dependencies = [
  "splines_component",
  "tool_registry",
  "tool_registry_macros",
- "tracing",
  "ui",
  "ui_common",
  "ui_level_editor",
@@ -22401,7 +22358,6 @@ dependencies = [
  "ui_build",
  "ui_common",
  "ui_types_common",
- "uuid",
  "widget_asset",
  "widget_component",
 ]
@@ -23654,7 +23610,6 @@ dependencies = [
  "helio-mats",
  "helio-pass-voxel-planet",
  "helio-voxel-world",
- "helio_component",
  "image",
  "parking_lot",
  "plugin_editor_api",
@@ -23912,7 +23867,6 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "glam 0.33.12",
- "helio",
  "helio-feature-api",
  "helio-pass-water-sim",
  "helio-scene-join",
@@ -23974,7 +23928,6 @@ dependencies = [
  "helio-pass-water-sim",
  "helio-presets",
  "helio-scene-join",
- "helio-water-api",
  "helio_component",
  "lights_component",
  "lights_plugin",
@@ -24507,7 +24460,6 @@ dependencies = [
  "helio-ui-api",
  "helio_component",
  "helio_textures",
- "inventory",
  "physics_api",
  "plugin_editor_api",
  "profiling_api",
@@ -24525,11 +24477,9 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tracing",
- "ui",
  "ui_common",
  "ui_types_common",
  "unicode-segmentation",
- "wgpu",
  "widget_asset",
  "widget_text",
 ]
