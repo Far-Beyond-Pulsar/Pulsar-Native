@@ -14,6 +14,12 @@
 //! in a browser with no window, has a desktop player join too, and compares
 //! what both see with what the server has (`check`).
 
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a command line tool: what it prints is its interface"
+)]
+
 #[cfg(not(target_arch = "wasm32"))]
 mod build;
 #[cfg(not(target_arch = "wasm32"))]

@@ -19,6 +19,11 @@
 //! `drag <x0> <y0> <x1> <y1>`, `wheel <x> <y> <dy>`, `zoom <x> <y> <dy>` (the
 //! wheel with Ctrl), `quit`.
 
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "an example run from a terminal: what it prints is its report"
+)]
 #![expect(clippy::disallowed_methods)]
 
 use std::fmt::Write as _;

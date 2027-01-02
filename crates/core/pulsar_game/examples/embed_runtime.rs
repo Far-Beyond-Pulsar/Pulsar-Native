@@ -22,6 +22,11 @@
 //!    there, and saves that are being written are finished. Dropping the loop
 //!    without it skips all of that.
 
+#![expect(
+    clippy::print_stdout,
+    reason = "an example run from a terminal: what it prints is its report"
+)]
+
 use std::path::Path;
 
 use pulsar_game::standalone::{self, LaunchOptions};
