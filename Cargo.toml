@@ -1268,8 +1268,8 @@ blueprint_compiler = { path = "plugins/vendor/blueprint_editor/compiler" }
 cpal = "0.18"
 crc32fast = "1"
 crossterm = "0.28"
-egui = "0.36.1"
-egui-winit = { version = "0.36.1", default-features = false }
+egui = "0.38.1"
+egui-winit = { version = "0.38.1", default-features = false }
 flate2 = "1"
 futures-channel = "0.3"
 getrandom03 = { version = "0.3", package = "getrandom" }
