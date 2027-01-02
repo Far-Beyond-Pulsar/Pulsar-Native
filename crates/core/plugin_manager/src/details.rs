@@ -1,12 +1,11 @@
 //! Read-only descriptions of the plugin libraries loaded at runtime, joined
 //! into the plugin catalog for the Extensions viewer.
 //!
-//! Entry points: [`PluginManager::catalog`], [`PluginManager::library_details`]
-//! and [`PluginManager::get_plugins`].
+//! Entry points: [`PluginManager::catalog`] and
+//! [`PluginManager::library_details`].
 
 use crate::catalog::CatalogSnapshot;
 use crate::{PluginDetails, PluginManager};
-use plugin_editor_api::*;
 
 impl PluginManager {
     /// The plugin catalog ([`CatalogSnapshot::snapshot`]: every installed
@@ -64,11 +63,6 @@ impl PluginManager {
     /// differs from the one it drew.
     pub fn revision(&self) -> usize {
         self.plugins.len() + self.builtin_registry.providers().len()
-    }
-
-    /// Get all loaded plugins.
-    pub fn get_plugins(&self) -> Vec<&PluginMetadata> {
-        self.plugins.values().map(|p| &p.metadata).collect()
     }
 }
 

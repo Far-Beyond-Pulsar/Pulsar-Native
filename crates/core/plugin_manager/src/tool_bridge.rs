@@ -77,11 +77,6 @@ impl PluginToolBridge {
         self.fs_context = Some(context);
     }
 
-    /// Get the current filesystem context, if any.
-    pub fn fs_context(&self) -> Option<&FsContext> {
-        self.fs_context.as_ref()
-    }
-
     /// Offer `tool` under its name. The first provider of a name keeps it: a
     /// later one is left out, with a warning, so it never takes the place of
     /// a tool that is in use. `false` when it was left out.
@@ -225,29 +220,6 @@ impl PluginToolBridge {
         self.tools.values().cloned().collect()
     }
 
-    /// Get tools for a specific file
-    pub fn tools_for_file(&self, file_path: &Path) -> Vec<AvailableTool> {
-        self.tools
-            .values()
-            .filter(|tool| {
-                // If no file types specified, tool applies to all files
-                if tool.file_types.is_empty() {
-                    return true;
-                }
-
-                // Check if file extension matches
-                if let Some(ext) = file_path.extension() {
-                    if let Some(ext_str) = ext.to_str() {
-                        return tool.file_types.contains(&ext_str.to_string());
-                    }
-                }
-
-                false
-            })
-            .cloned()
-            .collect()
-    }
-
     /// Get a specific tool by name
     pub fn tool(&self, tool_name: &str) -> Option<&AvailableTool> {
         self.tools.get(tool_name)
@@ -261,20 +233,6 @@ impl PluginToolBridge {
     /// Get the plugin ID for a specific tool
     pub fn plugin_for_tool(&self, tool_name: &str) -> Option<PluginId> {
         self.tools.get(tool_name).map(|tool| tool.plugin_id.clone())
-    }
-
-    /// Execute a tool (requires having a reference to the plugin)
-    ///
-    /// This method is low-level. In practice, call through PluginManager which
-    /// has access to the actual plugin instances.
-    pub fn execute_tool_with_plugin(
-        &self,
-        tool_name: &str,
-        tool_args: serde_json::Value,
-        plugin: &dyn EditorPluginFull,
-        file_path: &Path,
-    ) -> Result<serde_json::Value, PluginError> {
-        plugin.execute_ai_tool(file_path, tool_name, tool_args)
     }
 
     /// Execute using the closure captured during discovery, if available.
@@ -308,15 +266,6 @@ impl PluginToolBridge {
     /// Clear all cached tools
     pub fn clear(&mut self) {
         self.tools.clear();
-    }
-
-    /// Refresh tools from a plugin
-    pub fn refresh_plugin(&mut self, plugin_id: &PluginId, plugin: &'static dyn EditorPluginFull) {
-        // Remove old tools from this plugin
-        self.tools.retain(|_, tool| tool.plugin_id != *plugin_id);
-
-        // Rediscover tools
-        self.discover_plugin_tools(plugin_id.clone(), plugin);
     }
 }
 
