@@ -455,6 +455,21 @@ mod tests {
         assert!(seen.most_open > WRITERS, "{} are open", seen.most_open);
     }
 
+    /// A batch is only handed over where one flush serves many files, which is
+    /// not everywhere, so it is called as it would be there.
+    #[test]
+    fn a_batch_flushes_what_is_on_another_disk_than_its_last_file() {
+        let count = 3;
+        let seen = watched(count, false, Duration::ZERO, |write, watch| {
+            let provider = LocalFsProvider::new();
+            let last = provider.open_staged(&write[count - 1].0)?;
+            // No file is on this one.
+            let volume = last.staged.volume.map_or(0, |it| it.wrapping_add(1));
+            provider.replace_batch(write, last, volume, watch)
+        });
+        assert_eq!(seen.flushes, count);
+    }
+
     #[test]
     fn wherever_it_stops_each_file_is_as_before_or_as_after() {
         let mut stop = 0;
