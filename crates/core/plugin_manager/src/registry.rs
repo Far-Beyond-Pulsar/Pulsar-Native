@@ -207,30 +207,6 @@ impl FileTypeRegistry {
     pub fn get_plugin_for_file_type(&self, file_type_id: &FileTypeId) -> Option<&PluginId> {
         self.type_to_plugin.get(file_type_id)
     }
-
-    /// Check if a path matches a folder-based file type.
-    ///
-    /// Returns the file type ID if the path is a folder containing the marker file.
-    pub fn check_folder_based_file(&self, path: &Path) -> Option<FileTypeId> {
-        if !engine_fs::virtual_fs::is_dir(path) {
-            return None;
-        }
-
-        // First check if the folder has an extension that matches a folder-based type
-        let folder_type = self.get_file_type_for_path(path)?;
-
-        // Verify the marker file exists
-        if let Some(file_type) = self.file_types.get(&folder_type) {
-            if let FileStructure::FolderBased { marker_file, .. } = &file_type.structure {
-                let marker_path = path.join(marker_file);
-                if engine_fs::virtual_fs::exists(&marker_path).unwrap_or(false) {
-                    return Some(folder_type);
-                }
-            }
-        }
-
-        None
-    }
 }
 
 impl Default for FileTypeRegistry {
@@ -320,11 +296,6 @@ impl EditorRegistry {
     /// Get an editor by ID.
     pub fn get_editor(&self, editor_id: &EditorId) -> Option<&EditorMetadata> {
         self.editors.get(editor_id)
-    }
-
-    /// Get all registered editors.
-    pub fn get_all_editors(&self) -> Vec<&EditorMetadata> {
-        self.editors.values().collect()
     }
 
     /// Get the first editor that can open a file type.

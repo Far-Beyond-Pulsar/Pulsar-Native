@@ -1,9 +1,8 @@
 //! Plugin AI tools: building tool bridges and running a plugin's tool.
 //!
 //! Entry points: [`PluginManager::build_tool_bridge`],
-//! [`PluginManager::build_tool_bridge_for_file`],
-//! [`PluginManager::get_plugin_ai_tools`] and
-//! [`PluginManager::execute_plugin_ai_tool`]. The bridge type itself lives in
+//! [`PluginManager::build_tool_bridge_for_file`]
+//! and [`PluginManager::execute_plugin_ai_tool`]. The bridge type itself lives in
 //! `tool_bridge.rs`.
 
 use crate::{LoadedPlugin, PluginManager, PluginManagerError, PluginToolBridge};
@@ -78,24 +77,6 @@ impl PluginManager {
 
         tracing::debug!(file = %file_path.display(), tool_count = bridge.tool_names().len(), "build_tool_bridge_for_file end");
         bridge
-    }
-
-    /// Get AI tools exposed by a specific plugin or built-in provider.
-    pub fn get_plugin_ai_tools(
-        &self,
-        plugin_id: &PluginId,
-    ) -> Result<Vec<AiToolDefinition>, PluginManagerError> {
-        if let Some(loaded_plugin) = self.plugins.get(plugin_id) {
-            return Ok(loaded_plugin.plugin.ai_tools());
-        }
-
-        if let Some(provider) = self.builtin_registry.provider_by_id(plugin_id.as_str()) {
-            return Ok(provider.ai_tools());
-        }
-
-        Err(PluginManagerError::PluginNotFound {
-            plugin_id: plugin_id.clone(),
-        })
     }
 
     /// Execute an AI tool against a specific plugin or built-in provider.
