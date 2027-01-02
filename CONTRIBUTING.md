@@ -20,6 +20,10 @@ Install [just](https://github.com/casey/just). The Rust toolchain is pinned in
 `rust-toolchain.toml`. On Linux, `scripts/install-linux-deps` installs the
 system packages (written for Ubuntu 24.04).
 
+To compile faster with sccache, and to free disk space, see
+`docs/public/docs/engine-dev/building-from-source.md`. Before you add a
+dependency, read `docs/public/docs/engine-dev/building/dependencies.md`.
+
 ## The `just` gates
 
 | Command | What it does |
@@ -78,6 +82,8 @@ A fix for `staging` or `prod` may instead pin a `release/<version>` branch of th
 dependency that holds only the fix, made after the fix is in its main.
 
 Details: "Submodule pins" in `docs/public/docs/engine-dev/foundations/crates.md`.
+Plugin checks and the shared CI actions are in
+`docs/public/docs/engine-dev/building/ci.md`.
 
 ## Where things live
 
