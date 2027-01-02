@@ -65,6 +65,8 @@ pub struct Entry {
     pub author: Option<String>,
     /// Web pages about it, in the fixed order and with the fixed labels.
     pub links: Vec<pulsar_plugins::PluginLink>,
+    /// Its README and the images compiled in with it, when it has one.
+    pub readme: Option<&'static pulsar_plugins::PluginReadme>,
     pub kind: EntryKind,
     /// Whether the open project has it (the engine and loaded libraries
     /// always do).
@@ -257,6 +259,7 @@ impl Extensions {
             version: None,
             author: None,
             links: Vec::new(),
+            readme: None,
             kind: EntryKind::Engine,
             enabled: true,
             source: "engine crates".into(),
@@ -348,6 +351,7 @@ impl Extensions {
                 version: descriptor.version.clone(),
                 author: descriptor.authors.clone(),
                 links: descriptor.links(),
+                readme: pulsar_plugins::readme_of(&descriptor.id),
                 kind: EntryKind::Project,
                 enabled: wanted && allowed && !taken,
                 source: plugin.dir.clone(),
@@ -368,6 +372,7 @@ impl Extensions {
                 version: None,
                 author: None,
                 links: Vec::new(),
+                readme: None,
                 kind: EntryKind::Project,
                 enabled: false,
                 source: broken.dir.clone(),
@@ -465,6 +470,7 @@ impl Extensions {
                 version: None,
                 author: None,
                 links: Vec::new(),
+                readme: None,
                 kind: EntryKind::Package,
                 enabled: info.downloaded,
                 source,
@@ -605,6 +611,7 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
         version: descriptor.version.clone(),
         author: descriptor.authors.clone(),
         links: descriptor.links(),
+        readme: pulsar_plugins::readme_of(&descriptor.id),
         kind: if descriptor.editor_only {
             EntryKind::EditorTool
         } else {
@@ -691,6 +698,9 @@ fn fold_library(plugin: &mut Entry, library: Entry) {
     if plugin.author.is_none() {
         plugin.author = library.author;
     }
+    if plugin.readme.is_none() {
+        plugin.readme = library.readme;
+    }
     plugin.source = format!("{} · {}", plugin.source, library.source);
 }
 
@@ -715,13 +725,15 @@ fn library_entry(library: &PluginDetails) -> Entry {
     .filter(|group| !group.items.is_empty())
     .collect();
     let metadata = &library.metadata;
+    let id = metadata.id.to_string();
     Entry {
-        id: metadata.id.to_string(),
+        id: id.clone(),
         name: metadata.name.clone(),
         description: metadata.description.clone(),
         version: (!metadata.version.trim().is_empty()).then(|| metadata.version.clone()),
         author: (!metadata.author.trim().is_empty()).then(|| metadata.author.clone()),
         links: Vec::new(),
+        readme: pulsar_plugins::readme_of(&id),
         kind: EntryKind::Library,
         enabled: true,
         source: library.library_path.display().to_string(),
@@ -1089,6 +1101,7 @@ mod tests {
             version: None,
             author: None,
             links: Vec::new(),
+            readme: None,
             kind: EntryKind::Library,
             enabled: true,
             source: format!("plugins/editor/{id}.dll"),
