@@ -30,7 +30,6 @@
     clippy::print_stderr,
     reason = "a command line tool: what it prints is its interface"
 )]
-
 // A test tool over an install on real disk (architecture/std-fs-allowed.txt).
 #![allow(clippy::disallowed_methods)]
 

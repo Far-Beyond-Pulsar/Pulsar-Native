@@ -54,7 +54,10 @@
 //! metadata`, which runs no build script, and writes `metadata.json` and the
 //! resolved `Cargo.lock` there, for the editor to check before it builds.
 
-#![expect(clippy::print_stderr, reason = "a command line tool: what it prints is its interface")]
+#![expect(
+    clippy::print_stderr,
+    reason = "a command line tool: what it prints is its interface"
+)]
 
 use std::collections::BTreeSet;
 use std::env::consts::DLL_PREFIX;
