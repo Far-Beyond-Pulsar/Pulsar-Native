@@ -58,6 +58,11 @@ mod store;
 mod trust;
 mod uses;
 
+#[cfg(feature = "schema")]
+pub use manifest::Raw as ManifestFile;
+#[cfg(feature = "schema")]
+pub use project::PackageTable;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The download cache's declared size limit, part of `disk_locations`' table.

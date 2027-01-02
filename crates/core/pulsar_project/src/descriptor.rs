@@ -22,6 +22,23 @@ pub struct ProjectDescriptor {
     pub dependencies: toml::Table,
 }
 
+/// The `[project]` table: the project's identity. Keys not listed here are
+/// read by other parts of the engine, or by nobody.
+#[derive(Default, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ProjectTable {
+    /// What the game is called (its executable is named after it). Without
+    /// one, the project's folder name.
+    #[cfg_attr(feature = "schema", schemars(regex(pattern = r"\S")))]
+    name: Option<String>,
+    /// A Cargo version; `0.1.0` without one.
+    #[cfg_attr(
+        feature = "schema",
+        schemars(regex(pattern = r"^[0-9]+\.[0-9]+\.[0-9]+([-+].*)?$"))
+    )]
+    version: Option<String>,
+}
+
 impl ProjectDescriptor {
     pub fn read(project_root: &Path) -> Result<Self, SyncError> {
         let path = paths::join(project_root, paths::DESCRIPTOR);
@@ -35,9 +52,11 @@ impl ProjectDescriptor {
     pub fn parse(text: &str) -> Result<Self, SyncError> {
         let doc: toml::Table =
             toml::from_str(text).map_err(|e| SyncError::Descriptor(e.to_string()))?;
-        let project = match doc.get("project") {
-            None => None,
-            Some(toml::Value::Table(t)) => Some(t),
+        let project: ProjectTable = match doc.get("project") {
+            None => ProjectTable::default(),
+            Some(table @ toml::Value::Table(_)) => table.clone().try_into().map_err(|e| {
+                SyncError::Descriptor(format!("`project`: {}", e.to_string().trim_end()))
+            })?,
             Some(_) => return Err(SyncError::Descriptor("`project` must be a table".into())),
         };
         let dependencies = match doc.get("rust").and_then(|rust| rust.get("dependencies")) {
@@ -49,20 +68,15 @@ impl ProjectDescriptor {
                 ));
             }
         };
-        let string = |key: &str| -> Result<Option<String>, SyncError> {
-            match project.and_then(|p| p.get(key)) {
-                None => Ok(None),
-                Some(toml::Value::String(s)) if !s.trim().is_empty() => {
-                    Ok(Some(s.trim().to_owned()))
-                }
-                Some(_) => Err(SyncError::Descriptor(format!(
-                    "`project.{key}` must be a non-empty string"
-                ))),
-            }
+        let filled = |key: &str, value: Option<String>| match value {
+            Some(s) if s.trim().is_empty() => Err(SyncError::Descriptor(format!(
+                "`project.{key}` must be a non-empty string"
+            ))),
+            value => Ok(value.map(|s| s.trim().to_owned())),
         };
         Ok(Self {
-            name: string("name")?,
-            version: string("version")?,
+            name: filled("name", project.name)?,
+            version: filled("version", project.version)?,
             plugins: pulsar_plugins::ProjectPlugins::parse(text)
                 .map_err(|error| SyncError::Descriptor(error.to_string()))?,
             dependencies,

@@ -5,7 +5,12 @@ edition = "2021"
 publish = false
 description = "Languages as plugin contributions: the Language registration (metadata, an optional script compiler, an optional language server spec) and the registry that routes files and classes to it. GPUI-free."
 
+[features]
+# The JSON Schema of the files people write (tools/schemas).
+schema = ["dep:schemars"]
+
 [dependencies]
+schemars = { workspace = true, optional = true }
 # The plugin gate: a disabled plugin's languages are absent.
 pulsar_plugins = { workspace = true }
 # The standard settings group every language server gets.

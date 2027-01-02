@@ -1,3 +1,4 @@
+#:schema https://github.com/Far-Beyond-Pulsar/Pulsar-Native/raw/refs/heads/main/tools/schemas/pulsar.schema.json
 # Pulsar project: Outpost, a sample that puts voxel ground, an NPC, physics, audio and scripts in one level.
 # Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/outpost
 [project]

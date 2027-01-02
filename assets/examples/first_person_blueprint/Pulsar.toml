@@ -1,3 +1,4 @@
+#:schema https://github.com/Far-Beyond-Pulsar/Pulsar-Native/raw/refs/heads/main/tools/schemas/pulsar.schema.json
 # Pulsar project: First Person in Blueprint, the First Person sample with visual scripts: throw three switches and walk out.
 # Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/first_person_blueprint
 [project]

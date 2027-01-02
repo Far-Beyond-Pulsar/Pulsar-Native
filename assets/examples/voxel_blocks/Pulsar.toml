@@ -1,2 +1,3 @@
+#:schema https://github.com/Far-Beyond-Pulsar/Pulsar-Native/raw/refs/heads/main/tools/schemas/pulsar.schema.json
 # Pulsar project: Blocks: flat grassland without edges under an Earth sky, to build on.
 # Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/voxel_blocks

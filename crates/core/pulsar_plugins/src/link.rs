@@ -3,10 +3,14 @@
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Link {
+    /// The text the link is shown as.
+    #[cfg_attr(feature = "schema", schemars(regex(pattern = r"\S")))]
     pub label: String,
     /// An `https://` address. Nothing else is opened: a project's own plugin
     /// must not start a program or open a local file through it.
+    #[cfg_attr(feature = "schema", schemars(regex(pattern = r"^https://[^/\s]\S*$")))]
     pub url: String,
 }
 

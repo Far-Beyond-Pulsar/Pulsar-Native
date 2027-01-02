@@ -54,37 +54,110 @@ pub(crate) struct Declared {
 }
 
 #[derive(Deserialize)]
-struct Raw {
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "schema",
+    schemars(
+        title = "pulsar-package.toml",
+        deny_unknown_fields,
+        // A package without plugins brings content.
+        extend("anyOf" = [
+            { "required": ["content"] },
+            { "required": ["plugins"], "properties": { "plugins": { "minItems": 1 } } },
+        ]),
+    )
+)]
+pub struct Raw {
+    /// The package's id: lower case, and not starting `pulsar.`.
+    #[cfg_attr(
+        feature = "schema",
+        schemars(
+            length(max = 64),
+            regex(pattern = r"^[a-z0-9_][a-z0-9_-]*(\.[a-z0-9_][a-z0-9_-]*)*$")
+        )
+    )]
     id: String,
+    /// Its display name; the id without one.
     name: Option<String>,
+    /// Its version, like `1.4.0`.
+    #[cfg_attr(
+        feature = "schema",
+        schemars(regex(pattern = r"^[0-9]+\.[0-9]+\.[0-9]+([-+].*)?$"))
+    )]
     version: String,
+    /// What it brings.
     #[serde(default)]
     description: String,
+    /// The license it is shared under.
     #[serde(default)]
     license: String,
+    /// The oldest engine it works with.
+    #[cfg_attr(
+        feature = "schema",
+        schemars(regex(pattern = r"^[0-9]+\.[0-9]+\.[0-9]+([-+].*)?$"))
+    )]
     engine: Option<String>,
+    /// The folder shown to projects as `plugins/<id>/`.
+    #[cfg_attr(
+        feature = "schema",
+        schemars(regex(pattern = r#"^[^/\\:*?"<>|]+(/[^/\\:*?"<>|]+)*$"#))
+    )]
     content: Option<String>,
+    /// Folders that each hold a `pulsar-plugin.toml`.
     #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(length(max = MAX_PLUGINS), inner(regex(pattern = r#"^[^/\\:*?"<>|]+(/[^/\\:*?"<>|]+)*$"#))))]
     plugins: Vec<String>,
+    /// Engine plugins its content needs, by id.
     #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(length(max = MAX_LISTED)))]
     requires: Vec<String>,
+    /// The packages it needs, by id.
     #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(extend("maxProperties" = MAX_LISTED, "propertyNames" = { "pattern": r"^[a-z0-9_][a-z0-9_-]*(\.[a-z0-9_][a-z0-9_-]*)*$", "maxLength": 64 })))]
     dependencies: BTreeMap<String, RawDependency>,
+    /// Folders a person may copy into their project.
     #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(length(max = MAX_LISTED)))]
     samples: Vec<RawSample>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct RawDependency {
+    /// `owner/repository`, or its https://github.com address.
+    #[cfg_attr(
+        feature = "schema",
+        schemars(regex(
+            pattern = r"^(https://github\.com/)?[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}/?$"
+        ))
+    )]
     github: String,
+    /// The oldest version that will do, like `1.4.0`.
+    #[cfg_attr(
+        feature = "schema",
+        schemars(regex(pattern = r"^[0-9]+\.[0-9]+\.[0-9]+([-+].*)?$"))
+    )]
     version: String,
+    /// The package's folder in the repository, if it is not at the root.
+    #[cfg_attr(
+        feature = "schema",
+        schemars(regex(pattern = r#"^[^/\\:*?"<>|]+(/[^/\\:*?"<>|]+)*$"#))
+    )]
     folder: Option<String>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(deny_unknown_fields))]
 struct RawSample {
+    /// The sample's name; its folder's without one.
     name: Option<String>,
+    /// A folder of the package.
+    #[cfg_attr(
+        feature = "schema",
+        schemars(regex(pattern = r#"^[^/\\:*?"<>|]+(/[^/\\:*?"<>|]+)*$"#))
+    )]
     path: String,
 }
 

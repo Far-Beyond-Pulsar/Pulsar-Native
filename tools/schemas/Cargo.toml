@@ -1,0 +1,20 @@
+[package]
+name = "schemas"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The JSON Schemas of the TOML and JSON files people write, beside the test that keeps each the same as the types that read the file."
+
+# Only the test uses anything, so that a normal build derives no schema.
+[dev-dependencies]
+engine_fs = { workspace = true }
+package_manager = { workspace = true, features = ["schema"] }
+pulsar_language = { workspace = true, features = ["schema"] }
+pulsar_plugins = { workspace = true, features = ["schema"] }
+pulsar_project = { workspace = true, features = ["schema"] }
+render_regress = { path = "../render_regress" }
+schemars = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

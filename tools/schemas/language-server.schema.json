@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Language server file",
+  "type": "object",
+  "properties": {
+    "name": {
+      "description": "The server's id, and its name in messages.",
+      "type": "string"
+    },
+    "label": {
+      "description": "The name Settings shows; `name` without one.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "description": {
+      "description": "What the server is, shown with it.",
+      "type": "string",
+      "default": ""
+    },
+    "program": {
+      "description": "The executable to look for, without a suffix.",
+      "type": "string"
+    },
+    "args": {
+      "description": "The arguments it is started with.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "env": {
+      "description": "Environment variables the server is started with, on top of the\neditor's.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {}
+    },
+    "root_markers": {
+      "description": "Files that mark a project's root for the server. The outermost folder\nwith one is taken; without markers, the project's.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "initialization_options": {
+      "description": "Sent to the server when it starts.",
+      "default": null
+    },
+    "languages": {
+      "description": "The languages the server is for, by id.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/LanguageFile"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "program"
+  ],
+  "$defs": {
+    "LanguageFile": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "description": "The language's name, as shown.",
+          "type": "string"
+        },
+        "extensions": {
+          "description": "The file extensions of the language, without a dot.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^.]"
+          },
+          "minItems": 1
+        },
+        "highlight": {
+          "description": "The language whose syntax colors it uses; its own id without one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "label",
+        "extensions"
+      ]
+    }
+  }
+}

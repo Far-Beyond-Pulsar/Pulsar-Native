@@ -10,6 +10,7 @@ clap = { workspace = true }
 engine_fs = { workspace = true }
 image = { workspace = true }
 plugin_builder = { workspace = true }
+schemars = { workspace = true }
 serde = { workspace = true }
 toml = { workspace = true }
 

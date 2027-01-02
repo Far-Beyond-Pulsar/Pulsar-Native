@@ -74,8 +74,11 @@ pub const PROJECT_FILE: &str = "Pulsar.toml";
 /// A plugin's descriptor (`pulsar-plugin.toml`).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(title = "pulsar-plugin.toml"))]
 pub struct PluginDescriptor {
     /// The plugin's id (`pulsar.voxel`): what a project's list names.
+    #[cfg_attr(feature = "schema", schemars(regex(pattern = r"\S")))]
     pub id: String,
     /// Its display name.
     pub name: String,
@@ -102,6 +105,7 @@ pub struct PluginDescriptor {
     /// Its root crate, by package name: the package at the plugin's
     /// directory, which registers everything the plugin contributes and is
     /// the origin of every registration ([`origin!`]).
+    #[cfg_attr(feature = "schema", schemars(regex(pattern = r"\S")))]
     pub root: String,
     /// An editor tool (an asset editor): a game never links it, and its root
     /// has no `editor` feature (it is all editor). Otherwise a game links

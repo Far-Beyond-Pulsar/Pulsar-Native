@@ -18,37 +18,62 @@ use crate::spec::{
 use crate::Language;
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "schema",
+    schemars(deny_unknown_fields, title = "Language server file")
+)]
 pub struct ServerFile {
+    /// The server's id, and its name in messages.
     name: String,
+    /// The name Settings shows; `name` without one.
     #[serde(default)]
     label: Option<String>,
+    /// What the server is, shown with it.
     #[serde(default)]
     description: String,
+    /// The executable to look for, without a suffix.
     program: String,
+    /// The arguments it is started with.
     #[serde(default)]
     args: Vec<String>,
     /// Environment variables the server is started with, on top of the
     /// editor's.
     #[serde(default)]
     env: BTreeMap<String, String>,
+    /// Files that mark a project's root for the server. The outermost folder
+    /// with one is taken; without markers, the project's.
     #[serde(default)]
     root_markers: Vec<String>,
+    /// Sent to the server when it starts.
     #[serde(default)]
     initialization_options: Value,
+    /// The languages the server is for, by id.
     #[serde(default)]
     languages: BTreeMap<String, LanguageFile>,
     /// What this version does not know, such as a newer plugin's keys.
     #[serde(flatten)]
+    #[cfg_attr(feature = "schema", schemars(skip))]
     unknown: BTreeMap<String, toml::Value>,
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(deny_unknown_fields))]
 struct LanguageFile {
+    /// The language's name, as shown.
     label: String,
+    /// The file extensions of the language, without a dot.
     #[serde(deserialize_with = "extensions")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(length(min = 1), inner(regex(pattern = r"^[^.]")))
+    )]
     extensions: Vec<String>,
+    /// The language whose syntax colors it uses; its own id without one.
     highlight: Option<String>,
     #[serde(flatten)]
+    #[cfg_attr(feature = "schema", schemars(skip))]
     unknown: BTreeMap<String, toml::Value>,
 }
 

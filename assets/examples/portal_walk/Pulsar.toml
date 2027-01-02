@@ -1,3 +1,4 @@
+#:schema https://github.com/Far-Beyond-Pulsar/Pulsar-Native/raw/refs/heads/main/tools/schemas/pulsar.schema.json
 # Pulsar project: Portal Walk: walk through a portal into a second room and reach the green pad.
 # Open it with: just run-linked --project-path assets/examples/portal_walk
 [project]

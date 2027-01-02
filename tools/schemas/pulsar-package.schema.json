@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pulsar-package.toml",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "The package's id: lower case, and not starting `pulsar.`.",
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9_][a-z0-9_-]*(\\.[a-z0-9_][a-z0-9_-]*)*$"
+    },
+    "name": {
+      "description": "Its display name; the id without one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "version": {
+      "description": "Its version, like `1.4.0`.",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+].*)?$"
+    },
+    "description": {
+      "description": "What it brings.",
+      "type": "string",
+      "default": ""
+    },
+    "license": {
+      "description": "The license it is shared under.",
+      "type": "string",
+      "default": ""
+    },
+    "engine": {
+      "description": "The oldest engine it works with.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+].*)?$"
+    },
+    "content": {
+      "description": "The folder shown to projects as `plugins/<id>/`.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[^/\\\\:*?\"<>|]+(/[^/\\\\:*?\"<>|]+)*$"
+    },
+    "plugins": {
+      "description": "Folders that each hold a `pulsar-plugin.toml`.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[^/\\\\:*?\"<>|]+(/[^/\\\\:*?\"<>|]+)*$"
+      },
+      "maxItems": 16,
+      "default": []
+    },
+    "requires": {
+      "description": "Engine plugins its content needs, by id.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 64,
+      "default": []
+    },
+    "dependencies": {
+      "description": "The packages it needs, by id.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/RawDependency"
+      },
+      "maxProperties": 64,
+      "propertyNames": {
+        "pattern": "^[a-z0-9_][a-z0-9_-]*(\\.[a-z0-9_][a-z0-9_-]*)*$",
+        "maxLength": 64
+      }
+    },
+    "samples": {
+      "description": "Folders a person may copy into their project.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RawSample"
+      },
+      "maxItems": 64
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "version"
+  ],
+  "anyOf": [
+    {
+      "required": [
+        "content"
+      ]
+    },
+    {
+      "properties": {
+        "plugins": {
+          "minItems": 1
+        }
+      },
+      "required": [
+        "plugins"
+      ]
+    }
+  ],
+  "$defs": {
+    "RawDependency": {
+      "type": "object",
+      "properties": {
+        "github": {
+          "description": "`owner/repository`, or its https://github.com address.",
+          "type": "string",
+          "pattern": "^(https://github\\.com/)?[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}/?$"
+        },
+        "version": {
+          "description": "The oldest version that will do, like `1.4.0`.",
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+].*)?$"
+        },
+        "folder": {
+          "description": "The package's folder in the repository, if it is not at the root.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[^/\\\\:*?\"<>|]+(/[^/\\\\:*?\"<>|]+)*$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "github",
+        "version"
+      ]
+    },
+    "RawSample": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The sample's name; its folder's without one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "A folder of the package.",
+          "type": "string",
+          "pattern": "^[^/\\\\:*?\"<>|]+(/[^/\\\\:*?\"<>|]+)*$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path"
+      ]
+    }
+  }
+}

@@ -13366,6 +13366,7 @@ dependencies = [
  "pulsar_plugins",
  "reqwest",
  "rustls",
+ "schemars",
  "semver",
  "serde",
  "serde_json",
@@ -15424,6 +15425,7 @@ dependencies = [
  "rayon",
  "rcgen",
  "scenedb_api",
+ "schemars",
  "serde",
  "serde_json",
  "signal-hook",
@@ -15524,6 +15526,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_script_vm",
  "pulsar_settings",
+ "schemars",
  "serde",
  "serde_json",
  "toml 1.2.3+spec-1.1.0",
@@ -15757,6 +15760,7 @@ version = "0.1.0"
 dependencies = [
  "inventory",
  "pulsar_macros",
+ "schemars",
  "serde",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
@@ -15777,6 +15781,7 @@ dependencies = [
  "pulsar_project_trust",
  "pulsar_script_codegen",
  "pulsar_script_vm",
+ "schemars",
  "serde",
  "serde_json",
  "sha2",
@@ -17794,6 +17799,7 @@ dependencies = [
  "engine_fs",
  "image",
  "plugin_builder",
+ "schemars",
  "serde",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
@@ -18566,6 +18572,23 @@ dependencies = [
  "quote",
  "serde_derive_internals",
  "syn 3.0.12",
+]
+
+[[package]]
+name = "schemas"
+version = "0.1.0"
+dependencies = [
+ "engine_fs",
+ "package_manager",
+ "pulsar_game",
+ "pulsar_language",
+ "pulsar_plugins",
+ "pulsar_project",
+ "render_regress",
+ "schemars",
+ "serde_json",
+ "ui_keybindings",
+ "ui_types_common",
 ]
 
 [[package]]
@@ -22570,6 +22593,7 @@ dependencies = [
  "engine_state",
  "gpui-ce",
  "rust-i18n",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",

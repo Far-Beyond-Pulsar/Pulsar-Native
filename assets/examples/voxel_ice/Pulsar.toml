@@ -1,2 +1,3 @@
+#:schema https://github.com/Far-Beyond-Pulsar/Pulsar-Native/raw/refs/heads/main/tools/schemas/pulsar.schema.json
 # Pulsar project: Ice: a frozen voxel planet.
 # Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/voxel_ice

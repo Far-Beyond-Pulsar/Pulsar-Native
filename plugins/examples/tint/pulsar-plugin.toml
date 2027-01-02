@@ -1,3 +1,4 @@
+#:schema https://github.com/Far-Beyond-Pulsar/Pulsar-Native/raw/refs/heads/main/tools/schemas/pulsar-plugin.schema.json
 # The example plugin: one component, one render pass and one entry of the editor. README.md goes
 # through it.
 id = "example.tint"

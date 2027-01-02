@@ -15,16 +15,20 @@ pub const CASES_FILE: &str = "regression/cases.toml";
 /// Where a plugin's stored references live, a folder a case.
 pub const REFS_DIR: &str = "regression/refs";
 
-#[derive(Deserialize)]
-struct CasesFile {
+/// The regression cases of a plugin.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[schemars(title = "regression/cases.toml", deny_unknown_fields)]
+pub struct CasesFile {
+    /// One `[[case]]` per case.
     #[serde(default, rename = "case")]
     cases: Vec<Case>,
 }
 
 /// One regression case, as a plugin's `cases.toml` declares it.
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Case {
+    /// The case's name, used to run it; no two cases share one.
     pub name: String,
     /// What the case guards: the faults it would catch.
     pub guards: String,
@@ -35,8 +39,10 @@ pub struct Case {
     /// Whether `exe` is an example (built into `<profile>/examples/`).
     #[serde(default)]
     pub example: bool,
+    /// The executable's arguments.
     #[serde(default)]
     pub args: Vec<String>,
+    /// Its environment variables.
     #[serde(default)]
     pub env: BTreeMap<String, String>,
     /// Folders copied fresh into the run before it starts: `[from, to]`.
@@ -57,6 +63,7 @@ pub struct Case {
     /// `guards` saying why.
     #[serde(default = "default_gate")]
     pub gate: bool,
+    /// One `[[case.metric]]` per measure taken.
     #[serde(rename = "metric")]
     pub metrics: Vec<Metric>,
 }
@@ -74,7 +81,7 @@ fn default_runs() -> u32 {
 }
 
 /// What a metric measures; each has one implementation (`metrics.rs`).
-#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MetricKind {
     /// The frames' mean against the stored reference image.
@@ -90,9 +97,15 @@ pub enum MetricKind {
     Log,
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+// A path-traced metric bounds its error.
+#[schemars(extend(
+    "if" = { "properties": { "type": { "const": "path_traced" } } },
+    "then" = { "required": ["max"], "properties": { "max": { "required": ["mre"] } } }
+))]
 pub struct Metric {
+    /// What is measured.
     #[serde(rename = "type")]
     pub kind: MetricKind,
     /// Its name in the stored values (and the stored image's file name).
@@ -139,14 +152,19 @@ pub struct Metric {
 /// the others. `channel` says what is measured: `max` (default) the largest
 /// channel, `r`, `g` or `b` that channel's excess over the other two (a
 /// colour the mask view gives one kind of pixel and not another).
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Region {
+    /// The region's name in the measured values.
     pub name: String,
+    /// The case whose stored image marks it.
     pub mask: String,
+    /// The mask is the pixels above this, in linear light.
     pub above: f32,
+    /// What of the mask is measured: `max`, `r`, `g` or `b`.
     #[serde(default)]
     pub channel: Option<String>,
+    /// Take the pixels outside the mask instead.
     #[serde(default)]
     pub outside: bool,
 }

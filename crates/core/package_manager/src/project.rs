@@ -243,28 +243,70 @@ pub(crate) fn remove_entry(descriptor: &str, id: &str) -> Result<String> {
     })
 }
 
+/// A package under `[packages]`: one from GitHub, with a `version` or a
+/// `rev`, or a folder of the project.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "schema",
+    schemars(extend("oneOf" = [
+        { "required": ["path"] },
+        { "required": ["github", "version"], "not": { "anyOf": [{ "required": ["path"] }, { "required": ["rev"] }] } },
+        { "required": ["github", "rev"], "not": { "anyOf": [{ "required": ["path"] }, { "required": ["version"] }] } },
+    ]))
+)]
+pub struct PackageTable {
+    /// `owner/repository`, or its https://github.com address.
+    #[cfg_attr(
+        feature = "schema",
+        schemars(regex(
+            pattern = r"^(https://github\.com/)?[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}/?$"
+        ))
+    )]
+    github: Option<String>,
+    /// The oldest version that will do, like `1.4.0`.
+    #[cfg_attr(
+        feature = "schema",
+        schemars(regex(pattern = r"^[0-9]+\.[0-9]+\.[0-9]+([-+].*)?$"))
+    )]
+    version: Option<String>,
+    /// The commit to take instead of a version: its id, or the start of it.
+    #[cfg_attr(feature = "schema", schemars(regex(pattern = r"^[0-9a-fA-F]{7,40}$")))]
+    rev: Option<String>,
+    /// The package's folder in the repository, if it is not at the root.
+    folder: Option<String>,
+    /// A package the project is writing: its folder in the project.
+    path: Option<String>,
+    /// Of a `path` package copied from GitHub: the commit that was copied.
+    #[cfg_attr(feature = "schema", schemars(regex(pattern = r"^[0-9a-f]{40}$")))]
+    commit: Option<String>,
+    /// Of a `path` package: `false` if only another package had brought it in.
+    listed: Option<bool>,
+}
+
 fn entry(id: &str, value: &toml::Value) -> Result<Entry> {
     check_package_id(id)?;
     let bad = |why: &str| refused(format!("`{id}` in {DESCRIPTOR}: {why}"));
-    let Some(table) = value.as_table() else {
+    if !value.is_table() {
         return bad("write `{ github = \"owner/repository\", version = \"1.0.0\" }`");
-    };
-    if let Some(key) = table
-        .keys()
-        .find(|k| !matches!(k.as_str(), "github" | "version" | "rev" | "folder"))
-    {
-        return bad(&format!("`{key}` is not a key of a package"));
     }
-    let string = |key: &str| table.get(key).and_then(toml::Value::as_str);
-    let Some(github) = string("github") else {
+    let table: PackageTable = match value.clone().try_into() {
+        Ok(table) => table,
+        Err(error) => return bad(error.to_string().trim_end()),
+    };
+    if table.path.is_some() || table.commit.is_some() || table.listed.is_some() {
+        return bad("`path`, `commit` and `listed` are of a `path` package");
+    }
+    let Some(github) = table.github else {
         return bad("it names no `github` repository");
     };
-    let folder = string("folder").map(str::to_owned);
+    let folder = table.folder;
     if let Some(folder) = &folder {
         check_folder(folder)?;
     }
-    let asked = match (string("version"), string("rev")) {
-        (Some(text), None) => Asked::Version(version(text, &format!("`{id}`"))?),
+    let asked = match (table.version, table.rev) {
+        (Some(text), None) => Asked::Version(version(&text, &format!("`{id}`"))?),
         (None, Some(rev)) => {
             let rev = rev.to_ascii_lowercase();
             if !(7..=40).contains(&rev.len()) || !rev.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -276,7 +318,7 @@ fn entry(id: &str, value: &toml::Value) -> Result<Entry> {
     };
     Ok(Entry {
         source: Source {
-            repo: GitHubRepo::parse(github)?,
+            repo: GitHubRepo::parse(&github)?,
             folder,
         },
         asked,

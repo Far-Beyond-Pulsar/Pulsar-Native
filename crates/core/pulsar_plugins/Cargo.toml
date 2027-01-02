@@ -5,7 +5,12 @@ edition = "2021"
 publish = false
 description = "Which plugins a project has: plugin descriptors (pulsar-plugin.toml), the project's [plugins] list in Pulsar.toml, their resolution, and the gate every registration passes (a disabled plugin's registrations are absent)."
 
+[features]
+# The JSON Schema of the files people write (tools/schemas).
+schema = ["dep:schemars"]
+
 [dependencies]
+schemars = { workspace = true, optional = true }
 inventory = { workspace = true }
 pulsar_macros = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

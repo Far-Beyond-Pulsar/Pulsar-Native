@@ -5,7 +5,12 @@ edition = "2021"
 publish = false
 description = "Packages from GitHub in a project: `[packages]` in Pulsar.toml, pulsar-package.toml, Pulsar.lock, choosing versions, fetching exact commits, and add, remove, update and restore. Content packages only: nothing from a package is built or run."
 
+[features]
+# The JSON Schema of the files people write (tools/schemas).
+schema = ["dep:schemars"]
+
 [dependencies]
+schemars = { workspace = true, optional = true }
 # What crates below this one use of it, which it submits there.
 package_interface = { workspace = true }
 inventory = { workspace = true }

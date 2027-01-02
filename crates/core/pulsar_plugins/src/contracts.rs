@@ -39,6 +39,7 @@ use std::fmt;
 /// What kind of thing a contract shares.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ContractKind {
     /// Helio scene buffers (`members`: buffer keys).
     Buffer,
@@ -81,6 +82,7 @@ fn first_version() -> u32 {
 /// A contract a plugin provides (`provides = [{ id, kind, members, version }]`).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ProvidedContract {
     /// Stable id, namespaced by the provider's plugin id
     /// (`pulsar.lights.rows`).
@@ -106,7 +108,9 @@ impl ProvidedContract {
 /// A contract a plugin needs (`requires = [{ id, optional, version }]`).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RequiredContract {
+    /// The contract's id.
     pub id: String,
     /// The plugin works without it (a feature it adds when present). Its
     /// absence is recorded, not an error.

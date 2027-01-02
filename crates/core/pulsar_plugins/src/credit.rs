@@ -24,8 +24,12 @@ use crate::{Contribution, IconFormat, Owner};
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Credit {
+    /// Who is credited.
+    #[cfg_attr(feature = "schema", schemars(regex(pattern = r"\S")))]
     pub name: String,
+    /// What is said about them.
     #[serde(default)]
     pub text: String,
     /// An image in the plugin's folder (PNG, JPEG, WebP or SVG), shown on

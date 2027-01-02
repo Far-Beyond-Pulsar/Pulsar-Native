@@ -1,0 +1,330 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pulsar-plugin.toml",
+  "description": "A plugin's descriptor (`pulsar-plugin.toml`).",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "The plugin's id (`pulsar.voxel`): what a project's list names.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "name": {
+      "description": "Its display name.",
+      "type": "string"
+    },
+    "description": {
+      "description": "What it brings.",
+      "type": "string",
+      "default": ""
+    },
+    "icon": {
+      "description": "Its icon image, relative to this file (`icon.png`). Compiled in by\n[`installed!`].",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "links": {
+      "description": "Web pages about it, shown with it ([`Link`]).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Link"
+      }
+    },
+    "enabled_by_default": {
+      "description": "Whether a project that does not name it has it.",
+      "type": "boolean",
+      "default": true
+    },
+    "provides": {
+      "description": "The contracts it provides to other plugins ([`ProvidedContract`]).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ProvidedContract"
+      }
+    },
+    "requires": {
+      "description": "The contracts it needs from other plugins ([`RequiredContract`]):\na plugin names what it uses, never another plugin.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RequiredContract"
+      }
+    },
+    "root": {
+      "description": "Its root crate, by package name: the package at the plugin's\ndirectory, which registers everything the plugin contributes and is\nthe origin of every registration ([`origin!`]).",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "editor_only": {
+      "description": "An editor tool (an asset editor): a game never links it, and its root\nhas no `editor` feature (it is all editor). Otherwise a game links\nthe root without its `editor` feature, and the editor with it.",
+      "type": "boolean",
+      "default": false
+    },
+    "client_only": {
+      "description": "Something a dedicated server has no use for (it only draws): a game\nlinks it, the game's server does not. It has no component classes: a\nserver must know every class a level holds, so a plugin with classes\nleaves its drawing to its default features instead, which a server\nbuilds without.",
+      "type": "boolean",
+      "default": false
+    },
+    "external": {
+      "description": "Files of someone else's it needs and does not carry ([`External`]).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/External"
+      }
+    },
+    "credits": {
+      "description": "Whom the programs it is part of credit ([`Credit`]).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Credit"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "root"
+  ],
+  "$defs": {
+    "Link": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "description": "The text the link is shown as.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "url": {
+          "description": "An `https://` address. Nothing else is opened: a project's own plugin\nmust not start a program or open a local file through it.",
+          "type": "string",
+          "pattern": "^https://[^/\\s]\\S*$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "label",
+        "url"
+      ]
+    },
+    "ProvidedContract": {
+      "description": "A contract a plugin provides (`provides = [{ id, kind, members, version }]`).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Stable id, namespaced by the provider's plugin id\n(`pulsar.lights.rows`).",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ContractKind"
+        },
+        "members": {
+          "description": "What it covers, by kind ([`ContractKind`]).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "version": {
+          "description": "Bumped when a change breaks consumers built against the old one.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind"
+      ]
+    },
+    "ContractKind": {
+      "description": "What kind of thing a contract shares.",
+      "oneOf": [
+        {
+          "description": "Helio scene buffers (`members`: buffer keys).",
+          "type": "string",
+          "const": "buffer"
+        },
+        {
+          "description": "Crates other plugins link (`members`: package names).",
+          "type": "string",
+          "const": "api"
+        },
+        {
+          "description": "Component classes others place or attach (`members`: class names).",
+          "type": "string",
+          "const": "class"
+        },
+        {
+          "description": "Gameplay traits (`members`: trait ids; empty means the contract id\nis the trait id).",
+          "type": "string",
+          "const": "trait"
+        }
+      ]
+    },
+    "RequiredContract": {
+      "description": "A contract a plugin needs (`requires = [{ id, optional, version }]`).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The contract's id.",
+          "type": "string"
+        },
+        "optional": {
+          "description": "The plugin works without it (a feature it adds when present). Its\nabsence is recorded, not an error.",
+          "type": "boolean",
+          "default": false
+        },
+        "version": {
+          "description": "The version the plugin was built against; `None` accepts any.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    },
+    "External": {
+      "description": "One set of files under one license.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Unique in the plugin; the name of the files' folder.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._+-]*[A-Za-z0-9_+-]$"
+        },
+        "name": {
+          "description": "What they are, as shown.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "vendor": {
+          "description": "Who owns them, and whose license it is.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "version": {
+          "description": "Their version.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._+-]*[A-Za-z0-9_+-]$"
+        },
+        "url": {
+          "description": "What every path is under: the vendor's own `https` address, of this\nversion and no other.",
+          "type": "string",
+          "pattern": "^https://[A-Za-z0-9.:-]+(/.*)?$"
+        },
+        "license": {
+          "description": "The license the user reads and accepts.",
+          "$ref": "#/$defs/ExternalFile"
+        },
+        "files": {
+          "description": "The files under that license.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExternalFile"
+          },
+          "minItems": 1
+        },
+        "notices": {
+          "description": "A text in the plugin's own folder: what the vendor has a program say\nthat is shipped with the files. It goes with them, as the license does.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "vendor",
+        "version",
+        "url",
+        "license",
+        "files"
+      ]
+    },
+    "ExternalFile": {
+      "description": "One file, exactly.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Under [`External::url`], and where it goes in the files' folder.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._+-]*[A-Za-z0-9_+-](/[A-Za-z0-9._+-]*[A-Za-z0-9_+-])*$"
+        },
+        "size": {
+          "description": "In bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 1,
+          "maximum": 1073741824
+        },
+        "sha256": {
+          "description": "Lowercase hexadecimal.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "os": {
+          "description": "The system that needs it (`std::env::consts::OS`); every one without.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "ship": {
+          "description": "A game that uses the plugin is shipped with it, beside its program.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "size",
+        "sha256"
+      ]
+    },
+    "Credit": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Who is credited.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "text": {
+          "description": "What is said about them.",
+          "type": "string",
+          "default": ""
+        },
+        "logo": {
+          "description": "An image in the plugin's folder (PNG, JPEG, WebP or SVG), shown on\nlight and on dark: it brings its own background if it needs one.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    }
+  }
+}

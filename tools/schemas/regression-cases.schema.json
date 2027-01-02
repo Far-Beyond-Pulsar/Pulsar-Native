@@ -1,0 +1,282 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "regression/cases.toml",
+  "description": "The regression cases of a plugin.",
+  "type": "object",
+  "properties": {
+    "case": {
+      "description": "One `[[case]]` per case.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Case"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Case": {
+      "description": "One regression case, as a plugin's `cases.toml` declares it.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The case's name, used to run it; no two cases share one.",
+          "type": "string"
+        },
+        "guards": {
+          "description": "What the case guards: the faults it would catch.",
+          "type": "string"
+        },
+        "exe": {
+          "description": "The executable (a binary or an example of `package`), without suffix.",
+          "type": "string"
+        },
+        "package": {
+          "description": "The package that builds it (for `render_regress exes`).",
+          "type": "string"
+        },
+        "example": {
+          "description": "Whether `exe` is an example (built into `<profile>/examples/`).",
+          "type": "boolean",
+          "default": false
+        },
+        "args": {
+          "description": "The executable's arguments.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "env": {
+          "description": "Its environment variables.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "fresh": {
+          "description": "Folders copied fresh into the run before it starts: `[from, to]`.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "default": []
+        },
+        "timeout_s": {
+          "description": "The run's limit in seconds (it is killed past it).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 1800
+        },
+        "runs": {
+          "description": "The runs a bless takes (the noise floor needs at least 3).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 3
+        },
+        "reference_only": {
+          "description": "A reference other cases compare against (a path-traced image): run\nonly when named, and blessed without a noise floor.",
+          "type": "boolean",
+          "default": false
+        },
+        "gate": {
+          "description": "Whether a run without names runs it (default true). A case whose\nspread is not yet usable as a gate stays runnable by name, its\n`guards` saying why.",
+          "type": "boolean",
+          "default": true
+        },
+        "metric": {
+          "description": "One `[[case.metric]]` per measure taken.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Metric"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "guards",
+        "exe",
+        "package",
+        "metric"
+      ]
+    },
+    "Metric": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "description": "What is measured.",
+          "$ref": "#/$defs/MetricKind"
+        },
+        "id": {
+          "description": "Its name in the stored values (and the stored image's file name).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "frames": {
+          "description": "The frames, relative to the run's folder (`*` in the file name).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "settled": {
+          "description": "For `moving`: the settled frames, named as `frames` are.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "reference": {
+          "description": "For `path_traced`: the case whose stored image is the reference.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "prefix": {
+          "description": "For `log`: the value is the number right after this text, on the\nlast line where one follows it.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "over": {
+          "description": "For `log`: the value taken over the sum of these prefixes' numbers\n(a share of a total).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "report_only": {
+          "description": "For `log`: this machine's numbers only (GPU times): reported with a\nwide band, never failing.",
+          "type": "boolean",
+          "default": false
+        },
+        "max": {
+          "description": "Bounds a value must keep whatever the reference: value name to its\nmaximum. A designed gate, which blessing cannot move (`bless` refuses a\nbuild past one). Every `path_traced` metric bounds its error (`mre`, and\n`<region>.mre`): what the picture may be from the truth.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          },
+          "default": {}
+        },
+        "regions": {
+          "description": "For `path_traced`: parts of the image measured on their own as well\n(`<id>.<region>.ratio`, `<id>.<region>.mre`), each a mask another\ncase stores (a debug view of the same pose that marks them).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Region"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "if": {
+        "properties": {
+          "type": {
+            "const": "path_traced"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "max": {
+            "required": [
+              "mre"
+            ]
+          }
+        },
+        "required": [
+          "max"
+        ]
+      }
+    },
+    "MetricKind": {
+      "description": "What a metric measures; each has one implementation (`metrics.rs`).",
+      "oneOf": [
+        {
+          "description": "The frames' mean against the stored reference image.",
+          "type": "string",
+          "const": "image"
+        },
+        {
+          "description": "The frames' mean against another case's stored image (a path tracer's).",
+          "type": "string",
+          "const": "path_traced"
+        },
+        {
+          "description": "A burst's temporal measures: speckles, temporal deviation.",
+          "type": "string",
+          "const": "temporal"
+        },
+        {
+          "description": "Frames of a moving camera, each against the same view at rest: the file\nof `settled` in the same place in the order. The pairs' mean.",
+          "type": "string",
+          "const": "moving"
+        },
+        {
+          "description": "A number from the run's log (GPU times, frame statistics).",
+          "type": "string",
+          "const": "log"
+        }
+      ]
+    },
+    "Region": {
+      "description": "A part of the image a `path_traced` metric also measures alone: the\nreduced pixels where the stored image of case `mask` (its first image\nmetric, a reference case of the same view, such as a debug view that\nmarks a kind of surface) is above `above` in linear light, or (`outside`)\nthe others. `channel` says what is measured: `max` (default) the largest\nchannel, `r`, `g` or `b` that channel's excess over the other two (a\ncolour the mask view gives one kind of pixel and not another).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The region's name in the measured values.",
+          "type": "string"
+        },
+        "mask": {
+          "description": "The case whose stored image marks it.",
+          "type": "string"
+        },
+        "above": {
+          "description": "The mask is the pixels above this, in linear light.",
+          "type": "number",
+          "format": "float"
+        },
+        "channel": {
+          "description": "What of the mask is measured: `max`, `r`, `g` or `b`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "outside": {
+          "description": "Take the pixels outside the mask instead.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "mask",
+        "above"
+      ]
+    }
+  }
+}

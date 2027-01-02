@@ -22,17 +22,37 @@
 /// One set of files under one license.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct External {
     /// Unique in the plugin; the name of the files' folder.
+    #[cfg_attr(
+        feature = "schema",
+        schemars(regex(pattern = r"^[A-Za-z0-9._+-]*[A-Za-z0-9_+-]$"))
+    )]
     pub id: String,
+    /// What they are, as shown.
+    #[cfg_attr(feature = "schema", schemars(regex(pattern = r"\S")))]
     pub name: String,
     /// Who owns them, and whose license it is.
+    #[cfg_attr(feature = "schema", schemars(regex(pattern = r"\S")))]
     pub vendor: String,
+    /// Their version.
+    #[cfg_attr(
+        feature = "schema",
+        schemars(regex(pattern = r"^[A-Za-z0-9._+-]*[A-Za-z0-9_+-]$"))
+    )]
     pub version: String,
     /// What every path is under: the vendor's own `https` address, of this
     /// version and no other.
+    #[cfg_attr(
+        feature = "schema",
+        schemars(regex(pattern = r"^https://[A-Za-z0-9.:-]+(/.*)?$"))
+    )]
     pub url: String,
+    /// The license the user reads and accepts.
     pub license: ExternalFile,
+    /// The files under that license.
+    #[cfg_attr(feature = "schema", schemars(length(min = 1)))]
     pub files: Vec<ExternalFile>,
     /// A text in the plugin's own folder: what the vendor has a program say
     /// that is shipped with the files. It goes with them, as the license does.
@@ -43,11 +63,21 @@ pub struct External {
 /// One file, exactly.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ExternalFile {
     /// Under [`External::url`], and where it goes in the files' folder.
+    #[cfg_attr(
+        feature = "schema",
+        schemars(regex(
+            pattern = r"^[A-Za-z0-9._+-]*[A-Za-z0-9_+-](/[A-Za-z0-9._+-]*[A-Za-z0-9_+-])*$"
+        ))
+    )]
     pub path: String,
+    /// In bytes.
+    #[cfg_attr(feature = "schema", schemars(range(min = 1, max = MAX_FILE)))]
     pub size: u64,
     /// Lowercase hexadecimal.
+    #[cfg_attr(feature = "schema", schemars(regex(pattern = r"^[0-9a-f]{64}$")))]
     pub sha256: String,
     /// The system that needs it (`std::env::consts::OS`); every one without.
     #[serde(default)]

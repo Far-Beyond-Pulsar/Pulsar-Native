@@ -25,7 +25,6 @@
 
 mod expect;
 mod frames;
-mod manifest;
 mod metrics;
 mod report;
 mod run;
@@ -36,7 +35,7 @@ use engine_fs::virtual_fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+pub use render_regress::{manifest, Result};
 
 #[derive(Parser)]
 #[command(about = "The render regression suite")]

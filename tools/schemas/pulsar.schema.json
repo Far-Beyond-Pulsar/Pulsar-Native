@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pulsar.toml",
+  "description": "`Pulsar.toml`, the project descriptor. Tables and keys not described here\nare read by other parts of the engine.",
+  "type": "object",
+  "properties": {
+    "project": {
+      "description": "The project's identity.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProjectTable"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "plugins": {
+      "description": "Engine plugins turned on (`true`) or off (`false`), by id.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {
+        "type": "boolean"
+      }
+    },
+    "packages": {
+      "description": "Packages the project uses, by id.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {
+        "$ref": "#/$defs/PackageTable"
+      }
+    }
+  },
+  "$defs": {
+    "ProjectTable": {
+      "description": "The `[project]` table: the project's identity. Keys not listed here are\nread by other parts of the engine, or by nobody.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "What the game is called (its executable is named after it). Without\none, the project's folder name.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "\\S"
+        },
+        "version": {
+          "description": "A Cargo version; `0.1.0` without one.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+].*)?$"
+        }
+      }
+    },
+    "PackageTable": {
+      "description": "A package under `[packages]`: one from GitHub, with a `version` or a\n`rev`, or a folder of the project.",
+      "type": "object",
+      "properties": {
+        "github": {
+          "description": "`owner/repository`, or its https://github.com address.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(https://github\\.com/)?[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}/?$"
+        },
+        "version": {
+          "description": "The oldest version that will do, like `1.4.0`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+].*)?$"
+        },
+        "rev": {
+          "description": "The commit to take instead of a version: its id, or the start of it.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-fA-F]{7,40}$"
+        },
+        "folder": {
+          "description": "The package's folder in the repository, if it is not at the root.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "A package the project is writing: its folder in the project.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commit": {
+          "description": "Of a `path` package copied from GitHub: the commit that was copied.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "listed": {
+          "description": "Of a `path` package: `false` if only another package had brought it in.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "path"
+          ]
+        },
+        {
+          "required": [
+            "github",
+            "version"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "path"
+                ]
+              },
+              {
+                "required": [
+                  "rev"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "github",
+            "rev"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "path"
+                ]
+              },
+              {
+                "required": [
+                  "version"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

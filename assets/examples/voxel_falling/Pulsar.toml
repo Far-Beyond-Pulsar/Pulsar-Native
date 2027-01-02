@@ -1,3 +1,4 @@
+#:schema https://github.com/Far-Beyond-Pulsar/Pulsar-Native/raw/refs/heads/main/tools/schemas/pulsar.schema.json
 # Pulsar project: Falling: posts, a bridge and balanced rocks that come down when they are dug.
 # Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/voxel_falling
 # Press Play, then dig with the Sculpt tool in the level's own viewport.

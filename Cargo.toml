@@ -156,6 +156,8 @@ members = [
     "tools/net_bots",
     # A player in a browser, and a check of one beside a desktop player (`just page-player`).
     "tools/page_player",
+    # The JSON Schemas of the files people write, and the test that checks them.
+    "tools/schemas",
     # Helio's GPU tests, run here where the libraries they load are built.
     "tools/helio_tests",
     "plugins/vendor/sprites",
