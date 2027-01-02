@@ -252,13 +252,18 @@ pub fn device_from_report(index: usize, report: &wgpu::AllocatorReport) -> VramD
 /// threads, at a tool's pace.
 pub fn snapshot(usage: bool) -> VramSnapshot {
     let mut snapshot = VramSnapshot::default();
+    // Devices on one card share its figure: the largest, not the sum.
+    let mut metal = 0;
     for (index, device) in super::device_loss::watched_devices().iter().enumerate() {
         match device.generate_allocator_report() {
             Some(report) => snapshot.devices.push(device_from_report(index, &report)),
-            None => snapshot.unsupported += 1,
+            None => {
+                snapshot.unsupported += 1;
+                metal = metal.max(super::memory_peaks::metal_allocated(device).unwrap_or(0));
+            }
         }
     }
-    super::memory_peaks::note_video(snapshot.allocated(), snapshot.reserved());
+    super::memory_peaks::note_video(snapshot.allocated() + metal, snapshot.reserved() + metal);
     if usage {
         for pool in pulsar_scenedb::gpu::vram_use() {
             snapshot.claims.push(VramClaim {

@@ -6,6 +6,9 @@
 //! the VRAM Map, the memory tools), so an allocation made and freed between two
 //! reports is not in them. A profiler recording that captures memory follows
 //! every frame instead ([`super::vram_capture`]).
+//!
+//! Metal gives no allocator report. There each snapshot asks the card how much
+//! it holds for this process, and that one figure counts for both video peaks.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -42,6 +45,21 @@ impl MemoryPeaks {
 pub(super) fn note_video(allocated: u64, reserved: u64) {
     VIDEO_ALLOCATED.fetch_max(allocated, Ordering::Relaxed);
     VIDEO_RESERVED.fetch_max(reserved, Ordering::Relaxed);
+}
+
+/// Bytes the card of a Metal device holds for this process; `None` for a
+/// device of another graphics API.
+#[cfg(target_vendor = "apple")]
+pub(super) fn metal_allocated(device: &wgpu::Device) -> Option<u64> {
+    use objc2_metal::MTLDevice as _;
+    // SAFETY: the guard is only read from, on a device `device` keeps alive.
+    let hal = unsafe { device.as_hal::<wgpu::hal::api::Metal>() }?;
+    Some(hal.raw_device().currentAllocatedSize() as u64)
+}
+
+#[cfg(not(target_vendor = "apple"))]
+pub(super) fn metal_allocated(_device: &wgpu::Device) -> Option<u64> {
+    None
 }
 
 pub fn read() -> MemoryPeaks {
@@ -95,6 +113,29 @@ mod tests {
         drop(held);
         let after = read().resident.unwrap();
         assert!(after >= before.max(HELD as u64), "{before} then {after}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_metal_snapshot_counts_what_the_card_holds() {
+        const HELD: u64 = 64 << 20;
+        let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor());
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let (device, _queue) =
+            pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        let _held = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("peak test"),
+            size: HELD,
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
+        assert!(metal_allocated(&device).unwrap() >= HELD);
+
+        let _watch = super::super::device_loss::DeviceLoss::watch(&device);
+        super::super::vram::snapshot(false);
+        let peaks = read();
+        assert!(peaks.video_allocated >= HELD);
+        assert!(peaks.video_reserved >= HELD);
     }
 
     #[test]
