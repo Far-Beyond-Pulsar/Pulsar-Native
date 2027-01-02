@@ -8,7 +8,8 @@ The notices cover the crates the named packages link, read from `cargo metadata`
 each crate ships. A crate that ships none gets the standard text of its licence. `--extra NAME=FILE`
 adds what Cargo does not know about (DirectML, the Rust standard library).
 
-`--check` fails when a crate of the workspace has a licence that ALLOWED does not satisfy.
+`--check` fails when a crate of the workspace, with every feature on, has a licence that ALLOWED does
+not satisfy. Vendored copies of other people's crates count as third-party.
 
 The editor writes the same kind of file beside a packaged game
 (crates/core/pulsar_platforms/src/notices.rs); the standard texts are shared with it.
@@ -28,6 +29,8 @@ ALLOWED = {
     # The fonts egui carries.
     "OFL-1.1", "Ubuntu-font-1.0",
 }
+
+OUR_REPOSITORIES = "github.com/Far-Beyond-Pulsar/"
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEXTS = os.path.join(ROOT, "crates", "core", "pulsar_platforms", "licenses", "spdx")
@@ -81,12 +84,13 @@ def satisfied(expression):
     return either()
 
 
-def metadata(args):
+def metadata(args, more=()):
     command = ["cargo", "metadata", "--locked", "--format-version", "1"]
     if args.target:
         command += ["--filter-platform", args.target]
     if args.features:
         command += ["--features", args.features]
+    command += more
     return json.loads(subprocess.check_output(command, cwd=ROOT).decode("utf-8"))
 
 
@@ -148,8 +152,10 @@ def license_files(package):
 
 
 def is_ours(package):
-    """A path package is the engine's own, under LICENSE.md."""
-    return package["source"] is None
+    """A path package is the engine's own, under LICENSE.md, unless its manifest names somebody else's
+    repository: then it is a vendored copy of their crate."""
+    repository = package.get("repository")
+    return package["source"] is None and (not repository or OUR_REPOSITORIES in repository)
 
 
 def source_of(package):
@@ -158,7 +164,11 @@ def source_of(package):
         return "https://crates.io/crates/{}/{}".format(package["name"], package["version"])
     if source.startswith("git+"):
         return source[4:]
-    return "https://github.com/Far-Beyond-Pulsar/Pulsar-Native"
+    ours = "https://github.com/Far-Beyond-Pulsar/Pulsar-Native"
+    if is_ours(package):
+        return ours
+    # The copy that ships, with our changes, and where it came from.
+    return "{} (a copy of {})".format(ours, package["repository"])
 
 
 def standard_texts(package):
@@ -226,7 +236,8 @@ def main():
     parser.add_argument("--out")
     args = parser.parse_args()
     if args.check:
-        check(metadata(args)["packages"])
+        # An optional dependency is still one that a build of ours may ship.
+        check(metadata(args, ["--all-features"])["packages"])
         return
     if not args.root or not args.out:
         parser.error("--root and --out are required")

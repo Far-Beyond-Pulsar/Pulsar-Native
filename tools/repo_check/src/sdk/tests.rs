@@ -83,9 +83,14 @@ fn leaves_out_what_a_game_does_not_build() {
 #[test]
 fn the_copy_of_a_package_has_no_tests() {
     let package = Path::new("/repo/voxel");
-    assert!(copied(package, Path::new("/repo/voxel/src/tests/a.txt")));
-    assert!(!copied(package, Path::new("/repo/voxel/tests/a.txt")));
-    assert!(!copied(package, Path::new("/repo/assets/a.txt")));
+    let has = |file: &str| copied(package, Path::new(file), &["/repo/voxel/fonts".into()]);
+    assert!(has("/repo/voxel/src/tests/a.txt"));
+    assert!(has("/repo/voxel/docs/page.md"));
+    assert!(!has("/repo/voxel/tests/a.txt"));
+    assert!(!has("/repo/voxel/regression/a.png"));
+    assert!(!has("/repo/voxel/docs/images/a.PNG"));
+    assert!(!has("/repo/voxel/fonts/ja.ttf"));
+    assert!(!has("/repo/assets/a.txt"));
 }
 
 #[test]

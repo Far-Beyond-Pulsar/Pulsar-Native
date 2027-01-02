@@ -289,10 +289,18 @@ fn source_of(name: &str, package: &Value) -> String {
             package["version"].as_str().unwrap_or_default()
         ),
         Some(source) => source.trim_start_matches("git+").to_owned(),
-        None => package["repository"]
-            .as_str()
-            .unwrap_or("https://github.com/Far-Beyond-Pulsar/Pulsar-Native")
-            .to_owned(),
+        None => {
+            let ours = "https://github.com/Far-Beyond-Pulsar/Pulsar-Native";
+            match package["repository"].as_str() {
+                // A vendored copy of somebody else's crate: what ships is our copy, with our
+                // changes, and MPL-2.0 asks where that is.
+                Some(theirs) if !theirs.contains("github.com/Far-Beyond-Pulsar/") => {
+                    format!("{ours} (a copy of {theirs})")
+                }
+                Some(repository) => repository.to_owned(),
+                None => ours.to_owned(),
+            }
+        }
     }
 }
 
@@ -322,6 +330,19 @@ mod tests {
         assert_eq!(standard_texts("MIT OR Apache-2.0").len(), 1);
         assert_eq!(standard_texts("Apache-2.0 AND ISC").len(), 2);
         assert!(standard_texts("see text").is_empty());
+    }
+
+    #[test]
+    fn a_vendored_crate_names_where_its_copy_is() {
+        let package = serde_json::json!({
+            "source": null,
+            "repository": "https://github.com/somebody/decoder",
+        });
+        assert_eq!(
+            source_of("decoder", &package),
+            "https://github.com/Far-Beyond-Pulsar/Pulsar-Native \
+             (a copy of https://github.com/somebody/decoder)"
+        );
     }
 
     #[test]

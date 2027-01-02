@@ -6,6 +6,8 @@ publish = false
 description = "The messages between `tools/live_edit` and the editor it started. Used by both, so it depends on nothing of the engine."
 
 [dependencies]
+# `Debug` that leaves passwords and tokens out.
+derive_more = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 

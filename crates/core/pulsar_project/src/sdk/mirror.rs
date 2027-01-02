@@ -163,7 +163,8 @@ pub fn mirror(
             )
             .map(String::into_bytes)
         };
-        for found in fs::walk_package(&package_dir)? {
+        let left_out = index.left_out_of(&package.dir);
+        for found in fs::walk_package(&package_dir, &left_out)? {
             let rel = format!("{}/{}", package.dir, found.rel);
             if rel == manifest_rel {
                 // Normalization also depends on the index.

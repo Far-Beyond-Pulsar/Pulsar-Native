@@ -12,6 +12,8 @@ name = "pulsar-relay"
 path = "src/main.rs"
 
 [dependencies]
+# `Debug` that leaves passwords and tokens out.
+derive_more = { workspace = true }
 # Async runtime
 tokio = { workspace = true, features = ["full", "tracing"] }
 futures-util = { workspace = true, features = ["default"] }

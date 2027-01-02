@@ -6,10 +6,11 @@ use crate::session::{FileChangeKind, ManifestEntry};
 // Lifecycle types
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct JoinRequest {
     pub session_id: String,
     pub display_name: Option<String>,
+    #[debug(skip)]
     pub token: Option<String>,
 }
 

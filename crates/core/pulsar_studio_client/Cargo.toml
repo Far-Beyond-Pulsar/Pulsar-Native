@@ -6,6 +6,8 @@ publish = false
 description = "WebSocket client of the Pulsar studio relay: the multiuser session protocol and connection, with no UI or engine dependency"
 
 [dependencies]
+# `Debug` that leaves passwords and tokens out.
+derive_more = { workspace = true }
 anyhow = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

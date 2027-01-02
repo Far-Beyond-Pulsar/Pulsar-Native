@@ -8,7 +8,11 @@
 # (docs/public/docs/engine-dev/building/game-build.md). Whatever publishes the editor builds it through this script, so there is one
 # list of what ships.
 #
-#   scripts/package-release.sh --platform <name> [--target <triple>] [--out <dir>] [--skip-build]
+#   scripts/package-release.sh --platform <name> [--target <triple>] [--out <dir>] [--symbols <dir>] [--skip-build]
+#
+# On Linux and macOS the packaged programs are stripped of their symbol tables. With --symbols, what reads
+# their crash dumps goes into <dir>, with a builds.txt that names each build. (Windows has it in .pdb files
+# beside the build.)
 #
 # Without --target it builds for this machine, in the target directory's ordinary release folder.
 # On Linux run it through scripts/in-linux-container.
@@ -27,12 +31,14 @@ set -euo pipefail
 target=""
 platform=""
 out="release-artifacts"
+symbols=""
 build=true
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) target="$2"; shift 2 ;;
     --platform) platform="$2"; shift 2 ;;
     --out) out="$2"; shift 2 ;;
+    --symbols) symbols="$2"; shift 2 ;;
     --skip-build) build=false; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -153,6 +159,39 @@ if [[ "$target" == x86_64-pc-windows-* ]]; then
   need "$built/DirectML.dll"
 elif [[ "$target" == *windows* ]] && [ -f "$built/DirectML.dll" ]; then
   cp "$built/DirectML.dll" "$bin/"
+fi
+
+# The symbol tables are a large part of every program and nothing needs them to run, so they are not in
+# the package. Only what is built here: the other libraries are as their makers shipped them. Before the
+# macOS libraries are changed and signed below.
+if [[ "$target" != *windows* ]]; then
+  stripped=(pulsar_engine nebula-rustc)
+  for name in "${libraries[@]}" "${implementations[@]}"; do stripped+=("$prefix$name.$ext"); done
+  if [ -n "$symbols" ]; then
+    mkdir -p "$symbols"
+    echo "commit $(git -C "$root" rev-parse HEAD)" > "$symbols/builds.txt"
+  fi
+  for name in "${stripped[@]}"; do
+    file="$bin/$name"
+    chmod u+w "$file"
+    if [[ "$target" == *apple* ]]; then
+      # The whole file: atos reads it, and its UUID is the one a crash report names.
+      if [ -n "$symbols" ]; then
+        cp "$file" "$symbols/$name"
+        build=$(dwarfdump --uuid "$file" | awk '{print $2}' | tr -d - | tr '[:upper:]' '[:lower:]')
+        echo "$build $name" >> "$symbols/builds.txt"
+      fi
+      strip -x "$file"
+      codesign --force --sign - "$file" # stripping broke the signature
+    else
+      if [ -n "$symbols" ]; then
+        objcopy --only-keep-debug "$file" "$symbols/$name.debug"
+        build=$(readelf -n "$file" | sed -n 's/.*Build ID: //p')
+        echo "${build:-unknown} $name.debug" >> "$symbols/builds.txt"
+      fi
+      strip --strip-all "$file" # the dynamic symbols, which loading needs, stay
+    fi
+  done
 fi
 
 # On macOS a library is looked for at the path it was built at, unless its name says otherwise, and no other

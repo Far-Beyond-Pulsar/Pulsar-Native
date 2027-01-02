@@ -9,6 +9,8 @@ publish = false
 gpu = ["dep:wgpu"]
 
 [dependencies]
+# `Debug` that leaves passwords and tokens out.
+derive_more = { workspace = true }
 # The project's plugins, activated when a project is set.
 pulsar_plugins = { workspace = true }
 # Where a build configuration runs its work (`BuildPolicy`, plain data).

@@ -15,7 +15,8 @@ const SCHEME_DESCRIPTION: &str = "Pulsar Engine Project Protocol";
 ///
 /// An existing registration is left alone, except on Linux and Windows when the program it points
 /// at is gone (the engine that registered it was removed or moved): the running engine then takes
-/// it over.
+/// it over. On Linux it also takes over an entry that names a path which must be quoted and is
+/// not, as no desktop can start that.
 ///
 /// # Errors
 /// Returns error if:
@@ -31,12 +32,14 @@ pub fn ensure_uri_scheme_registered() -> Result<()> {
 
     // Check if already registered
     match is_registered(SCHEME_NAME) {
-        Ok(true) if !handler_program_is_gone() => {
+        Ok(true) if !handler_is_broken() => {
             tracing::info!("✅ pulsar:// URI scheme already registered");
             return Ok(());
         }
         Ok(true) => {
-            tracing::info!("ℹ️  The registered pulsar:// handler is gone, registering this engine");
+            tracing::info!(
+                "ℹ️  The registered pulsar:// handler cannot start, registering this engine"
+            );
         }
         Ok(false) => {
             tracing::info!("ℹ️  URI scheme not registered, registering now...");
@@ -59,34 +62,123 @@ pub fn ensure_uri_scheme_registered() -> Result<()> {
 
     // Register with OS
     register(&scheme).context("Failed to register URI scheme")?;
+    #[cfg(target_os = "linux")]
+    quote_desktop_program(&scheme.executable).context("Failed to quote the handler's program")?;
 
     tracing::debug!("✓ Successfully registered pulsar:// URI scheme");
 
     Ok(())
 }
 
-/// Whether the handler this engine writes points at a program that no longer exists. A handler
-/// another application registered is not looked at.
+/// Whether the handler this engine writes can no longer start its program. A handler another
+/// application registered is not looked at.
 #[cfg(target_os = "linux")]
-fn handler_program_is_gone() -> bool {
-    let Some(home) = env::var_os("HOME") else {
+fn handler_is_broken() -> bool {
+    let Some(file) = desktop_file() else {
         return false;
     };
-    let file = std::path::PathBuf::from(home)
-        .join(".local/share/applications")
-        .join(format!("{SCHEME_NAME}-handler.desktop"));
     virtual_fs::read_to_string(&file).is_ok_and(|desktop| {
-        desktop
+        let Some(exec) = desktop
             .lines()
             .find_map(|line| line.strip_prefix("Exec=")?.strip_suffix(" %u"))
-            .is_some_and(program_is_gone)
+        else {
+            return false;
+        };
+        match desktop_program(exec) {
+            Some(program) => program_is_gone(&program),
+            None => true,
+        }
     })
+}
+
+#[cfg(target_os = "linux")]
+fn desktop_file() -> Option<std::path::PathBuf> {
+    let home = env::var_os("HOME")?;
+    Some(
+        std::path::PathBuf::from(home)
+            .join(".local/share/applications")
+            .join(format!("{SCHEME_NAME}-handler.desktop")),
+    )
+}
+
+/// Characters that make a desktop entry's `Exec` argument need quotes.
+#[cfg(any(target_os = "linux", test))]
+const EXEC_RESERVED: &[char] = &[
+    ' ', '\t', '\n', '"', '\'', '\\', '>', '<', '~', '|', '&', ';', '$', '*', '?', '#', '(', ')',
+    '`',
+];
+
+/// `program` as the program of a desktop entry's `Exec` key (Desktop Entry Specification, "The
+/// Exec key"): quoted when it holds a reserved character, with the backslashes doubled once more
+/// because the value is a string too, and `%` doubled so that it is not read as a field code.
+#[cfg(any(target_os = "linux", test))]
+fn desktop_exec(program: &str) -> String {
+    let percent = program.replace('%', "%%");
+    if !percent.contains(EXEC_RESERVED) {
+        return percent;
+    }
+    let mut quoted = String::from("\"");
+    for c in percent.chars() {
+        match c {
+            '"' | '`' | '$' => {
+                quoted.push_str(r"\\");
+                quoted.push(c);
+            }
+            '\\' => quoted.push_str(r"\\\\"),
+            '\n' => quoted.push_str(r"\n"),
+            _ => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// The program named by the `Exec` argument `exec`, or `None` when no desktop can read it: a
+/// reserved character outside quotes, as entries written before the quoting have.
+#[cfg(any(target_os = "linux", test))]
+fn desktop_program(exec: &str) -> Option<String> {
+    let Some(quoted) = exec.strip_prefix('"').and_then(|e| e.strip_suffix('"')) else {
+        return (!exec.contains(EXEC_RESERVED)).then(|| exec.replace("%%", "%"));
+    };
+    // First the escapes of a string value, then those inside quotes.
+    let mut string = String::new();
+    let mut chars = quoted.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next()? {
+                'n' => string.push('\n'),
+                other => string.push(other),
+            },
+            _ => string.push(c),
+        }
+    }
+    let mut program = String::new();
+    let mut chars = string.chars();
+    while let Some(c) = chars.next() {
+        program.push(if c == '\\' { chars.next()? } else { c });
+    }
+    Some(program.replace("%%", "%"))
+}
+
+/// `sysuri` writes the path into `Exec` as it is, which breaks on a space.
+#[cfg(target_os = "linux")]
+fn quote_desktop_program(program: &std::path::Path) -> Result<()> {
+    let (Some(file), Some(program)) = (desktop_file(), program.to_str()) else {
+        return Ok(());
+    };
+    let exec = desktop_exec(program);
+    if exec != program {
+        let desktop = virtual_fs::read_to_string(&file)?;
+        let quoted = desktop.replace(&format!("Exec={program} %u"), &format!("Exec={exec} %u"));
+        virtual_fs::save_file(&file, quoted.as_bytes())?;
+    }
+    Ok(())
 }
 
 /// Only the user's own registration is read: it is the one this engine writes, and it wins over a
 /// machine-wide one.
 #[cfg(windows)]
-fn handler_program_is_gone() -> bool {
+fn handler_is_broken() -> bool {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
     RegKey::predef(HKEY_CURRENT_USER)
@@ -98,7 +190,7 @@ fn handler_program_is_gone() -> bool {
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn handler_program_is_gone() -> bool {
+fn handler_is_broken() -> bool {
     false
 }
 
@@ -117,7 +209,30 @@ fn program_is_gone(program: &str) -> bool {
 
 #[cfg(test)]
 mod command_tests {
-    use super::windows_handler_program;
+    use super::{desktop_exec, desktop_program, windows_handler_program};
+
+    #[test]
+    fn a_program_is_quoted_for_a_desktop_entry_only_when_it_must_be() {
+        let plain = "/opt/pulsar/pulsar_engine";
+        assert_eq!(desktop_exec(plain), plain);
+        assert_eq!(
+            desktop_exec("/home/me/My Engines/pulsar"),
+            r#""/home/me/My Engines/pulsar""#
+        );
+        assert_eq!(desktop_exec("/a$b/100%/pulsar"), r#""/a\\$b/100%%/pulsar""#);
+        assert_eq!(desktop_exec(r"/a\b/pulsar"), r#""/a\\\\b/pulsar""#);
+        for program in [
+            plain,
+            "/home/me/My Engines/pulsar",
+            r#"/q"uo`te/$x/(1)/50%/back\slash"#,
+        ] {
+            assert_eq!(
+                desktop_program(&desktop_exec(program)).as_deref(),
+                Some(program)
+            );
+        }
+        assert_eq!(desktop_program("/home/me/My Engines/pulsar"), None);
+    }
 
     #[test]
     fn only_a_command_in_the_form_the_engine_writes_names_a_program() {
@@ -180,7 +295,10 @@ mod tests {
         let desktop = home
             .path()
             .join(".local/share/applications/pulsar-handler.desktop");
-        let this_program = format!("Exec={} %u", env::current_exe().unwrap().display());
+        let this_program = format!(
+            "Exec={} %u",
+            desktop_exec(env::current_exe().unwrap().to_str().unwrap())
+        );
 
         register_in(home.path());
         let written = virtual_fs::read_to_string(&desktop).unwrap();
@@ -192,6 +310,14 @@ mod tests {
         virtual_fs::write_file(&desktop, other.as_bytes()).unwrap();
         register_in(home.path());
         assert_eq!(virtual_fs::read_to_string(&desktop).unwrap(), other);
+
+        // Nor does an entry no desktop can read: a path with a space and no quotes.
+        let unquoted = written.replace(&this_program, "Exec=/My Engines/pulsar %u");
+        virtual_fs::write_file(&desktop, unquoted.as_bytes()).unwrap();
+        register_in(home.path());
+        assert!(virtual_fs::read_to_string(&desktop)
+            .unwrap()
+            .contains(&this_program));
 
         // A removed engine does not.
         let gone = written.replace(&this_program, "Exec=/removed/engine/pulsar %u");

@@ -3,13 +3,14 @@
 use pulsar_multiplayer_core::session::PeerProfile;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientMessage {
     /// Join a session
     Join {
         session_id: String,
         peer_id: String,
+        #[debug(skip)]
         join_token: String,
         #[serde(default)]
         display_name: Option<String>,
@@ -147,7 +148,7 @@ impl ClientMessage {
 }
 
 /// Messages sent FROM server TO client
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMessage {
     /// Confirmation that client joined
@@ -156,6 +157,7 @@ pub enum ServerMessage {
         peer_id: String,
         participants: Vec<String>,
         #[serde(default)]
+        #[debug(skip)]
         join_token: Option<String>,
         #[serde(default)]
         participant_profiles: Option<Vec<PeerProfile>>,

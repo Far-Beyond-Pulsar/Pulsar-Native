@@ -16,13 +16,14 @@ use crate::metrics::METRICS;
 use crate::rendezvous::RendezvousCoordinator;
 use pulsar_multiplayer_core::session::Role;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(derive_more::Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
     pub id: String,
     pub host_id: String,
     pub participants: Vec<ParticipantInfo>,
     pub created_at: u64,
     pub expires_at: u64,
+    #[debug(skip)]
     pub session_key: Vec<u8>,
     pub metadata: serde_json::Value,
 }
@@ -245,5 +246,25 @@ mod tests {
         let removed = store.garbage_collect(|_| false).await.unwrap();
         assert_eq!(removed, 1);
         assert_eq!(store.session_count(), 0);
+    }
+}
+
+#[cfg(test)]
+mod secret_tests {
+    use super::*;
+
+    #[test]
+    fn a_printed_session_has_no_key() {
+        let session = Session {
+            id: "session".into(),
+            host_id: "host".into(),
+            participants: Vec::new(),
+            created_at: 0,
+            expires_at: 0,
+            session_key: vec![201, 202, 203],
+            metadata: serde_json::Value::Null,
+        };
+        let printed = format!("{session:?}");
+        assert!(!printed.contains("201"), "{printed}");
     }
 }

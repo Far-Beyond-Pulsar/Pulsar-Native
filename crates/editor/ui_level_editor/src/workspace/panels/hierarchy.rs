@@ -6,6 +6,7 @@ use engine_backend::subsystems::render::helio_renderer::HelioEditorMailbox;
 use gpui::*;
 use rust_i18n::t;
 use std::sync::Arc;
+use std::time::Instant;
 use ui::{
     button::{Button, ButtonVariants as _},
     dock::{Panel, PanelEvent},
@@ -23,7 +24,8 @@ use ui_common::{chrome, tokens};
 /// know this panel exists: scene mutations from any thread (UI commands, AI
 /// tools, the render thread's click and box select) all land in the journals,
 /// while writes the tree does not show (each frame of a gizmo drag) do not
-/// wake it.
+/// wake it. While a game plays, what the game changes is shown four times a
+/// second ([`HierarchyPanel::render_due`]).
 pub struct HierarchyPanelWrapper {
     hierarchy: HierarchyPanel,
     state: Arc<parking_lot::RwLock<LevelEditorState>>,
@@ -87,7 +89,12 @@ impl HierarchyPanelWrapper {
 
         crate::ui::frame_pump::spawn_frame_pump(&cx.entity(), window, |this, _window, cx| {
             let state = this.state.clone();
-            if this.hierarchy.poll_changes(&state.read()) {
+            let state = state.read();
+            if this.hierarchy.poll_changes(&state)
+                && this
+                    .hierarchy
+                    .render_due(state.scene.is_play_mode(), Instant::now())
+            {
                 cx.notify();
             }
         });

@@ -55,7 +55,7 @@ pub enum MultiuserMode {
 ///
 /// Stores all connection details needed by subsystems to participate
 /// in collaborative editing.  Stored inside `EngineContext::multiuser`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, derive_more::Debug, PartialEq, Eq)]
 pub struct MultiuserContext {
     /// Active collaboration mode.
     pub mode: MultiuserMode,
@@ -78,8 +78,10 @@ pub struct MultiuserContext {
     /// Last measured latency to signaling server in milliseconds.
     pub latency_ms: Option<u32>,
     /// Session join token (for inviting others)
+    #[debug(skip)]
     pub join_token: Option<String>,
     /// Optional Bearer token for the `pulsar-studio` file API.
+    #[debug(skip)]
     pub auth_token: Option<String>,
     /// The workspace UUID on the `pulsar-studio` server.
     pub workspace_id: Option<String>,

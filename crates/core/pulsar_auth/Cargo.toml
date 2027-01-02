@@ -5,6 +5,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
+# `Debug` that leaves passwords and tokens out.
+derive_more = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 
 # Signing in and the credential store (src/native.rs): a web build has only the types.

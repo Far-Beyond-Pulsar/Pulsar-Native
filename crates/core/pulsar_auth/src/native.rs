@@ -20,8 +20,9 @@ const PROFILE_CACHE_FILE: &str = "auth_profile.json";
 const TOKEN_CACHE_FILE: &str = "auth_token.txt";
 static ENV_LOADED: std::sync::Once = std::sync::Once::new();
 
-#[derive(Debug, Deserialize)]
+#[derive(derive_more::Debug, Deserialize)]
 struct AccessTokenResponse {
+    #[debug(skip)]
     access_token: Option<String>,
     error: Option<String>,
 }

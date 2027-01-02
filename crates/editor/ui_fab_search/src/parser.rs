@@ -596,7 +596,7 @@ pub struct SketchfabDownloadFormat {
 // ── Me (authenticated profile, GET /v3/me) ───────────────────────────────────
 
 /// Response from GET /v3/me (requires auth).
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(derive_more::Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SketchfabMe {
     pub uid: Option<String>,
@@ -605,6 +605,7 @@ pub struct SketchfabMe {
     pub email: Option<String>,
     /// Account plan: "basic", "plus", "pro", "business".
     pub account: Option<String>,
+    #[debug(skip)]
     pub api_token: Option<String>,
     pub avatar: Option<SketchfabAvatar>,
     #[serde(default)]
