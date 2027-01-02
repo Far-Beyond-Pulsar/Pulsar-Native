@@ -567,8 +567,135 @@ impl Render for PreviewView {
 
 #[cfg(test)]
 mod tests {
-    use super::Orbit;
+    use super::{Orbit, PreviewView, KEY_TURN, PITCH, TURN, ZOOM};
+    use engine_backend::GizmoMode;
     use glam::{DVec3, Vec3};
+    use gpui::{
+        point, px, size, AppContext as _, Bounds, Entity, KeyDownEvent, Keystroke, MouseButton,
+        MouseMoveEvent, TestAppContext,
+    };
+
+    /// A view with no scene: what it does with input needs no renderer.
+    fn view(cx: &mut TestAppContext) -> Entity<PreviewView> {
+        cx.new(|cx| PreviewView::new("test", "renderer".into(), "scene".into(), cx))
+    }
+
+    #[::core::prelude::v1::test]
+    fn turning_stays_within_a_circle_and_the_pitch_limits() {
+        let mut orbit = Orbit::OPENING;
+        orbit.turn(1.0, 10.0);
+        assert!((orbit.yaw - 0.3).abs() < 1e-5, "{orbit:?}");
+        assert_eq!(orbit.pitch, PITCH.1);
+        orbit.turn(-0.5, -10.0);
+        assert!(
+            (orbit.yaw - (std::f32::consts::TAU - 0.2)).abs() < 1e-5,
+            "{orbit:?}"
+        );
+        assert_eq!(orbit.pitch, PITCH.0);
+    }
+
+    #[::core::prelude::v1::test]
+    fn zooming_moves_the_camera_along_its_view_within_limits() {
+        let away = |orbit: Orbit| {
+            let camera = orbit.camera(Vec3::ZERO, 1.0, 0.8, 1.0);
+            DVec3::from_array(camera.position).length()
+        };
+        let mut orbit = Orbit::OPENING;
+        let opening = away(orbit);
+        orbit.zoom(2.0);
+        assert!((away(orbit) - 2.0 * opening).abs() < 1e-4);
+        orbit.zoom(1000.0);
+        assert_eq!(orbit.zoom, ZOOM.1);
+        orbit.zoom(0.0);
+        assert_eq!(orbit.zoom, ZOOM.0);
+    }
+
+    #[::core::prelude::v1::test]
+    fn the_camera_faces_the_middle() {
+        let centre = Vec3::new(4.0, -1.0, 2.0);
+        let mut orbit = Orbit::OPENING;
+        orbit.turn(2.0, -0.4);
+        let camera = orbit.camera(centre, 1.0, 0.8, 1.0);
+        let to_centre = (centre.as_dvec3() - DVec3::from_array(camera.position)).normalize();
+        let (yaw, pitch) = (f64::from(camera.yaw), f64::from(camera.pitch));
+        let forward = DVec3::new(
+            yaw.sin() * pitch.cos(),
+            pitch.sin(),
+            -yaw.cos() * pitch.cos(),
+        );
+        assert!(to_centre.dot(forward) > 0.9999, "{to_centre} {forward}");
+    }
+
+    #[gpui::test]
+    fn keys_turn_the_camera_frame_it_and_choose_the_gizmo(cx: &mut TestAppContext) {
+        let view = view(cx);
+        let press = |cx: &mut TestAppContext, key: &str| {
+            let event = KeyDownEvent {
+                keystroke: Keystroke::parse(key).unwrap(),
+                is_held: false,
+                prefer_character_input: false,
+            };
+            view.update(cx, |view, cx| {
+                view.key(&event, cx);
+                (view.orbit, view.gizmo())
+            })
+        };
+        let opening = Orbit::OPENING;
+        let (orbit, _) = press(cx, "right");
+        assert!(
+            (orbit.yaw - (opening.yaw + KEY_TURN).rem_euclid(std::f32::consts::TAU)).abs() < 1e-5
+        );
+        let (orbit, _) = press(cx, "down");
+        assert!(orbit.pitch > opening.pitch);
+        let (orbit, _) = press(cx, "f");
+        assert_eq!(orbit, opening);
+        assert!(matches!(press(cx, "e").1, GizmoMode::Rotate));
+        assert!(matches!(press(cx, "r").1, GizmoMode::Scale));
+        assert!(matches!(press(cx, "w").1, GizmoMode::Translate));
+        let (orbit, gizmo) = press(cx, "q");
+        assert_eq!(orbit, opening);
+        assert!(matches!(gizmo, GizmoMode::Translate));
+    }
+
+    #[gpui::test]
+    fn only_a_right_drag_orbits_and_each_one_starts_anew(cx: &mut TestAppContext) {
+        let view = view(cx);
+        let to = |cx: &mut TestAppContext, x: f32, button: Option<MouseButton>| {
+            let event = MouseMoveEvent {
+                position: point(px(x), px(0.0)),
+                pressed_button: button,
+                ..Default::default()
+            };
+            view.update(cx, |view, cx| {
+                view.drag(&event, cx);
+                view.orbit.yaw
+            })
+        };
+        let start = Orbit::OPENING.yaw.rem_euclid(std::f32::consts::TAU);
+        // The first position of a drag is where it starts.
+        assert_eq!(to(cx, 0.0, Some(MouseButton::Right)), Orbit::OPENING.yaw);
+        let turned = to(cx, 10.0, Some(MouseButton::Right));
+        assert!((turned - (start + 10.0 * TURN)).abs() < 1e-5, "{turned}");
+        // Moving without the button, then dragging from far off, does not jump.
+        assert_eq!(to(cx, 500.0, None), turned);
+        assert_eq!(to(cx, 900.0, Some(MouseButton::Right)), turned);
+    }
+
+    #[gpui::test]
+    fn a_position_is_a_fraction_of_the_view(cx: &mut TestAppContext) {
+        let view = view(cx);
+        view.update(cx, |view, _| {
+            view.bounds.set(Bounds {
+                origin: point(px(100.0), px(50.0)),
+                size: size(px(200.0), px(100.0)),
+            });
+            assert_eq!(view.normalized(point(px(150.0), px(125.0))), (0.25, 0.75));
+            // Before it is laid out it has no size to divide by.
+            view.bounds.set(Bounds::default());
+            let (x, y) = view.normalized(point(px(0.0), px(0.0)));
+            assert_eq!((x, y), (0.0, 0.0));
+        });
+    }
 
     #[::core::prelude::v1::test]
     fn the_camera_looks_at_the_middle_from_far_enough() {
