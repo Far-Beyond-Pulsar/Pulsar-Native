@@ -6,6 +6,7 @@
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use pulsar_lsp::LanguageServers;
 use pulsar_project::external::State;
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -79,12 +80,13 @@ pub fn render_detail_row(
     entry: &Entry,
     model: &Extensions,
     settings: &SettingsAction,
+    servers: &Entity<LanguageServers>,
     row: DetailRow,
     window: &mut Window,
     cx: &mut Context<PluginManagerWindow>,
 ) -> AnyElement {
     let body = match row {
-        DetailRow::Header => render_header(entry, settings, cx).into_any_element(),
+        DetailRow::Header => render_header(entry, settings, servers, cx).into_any_element(),
         DetailRow::Description => div()
             .w_full()
             .text_sm()
@@ -216,6 +218,7 @@ pub fn render_detail_row(
 fn render_header(
     entry: &Entry,
     settings: &SettingsAction,
+    servers: &Entity<LanguageServers>,
     cx: &mut Context<PluginManagerWindow>,
 ) -> impl IntoElement {
     let byline = match (&entry.version, &entry.author) {
@@ -274,7 +277,7 @@ fn render_header(
                 ),
         )
         .when_some(
-            super::plugin_actions::render(entry, settings),
+            super::plugin_actions::render(entry, settings, servers, cx),
             |this, actions| this.child(actions),
         )
 }

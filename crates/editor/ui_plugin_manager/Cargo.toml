@@ -21,6 +21,8 @@ tracing.workspace = true
 editor_task_queue = { workspace = true }
 # Which settings pages a plugin has, and opening them.
 ui_settings = { workspace = true }
+# A plugin's language servers: the page offers Install when one is missing.
+pulsar_lsp = { workspace = true }
 reqwest = { workspace = true, features = ["blocking", "rustls-no-provider", "system-proxy"] }
 smol = { workspace = true }
 # The project's packages from GitHub: what is listed, added and removed.
@@ -34,6 +36,11 @@ pulldown-cmark = { version = "0.13", default-features = false }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# A fake plugin and language server for the Extensions window test.
+pulsar_language = { workspace = true }
+serde_json = { workspace = true }
+# Headless `TestAppContext` windows for the window tests.
+gpui-ce = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

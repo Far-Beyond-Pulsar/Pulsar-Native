@@ -1,14 +1,28 @@
-//! The Settings button on a plugin's page: it opens the plugin's own page in
-//! the settings window, asking which one when it has pages in both.
+//! The buttons on a plugin's page: Settings (its own pages in the settings
+//! window) and Install (its missing language server, when its spec offers a
+//! managed install).
 
 use std::path::PathBuf;
 
-use gpui::{AnyElement, App, Corner, IntoElement, SharedString};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    div, px, AnyElement, App, Context, Corner, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Styled as _,
+};
+use pulsar_lsp::{LanguageServers, ServerId, ServerStatus};
 use rust_i18n::t;
-use ui::{button::Button, menu::PopupMenuItem, IconName, Sizable as _};
+use ui::{
+    button::{Button, ButtonVariants as _},
+    h_flex,
+    menu::PopupMenuItem,
+    spinner::Spinner,
+    ActiveTheme as _, IconName, Sizable as _,
+};
+use ui_common::language_server_install;
 use ui_settings::{plugin_page_title, WindowKind};
 
 use crate::model::Entry;
+use crate::screen::PluginManagerWindow;
 
 /// The settings window a button opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,8 +84,174 @@ impl SettingsAction {
     }
 }
 
+/// What a plugin's page shows for a missing language server.
+#[derive(Clone, Debug, PartialEq)]
+enum InstallState {
+    /// Missing, and its spec offers a managed install.
+    Install,
+    /// An install is running: the progress text the server reports.
+    Installing { progress: String },
+    /// The last install failed: its message, and Try again.
+    Failed { message: String },
+}
+
+/// The install state of a server from what it reports in memory, or `None`
+/// when the page shows nothing for it. `has_installer` is whether its spec
+/// offers a managed install at all.
+fn install_state(
+    status: &ServerStatus,
+    detail: &str,
+    installing: bool,
+    install_failure: Option<&str>,
+    has_installer: bool,
+) -> Option<InstallState> {
+    if !has_installer {
+        return None;
+    }
+    if installing {
+        return Some(InstallState::Installing {
+            progress: detail.to_owned(),
+        });
+    }
+    if matches!(status, ServerStatus::Missing(_)) {
+        return Some(match install_failure {
+            Some(message) => InstallState::Failed {
+                message: message.to_owned(),
+            },
+            None => InstallState::Install,
+        });
+    }
+    None
+}
+
+/// The server and state a plugin page acts on.
+struct PluginInstall {
+    id: ServerId,
+    state: InstallState,
+}
+
+/// The first actionable language server of plugin `entry`, read from the
+/// service in memory; nothing is probed.
+fn plugin_install(
+    entry: &Entry,
+    servers: &Entity<LanguageServers>,
+    cx: &App,
+) -> Option<PluginInstall> {
+    let service = servers.read(cx);
+    let mut found = None;
+    for server in service.servers() {
+        let server = server.read(cx);
+        let owned = pulsar_plugins::plugin_of(server.language().origin)
+            .is_some_and(|descriptor| descriptor.id == entry.id);
+        if !owned {
+            continue;
+        }
+        let Some(state) = install_state(
+            server.status(),
+            server.detail(),
+            server.is_installing(),
+            server.install_failure(),
+            server.installer().is_some(),
+        ) else {
+            continue;
+        };
+        let candidate = PluginInstall {
+            id: server.id().clone(),
+            state,
+        };
+        // An install already running is the one to show; otherwise the first
+        // missing or failed server.
+        let active = matches!(candidate.state, InstallState::Installing { .. });
+        if found.is_none() || active {
+            found = Some(candidate);
+            if active {
+                break;
+            }
+        }
+    }
+    found
+}
+
+/// The Install, progress or failure control for `entry`, if it has one.
+fn render_install(
+    entry: &Entry,
+    servers: &Entity<LanguageServers>,
+    cx: &mut Context<PluginManagerWindow>,
+) -> Option<AnyElement> {
+    let install = plugin_install(entry, servers, cx)?;
+    let control = match install.state {
+        InstallState::Install => install_button(
+            SharedString::from(format!("plugin-install-{}", entry.id)),
+            t!("PluginActions.Install").to_string(),
+            install.id,
+            servers.clone(),
+        )
+        .into_any_element(),
+        InstallState::Installing { progress } => h_flex()
+            .items_center()
+            .gap_2()
+            .child(Spinner::new().small().color(cx.theme().primary))
+            .when(!progress.is_empty(), |this| {
+                this.child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(progress),
+                )
+            })
+            .into_any_element(),
+        InstallState::Failed { message } => h_flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .max_w(px(280.))
+                    .text_xs()
+                    .text_color(cx.theme().danger)
+                    .child(message),
+            )
+            .child(install_button(
+                SharedString::from(format!("plugin-install-retry-{}", entry.id)),
+                t!("PluginActions.TryAgain").to_string(),
+                install.id,
+                servers.clone(),
+            ))
+            .into_any_element(),
+    };
+    Some(control)
+}
+
+/// A button asking the shared install question, then running the install.
+fn install_button(
+    key: SharedString,
+    label: String,
+    id: ServerId,
+    servers: Entity<LanguageServers>,
+) -> impl IntoElement {
+    let selector = key.to_string();
+    let button = Button::new(key)
+        .small()
+        .primary()
+        .icon(IconName::Download)
+        .label(label)
+        .on_click(move |_, window, cx| {
+            let (servers, id) = (servers.clone(), id.clone());
+            let Some(confirmation) = language_server_install::confirmation(&servers, &id, cx)
+            else {
+                return;
+            };
+            confirmation.ask_window(window, cx, move |_, cx| {
+                language_server_install::run_install(&servers, &id, cx);
+            });
+        });
+    div()
+        .flex()
+        .debug_selector(move || selector.clone())
+        .child(button)
+}
+
 /// The Settings button for `entry`, or `None` when it has no settings.
-pub(crate) fn render(entry: &Entry, settings: &SettingsAction) -> Option<AnyElement> {
+fn render_settings(entry: &Entry, settings: &SettingsAction) -> Option<AnyElement> {
     let button = Button::new(SharedString::from(format!("plugin-settings-{}", entry.id)))
         .small()
         .icon(IconName::Settings)
@@ -108,6 +288,30 @@ pub(crate) fn render(entry: &Entry, settings: &SettingsAction) -> Option<AnyElem
         }
     };
     Some(element)
+}
+
+/// The actions of `entry`'s page: its missing language server's Install
+/// control (when it has one) and its Settings button (when it has settings),
+/// or `None` when it has neither.
+pub(crate) fn render(
+    entry: &Entry,
+    settings: &SettingsAction,
+    servers: &Entity<LanguageServers>,
+    cx: &mut Context<PluginManagerWindow>,
+) -> Option<AnyElement> {
+    let install = render_install(entry, servers, cx);
+    let settings = render_settings(entry, settings);
+    if install.is_none() && settings.is_none() {
+        return None;
+    }
+    Some(
+        h_flex()
+            .items_center()
+            .gap_2()
+            .children(install)
+            .children(settings)
+            .into_any_element(),
+    )
 }
 
 #[cfg(test)]
@@ -160,6 +364,86 @@ mod tests {
                 (SettingsWindow::Editor, "JSON"),
                 (SettingsWindow::Project, "JSON")
             ]
+        );
+    }
+
+    #[test]
+    fn a_missing_server_with_an_installer_gets_install() {
+        assert_eq!(
+            install_state(
+                &ServerStatus::Missing("not found".into()),
+                "",
+                false,
+                None,
+                true
+            ),
+            Some(InstallState::Install)
+        );
+    }
+
+    #[test]
+    fn a_missing_server_without_an_installer_gets_no_button() {
+        assert_eq!(
+            install_state(
+                &ServerStatus::Missing("not found".into()),
+                "",
+                false,
+                None,
+                false
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_running_or_ready_server_gets_no_install_control() {
+        assert_eq!(
+            install_state(&ServerStatus::Ready, "", false, None, true),
+            None
+        );
+        assert_eq!(
+            install_state(&ServerStatus::Idle, "", false, None, true),
+            None
+        );
+        assert_eq!(
+            install_state(&ServerStatus::Stopped, "", false, None, true),
+            None
+        );
+        assert_eq!(
+            install_state(&ServerStatus::Error("boom".into()), "", false, None, true),
+            None
+        );
+    }
+
+    #[test]
+    fn while_installing_the_progress_text_is_shown() {
+        assert_eq!(
+            install_state(
+                &ServerStatus::Starting,
+                "Downloading the server...",
+                true,
+                None,
+                true
+            ),
+            Some(InstallState::Installing {
+                progress: "Downloading the server...".into()
+            })
+        );
+    }
+
+    #[test]
+    fn after_a_failure_the_message_and_try_again_are_shown() {
+        assert_eq!(
+            install_state(
+                &ServerStatus::Missing("The install failed".into()),
+                "",
+                false,
+                Some("The install failed"),
+                true
+            ),
+            Some(InstallState::Failed {
+                message: "The install failed".into()
+            })
         );
     }
 }

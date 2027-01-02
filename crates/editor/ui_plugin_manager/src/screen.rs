@@ -14,7 +14,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{InputEvent, InputState, TextInput},
-    v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, StyledExt, TitleBar,
+    v_flex, ActiveTheme as _, Icon, IconName, Root, Selectable as _, StyledExt, TitleBar,
 };
 use ui_common::chrome;
 use ui_common::in_task::InTask as _;
@@ -73,6 +73,9 @@ pub struct PluginManagerWindow {
     pub(crate) project: Option<ProjectExtensions>,
     /// The project's packages from GitHub.
     pub(crate) packages: Packages,
+    /// The open project's language servers: a plugin's page offers the
+    /// install of a missing one.
+    pub(crate) language_servers: Entity<pulsar_lsp::LanguageServers>,
     /// The read of the catalog in flight: one at a time.
     catalog_task: Option<Task<()>>,
     /// Something changed while it ran, so what it brings may be old.
@@ -80,6 +83,7 @@ pub struct PluginManagerWindow {
     /// Why the last change of trust failed, until a read shows it.
     trust_error: Option<String>,
     _search_subscription: Subscription,
+    _servers_subscription: Subscription,
     pub(crate) focus_handle: FocusHandle,
 }
 
@@ -223,6 +227,12 @@ impl PluginManagerWindow {
                     cx.notify();
                 }
             });
+        let project = engine_state::get_project_path().map(PathBuf::from);
+        let language_servers = pulsar_lsp::LanguageServers::shared(project.as_deref(), cx);
+        let servers_subscription = cx.subscribe(
+            &language_servers,
+            |_, _, _: &pulsar_lsp::LanguageServersEvent, cx| cx.notify(),
+        );
         let mut this = Self {
             model: Extensions::default(),
             selected: None,
@@ -244,7 +254,9 @@ impl PluginManagerWindow {
             catalog_task: None,
             reload_again: false,
             trust_error: None,
+            language_servers,
             _search_subscription: search_subscription,
+            _servers_subscription: servers_subscription,
             focus_handle: cx.focus_handle(),
         };
         this.reload(cx);
@@ -335,6 +347,7 @@ impl PluginManagerWindow {
                             &entry,
                             &this.model,
                             &this.settings_action,
+                            &this.language_servers,
                             row,
                             window,
                             cx,
@@ -405,6 +418,15 @@ impl PluginManagerWindow {
     /// project (with other plugins enabled) was opened. Checked each time the
     /// window draws; both counters are atomic reads.
     fn reload_if_changed(&mut self, cx: &mut Context<Self>) {
+        let project = engine_state::get_project_path().map(PathBuf::from);
+        if self.language_servers.read(cx).project_root() != project.as_deref() {
+            let servers = pulsar_lsp::LanguageServers::shared(project.as_deref(), cx);
+            self._servers_subscription = cx.subscribe(
+                &servers,
+                |_, _, _: &pulsar_lsp::LanguageServersEvent, cx| cx.notify(),
+            );
+            self.language_servers = servers;
+        }
         if current_revision() != self.loaded_from {
             self.reload(cx);
         }
@@ -469,7 +491,7 @@ impl Focusable for PluginManagerWindow {
 }
 
 impl Render for PluginManagerWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.reload_if_changed(cx);
         self.sync_packages(cx);
         let total = self
@@ -529,6 +551,13 @@ impl Render for PluginManagerWindow {
         )
         .w_full()
         .h(px(0.));
+
+        // A standalone window is the root view: it draws the modal layer for
+        // the questions its buttons ask. Embedded in the editor, the editor's
+        // own root draws that layer (and this must not draw it twice).
+        let modal_layer = (!self.embedded)
+            .then(|| Root::render_modal_layer(window, cx))
+            .flatten();
 
         v_flex()
             .size_full()
@@ -623,6 +652,7 @@ impl Render for PluginManagerWindow {
                         cx,
                     )),
             )
+            .children(modal_layer)
     }
 }
 

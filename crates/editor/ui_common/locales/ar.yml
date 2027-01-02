@@ -127,3 +127,8 @@ CanvasEdit.UpdatePins: "تحديث الأطراف"
 FailedPanel.Title: "تعذّر فتح %{name}"
 FailedPanel.Next: "بقية المحرر تعمل. الخطأ مسجَّل في السجل؛ أعد تشغيل المحرر للمحاولة مرة أخرى."
 DocumentIo.ChangedOnDisk: "تغيّر الملف على القرص. احفظه من علامة تبويبه للكتابة فوقه."
+
+# A language server's managed install: the same question in the footer and on the plugin page
+LanguageServer.Install.Title: "تثبيت؟"
+LanguageServer.Install.Confirm: "تنزيل وتثبيت"
+LanguageServer.Install.Cancel: "إلغاء"
