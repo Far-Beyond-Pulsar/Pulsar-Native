@@ -1,4 +1,5 @@
-//! Writing what `nebula plugins add` reads.
+//! Writing what `nebula plugins add` reads: one manifest for each plugin
+//! library, with its builders if it has any, and one for the engine's.
 
 use std::io;
 use std::path::Path;
@@ -53,6 +54,7 @@ pub fn write(out: &Path, loaded: &[Loaded]) -> io::Result<()> {
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
+        let mut published = false;
         for plugin in &library.plugins {
             let own: Vec<_> = all.iter().filter(|b| &b.plugin == plugin).collect();
             if own.is_empty() {
@@ -60,6 +62,12 @@ pub fn write(out: &Path, loaded: &[Loaded]) -> io::Result<()> {
             }
             listed.extend(own.iter().map(|b| b.builder.clone()));
             put(plugin, &version, own, Some(&file))?;
+            published = true;
+        }
+        // A library without builders goes to the agents too: another plugin's
+        // builder may need its classes, as a bake that loads a level does.
+        if let (false, Some(plugin)) = (published, library.plugins.first()) {
+            put(plugin, &version, Vec::new(), Some(&file))?;
         }
     }
     // The engine's builders are in the host itself.
