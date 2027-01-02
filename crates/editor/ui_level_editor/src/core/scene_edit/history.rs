@@ -23,7 +23,7 @@ pub(crate) use paste::PasteOutcome;
 use std::collections::{HashMap, HashSet};
 
 use engine_backend::scene::classes::CarriedSlots;
-use engine_backend::scene::SceneWorldExt;
+use engine_backend::scene::{SceneWorldExt, SiblingIndex};
 use pulsar_scenedb::{Entity, World};
 
 use pulsar_world_registry::InstanceSnapshot;
@@ -37,6 +37,8 @@ use super::{ObjectId, SceneObjectData};
 pub struct SceneHistorySnapshot {
     objects: Vec<SceneObjectData>,
     components: HashMap<ObjectId, Vec<InstanceSnapshot>>,
+    /// Where each object was among its siblings.
+    places: HashMap<ObjectId, SiblingIndex>,
     /// Placed classes in a scoped capture: each root's class and
     /// overrides, live edits folded in. Their generated children are not
     /// captured; a restore rebuilds them from the class as it is then, so
@@ -51,6 +53,20 @@ pub struct SceneHistorySnapshot {
 }
 
 impl SceneHistorySnapshot {
+    /// Give the objects that a step moved among their siblings, or brought
+    /// back, the places they have here. `other` is the step's other side. One
+    /// it did not move stays where it is now.
+    pub(crate) fn restore_places(&self, world: &mut World, other: &Self) {
+        for (id, place) in &self.places {
+            if other.places.get(id) == Some(place) {
+                continue;
+            }
+            if let Some(entity) = world.entity_for(id) {
+                world.insert(entity, *place);
+            }
+        }
+    }
+
     /// What holding this capture costs, estimated: values are typed, so their
     /// size is not known, and this is what an object and a component cost on
     /// average.
@@ -148,9 +164,11 @@ pub fn capture_history_snapshot(world: &World) -> SceneHistorySnapshot {
         .map(|obj| (obj.id.clone(), snapshot_components(world, &obj.id)))
         .filter(|(_, components)| !components.is_empty())
         .collect();
+    let places = places_of(world, &objects);
     SceneHistorySnapshot {
         objects,
         components,
+        places,
         class_instances: HashMap::new(),
         class_held: HashMap::new(),
         class_built: HashMap::new(),
@@ -251,13 +269,23 @@ fn capture_entities(
         .map(|object| (object.id.clone(), snapshot_components(world, &object.id)))
         .filter(|(_, components)| !components.is_empty())
         .collect();
+    let places = places_of(world, &objects);
     SceneHistorySnapshot {
         objects,
         components,
+        places,
         class_instances,
         class_held,
         class_built,
     }
+}
+
+fn places_of(world: &World, objects: &[SceneObjectData]) -> HashMap<ObjectId, SiblingIndex> {
+    let place = |object: &SceneObjectData| {
+        let place = world.get::<SiblingIndex>(world.entity_for(&object.id)?)?;
+        Some((object.id.clone(), *place))
+    };
+    objects.iter().filter_map(place).collect()
 }
 
 fn snapshot_components(world: &World, object_id: &str) -> Vec<InstanceSnapshot> {
@@ -396,6 +424,13 @@ pub fn restore_history_snapshot(
     }
     for (object_id, components) in &snapshot.components {
         restore_components(world, object_id, components);
+    }
+    // Spawned anew, they are in order but have other places than the history's
+    // steps know.
+    for (id, place) in &snapshot.places {
+        if let Some(entity) = world.entity_for(id) {
+            world.insert(entity, *place);
+        }
     }
     Ok(())
 }

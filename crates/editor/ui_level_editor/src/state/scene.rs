@@ -1022,7 +1022,7 @@ impl SceneDomain {
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();
                     let current = scene_edit::history::capture_history_subset(&self.world(), &ids);
-                    if !self.restore_delta(&delta.before, &ids) {
+                    if !self.restore_delta(&delta.before, &delta.after, &ids) {
                         return false;
                     }
                     // Redo returns to the state just left. Keeping `before`
@@ -1070,7 +1070,7 @@ impl SceneDomain {
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();
                     let current = scene_edit::history::capture_history_subset(&self.world(), &ids);
-                    if !self.restore_delta(&delta.after, &ids) {
+                    if !self.restore_delta(&delta.after, &delta.before, &ids) {
                         return false;
                     }
                     // Undo returns to the state just left; `after` keeps its
@@ -1103,12 +1103,19 @@ impl SceneDomain {
         }
     }
 
-    fn restore_delta(&mut self, snapshot: &SceneHistorySnapshot, ids: &[ObjectId]) -> bool {
+    /// Make `snapshot`, one side of a step whose other side is `other`, so.
+    fn restore_delta(
+        &mut self,
+        snapshot: &SceneHistorySnapshot,
+        other: &SceneHistorySnapshot,
+        ids: &[ObjectId],
+    ) -> bool {
         // The write guard must be gone before the sync below takes it again.
         let restored =
             scene_edit::history::restore_history_delta(&mut self.world_mut(), snapshot, ids);
         match restored {
             Ok(()) => {
+                snapshot.restore_places(&mut self.world_mut(), other);
                 // A restored object may stand elsewhere than its sub-objects' proxy.
                 engine_backend::scene::pick::sync_instance_proxy(&mut self.world_mut());
                 // Displays that came back (or went) show (or drop) their levels.
