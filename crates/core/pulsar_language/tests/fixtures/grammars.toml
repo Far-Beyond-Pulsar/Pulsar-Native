@@ -1,0 +1,10 @@
+[languages.demo]
+label = "Demo"
+extensions = ["demo"]
+grammar = "grammars/demo.tmLanguage.json"
+configuration = "grammars/demo-configuration.json"
+
+[languages.missing]
+label = "Missing"
+extensions = ["missing"]
+grammar = "grammars/missing.tmLanguage.json"

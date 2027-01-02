@@ -3,11 +3,7 @@
 # Build button
 Build.Button.Cancel: "Скасувати збірку"
 Build.Button.CancelTooltip: "Зупинити збірку"
-Build.Button.NoConfiguration: "Немає конфігурації"
-Build.Button.NoConfigurationTooltip: "Виберіть конфігурацію збірки"
 Build.Button.ChooseTooltip: "Вибрати конфігурацію збірки"
-Build.Button.StopGame: "Зупинити"
-Build.Button.StopGameTooltip: "Зупинити запущену гру"
 
 # Picker
 Build.Picker.Empty: "Конфігурацій збірки поки немає."
@@ -105,7 +101,6 @@ Build.Steps.Summary.None: "Немає кроків"
 
 # Pipeline preview
 Build.Preview.Title: "ПОПЕРЕДНІЙ ПЕРЕГЛЯД КОНВЕЄРА"
-Build.Preview.Bootstrap: "створити або оновити файли проєкту"
 Build.Preview.Environment: "середовище: %{env}"
 
 # Cluster section
@@ -150,7 +145,6 @@ Build.Advanced.ExtraArgs: "Додаткові аргументи cargo"
 Build.Advanced.QuoteHint: "Візьміть у лапки аргумент із пробілами: --config \"build.jobs=4\""
 
 # Steps as they run
-Build.Step.Bootstrap: "Підготовка проєкту"
 Build.Step.Update: "Оновлення залежностей"
 Build.Step.Clean: "Очищення артефактів збірки"
 Build.Step.Check: "Перевірка"
@@ -198,7 +192,6 @@ Build.Failure.Close: "Закрити"
 
 # Running the game
 Build.Game.Title: "Запуск"
-Build.Game.LaunchFailed: "Не вдалося запустити гру: %{error}"
 Build.Game.NonZeroExit: "Гра завершилася з кодом помилки."
 Build.Game.Crashed: "Гра аварійно завершилася:\n%{output}"
 Build.Game.CrashedWithReport: "Гра аварійно завершилася.\nЗвіт збережено в %{path}\n\n%{output}"

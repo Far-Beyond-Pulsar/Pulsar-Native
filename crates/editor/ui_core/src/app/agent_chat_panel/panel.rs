@@ -1,6 +1,7 @@
 use agent_chat_core::{ChatMessage, ProviderCrate, ProviderEntry, ProviderRegistry};
 use agent_chat_tools::ToolRegistry;
 use gpui::*;
+use rust_i18n::t;
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
@@ -150,7 +151,7 @@ impl Panel for AgentChatPanel {
     }
 
     fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
-        "Agent Chat".into_any_element()
+        t!("Sidebar.AgentChat").to_string().into_any_element()
     }
 
     fn closable(&self, _cx: &App) -> bool {

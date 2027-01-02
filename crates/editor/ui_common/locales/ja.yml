@@ -1,50 +1,10 @@
 # UI 翻訳 - ja
 
-Calendar.week.0: 日
-Calendar.week.1: 月
-Calendar.week.2: 火
-Calendar.week.3: 水
-Calendar.week.4: 木
-Calendar.week.5: 金
-Calendar.week.6: 土
-Calendar.month.January: 1月
-Calendar.month.February: 2月
-Calendar.month.March: 3月
-Calendar.month.April: 4月
-Calendar.month.May: 5月
-Calendar.month.June: 6月
-Calendar.month.July: 7月
-Calendar.month.August: 8月
-Calendar.month.September: 9月
-Calendar.month.October: 10月
-Calendar.month.November: 11月
-Calendar.month.December: 12月
-DatePicker.placeholder: "日付を選択"
-Dropdown.placeholder: "選択してください"
-Dock.Unnamed: 名前なし
-Dock.Close: 閉じる
-Dock.Zoom In: 拡大
-Dock.Zoom Out: 縮小
-Dock.Collapse: 折りたたむ
-Dock.Expand: 展開
-Modal.ok: OK
-Modal.cancel: キャンセル
-List.search_placeholder: 検索...
-Input.Replace: 置換
-Input.Replace All: すべて置換
-Input.Cut: 切り取り
-Input.Copy: コピー
-Input.Paste: 貼り付け
-Input.Select All: すべて選択
-Input.Go to Definition: 定義へ移動
-Input.Show Code Actions: コードアクションを表示
-
 # ウィンドウタイトル
 Window.Title.AboutPulsar: "Pulsar エンジンについて"
 Window.Title.FileManager: "ファイルマネージャー"
 Window.Title.Problems: "問題"
 Window.Title.TypeDebugger: "型デバッガ"
-Window.Title.Settings: "設定"
 Window.Title.Documentation: "ドキュメント"
 
 # Menus

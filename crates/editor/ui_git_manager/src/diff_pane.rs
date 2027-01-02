@@ -219,7 +219,7 @@ impl DiffPane {
             let theme = cx.theme();
             (surface_theme(theme), Tints::from_theme(theme))
         };
-        let language = Language::from_path(path);
+        let language = ui_common::code_language::language_for(path.as_ref());
 
         let apply = |view: &Entity<WgpuiEditorView>,
                      lines: &[String],

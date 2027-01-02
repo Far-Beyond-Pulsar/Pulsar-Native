@@ -422,7 +422,7 @@ impl DiffViewer {
         let success = surface_color(cx.theme().success);
         let danger = surface_color(cx.theme().danger);
         let neutral = surface_color(cx.theme().muted_foreground);
-        let language = Language::from_path(path);
+        let language = ui_common::code_language::language_for(path.as_ref());
         let apply = |view: &Entity<WgpuiEditorView>,
                      lines: &[String],
                      kinds: &[LineKind],
