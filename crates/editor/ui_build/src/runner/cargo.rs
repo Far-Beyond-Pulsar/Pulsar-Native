@@ -367,6 +367,61 @@ pub fn run_compiling(
     built.unwrap_or(Err(StepError::Cancelled))
 }
 
+/// [`run_compiling`] for cargo commands that someone else starts, such as the
+/// plugin builder's: `run` is given the variables those commands need to
+/// compile on the cluster (none when compiles stay on this machine). What the
+/// cluster's wrapper tells of each compile is shown as a job of one build,
+/// when `run` returns.
+pub fn follow_compiles<T>(
+    title: &str,
+    run: impl FnOnce(&[(String, String)]) -> Result<T, String>,
+) -> Result<T, String> {
+    let env = match pulsar_nebula::compiles() {
+        Compiles::OnCluster(env) => env,
+        Compiles::Cannot(why) if pulsar_nebula::policy().fallback == Fallback::Fail => {
+            return Err(t!("Build.Error.NotOnCluster", reason = why).to_string());
+        }
+        Compiles::Cannot(why) => {
+            tracing::warn!(target: LOG_TARGET, "Compiling on this PC, not on the build cluster: {why}");
+            return run(&[]);
+        }
+        Compiles::Here(_) => return run(&[]),
+    };
+    let told =
+        Told::new().map_err(|error| t!("Build.Error.CouldNotWait", error = error).to_string())?;
+    let mut env: Vec<(String, String)> = env
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect();
+    env.push((
+        "NEBULA_RUSTC_REPORT".to_owned(),
+        told.path().to_string_lossy().into_owned(),
+    ));
+    let live = pulsar_nebula::local().open(BuildId::new());
+    let mut result = None;
+    live.run(JobSpec::new(title, "compile.cargo", LaneKind::Cpu), |_| {
+        let mut units = Units::new(
+            &live,
+            Packages::default(),
+            Begun::default(),
+            Some(told),
+            String::new(),
+        );
+        let made = run(&env);
+        units.read();
+        if let Some(summary) = units.summary() {
+            tracing::info!(target: LOG_TARGET, "{summary}");
+        }
+        let status = match &made {
+            Ok(_) => Ok(Status::Done),
+            Err(why) => Err(why.clone()),
+        };
+        result = Some(made);
+        status
+    });
+    result.unwrap_or_else(|| Err(format!("`{title}` did not run")))
+}
+
 /// What sends the compiles of `cmd` to the cluster, when they go there: the
 /// file they are told in. Or why they stay here.
 fn send_compiles(

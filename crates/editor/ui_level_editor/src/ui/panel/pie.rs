@@ -15,6 +15,7 @@ use pulsar_platforms::{Requirement, TargetContext};
 use rust_i18n::t;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use ui::{notification::Notification, ContextModal as _};
 
@@ -687,29 +688,7 @@ fn build_pie_dylib(
         }
     }
     task.report_progress(0.25, "Compiling game library");
-    let output = std::process::Command::new("cargo")
-        .args(["build", "--release", "--package", &project.play_package])
-        .current_dir(root)
-        // The project's own, whatever the environment says: the library is
-        // looked for there, and in the engine's target directory it would
-        // overwrite the engine's shared libraries.
-        .env("CARGO_TARGET_DIR", root.join("target"))
-        .output()
-        .map_err(|e| format!("Failed to spawn cargo: {e}"))?;
-
-    // Cancelled while cargo ran: the artifact it built is not started.
-    if task.is_cancelled() {
-        return Err("Build cancelled".into());
-    }
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        // Keep the message bounded — the full log is on stderr/tracing.
-        let mut last: Vec<&str> = stderr.lines().rev().take(20).collect();
-        last.reverse();
-        let tail = last.join("\n");
-        return Err(format!("cargo build of the game library failed:\n{tail}"));
-    }
+    compile_game_library(root, &project.play_package, task)?;
 
     if !artifact_exists(&dylib_path) {
         return Err(format!(
@@ -733,6 +712,65 @@ fn build_pie_dylib(
         view,
         reload,
         scripts_only: false,
+    })
+}
+
+/// `cargo build` of the project's game library, run as the editor's builds are:
+/// on the build cluster when one is configured, each crate a job of its own.
+fn compile_game_library(
+    root: &Path,
+    package: &str,
+    task: &editor_task_queue::TaskContext,
+) -> Result<(), String> {
+    use ui_build::runner::cargo::{run_compiling, Progress, StepError};
+    let invocation = ui_build::runner::plan::Invocation {
+        subcommand: "build",
+        args: ["--release", "--package", package]
+            .map(str::to_owned)
+            .to_vec(),
+        // The project's own, whatever the environment says: the library is
+        // looked for there, and in the engine's target directory it would
+        // overwrite the engine's shared libraries.
+        envs: vec![(
+            "CARGO_TARGET_DIR".to_owned(),
+            root.join("target").to_string_lossy().into_owned(),
+        )],
+    };
+    let progress = Progress::new(Default::default(), Default::default())
+        .with_task_context(task.clone())
+        .slice((25, 95));
+    // Cargo is watched for the task's cancellation, which it is told in a flag.
+    let cancel = Arc::new(AtomicBool::new(false));
+    let done = Arc::new(AtomicBool::new(false));
+    let watcher = editor_task_queue::spawn_named(
+        editor_task_queue::ThreadSpec::new(
+            "play: watch for cancel",
+            editor_task_queue::ThreadRole::Io,
+        )
+        .owner("ui_level_editor"),
+        {
+            let (task, cancel, done) = (task.clone(), cancel.clone(), done.clone());
+            move || {
+                while !done.load(Ordering::Acquire) {
+                    if task.is_cancelled() {
+                        cancel.store(true, Ordering::Release);
+                        return;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            }
+        },
+    );
+    let built = run_compiling(&invocation, root, &progress, &cancel);
+    done.store(true, Ordering::Release);
+    let _ = watcher.join();
+    // Cancelled while cargo ran: the artifact it built is not started.
+    if task.is_cancelled() {
+        return Err("Build cancelled".into());
+    }
+    built.map(drop).map_err(|error| match error {
+        StepError::Failed(why) => format!("cargo build of the game library failed:\n{why}"),
+        other => format!("cargo build of the game library failed: {other:?}"),
     })
 }
 

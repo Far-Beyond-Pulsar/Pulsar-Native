@@ -12,6 +12,10 @@ mod manifest;
 mod serve;
 
 // Linked as the editor links them: the shared libraries.
+// Linked only for the registration types they declare.
+use asset_preparation as _;
+use pulsar_air as _;
+
 use helio_dylib as _;
 use profiling as _;
 use reflection_dylib as _;
@@ -62,6 +66,15 @@ pub struct Loaded {
 /// Load every plugin library in `dir`. One that does not load is said and left
 /// out: only its builders are missing.
 fn load(dir: &Path) -> std::io::Result<Vec<Loaded>> {
+    // Without a use of the renderer's fallback pipeline type here, a level
+    // bake finds no pipeline on an agent (why the link-time entry alone is not
+    // enough is not known yet).
+    std::hint::black_box(
+        pulsar_plugins::all_registered::<
+            engine_backend::subsystems::render::helio_renderer::pipelines::FallbackPipeline,
+        >()
+        .count(),
+    );
     // What each library is attached to.
     engine_state::context::EngineContext::new().set_global();
     pulsar_settings::register_all_settings(engine_state::settings::global_config());

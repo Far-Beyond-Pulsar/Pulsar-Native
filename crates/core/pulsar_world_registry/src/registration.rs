@@ -172,7 +172,8 @@ inventory::collect!(WorldComponentRegistration);
 
 // A plugin library's classes and systems are imported as these types
 // (`pulsar_plugins::library`).
-pulsar_plugins::importer!(WorldComponentRegistration, systems::SystemRegistration);
+use systems::SystemRegistration;
+pulsar_plugins::importer!(WorldComponentRegistration, SystemRegistration);
 
 impl pulsar_plugins::Contribution for WorldComponentRegistration {
     const CATEGORY: &'static str = "component.class";

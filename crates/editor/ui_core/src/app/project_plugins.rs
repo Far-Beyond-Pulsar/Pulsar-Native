@@ -200,8 +200,12 @@ fn run(
             Some(library) => Ok(library),
             None => {
                 ctx.set_phase(format!("Building {}", plugin.id));
-                editor::preflight(&checkout, &target)
-                    .and_then(|()| editor::build(&checkout, &target, &plugin, &out, &key))
+                editor::preflight(&checkout, &target).and_then(|()| {
+                    ui_build::runner::cargo::follow_compiles(
+                        &format!("cargo build of plugin {}", plugin.id),
+                        |envs| editor::build(&checkout, &target, &plugin, &out, &key, envs),
+                    )
+                })
             }
         };
         let prepared = library.and_then(|library| {
