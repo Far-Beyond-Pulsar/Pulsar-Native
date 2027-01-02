@@ -356,8 +356,8 @@ fn open_file_index() {
 struct Shape {
     /// Only what this zone has.
     zone: Option<(Arc<ZoneMap>, Zone)>,
-    /// Others follow what scripts do, or it is kept as it is played: no script
-    /// leaves the world.
+    /// A player's copy, which the server does not answer for, or a zone, which
+    /// hands objects on to other servers: no script leaves the world.
     classes_stay: bool,
 }
 

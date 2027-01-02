@@ -106,6 +106,7 @@ impl ScriptDriver {
             }
         }
         let capture = &mut news.capture;
+        self.capture_away(capture);
         let kept = |object| place(&object).is_some() || savable.is(object);
         self.capture_variables(world, of_the_level.into_iter(), &kept, capture);
         capture.spawn_serial = self.spawn_serial;
