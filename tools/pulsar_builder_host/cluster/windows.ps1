@@ -174,9 +174,14 @@ if ($Action -eq "start") {
             if ($card -match "^(.+?),\s*(\d+)") { $extra += @("--gpu", "`"$($Matches[1]):$($Matches[2])`"") }
             Stop-Started $pids "nebula-agent"
             (1..$Agents | ForEach-Object { Start-Agent $_ $(if ($_ -eq 1) { $extra } else { @() }) }) | Set-Content $pids
-            Start-Sleep 8
+            # A plugin's files are kept on agents, so nothing can be published
+            # until the cluster has heard of one: try for a minute.
             foreach ($manifest in Get-ChildItem (Join-Path $out "nebula\*.json")) {
-                & $cli plugins add $manifest.FullName --sign-key-file $sign
+                foreach ($try in 1..30) {
+                    & $cli plugins add $manifest.FullName --sign-key-file $sign
+                    if ($LASTEXITCODE -eq 0) { break }
+                    Start-Sleep 2
+                }
                 Check "publishing $($manifest.Name)"
             }
         }
