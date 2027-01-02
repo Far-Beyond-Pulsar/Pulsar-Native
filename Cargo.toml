@@ -361,6 +361,7 @@ members = [
     "plugins/vendor/materials/graph_editor",
     "plugins/vendor/lights",
     "plugins/vendor/lights/api",
+    "plugins/vendor/lights/bake",
     "plugins/vendor/lights/feature/baked",
     "plugins/vendor/lights/feature/cull",
     "plugins/vendor/lights/feature/deferred",
@@ -688,6 +689,7 @@ materials_component                = { path = "plugins/vendor/materials/componen
 materials_plugin                   = { path = "plugins/vendor/materials" }
 materials_editor                   = { path = "plugins/vendor/materials/editor" }
 lights_component                   = { path = "plugins/vendor/lights/component" }
+lights_bake                        = { path = "plugins/vendor/lights/bake", default-features = false }
 lights_plugin                      = { path = "plugins/vendor/lights" }
 lights_editor                      = { path = "plugins/vendor/lights/editor" }
 pulsar_std                         = { path = "crates/core/pulsar_std" }

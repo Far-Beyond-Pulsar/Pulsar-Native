@@ -6848,8 +6848,9 @@ dependencies = [
 
 [[package]]
 name = "helio-pass-baked-light"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "bincode",
  "bytemuck",
  "glam 0.33.12",
  "half",
@@ -6857,9 +6858,12 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-mesh-api",
+ "helio-pass-reference",
  "log",
+ "lz4_flex",
  "pollster 1.0.3",
  "pulsar_nebula",
+ "rayon",
  "serde",
  "uuid",
  "wgpu",
@@ -6998,6 +7002,7 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-scene-join",
  "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
@@ -10001,6 +10006,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "lights_bake"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "bytemuck",
+ "editor_task_queue",
+ "engine_backend",
+ "engine_class_derive",
+ "engine_fs",
+ "engine_state",
+ "glam 0.33.12",
+ "gpui-ce",
+ "helio",
+ "helio-mesh-api",
+ "helio-pass-baked-light",
+ "helio-pass-reference",
+ "lights_component",
+ "lz4_flex",
+ "meshes_component",
+ "profiling_api",
+ "pulsar_reflection",
+ "pulsar_scene_model",
+ "pulsar_world_registry",
+ "rayon",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "tracing",
+ "twox-hash",
+ "ui_common",
+ "wgpu",
+]
+
+[[package]]
 name = "lights_component"
 version = "0.1.0"
 dependencies = [
@@ -10042,16 +10081,23 @@ dependencies = [
 name = "lights_editor"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "editor_task_queue",
  "engine_backend",
  "glam 0.33.12",
  "gpui-ce",
  "helio",
+ "lights_bake",
  "lights_component",
+ "parking_lot",
  "plugin_editor_api",
  "rust-i18n",
  "scenedb_api",
  "serde_json",
+ "tool_registry",
+ "tool_registry_macros",
  "ui",
+ "ui_common",
  "ui_level_editor",
 ]
 
@@ -10074,10 +10120,12 @@ dependencies = [
  "helio-light-api",
  "helio-mesh-api",
  "helio-pass-baked-light",
+ "helio-pass-deferred-light",
  "helio-pass-object-batch",
  "helio-presets",
  "helio_component",
  "inventory",
+ "lights_bake",
  "lights_component",
  "lights_editor",
  "meshes_component",
