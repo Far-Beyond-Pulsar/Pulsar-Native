@@ -30,8 +30,14 @@ pub(crate) const COMPACT_ROW_HEIGHT: f32 = 54.0;
 // ── Persisted layout choice ──────────────────────────────────────────────────
 
 fn settings_path() -> Option<PathBuf> {
-    directories::ProjectDirs::from("", "", "Pulsar")
-        .map(|dirs| dirs.config_dir().join("git_manager.json"))
+    let folder = if cfg!(windows) {
+        r"Pulsar\config"
+    } else if cfg!(target_os = "macos") {
+        "Pulsar"
+    } else {
+        "pulsar"
+    };
+    dirs::config_dir().map(|config| config.join(folder).join("git_manager.json"))
 }
 
 pub(crate) fn load_layout() -> GitLayout {

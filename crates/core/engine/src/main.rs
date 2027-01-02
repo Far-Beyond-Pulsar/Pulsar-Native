@@ -153,13 +153,13 @@ fn configure_pipeline_cache_path() {
             "PULSAR_PIPELINE_CACHE",
             target_dir.join("pulsar").join("pipeline_cache.bin"),
         );
-    } else if let Some(dirs) = directories::ProjectDirs::from("com", "Pulsar", "Pulsar_Engine") {
+    } else if let Some(cache) = pulsar_install_layout::user_cache_dir() {
         // An installed editor has no build directory: the driver's cache lives
         // with the engine's other per-user caches, where the next run of any
         // project finds it.
         std::env::set_var(
             "PULSAR_PIPELINE_CACHE",
-            dirs.cache_dir().join("pipeline_cache.bin"),
+            cache.join("pipeline_cache.bin"),
         );
     }
 }
@@ -342,7 +342,7 @@ fn add_cargo_to_path() {
     let home = std::env::var_os("CARGO_HOME")
         .filter(|home| !home.is_empty())
         .map(std::path::PathBuf::from)
-        .or_else(|| directories::BaseDirs::new().map(|dirs| dirs.home_dir().join(".cargo")));
+        .or_else(|| dirs::home_dir().map(|home| home.join(".cargo")));
     let Some(bin) = home.map(|home| home.join("bin")) else {
         return;
     };

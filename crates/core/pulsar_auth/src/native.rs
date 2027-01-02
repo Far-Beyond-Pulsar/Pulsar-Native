@@ -1,7 +1,6 @@
 //! Signing in, and the token and profile stores.
 
 use anyhow::{Context, Result};
-use directories::ProjectDirs;
 use reqwest::blocking::Client;
 use serde::Deserialize;
 
@@ -301,15 +300,15 @@ fn github_http_client() -> Result<Client> {
 }
 
 fn profile_cache_path() -> Result<PathBuf> {
-    let dirs = ProjectDirs::from("com", "Pulsar", "Pulsar_Engine")
+    let data = pulsar_install_layout::user_data_dir()
         .context("Could not resolve Pulsar project directories")?;
-    Ok(dirs.data_dir().join(PROFILE_CACHE_FILE))
+    Ok(data.join(PROFILE_CACHE_FILE))
 }
 
 fn token_cache_path() -> Result<PathBuf> {
-    let dirs = ProjectDirs::from("com", "Pulsar", "Pulsar_Engine")
+    let data = pulsar_install_layout::user_data_dir()
         .context("Could not resolve Pulsar project directories")?;
-    Ok(dirs.data_dir().join(TOKEN_CACHE_FILE))
+    Ok(data.join(TOKEN_CACHE_FILE))
 }
 
 // Real machine: the signed-in user's credentials and profile live in this machine's

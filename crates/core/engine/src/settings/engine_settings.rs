@@ -125,7 +125,6 @@ impl EngineSettings {
 
     /// Get the default config file path in the user's app data directory.
     pub fn default_path() -> Option<PathBuf> {
-        directories::ProjectDirs::from("com", "Pulsar", "Pulsar_Engine")
-            .map(|proj| proj.data_dir().join("configs/engine.toml"))
+        pulsar_install_layout::user_data_dir().map(|data| data.join("configs/engine.toml"))
     }
 }

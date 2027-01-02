@@ -120,23 +120,38 @@ pub(crate) fn cache_folder(content: &ContentRoot) -> Option<PathBuf> {
         return Some(content.root().join(".pulsar/cache"));
     }
     let name = game_folder(&content.settings().name);
-    let dirs = directories::ProjectDirs::from("", "", &name)?;
-    Some(dirs.cache_dir().to_path_buf())
+    project_folder(dirs::cache_dir(), &name, "cache")
 }
 
 /// The player's data folder for the released game `name` that stays on this
 /// computer: its logs and crash reports. `None`: the player has no home folder.
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub(crate) fn local_folder(name: &str) -> Option<PathBuf> {
-    let dirs = directories::ProjectDirs::from("", "", &game_folder(name))?;
-    Some(dirs.data_local_dir().to_path_buf())
+    project_folder(dirs::data_local_dir(), &game_folder(name), "data")
 }
 
 /// The player's data folder for the packaged game `name`: its saves and
 /// graphics options. `None`: the player has no home folder.
 pub(super) fn data_folder(name: &str) -> Option<PathBuf> {
-    let dirs = directories::ProjectDirs::from("", "", &game_folder(name))?;
-    Some(dirs.data_dir().to_path_buf())
+    project_folder(dirs::data_dir(), &game_folder(name), "data")
+}
+
+/// The folder of `game` below a per-user `base`, as `ProjectDirs::from("", "",
+/// game)` of the `directories` crate named it: players' saves are there, so it
+/// must not change. Windows alone has `windows_leaf` below it.
+fn project_folder(base: Option<PathBuf>, game: &str, windows_leaf: &str) -> Option<PathBuf> {
+    let base = base?;
+    Some(if cfg!(windows) {
+        base.join(game).join(windows_leaf)
+    } else if cfg!(any(target_os = "macos", target_os = "ios")) {
+        base.join(game.replace(' ', "-"))
+    } else {
+        base.join(
+            game.split_whitespace()
+                .map(str::to_lowercase)
+                .collect::<String>(),
+        )
+    })
 }
 
 /// Where the game whose content is `content` keeps the files that its
@@ -612,6 +627,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = SaveStore::at(dir.path().join("saves"));
         (dir, store)
+    }
+
+    #[test]
+    fn a_games_folder_is_where_it_always_was() {
+        let folder = project_folder(Some("base".into()), "My  Own Game", "data");
+        let expected = if cfg!(windows) {
+            PathBuf::from("base").join("My  Own Game").join("data")
+        } else if cfg!(target_os = "macos") {
+            PathBuf::from("base").join("My--Own-Game")
+        } else {
+            PathBuf::from("base").join("myowngame")
+        };
+        assert_eq!(folder, Some(expected));
     }
 
     #[test]

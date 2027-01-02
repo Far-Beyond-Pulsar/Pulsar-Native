@@ -54,10 +54,9 @@ fn show_system_prompt() {
 
 #[cfg(target_os = "macos")]
 fn prompt_state_file() -> Option<PathBuf> {
-    let project_dirs = directories::ProjectDirs::from("dev", "Pulsar", "Pulsar")?;
     Some(
-        project_dirs
-            .data_local_dir()
+        dirs::data_local_dir()?
+            .join("dev.Pulsar.Pulsar")
             .join("permissions")
             .join("accessibility_prompt_last_unix_s"),
     )

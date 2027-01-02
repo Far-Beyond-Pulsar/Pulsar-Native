@@ -44,11 +44,40 @@ pub fn project_plugin_journal_dir(checkout: &std::path::Path) -> PathBuf {
         .join(format!("journal-{key}"))
 }
 
-/// The per-user app-data directory (`ProjectDirs` "com", "Pulsar", "Pulsar_Engine").
+/// The engine's folder below a per-user base folder, as `ProjectDirs::from("com",
+/// "Pulsar", "Pulsar_Engine")` of the `directories` crate named it: people's
+/// settings are there, so it must not change.
+const PROJECT_FOLDER: &str = if cfg!(windows) {
+    r"Pulsar\Pulsar_Engine"
+} else if cfg!(any(target_os = "macos", target_os = "ios")) {
+    "com.Pulsar.Pulsar_Engine"
+} else {
+    "pulsar_engine"
+};
+
+/// The per-user app-data directory. `None`: the person has no home folder.
+pub fn user_data_dir() -> Option<PathBuf> {
+    let folder = dirs::data_dir()?.join(PROJECT_FOLDER);
+    Some(if cfg!(windows) {
+        folder.join("data")
+    } else {
+        folder
+    })
+}
+
+/// The engine's per-user cache directory. `None`: the person has no home folder.
+pub fn user_cache_dir() -> Option<PathBuf> {
+    let folder = dirs::cache_dir()?.join(PROJECT_FOLDER);
+    Some(if cfg!(windows) {
+        folder.join("cache")
+    } else {
+        folder
+    })
+}
+
+/// [`user_data_dir`], or the working directory without one.
 pub fn appdata_dir() -> PathBuf {
-    directories::ProjectDirs::from("com", "Pulsar", "Pulsar_Engine")
-        .map(|dirs| dirs.data_dir().to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."))
+    user_data_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
 /// The themes every engine install shares.
@@ -429,6 +458,19 @@ mod tests {
         assert!(layout.load_plugin_lock().plugins.is_empty());
         assert!(layout.load_integrity_manifest().0.is_empty());
         assert!(!layout.plugins_dir().join("a_2.dll").exists());
+    }
+
+    #[test]
+    fn the_per_user_folders_are_where_they_always_were() {
+        let (data, cache) = if cfg!(windows) {
+            (r"Pulsar\Pulsar_Engine\data", r"Pulsar\Pulsar_Engine\cache")
+        } else if cfg!(target_os = "macos") {
+            ("com.Pulsar.Pulsar_Engine", "com.Pulsar.Pulsar_Engine")
+        } else {
+            ("pulsar_engine", "pulsar_engine")
+        };
+        assert_eq!(user_data_dir(), dirs::data_dir().map(|base| base.join(data)));
+        assert_eq!(user_cache_dir(), dirs::cache_dir().map(|base| base.join(cache)));
     }
 
     #[test]

@@ -1093,7 +1093,6 @@ event-listener = "5.4"
 tracing = "0.1.44"
 notify = { version = "8.2.0", default-features = false }
 lsp-types = "0.97.0"
-directories = "6.0.0"
 itertools = "0.15.0"
 rapier3d = { version = "0.35.0", features = ["simd8"] }
 rapier2d = { version = "0.35.0" }

@@ -1,6 +1,5 @@
 //! Recent-project bookkeeping — load, save, and update the MRU list.
 
-use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -39,10 +38,10 @@ impl RecentProjectsList {
 }
 
 pub(crate) fn update_recent_projects(project_path: &Path) {
-    let Some(proj_dirs) = ProjectDirs::from("com", "Pulsar", "Pulsar_Engine") else {
+    let Some(data) = pulsar_install_layout::user_data_dir() else {
         return;
     };
-    let recent_path = proj_dirs.data_dir().join("recent_projects.json");
+    let recent_path = data.join("recent_projects.json");
     let mut list = RecentProjectsList::load(&recent_path);
     list.add_or_update(RecentProject {
         name: project_path

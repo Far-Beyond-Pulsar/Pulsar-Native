@@ -9,7 +9,6 @@
 
 use crate::panic_log;
 use chrono::Local;
-use directories::ProjectDirs;
 use editor_task_queue::SURVIVED_PANIC;
 use engine_fs::disk_budget::CappedLog;
 use serde_json;
@@ -40,9 +39,8 @@ pub struct LogGuard(tracing_appender::non_blocking::WorkerGuard);
 /// - Returns: LogGuard, which must be kept alive for file logging.
 pub fn init(verbose: bool) -> LogGuard {
     // --- Logging directory setup ---
-    let proj_dirs = ProjectDirs::from("com", "Pulsar", "Pulsar_Engine")
+    let appdata_dir = pulsar_install_layout::user_data_dir()
         .expect("Could not determine app data directory");
-    let appdata_dir = proj_dirs.data_dir();
     let logs_dir = appdata_dir.join("logs");
     if let Err(e) = fs::create_dir_all(&logs_dir) {
         tracing::error!("[Engine] Failed to create logs directory: {e}");

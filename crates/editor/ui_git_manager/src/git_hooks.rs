@@ -5,7 +5,6 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use directories::ProjectDirs;
 use engine_fs::{FsProvider, LocalFsProvider, virtual_fs};
 use git2::{ErrorCode, Repository};
 use serde::{Deserialize, Serialize};
@@ -121,9 +120,9 @@ impl GitHookSyncReport {
 
 /// Return the canonical global Git hooks configuration path.
 pub fn git_hooks_config_path() -> Result<PathBuf> {
-    let dirs = ProjectDirs::from("com", "Pulsar", "Pulsar_Engine")
+    let data = pulsar_install_layout::user_data_dir()
         .context("Unable to determine the Pulsar application data directory")?;
-    Ok(dirs.data_dir().join("configs").join("git_hooks.json"))
+    Ok(data.join("configs").join("git_hooks.json"))
 }
 
 /// Load the canonical global Git hooks configuration.

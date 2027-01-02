@@ -5,7 +5,6 @@
 //! `<data dir>/configs/ai_providers.json`, next to `engine.toml`.
 
 use agent_chat_core::ProviderInstanceConfig;
-use directories::ProjectDirs;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs;
@@ -55,8 +54,7 @@ const PROVIDERS_FILE: &str = "ai_providers.json";
 const LEGACY_TEMPLATE: &str = "custom_openai";
 
 pub fn providers_file() -> Option<PathBuf> {
-    ProjectDirs::from("com", "Pulsar", "Pulsar_Engine")
-        .map(|dirs| dirs.data_dir().join("configs").join(PROVIDERS_FILE))
+    pulsar_install_layout::user_data_dir().map(|data| data.join("configs").join(PROVIDERS_FILE))
 }
 
 /// Custom providers saved before templates existed, in the OS config dir.

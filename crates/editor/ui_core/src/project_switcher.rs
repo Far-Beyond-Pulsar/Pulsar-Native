@@ -1,6 +1,5 @@
 //! Project Switcher - uses GenericPalette for searchable project selection
 
-use directories::ProjectDirs;
 use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::{App, Entity, EventEmitter};
 use serde::{Deserialize, Serialize};
@@ -53,8 +52,7 @@ impl RecentProjectsList {
     }
 
     pub fn get_recent_projects_path() -> Option<PathBuf> {
-        ProjectDirs::from("com", "Pulsar", "Pulsar_Engine")
-            .map(|proj| proj.data_dir().join("recent_projects.json"))
+        pulsar_install_layout::user_data_dir().map(|data| data.join("recent_projects.json"))
     }
 }
 

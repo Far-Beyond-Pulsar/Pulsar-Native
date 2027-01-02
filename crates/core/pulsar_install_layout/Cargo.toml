@@ -6,7 +6,7 @@ publish = false
 description = "Where the Hub puts an engine install's files and where the engine looks for them: the per-install plugin directory and its integrity manifest, the shared themes directory, the per-user app-data directory"
 
 [dependencies]
-directories = { workspace = true }
+dirs = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

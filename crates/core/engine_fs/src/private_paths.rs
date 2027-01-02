@@ -42,7 +42,7 @@ impl Private {
     /// The person's own folder and the one for temporary files, which is often
     /// inside it and written in a short form (`C:\Users\ANNSMI~1\...`).
     pub fn of_this_user() -> Self {
-        let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
+        let home = dirs::home_dir();
         let temporary = std::env::temp_dir();
         let short_home = temporary
             .ancestors()

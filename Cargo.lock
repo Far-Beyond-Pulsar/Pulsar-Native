@@ -4133,7 +4133,6 @@ dependencies = [
  "ash",
  "bincode",
  "bytemuck",
- "crossbeam-channel",
  "editor_task_queue",
  "engine_class_derive",
  "engine_fs",
@@ -4230,7 +4229,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "base64 0.23.1",
- "directories",
+ "dirs",
  "editor_task_queue",
  "futures",
  "ignore",
@@ -14783,7 +14782,6 @@ name = "profiling_impl"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "crossbeam-channel",
  "crossbeam-queue",
  "libc",
  "memmap2",
@@ -14799,7 +14797,6 @@ name = "profiling_impl_web"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "crossbeam-channel",
  "crossbeam-queue",
  "libc",
  "memmap2",
@@ -15065,9 +15062,9 @@ name = "pulsar_auth"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "directories",
  "dotenvy",
  "keyring",
+ "pulsar_install_layout",
  "reqwest",
  "rustls",
  "serde",
@@ -15259,7 +15256,6 @@ dependencies = [
  "chrono",
  "core-foundation-sys 0.8.7",
  "dhat",
- "directories",
  "dirs",
  "disk_locations",
  "editor_task_queue",
@@ -15363,7 +15359,7 @@ dependencies = [
  "anyhow",
  "bincode",
  "chrono",
- "directories",
+ "dirs",
  "editor_task_queue",
  "engine_backend",
  "engine_class_derive",
@@ -15497,7 +15493,7 @@ dependencies = [
 name = "pulsar_install_layout"
 version = "0.1.0"
 dependencies = [
- "directories",
+ "dirs",
  "serde",
  "serde_json",
  "sha2",
@@ -22017,7 +22013,7 @@ dependencies = [
  "bytemuck",
  "chrono",
  "collab",
- "directories",
+ "dirs",
  "enum-iterator",
  "env_logger",
  "gen-lsp-types",
@@ -22237,7 +22233,6 @@ dependencies = [
  "agent_chat_core",
  "agent_chat_tools",
  "anyhow",
- "directories",
  "dirs",
  "editor_task_queue",
  "engine_backend",
@@ -22494,7 +22489,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
- "directories",
+ "dirs",
  "editor_task_queue",
  "engine_fs",
  "engine_state",
@@ -22505,6 +22500,7 @@ dependencies = [
  "mockaco-gpui",
  "mockaco-language",
  "package_manager",
+ "pulsar_install_layout",
  "pulsar_plugins",
  "reqwest",
  "rust-i18n",
@@ -22683,7 +22679,7 @@ name = "ui_loading_screen"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "directories",
+ "dirs",
  "editor_task_queue",
  "engine_fs",
  "engine_state",

@@ -11,7 +11,7 @@ serde = { workspace = true, features = ["derive"] }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 anyhow.workspace = true
 serde_json.workspace = true
-directories.workspace = true
+pulsar_install_layout.workspace = true
 reqwest = { workspace = true, features = ["blocking", "json", "form", "rustls-no-provider"] }
 keyring = { workspace = true }
 dotenvy = { workspace = true }

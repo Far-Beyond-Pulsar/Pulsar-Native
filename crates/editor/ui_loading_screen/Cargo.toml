@@ -25,7 +25,7 @@ pulsar_content = { workspace = true }
 pulsar_project = { workspace = true }
 package_manager = { workspace = true }
 ui_file_manager.workspace = true
-directories.workspace = true
+dirs.workspace = true
 tracing.workspace = true
 chrono = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

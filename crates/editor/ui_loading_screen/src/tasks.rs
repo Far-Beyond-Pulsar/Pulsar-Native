@@ -347,8 +347,15 @@ fn task_index_asset_ids(project: &Path) -> TaskResult {
 fn task_load_settings(_project: &Path) -> TaskResult {
     let t = Instant::now();
     // Best-effort: check whether a settings file exists at the standard path.
-    let detail = directories::ProjectDirs::from("dev", "Pulsar", "Pulsar Engine")
-        .map(|dirs| dirs.config_dir().join("settings.json"))
+    let folder = if cfg!(windows) {
+        r"Pulsar\Pulsar Engine\config"
+    } else if cfg!(target_os = "macos") {
+        "dev.Pulsar.Pulsar-Engine"
+    } else {
+        "pulsarengine"
+    };
+    let detail = dirs::config_dir()
+        .map(|config| config.join(folder).join("settings.json"))
         .and_then(|p| {
             // The user's config dir, outside any project: the local disk.
             engine_fs::FsProvider::metadata(&engine_fs::LocalFsProvider::new(), &p)

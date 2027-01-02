@@ -654,9 +654,8 @@ mod tests {
     #[test]
     fn a_report_leaves_out_the_home_folder() {
         let appdata = tempfile::tempdir().expect("a temporary folder");
-        let home = directories::BaseDirs::new()
+        let home = dirs::home_dir()
             .expect("a home folder")
-            .home_dir()
             .display()
             .to_string();
         let log = format!("thread 'main' panicked at src/a.rs:1:2:\ncannot read {home}/a.level\n");

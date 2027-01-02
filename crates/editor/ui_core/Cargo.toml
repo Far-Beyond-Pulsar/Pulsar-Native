@@ -88,7 +88,6 @@ image.workspace = true
 sha2.workspace = true
 anyhow.workspace = true
 agent_chat_core.workspace = true
-directories.workspace = true
 ui_loading_screen.workspace = true
 agent_chat_tools.workspace = true
 dirs = { workspace = true }

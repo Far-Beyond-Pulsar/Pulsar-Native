@@ -19,7 +19,8 @@ ui_shell = { workspace = true }
 ui_common = { workspace = true }
 engine_fs.workspace = true
 engine_state = { workspace = true }
-directories = { workspace = true }
+dirs = { workspace = true }
+pulsar_install_layout = { workspace = true }
 chrono = { workspace = true }
 # The `ssh` transport is optional: without it no `git@host:` or `ssh://` remote
 # can be reached, so fetch and push in the Git panel fail.
