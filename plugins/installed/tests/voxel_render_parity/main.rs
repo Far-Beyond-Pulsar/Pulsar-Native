@@ -671,3 +671,145 @@ fn a_played_voxel_world_renders_as_the_editor_shows_it() {
     );
     check_pose(&target, &out, "near_ground", pose);
 }
+
+/// Renders until the editor goes idle, as it does with a still camera.
+fn settle(target: &Target, renderer: &mut HelioRenderer) {
+    let mut frames = 0;
+    while renderer
+        .render_frame(
+            &target.device,
+            &target.queue,
+            &target.view,
+            WIDTH,
+            HEIGHT,
+            FORMAT,
+        )
+        .is_some()
+    {
+        target.wait();
+        frames += 1;
+        assert!(
+            frames < SETTLE_LIMIT,
+            "the editor never settled: {:#?}",
+            renderer.diagnostics()
+        );
+    }
+}
+
+/// How much fine detail a frame's ground has: the mean luminance step between
+/// neighbouring pixels of its lower two thirds.
+fn ground_detail(frame: &[u8]) -> f64 {
+    let luma =
+        |p: &[u8]| 0.2126 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.0722 * f64::from(p[2]);
+    let mut sum = 0.0;
+    let mut count = 0usize;
+    for row in frame
+        .chunks_exact(WIDTH as usize * 4)
+        .skip(HEIGHT as usize / 3)
+    {
+        for pair in row.windows(8).step_by(4) {
+            sum += (luma(&pair[..4]) - luma(&pair[4..])).abs();
+            count += 1;
+        }
+    }
+    sum / count as f64
+}
+
+/// Distant voxel terraces keep their detail while the camera turns, slowly and
+/// fast: the frame the turn arrives with, against the settled frame of the
+/// same view. A speed of 0.13 pixels a frame is printed and not asserted, as
+/// Helio's fence test does: its temporal upscaler loses thin detail there.
+#[test]
+fn distant_voxel_terraces_keep_their_detail_while_the_camera_turns() {
+    /// Frames of each turn.
+    const TURN: u32 = 30;
+    /// How high above the near-ground pose the camera looks out from.
+    const HEIGHT_ABOVE: f64 = 150.0;
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("Pulsar.toml"), "# a test project\n").unwrap();
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(project.path().display().to_string());
+    let watchdog = Watchdog::start(STALL_LIMIT);
+    watchdog.stage("creating the device");
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    let target = Target::new(device, queue, watchdog);
+    let out = output_folder();
+
+    target.watchdog.stage("looking for the near-ground pose");
+    let ground = DVec3::from_array(near_ground_pose(&target).position);
+    let up = ground.normalize();
+    let eye = ground + up * HEIGHT_ABOVE;
+    let up = up.as_vec3();
+    // Along the horizon and a little down, so the ground runs into the distance.
+    let east = Vec3::Y.cross(up).normalize();
+    let forward = (east * 0.12f32.cos() - up * 0.12f32.sin()).normalize();
+    let turned = |angle: f32| glam::Quat::from_axis_angle(up, angle) * forward;
+    let pose = |angle: f32| {
+        let (yaw, pitch) = yaw_pitch(turned(angle));
+        EditorCameraState {
+            position: eye.to_array(),
+            yaw,
+            pitch,
+        }
+    };
+
+    target.watchdog.stage("settling the distant view");
+    let mut renderer = editor();
+    // The jitter the editor draws with, which the temporal upscaler needs.
+    renderer.set_camera_jitter_override(None);
+    renderer.set_editor_camera_state(pose(0.0));
+    settle(&target, &mut renderer);
+
+    // Screen pixels a radian of the turn moves a far point by.
+    let far = eye + forward.as_dvec3() * 1_000.0;
+    let column = |renderer: &HelioRenderer| {
+        renderer
+            .project_world_point(far)
+            .expect("the far point is in view")[0]
+    };
+    let before = column(&renderer);
+    renderer.set_editor_camera_state(pose(0.01));
+    let pixels_per_radian = (column(&renderer) - before).abs() * WIDTH as f32 / 0.01;
+
+    for (speed, asserted) in [(0.13, false), (0.5, true), (7.3, true)] {
+        target
+            .watchdog
+            .stage(format!("turning at {speed} px a frame"));
+        let step = speed / pixels_per_radian;
+        let start = -step * TURN as f32;
+        renderer.set_editor_camera_state(pose(start));
+        settle(&target, &mut renderer);
+        for frame in 1..=TURN {
+            renderer.set_editor_camera_state(pose(start + step * frame as f32));
+            let _ = renderer.render_frame(
+                &target.device,
+                &target.queue,
+                &target.view,
+                WIDTH,
+                HEIGHT,
+                FORMAT,
+            );
+            target.wait();
+        }
+        let moving = target.read();
+        // The last step is a rounding away from the view itself.
+        renderer.set_editor_camera_state(pose(0.0));
+        settle(&target, &mut renderer);
+        let still = target.read();
+        save(&out, &format!("terraces_{speed}_moving"), &moving);
+        save(&out, &format!("terraces_{speed}_still"), &still);
+        assert!(
+            colours(&still) > 32 && ground_detail(&still) > 1.0,
+            "the distant view has no ground detail to keep"
+        );
+        let kept = ground_detail(&moving) / ground_detail(&still);
+        println!("VOXEL TERRACES {speed} px a frame: {kept:.2} of the still frame's detail");
+        assert!(
+            !asserted || kept > 0.5,
+            "at {speed} px a frame only {kept:.2} of the terraces' detail is left"
+        );
+    }
+}

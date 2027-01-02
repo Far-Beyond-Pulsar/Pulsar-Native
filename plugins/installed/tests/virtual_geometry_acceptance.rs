@@ -1916,7 +1916,7 @@ fn toggling_virtual_geometry_on_one_mesh_leaves_the_others_in_place() {
 /// built.
 #[test]
 fn toggling_virtual_geometry_on_one_mesh_asset_leaves_the_others_in_place() {
-    let files = sphere_mesh_files();
+    let files = sphere_mesh_files("toggled", SPHERE_FILES);
     toggle_three(Some(&files), None);
     if let Some(dir) = std::path::Path::new(&files[0]).parent() {
         let _ = std::fs::remove_dir_all(dir);
@@ -2071,44 +2071,24 @@ fn toggle_three_with(
     check(&back, "three_vg_bc");
 }
 
+/// The content family of the three spheres' `.mesh` files.
+const SPHERE_FILES: u128 = 0x5eed_f11e;
+
 /// Native `.mesh` files of the three spheres (distinct content ids), written
-/// fresh under the target directory: what an imported project holds. Their
-/// paths, absolute.
-fn sphere_mesh_files() -> Vec<String> {
-    use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{
-        encode_asset, MeshAssetUpload, MeshLocalBounds, MeshMaterialSlot,
-    };
+/// fresh under the target directory in `folder`: what an imported project
+/// holds. Their paths, absolute.
+fn sphere_mesh_files(folder: &str, family: u128) -> Vec<String> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/vg-acceptance-meshes")
-        .join(std::process::id().to_string());
+        .join(format!("{}-{folder}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("mesh folder");
     [18.0f32, 15.0, 21.0]
         .into_iter()
         .enumerate()
         .map(|(i, radius)| {
-            let (vertices, indices) = dense_sphere(SPHERE_RINGS, SPHERE_SEGMENTS, radius);
-            let count = indices.len() as u32;
-            let geometry = helio_mesh_api::MeshUpload { vertices, indices };
-            let asset = MeshAssetUpload {
-                bounds: MeshLocalBounds::from_geometry(&geometry).expect("bounds"),
-                geometry,
-                sections: vec![MeshSection {
-                    first_index: 0,
-                    index_count: count,
-                    material_slot: 0,
-                }],
-                material_slots: vec![MeshMaterialSlot {
-                    source_material: Some(0),
-                    name: "dense".into(),
-                    surface: emissive_surface(),
-                    ..Default::default()
-                }],
-                settings: Default::default(),
-            };
             let path = dir.join(format!("sphere_{i}.mesh"));
-            let content = sphere_content(0x5eed_f11e, i);
-            std::fs::write(&path, encode_asset(&asset, content)).expect("write mesh");
+            write_sphere_mesh(&path, sphere_content(family, i), radius);
             path.canonicalize()
                 .expect("written")
                 .to_string_lossy()
@@ -2116,4 +2096,115 @@ fn sphere_mesh_files() -> Vec<String> {
                 .replace('\\', "/")
         })
         .collect()
+}
+
+/// Writes a dense sphere of `radius` as the `.mesh` file at `path`.
+fn write_sphere_mesh(path: &std::path::Path, content: u128, radius: f32) {
+    use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{
+        encode_asset, MeshAssetUpload, MeshLocalBounds, MeshMaterialSlot,
+    };
+    let (vertices, indices) = dense_sphere(SPHERE_RINGS, SPHERE_SEGMENTS, radius);
+    let count = indices.len() as u32;
+    let geometry = helio_mesh_api::MeshUpload { vertices, indices };
+    let asset = MeshAssetUpload {
+        bounds: MeshLocalBounds::from_geometry(&geometry).expect("bounds"),
+        geometry,
+        sections: vec![MeshSection {
+            first_index: 0,
+            index_count: count,
+            material_slot: 0,
+        }],
+        material_slots: vec![MeshMaterialSlot {
+            source_material: Some(0),
+            name: "dense".into(),
+            surface: emissive_surface(),
+            ..Default::default()
+        }],
+        settings: Default::default(),
+    };
+    std::fs::write(path, encode_asset(&asset, content)).expect("write mesh");
+}
+
+/// A virtual-geometry mesh whose geometry is edited (its file rewritten and
+/// reloaded, as the project watcher does) draws clusters of the new shape:
+/// the old clusters are released, and the frame matches a classic render of
+/// the edited file.
+#[test]
+fn an_edited_virtual_geometry_mesh_draws_its_new_clusters() {
+    const FAMILY: u128 = 0x5eed_ed17;
+    let Some(harness) = setup() else {
+        return;
+    };
+    let files = sphere_mesh_files("edited", FAMILY);
+    let (state, ids, meshes) = three_spheres([false, true, false], Some(&files), 0);
+    let mut renderer = harness.renderer(&state);
+    installed_plugins::meshes_plugin::meshes_component::host_part::set_virtual_geometry_settings(
+        &mut renderer,
+        Some(vg_settings(VirtualGeometryMode::Auto)),
+    );
+    let mut watched: Vec<(String, Option<std::time::SystemTime>)> = files
+        .iter()
+        .map(|path| {
+            let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+            (path.clone(), modified)
+        })
+        .collect();
+    let before = harness.until_settled(
+        &mut renderer,
+        &state,
+        &meshes,
+        &ids,
+        &mut [],
+        &mut watched,
+        true,
+    );
+
+    // The middle sphere shrinks to about half, under a new content id.
+    let (old, new) = (sphere_content(FAMILY, 1), sphere_content(FAMILY + 1, 1));
+    write_sphere_mesh(std::path::Path::new(&files[1]), new, 8.0);
+    let runtime =
+        installed_plugins::meshes_plugin::meshes_component::host_part::virtual_geometry_runtime(
+            &renderer,
+        )
+        .expect("the viewport renderer is built")
+        .clone();
+    let start = Instant::now();
+    let edited = loop {
+        let frame = harness.until_settled(
+            &mut renderer,
+            &state,
+            &meshes,
+            &ids,
+            &mut [],
+            &mut watched,
+            true,
+        );
+        if runtime.has_asset(new) && !runtime.has_asset(old) {
+            break frame;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(240),
+            "the edited mesh's clusters never replaced the old ones"
+        );
+    };
+    edited.dump("edited");
+
+    let (classic_state, _, _) = three_spheres([false; 3], Some(&files), 0);
+    let mut classic_renderer = harness.renderer(&classic_state);
+    harness.frames(&mut classic_renderer, 60);
+    let classic = harness.frames(&mut classic_renderer, 12);
+    classic.dump("edited_classic");
+    assert!(
+        before.difference(&classic).depth_texels > 100,
+        "the edit changed nothing on screen"
+    );
+    let d = edited.difference(&classic);
+    println!("edited VG vs classic: {d:?}");
+    assert!(
+        d.color_pixels * 100 <= d.covered * 3 && d.depth_texels * 100 <= d.covered * 5,
+        "the edited mesh does not draw its new shape: {d:?}"
+    );
+    if let Some(dir) = std::path::Path::new(&files[0]).parent() {
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
