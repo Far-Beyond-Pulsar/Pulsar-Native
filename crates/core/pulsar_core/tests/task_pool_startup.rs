@@ -12,6 +12,7 @@ struct Counting;
 // and never allocate.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: the caller's layout, under `GlobalAlloc::alloc`'s contract.
         let ptr = unsafe { System.alloc(layout) };
         if !ptr.is_null() {
             BYTES.fetch_add(layout.size() as isize, Ordering::Relaxed);
@@ -20,11 +21,13 @@ unsafe impl GlobalAlloc for Counting {
         ptr
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // SAFETY: `ptr` and `layout` are what `System` gave out through this allocator.
         unsafe { System.dealloc(ptr, layout) };
         BYTES.fetch_sub(layout.size() as isize, Ordering::Relaxed);
         BLOCKS.fetch_sub(1, Ordering::Relaxed);
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        // SAFETY: as in `dealloc`, with a `size` the caller made valid.
         let result = unsafe { System.realloc(ptr, layout, size) };
         if !result.is_null() {
             BYTES.fetch_add(size as isize - layout.size() as isize, Ordering::Relaxed);
