@@ -1,50 +1,10 @@
 # UI Translations - ko
 
-Calendar.week.0: 일
-Calendar.week.1: 월
-Calendar.week.2: 화
-Calendar.week.3: 수
-Calendar.week.4: 목
-Calendar.week.5: 금
-Calendar.week.6: 토
-Calendar.month.January: 1월
-Calendar.month.February: 2월
-Calendar.month.March: 3월
-Calendar.month.April: 4월
-Calendar.month.May: 5월
-Calendar.month.June: 6월
-Calendar.month.July: 7월
-Calendar.month.August: 8월
-Calendar.month.September: 9월
-Calendar.month.October: 10월
-Calendar.month.November: 11월
-Calendar.month.December: 12월
-DatePicker.placeholder: "날짜 선택"
-Dropdown.placeholder: "선택해 주세요"
-Dock.Unnamed: 이름 없음
-Dock.Close: 닫기
-Dock.Zoom In: 확대
-Dock.Zoom Out: 축소
-Dock.Collapse: 접기
-Dock.Expand: 펼치기
-Modal.ok: OK
-Modal.cancel: 취소
-List.search_placeholder: 검색...
-Input.Replace: 바꾸기
-Input.Replace All: 모두 바꾸기
-Input.Cut: 잘라내기
-Input.Copy: 복사
-Input.Paste: 붙여넣기
-Input.Select All: 모두 선택
-Input.Go to Definition: 정의로 이동
-Input.Show Code Actions: 코드 작업 표시
-
 # Window Titles
 Window.Title.AboutPulsar: "Pulsar 엔진 정보"
 Window.Title.FileManager: "파일 관리자"
 Window.Title.Problems: "문제"
 Window.Title.TypeDebugger: "타입 디버거"
-Window.Title.Settings: "설정"
 Window.Title.Documentation: "문서"
 
 # Menus

@@ -295,23 +295,9 @@ impl AuthService {
     }
 
     /// Sign arbitrary data with server key
-    pub fn sign_data(&self, data: &[u8]) -> Vec<u8> {
+    #[cfg(test)]
+    pub(crate) fn sign_data(&self, data: &[u8]) -> Vec<u8> {
         self.server_signing_key.sign(data).to_bytes().to_vec()
-    }
-
-    /// Verify signature on arbitrary data
-    pub fn verify_signature(&self, data: &[u8], signature: &[u8]) -> Result<()> {
-        let sig = Signature::from_bytes(
-            signature
-                .try_into()
-                .map_err(|_| anyhow::anyhow!("Invalid signature length"))?,
-        );
-
-        self.server_verifying_key
-            .verify(data, &sig)
-            .context("Signature verification failed")?;
-
-        Ok(())
     }
 }
 
@@ -474,21 +460,6 @@ mod tests {
         assert_eq!(read, ("s".to_owned(), Role::Editor));
         assert_eq!(shared.verify_join_token(&token).await.unwrap(), read);
         assert!(shared.verify_join_token("nonsense").await.is_err());
-    }
-
-    #[test]
-    fn test_sign_and_verify() {
-        let config = test_config();
-        let auth = AuthService::new(&config).unwrap();
-
-        let data = b"test data to sign";
-        let signature = auth.sign_data(data);
-
-        assert!(auth.verify_signature(data, &signature).is_ok());
-
-        // Tampered data should fail
-        let tampered = b"tampered data";
-        assert!(auth.verify_signature(tampered, &signature).is_err());
     }
 
     #[test]

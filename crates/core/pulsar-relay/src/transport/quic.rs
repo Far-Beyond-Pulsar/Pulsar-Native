@@ -5,13 +5,10 @@
 //! generation, connection handling, and comprehensive metrics integration.
 
 use anyhow::{Context, Result};
-use quinn::{
-    crypto::rustls::QuicClientConfig, Endpoint, RecvStream, SendStream, ServerConfig, VarInt,
-};
+use quinn::{Endpoint, RecvStream, SendStream, ServerConfig, VarInt};
 use rcgen::{CertificateParams, DistinguishedName, DnType};
 use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
 use std::{
-    net::SocketAddr,
     path::Path,
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -388,78 +385,6 @@ impl QuicServer {
         Ok((certs, key))
     }
 
-    /// Create a QUIC client endpoint for P2P connections with post-quantum key exchange
-    ///
-    /// # Arguments
-    /// * `bind_addr` - Local socket address to bind to
-    /// * `allow_insecure` - If true, skips server certificate verification (DANGEROUS, dev only)
-    ///
-    /// # Security
-    ///
-    /// When `allow_insecure` is `false` (the default), the endpoint performs standard
-    /// TLS certificate validation using the system CA roots. P2P connections that use
-    /// self-signed certificates will fail unless the server certificate chains to a
-    /// trusted root. For development environments, set `allow_insecure` to `true`,
-    /// or provide trusted certificates via the `PULSAR_TLS_CERT` / `PULSAR_TLS_KEY`
-    /// configuration variables.
-    pub async fn create_p2p_endpoint(
-        bind_addr: SocketAddr,
-        allow_insecure: bool,
-    ) -> Result<Endpoint> {
-        let mut endpoint =
-            Endpoint::client(bind_addr).context("Failed to create client endpoint")?;
-
-        let provider = rustls::crypto::aws_lc_rs::default_provider();
-
-        let crypto = if allow_insecure {
-            warn!("⚠️  P2P certificate verification is DISABLED — connections are vulnerable to MITM attacks");
-            rustls::ClientConfig::builder_with_provider(Arc::new(provider))
-                .with_safe_default_protocol_versions()
-                .context("rustls rejected its default protocol versions")?
-                .dangerous()
-                .with_custom_certificate_verifier(Arc::new(SkipServerVerification))
-                .with_no_client_auth()
-        } else {
-            // Default: use platform CA roots for proper certificate validation.
-            // If no CA roots are available and the server uses self-signed certs,
-            // the handshake will fail — this is the correct secure behaviour.
-            // Users should either:
-            //   • provide trusted certificates via PULSAR_TLS_CERT/PULSAR_TLS_KEY, or
-            //   • set p2p_allow_insecure = true for development only.
-            let mut root_store = rustls::RootCertStore::empty();
-            root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-
-            rustls::ClientConfig::builder_with_provider(Arc::new(provider))
-                .with_safe_default_protocol_versions()
-                .context("rustls rejected its default protocol versions")?
-                .with_root_certificates(root_store)
-                .with_no_client_auth()
-        };
-
-        let mut client_config = quinn::ClientConfig::new(Arc::new(
-            QuicClientConfig::try_from(crypto).context("Failed to create QUIC client config")?,
-        ));
-
-        let mut transport = quinn::TransportConfig::default();
-        transport
-            .max_idle_timeout(Some(
-                IDLE_TIMEOUT
-                    .try_into()
-                    .context("IDLE_TIMEOUT out of range")?,
-            ))
-            .keep_alive_interval(Some(KEEP_ALIVE_INTERVAL));
-
-        client_config.transport_config(Arc::new(transport));
-        endpoint.set_default_client_config(client_config);
-
-        METRICS
-            .connections_total
-            .with_label_values(&["quic", "p2p"])
-            .inc();
-
-        Ok(endpoint)
-    }
-
     /// Get server statistics
     pub fn stats(&self) -> (u64, u64, u64, u64) {
         (
@@ -482,49 +407,6 @@ impl QuicServer {
     }
 }
 
-/// Custom certificate verifier that skips verification for P2P connections
-#[derive(Debug)]
-struct SkipServerVerification;
-
-impl rustls::client::danger::ServerCertVerifier for SkipServerVerification {
-    fn verify_server_cert(
-        &self,
-        _end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _server_name: &rustls::pki_types::ServerName<'_>,
-        _ocsp_response: &[u8],
-        _now: rustls::pki_types::UnixTime,
-    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-        Ok(rustls::client::danger::ServerCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        _message: &[u8],
-        _cert: &CertificateDer<'_>,
-        _dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        _message: &[u8],
-        _cert: &CertificateDer<'_>,
-        _dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        vec![
-            rustls::SignatureScheme::RSA_PKCS1_SHA256,
-            rustls::SignatureScheme::ECDSA_NISTP256_SHA256,
-            rustls::SignatureScheme::ED25519,
-        ]
-    }
-}
-
 /// The rate of a stream that carried `bytes` in `seconds`, kept in the metrics
 /// as its connection's current one.
 fn note_rate(session_id: &str, bytes: u64, seconds: f64) -> f64 {
@@ -540,6 +422,49 @@ fn note_rate(session_id: &str, bytes: u64, seconds: f64) -> f64 {
 mod tests {
     use super::*;
     use tokio::sync::mpsc;
+
+    /// Custom certificate verifier that accepts any server
+    #[derive(Debug)]
+    struct SkipServerVerification;
+
+    impl rustls::client::danger::ServerCertVerifier for SkipServerVerification {
+        fn verify_server_cert(
+            &self,
+            _end_entity: &CertificateDer<'_>,
+            _intermediates: &[CertificateDer<'_>],
+            _server_name: &rustls::pki_types::ServerName<'_>,
+            _ocsp_response: &[u8],
+            _now: rustls::pki_types::UnixTime,
+        ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+            Ok(rustls::client::danger::ServerCertVerified::assertion())
+        }
+
+        fn verify_tls12_signature(
+            &self,
+            _message: &[u8],
+            _cert: &CertificateDer<'_>,
+            _dss: &rustls::DigitallySignedStruct,
+        ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+            Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+        }
+
+        fn verify_tls13_signature(
+            &self,
+            _message: &[u8],
+            _cert: &CertificateDer<'_>,
+            _dss: &rustls::DigitallySignedStruct,
+        ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+            Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+        }
+
+        fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+            vec![
+                rustls::SignatureScheme::RSA_PKCS1_SHA256,
+                rustls::SignatureScheme::ECDSA_NISTP256_SHA256,
+                rustls::SignatureScheme::ED25519,
+            ]
+        }
+    }
 
     #[tokio::test]
     async fn test_server_stats() {

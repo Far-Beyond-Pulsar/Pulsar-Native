@@ -6,6 +6,7 @@
 //! its tab closes, so it reopens in one click. Below them is the project's
 //! content tree: its folders, and the files in each expanded folder.
 
+use rust_i18n::t;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -136,12 +137,12 @@ impl SidebarSection {
         *self == SidebarSection::Files
     }
 
-    pub fn title(self) -> &'static str {
+    pub fn title(self) -> String {
         match self {
-            SidebarSection::Files => "Navigation",
-            SidebarSection::Extensions => "Extensions",
-            SidebarSection::Agents => "Agent Chat",
-            SidebarSection::Tasks => "Tasks",
+            SidebarSection::Files => "Navigation".to_string(),
+            SidebarSection::Extensions => t!("Sidebar.Extensions").to_string(),
+            SidebarSection::Agents => t!("Sidebar.AgentChat").to_string(),
+            SidebarSection::Tasks => t!("Footer.Tasks").to_string(),
         }
     }
 }

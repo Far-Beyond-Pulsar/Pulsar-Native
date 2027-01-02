@@ -1,50 +1,10 @@
 # UI Translations - fr
 
-Calendar.week.0: Di
-Calendar.week.1: Lu
-Calendar.week.2: Ma
-Calendar.week.3: Me
-Calendar.week.4: Je
-Calendar.week.5: Ve
-Calendar.week.6: Sa
-Calendar.month.January: Janvier
-Calendar.month.February: Février
-Calendar.month.March: Mars
-Calendar.month.April: Avril
-Calendar.month.May: Mai
-Calendar.month.June: Juin
-Calendar.month.July: Juillet
-Calendar.month.August: Août
-Calendar.month.September: Septembre
-Calendar.month.October: Octobre
-Calendar.month.November: Novembre
-Calendar.month.December: Décembre
-DatePicker.placeholder: "Sélectionner une date"
-Dropdown.placeholder: "Veuillez sélectionner"
-Dock.Unnamed: Sans nom
-Dock.Close: Fermer
-Dock.Zoom In: Zoom avant
-Dock.Zoom Out: Zoom arrière
-Dock.Collapse: Réduire
-Dock.Expand: Développer
-Modal.ok: OK
-Modal.cancel: Annuler
-List.search_placeholder: Rechercher...
-Input.Replace: Remplacer
-Input.Replace All: Tout remplacer
-Input.Cut: Couper
-Input.Copy: Copier
-Input.Paste: Coller
-Input.Select All: Tout sélectionner
-Input.Go to Definition: Aller à la définition
-Input.Show Code Actions: Afficher les actions de code
-
 # Window Titles
 Window.Title.AboutPulsar: "À propos de Pulsar Engine"
 Window.Title.FileManager: "Gestionnaire de fichiers"
 Window.Title.Problems: "Problèmes"
 Window.Title.TypeDebugger: "Débogueur de types"
-Window.Title.Settings: "Paramètres"
 Window.Title.Documentation: "Documentation"
 
 # Menus

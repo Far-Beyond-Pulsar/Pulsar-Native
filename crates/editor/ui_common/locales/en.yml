@@ -1,50 +1,10 @@
 # UI Translations - en
 
-Calendar.week.0: Su
-Calendar.week.1: Mo
-Calendar.week.2: Tu
-Calendar.week.3: We
-Calendar.week.4: Th
-Calendar.week.5: Fr
-Calendar.week.6: Sa
-Calendar.month.January: January
-Calendar.month.February: February
-Calendar.month.March: March
-Calendar.month.April: April
-Calendar.month.May: May
-Calendar.month.June: June
-Calendar.month.July: July
-Calendar.month.August: August
-Calendar.month.September: September
-Calendar.month.October: October
-Calendar.month.November: November
-Calendar.month.December: December
-DatePicker.placeholder: "Select date"
-Dropdown.placeholder: "Please select"
-Dock.Unnamed: Unnamed
-Dock.Close: Close
-Dock.Zoom In: Zoom In
-Dock.Zoom Out: Zoom Out
-Dock.Collapse: Collapse
-Dock.Expand: Expand
-Modal.ok: OK
-Modal.cancel: Cancel
-List.search_placeholder: Search...
-Input.Replace: Replace
-Input.Replace All: Replace All
-Input.Cut: Cut
-Input.Copy: Copy
-Input.Paste: Paste
-Input.Select All: Select All
-Input.Go to Definition: Go to Definition
-Input.Show Code Actions: Show Code Actions
-
 # Window Titles
 Window.Title.AboutPulsar: "About Pulsar Engine"
 Window.Title.FileManager: "File Manager"
 Window.Title.Problems: "Problems"
 Window.Title.TypeDebugger: "Type Debugger"
-Window.Title.Settings: "Settings"
 Window.Title.Documentation: "Documentation"
 
 # Menus

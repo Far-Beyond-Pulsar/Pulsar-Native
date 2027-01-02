@@ -3852,6 +3852,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ec4rs"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b31a881d38439026e3d5dd938ab20328d36e23caca8fd5981c42e4b677f5842"
+
+[[package]]
 name = "ecdsa"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4630,6 +4636,20 @@ name = "fearless_simd"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
+
+[[package]]
+name = "ferroni"
+version = "2.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "052c4bfb36aac0fe1f4bdbab276e14c9eca89067e598ecd0331a8684cbc21df6"
+dependencies = [
+ "aho-corasick",
+ "bitflags 2.13.3",
+ "memchr",
+ "regex-automata",
+ "regex-syntax",
+ "smallvec",
+]
 
 [[package]]
 name = "ff"
@@ -9321,6 +9341,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 
 [[package]]
+name = "irosashi"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e7f3269b06ae14428880a0438faaa10e78a280e302c5708f96d1743467dd904"
+dependencies = [
+ "bitflags 2.13.3",
+ "ferroni",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.27",
+]
+
+[[package]]
 name = "is-docker"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9574,6 +9607,8 @@ dependencies = [
 name = "json_plugin"
 version = "0.1.0"
 dependencies = [
+ "mockaco-core",
+ "mockaco-language",
  "plugin_editor_api",
  "pulsar_language",
  "pulsar_plugins",
@@ -11207,7 +11242,7 @@ dependencies = [
 [[package]]
 name = "mockaco-core"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=030ab1534142df8d698665912f9184f8672829b7#030ab1534142df8d698665912f9184f8672829b7"
 dependencies = [
  "regex",
  "ropey 1.6.1",
@@ -11216,7 +11251,7 @@ dependencies = [
 [[package]]
 name = "mockaco-diff"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=030ab1534142df8d698665912f9184f8672829b7#030ab1534142df8d698665912f9184f8672829b7"
 dependencies = [
  "mockaco-core",
  "similar 3.3.0",
@@ -11225,7 +11260,7 @@ dependencies = [
 [[package]]
 name = "mockaco-gpui"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=030ab1534142df8d698665912f9184f8672829b7#030ab1534142df8d698665912f9184f8672829b7"
 dependencies = [
  "gpui-ce",
  "mockaco-core",
@@ -11237,8 +11272,9 @@ dependencies = [
 [[package]]
 name = "mockaco-language"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=030ab1534142df8d698665912f9184f8672829b7#030ab1534142df8d698665912f9184f8672829b7"
 dependencies = [
+ "irosashi",
  "mockaco-core",
  "streaming-iterator",
  "tree-sitter",
@@ -11248,7 +11284,7 @@ dependencies = [
 [[package]]
 name = "mockaco-renderer"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb#9e63d6afb4b0c9f8f4aee4b522ca0046a9396deb"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=030ab1534142df8d698665912f9184f8672829b7#030ab1534142df8d698665912f9184f8672829b7"
 dependencies = [
  "mockaco-core",
 ]
@@ -15064,7 +15100,6 @@ dependencies = [
  "tracing-opentelemetry",
  "tracing-subscriber",
  "uuid",
- "webpki-roots",
  "wiremock",
 ]
 
@@ -18624,11 +18659,13 @@ name = "script_editor_plugin"
 version = "0.1.5"
 dependencies = [
  "anyhow",
+ "ec4rs",
  "editor_task_queue",
  "engine_fs",
  "engine_state",
  "futures",
  "gpui-ce",
+ "ignore",
  "log",
  "mockaco-core",
  "mockaco-diff",
@@ -18641,6 +18678,7 @@ dependencies = [
  "pulsar_language",
  "pulsar_lsp",
  "pulsar_plugins",
+ "regex",
  "rust-i18n",
  "schemars",
  "serde",
@@ -22233,6 +22271,9 @@ dependencies = [
  "engine_state",
  "gpui-ce",
  "image",
+ "irosashi",
+ "mockaco-gpui",
+ "mockaco-language",
  "open",
  "parking_lot",
  "plugin_editor_api",

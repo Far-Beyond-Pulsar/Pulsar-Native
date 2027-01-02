@@ -3,7 +3,7 @@
 //! A texture's size is part of its cook. When the groups that claim a texture
 //! now ask for another size than the one it was loaded at (a second component
 //! claimed a larger group, a claim was released, the preset or the overrides
-//! file changed), `helio_component` reports the source
+//! file changed), `helio_textures` reports the source
 //! ([`helio_textures::texture_groups::StaleCursor`]). This is the host half:
 //! each world reads its own cursor and calls `World::asset_source_changed` for
 //! the sources it shows, so the world loads them again (off the frame thread,

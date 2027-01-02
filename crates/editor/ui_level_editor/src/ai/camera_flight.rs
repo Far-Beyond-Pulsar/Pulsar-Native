@@ -294,10 +294,10 @@ fn collect(
     camera: Camera,
     listener: &FlightListener,
     folder: &Path,
+    started: Instant,
     taken: Duration,
     patience: Duration,
 ) -> Result<FlightReport, String> {
-    let started = Instant::now();
     let mut limit = taken.min(patience);
     loop {
         match listener
@@ -368,9 +368,19 @@ fn fly(arguments: &str) -> Result<serde_json::Value, String> {
     let project = engine_state::get_project_path().map(PathBuf::from);
     let folder = output_folder(&arguments.folder, project.as_deref())?;
     request(&state, camera, flight)?;
-    // A viewport at rest does not look for requests until asked for a frame.
-    let _ = ui_common::ui_call::call(Duration::from_secs(2), |cx| cx.refresh_windows());
-    let mut report = collect(&state, camera, &listener, &folder, FLIGHT_TAKEN, patience)?;
+    // A viewport at rest does not look for requests until asked for a frame. Ask for as
+    // long as the flight may wait to be taken: a redraw given up on is not made later.
+    let asked = Instant::now();
+    let _ = ui_common::ui_call::call(FLIGHT_TAKEN.min(patience), |cx| cx.refresh_windows());
+    let mut report = collect(
+        &state,
+        camera,
+        &listener,
+        &folder,
+        asked,
+        FLIGHT_TAKEN,
+        patience,
+    )?;
     report.present_mode = Some(present_mode());
     let document = summary::document(&plan, &report);
     let text = serde_json::to_vec(&document).map_err(|e| format!("flight.json: {e}"))?;
@@ -497,6 +507,7 @@ mod tests {
             Camera::Editor,
             &listener,
             folder.path(),
+            Instant::now(),
             soon,
             never,
         )
@@ -512,6 +523,7 @@ mod tests {
             Camera::Editor,
             &listener,
             folder.path(),
+            Instant::now(),
             soon,
             soon * 3,
         )
@@ -541,8 +553,16 @@ mod tests {
         assert!(state.read().build.pending_flight.is_none());
         let folder = tempfile::tempdir().unwrap();
         let soon = Duration::from_millis(50);
-        let error =
-            collect(&state, Camera::Play, &listener, folder.path(), soon, soon).unwrap_err();
+        let error = collect(
+            &state,
+            Camera::Play,
+            &listener,
+            folder.path(),
+            Instant::now(),
+            soon,
+            soon,
+        )
+        .unwrap_err();
         assert!(error.contains("Game tab"), "{error}");
         assert!(state.read().play.pie.pending_flight.is_none());
     }
