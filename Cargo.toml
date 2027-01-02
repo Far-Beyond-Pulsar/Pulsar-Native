@@ -1062,7 +1062,6 @@ wayland-client = "0.31"
 wayland-protocols = "0.32"
 web-sys = "0.3"
 web-time = "1"
-webpki-roots = "1.0"
 winreg = "0.56"
 wtransport-proto = "0.7"
 zip = { version = "9.0", default-features = false }
@@ -1364,6 +1363,10 @@ todo = "deny"
 too_many_arguments = "allow"
 type_complexity = "allow"
 wrong_self_convention = "allow"
+# These find nothing today (#3644).
+rc_mutex = "warn"
+set_contains_or_insert = "warn"
+suspicious_xor_used_as_pow = "warn"
 
 ###################################
 # Typos
@@ -1405,7 +1408,7 @@ files.extend-exclude = [
 # Level of detail, multiple importance sampling and a material's usual name for how metal it is.
 default.extend-words = { lod = "lod", LOD = "LOD", Lod = "Lod", mis = "mis", MIS = "MIS", metalness = "metalness", Metalness = "Metalness", udid = "udid", nd = "nd", Nd = "Nd", ND = "ND", arbitre = "arbitre", Canva = "Canva", caf = "caf", unparseable = "unparseable", unparented = "unparented", PN = "PN" }
 # Names, licence codes, command flags and input that tests misspell on purpose.
-default.extend-identifiers = { ba = "ba", pn = "pn", abd = "abd", flase = "flase", fasle = "fasle", gam = "gam", FO = "FO", befores = "befores", an_attached_copys_repeat_of_a_registration_is_not_a_second_one = "an_attached_copys_repeat_of_a_registration_is_not_a_second_one", top_speed_is_the_benchs = "top_speed_is_the_benchs" }
+default.extend-identifiers = { ba = "ba", pn = "pn", abd = "abd", flase = "flase", fasle = "fasle", gam = "gam", FO = "FO", befores = "befores", sesion = "sesion", hpe = "hpe", this_programs_use_is_not_anothers = "this_programs_use_is_not_anothers", an_attached_copys_repeat_of_a_registration_is_not_a_second_one = "an_attached_copys_repeat_of_a_registration_is_not_a_second_one", top_speed_is_the_benchs = "top_speed_is_the_benchs" }
 
 ###################################
 # Patch: redirect external git deps

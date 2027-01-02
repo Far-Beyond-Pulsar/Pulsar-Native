@@ -83,7 +83,7 @@ static ORIGINS: std::sync::LazyLock<
 
 /// Remember that a plugin's registration added project owner `owner`. An
 /// engine crate's own registration (`pulsar_plugins::engine_origin!`, such as
-/// the Texture Quality settings of `helio_component`) is not a plugin's: its
+/// the Texture Quality settings of `helio_textures`) is not a plugin's: its
 /// owner stays one of the engine's pages.
 pub(crate) fn record_origin(owner: &str, origin: &'static str) {
     if origin.starts_with(pulsar_plugins::ENGINE_ORIGIN_PREFIX) {

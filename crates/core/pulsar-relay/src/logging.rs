@@ -143,16 +143,6 @@ pub fn log_status(icon: &str, message: &str, status: &str, is_success: bool) {
     tracing::debug!("{} {} → {}", icon, message, colored_status);
 }
 
-/// Log a metric with formatting
-pub fn log_metric(icon: &str, label: &str, value: &str) {
-    tracing::debug!(
-        "{} {} = {}",
-        icon,
-        label.bright_cyan(),
-        value.bright_yellow().bold()
-    );
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
