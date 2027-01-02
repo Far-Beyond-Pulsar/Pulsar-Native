@@ -102,14 +102,16 @@ impl pulsar_plugins::Contribution for Language {
         self.display_name.to_string()
     }
 
+    /// Its file types, written as an editor's are (`JSON (.json)`), so that a
+    /// search for an extension finds its plugin.
     fn children(&self) -> Vec<pulsar_plugins::Summary> {
         self.file_extensions
             .iter()
             .map(|extension| {
                 pulsar_plugins::Summary::new(
-                    "language.extension",
+                    "language.file_type",
                     *extension,
-                    *extension,
+                    format!("{} (.{extension})", self.display_name),
                     self.origin,
                 )
             })
