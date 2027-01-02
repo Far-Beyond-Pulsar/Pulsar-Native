@@ -2,6 +2,7 @@
 //! headset shows a new picture every refresh (8.3 ms at 120 Hz); a frame not
 //! ready in time is made up from the last one, which is what stutter is.
 
+use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 /// How often the numbers are logged.
@@ -124,7 +125,8 @@ impl Timing {
         );
         let ms = |time: Duration| time.as_secs_f64() * 1000.0;
         for ((_, name), spent) in PARTS.iter().zip(&self.spent) {
-            report += &format!(
+            let _ = write!(
+                report,
                 " | {name} {:.1} ms (worst {:.1})",
                 ms(spent.total) / frames,
                 ms(spent.worst)
@@ -133,8 +135,8 @@ impl Timing {
         for (eye, name) in ["left", "right"].into_iter().enumerate() {
             let (total, known) = self.gpu[eye];
             match known {
-                0 => report += &format!(" | GPU {name} eye not measured"),
-                _ => report += &format!(" | GPU {name} eye {:.1} ms", total / known as f32),
+                0 => _ = write!(report, " | GPU {name} eye not measured"),
+                _ => _ = write!(report, " | GPU {name} eye {:.1} ms", total / known as f32),
             }
         }
         self.passes.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -145,7 +147,8 @@ impl Timing {
                 .take(PASSES)
                 .map(|(name, ms)| format!("{name} {ms:.1}"))
                 .collect();
-            report += &format!(
+            let _ = write!(
+                report,
                 " | costliest left-eye passes (ms): {}",
                 costliest.join(", ")
             );

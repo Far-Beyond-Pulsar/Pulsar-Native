@@ -2,6 +2,7 @@
 //! controls for every server, registered as plugin settings
 //! (`pulsar_settings::plugin`) and read back here as [`ServerSettings`].
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use pulsar_config::{DropdownOption, FieldType, NamespaceSchema, SchemaEntry, Validator};
@@ -329,10 +330,11 @@ fn launch_settings(schema: NamespaceSchema, prefix: &str, server: Option<&str>) 
 fn server_choice(own: &str, alternatives: &[&ServerAlternative]) -> SchemaEntry {
     let mut description = format!("Which server runs ({own} is the default).");
     for alternative in alternatives {
-        description.push_str(&format!(
+        let _ = write!(
+            description,
             " {}: {}",
             alternative.label, alternative.description
-        ));
+        );
     }
     let options = std::iter::once(DropdownOption::new(own, ""))
         .chain(

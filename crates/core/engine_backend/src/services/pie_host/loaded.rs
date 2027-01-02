@@ -267,6 +267,7 @@ fn remove(copy: &Path) {
 #[expect(clippy::disallowed_methods)] // real files, as the loader uses them
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     const NOW: Duration = Duration::from_secs(1_800_000_000);
 
@@ -374,9 +375,10 @@ mod tests {
                 pulsar_pie_abi::SYM_INIT,
             ] {
                 let symbol = name(symbol);
-                code.push_str(&format!(
-                    "#[no_mangle] pub extern \"C\" fn {symbol}() {{ std::process::abort() }}\n"
-                ));
+                let _ = writeln!(
+                    code,
+                    "#[no_mangle] pub extern \"C\" fn {symbol}() {{ std::process::abort() }}"
+                );
             }
             let source = dir.path().join(format!("v{version}.rs"));
             let library = dir

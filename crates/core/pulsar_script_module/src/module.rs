@@ -39,6 +39,7 @@
 
 use bincode::{Decode, Encode};
 use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
 
 use crate::types::{Type, MAX_TYPE_DEPTH};
 
@@ -814,9 +815,9 @@ impl std::fmt::Display for SourceLoc {
         if !self.file.is_empty() {
             let mut at = self.file.clone();
             if let Some(line) = self.line {
-                at.push_str(&format!(":{line}"));
+                let _ = write!(at, ":{line}");
                 if let Some(column) = self.column {
-                    at.push_str(&format!(":{column}"));
+                    let _ = write!(at, ":{column}");
                 }
             }
             parts.push(format!("in {at}"));
