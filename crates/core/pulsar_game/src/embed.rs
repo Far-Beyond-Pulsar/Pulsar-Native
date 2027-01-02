@@ -453,7 +453,7 @@ impl EmbeddedGame {
             scene_store.clone(),
             Arc::clone(&orders),
             Arc::clone(&freecam),
-            session.tick_loop.control().clone(),
+            session.tick_loop.control(),
             (*device).clone(),
             (*queue).clone(),
             color_format,
