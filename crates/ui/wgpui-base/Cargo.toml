@@ -21,8 +21,6 @@ editor-core = []
 test-support = ["gpui/test-support"]
 inspector = ["gpui/inspector"]
 
-# Only what the modules named in `lib.rs` use. A module from the component
-# migration brings its own dependencies when it is added there.
 [dependencies]
 anyhow.workspace = true
 aho-corasick = { workspace = true }

@@ -1494,5 +1494,4 @@ pulsar_scenedb_derive = { path = "crates/external/scenedb/crates/pulsar_scenedb_
 [workspace.metadata.cargo-shear]
 ignored-paths = [
     "crates/core/pulsar_script_object_model/src/contract.rs",
-    "crates/ui/wgpui-base/src/**",
 ]
