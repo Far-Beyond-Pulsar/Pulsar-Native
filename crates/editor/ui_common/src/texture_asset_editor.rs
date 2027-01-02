@@ -1,9 +1,10 @@
 //! Reflected texture asset editor backed by the shared searchable asset picker.
 
-use crate::asset_picker::{AssetPickedEvent, AssetPicker, AssetQuery};
+use crate::asset_picker::{AssetPickedEvent, AssetPicker, AssetQuery, LinkLookup};
 use gpui::{prelude::*, *};
 use pulsar_reflection::{
-    BoundPropertyEditor, PropertyEditorArgs, PropertyEditorFactory, TextureAssetKind, TextureSrc,
+    AssetKind as _, BoundPropertyEditor, PropertyEditorArgs, PropertyEditorFactory,
+    TextureAssetKind, TextureSrc,
 };
 use std::path::PathBuf;
 use ui::button::{Button, ButtonVariants as _};
@@ -15,6 +16,8 @@ struct TextureSrcEditor {
     prop_name: String,
     picker: Entity<AssetPicker>,
     path: String,
+    /// Finds `path` from a typed reference, off the UI thread.
+    link: LinkLookup,
     write_back: pulsar_reflection::PropertyWriteBack,
     _subscriptions: Vec<Subscription>,
 }
@@ -27,21 +30,9 @@ impl TextureSrcEditor {
             .cloned()
             .unwrap_or_default();
         let project_root = engine_state::get_project_path().map(PathBuf::from);
-        let path = value
-            .legacy_path()
-            .map(str::to_owned)
-            .or_else(|| {
-                value.asset_ref().and_then(|reference| {
-                    project_root.as_deref().and_then(|root| {
-                        AssetPicker::resolve_asset_ref_path(root, &reference)
-                            .map(|path| path.to_string_lossy().into_owned())
-                    })
-                })
-            })
-            .unwrap_or_default();
         let picker = cx.new(|cx| {
             AssetPicker::new(
-                path.clone(),
+                String::new(),
                 Vec::new(),
                 project_root,
                 AssetQuery::for_kind::<TextureAssetKind>(),
@@ -54,6 +45,7 @@ impl TextureSrcEditor {
             window,
             |this: &mut Self, picker, _event: &AssetPickedEvent, window, cx| {
                 let selected = picker.read(cx).selected_path().to_owned();
+                this.link.cancel();
                 if this.path == selected {
                     return;
                 }
@@ -68,28 +60,50 @@ impl TextureSrcEditor {
             },
         )];
 
-        Self {
+        let mut editor = Self {
             label: args.display_name.to_owned(),
             id_prefix: args.id_prefix.to_owned(),
             prop_name: args.prop_name.to_owned(),
             picker,
-            path,
+            path: String::new(),
+            link: LinkLookup::default(),
             write_back: args.write_back.clone(),
             _subscriptions: subscriptions,
-        }
+        };
+        editor.set_value(&value, cx);
+        editor
     }
 
     fn set_value(&mut self, value: &TextureSrc, cx: &mut Context<Self>) {
-        let path = value
-            .legacy_path()
-            .map(str::to_owned)
-            .or_else(|| {
-                let root = engine_state::get_project_path().map(PathBuf::from)?;
-                let reference = value.asset_ref()?;
-                AssetPicker::resolve_asset_ref_path(&root, &reference)
-                    .map(|path| path.to_string_lossy().into_owned())
-            })
-            .unwrap_or_default();
+        if let Some(path) = value.legacy_path() {
+            self.link.cancel();
+            self.show_path(path.to_owned(), cx);
+            return;
+        }
+        let root = engine_state::get_project_path().map(PathBuf::from);
+        let (Some(reference), Some(root)) = (value.asset_ref(), root) else {
+            self.link.cancel();
+            self.show_path(String::new(), cx);
+            return;
+        };
+        let found = self.link.follow(
+            &root,
+            TextureAssetKind::KIND,
+            reference.as_str(),
+            cx,
+            |this: &mut Self, path, cx| {
+                this.link.finish();
+                this.show_path(path, cx);
+                // The "Loading…" label goes even when the path did not change.
+                cx.notify();
+            },
+        );
+        if let Some(path) = found {
+            self.show_path(path, cx);
+        }
+    }
+
+    fn show_path(&mut self, path: String, cx: &mut Context<Self>) {
         if self.path == path {
             return;
         }
@@ -102,7 +116,9 @@ impl TextureSrcEditor {
 
 impl Render for TextureSrcEditor {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let display = if self.path.is_empty() {
+        let display = if self.path.is_empty() && self.link.pending() {
+            "Loading…".to_owned()
+        } else if self.path.is_empty() {
             "No texture selected".to_owned()
         } else {
             std::path::Path::new(&self.path)
