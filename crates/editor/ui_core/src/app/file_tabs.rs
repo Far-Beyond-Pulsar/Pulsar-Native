@@ -55,10 +55,17 @@ fn is_class(folder: &Path) -> bool {
     engine_fs::virtual_fs::is_file(&folder.join("class.json"))
 }
 
-/// Every tab that shows `path` or a file in it and does not follow a rename by
-/// itself.
+/// Whether a tab of `file` holds `path`: it shows `path` or a file in it, or
+/// `path` is in the class the tab edits, whose editor saves all its files.
+fn holds(file: &Path, path: &Path) -> bool {
+    let folder = file.parent().filter(|folder| is_class(folder));
+    let class = folder.or_else(|| is_class(file).then_some(file));
+    rest_in(file, path).is_some() || class.is_some_and(|class| rest_in(path, class).is_some())
+}
+
+/// Every tab that holds `path` and does not follow a rename by itself.
 fn tabs_in(path: &Path, cx: &App) -> Vec<Tab> {
-    let mut tabs = tabs_where(cx, |file| rest_in(file, path).is_some());
+    let mut tabs = tabs_where(cx, |file| holds(file, path));
     tabs.retain(|tab| !(tab.built(cx) && FOLLOWING.contains(&tab.panel.panel_name(cx))));
     tabs
 }
@@ -98,6 +105,16 @@ impl FileTabs for DockTabs {
         let (name, close) = (open.name(), open.close(cx));
         Some(format!(
             "{name} is open in an editor: {close} before renaming or moving it"
+        ))
+    }
+
+    fn delete_refused(&self, path: &Path, cx: &App) -> Option<String> {
+        // Every tab: one that is not built yet still holds its file.
+        let tabs = tabs_where(cx, |file| holds(file, path));
+        let open = tabs.first()?;
+        let (name, close) = (open.name(), open.close(cx));
+        Some(format!(
+            "{name} is open in an editor: {close} before deleting it"
         ))
     }
 

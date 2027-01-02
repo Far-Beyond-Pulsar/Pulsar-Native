@@ -21,8 +21,8 @@ mod tests;
 pub use executor::execute_command;
 pub(crate) use executor::execute_command_in_run;
 pub use types::{
-    CommandResult, ComponentData, PropertyOnMany, SceneCommand, TransformField, TransformOnMany,
-    TypedComponent,
+    CommandResult, ComponentData, NewObject, NewParent, PropertyOnMany, SceneCommand,
+    TransformField, TransformOnMany, TypedComponent,
 };
 
 /// The editor's Duplicate: one copy of `source_id`, where the source is,

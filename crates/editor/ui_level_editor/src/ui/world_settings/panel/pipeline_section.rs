@@ -13,7 +13,7 @@ use ui::{
 };
 use ui_common::{tokens::ICON_ROW, AssetPickedEvent, AssetPicker, AssetQuery};
 
-use super::{mark_world_settings_dirty, WorldSettingsPanelImpl};
+use super::WorldSettingsPanelImpl;
 use crate::WorldSettingsPanel;
 use engine_backend::subsystems::render::helio_renderer::pipelines;
 
@@ -249,11 +249,13 @@ impl WorldSettingsPanelImpl {
         id: Option<String>,
         cx: &mut Context<WorldSettingsPanel>,
     ) {
-        let mut state = self.state.write();
-        let settings = &mut state.scene.world_settings;
-        settings.render_pipeline = id.filter(|id| !id.is_empty());
-        settings.pipeline_version = pipelines::PIPELINE_VERSION;
-        mark_world_settings_dirty(&mut state);
+        self.state
+            .write()
+            .scene
+            .edit_world_settings(None, |settings| {
+                settings.render_pipeline = id.filter(|id| !id.is_empty());
+                settings.pipeline_version = pipelines::PIPELINE_VERSION;
+            });
         cx.notify();
     }
 }

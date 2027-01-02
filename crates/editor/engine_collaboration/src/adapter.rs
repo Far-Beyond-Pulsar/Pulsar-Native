@@ -632,6 +632,9 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
     /// The edits that take the scene back to how it was before `op` ran.
     fn inverse(&self, _op: &SceneOp, undo: &SceneUndo) -> Option<SceneOp> {
         let mut edits = Vec::new();
+        // Where the recreated objects go among their siblings. Last: one of
+        // them may go after another that a later step recreates.
+        let mut places = Vec::new();
         for step in undo.0.iter().rev() {
             match step {
                 Step::Created(id) => edits.push(Edit::Remove { id: id.clone() }),
@@ -653,7 +656,7 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
                     }
                     for (id, _, pred) in nodes {
                         if let Some(p) = pred {
-                            edits.push(Edit::MoveSibling {
+                            places.push(Edit::MoveSibling {
                                 id: id.clone(),
                                 after: p.clone(),
                             });
@@ -671,6 +674,7 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
                 }),
             }
         }
+        edits.extend(crate::diff::order_moves(places));
         (!edits.is_empty() && edits.len() <= MAX_EDITS).then_some(SceneOp(edits))
     }
 

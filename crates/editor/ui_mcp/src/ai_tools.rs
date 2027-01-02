@@ -17,46 +17,45 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use plugin_editor_api::{AiToolDefinition, ToolEffect};
+use plugin_manager::tool_bridge::no_file_named;
 use pulsar_mcp::{Annotations, ToolInfo, ToolProvider, ToolResult};
 use serde_json::{Value, json};
 
 struct AiTools;
 
-/// What a tool name says about its effects. The tools carry no annotations of
-/// their own, so this is a conservative reading of the verb: an unknown verb is
-/// treated as a write.
-fn annotations_for(name: &str) -> Annotations {
-    let words: Vec<&str> = name.split('_').collect();
-    let has = |verbs: &[&str]| words.iter().any(|word| verbs.contains(word));
-    if has(&["delete", "remove", "destroy", "overwrite", "save", "clear"]) {
-        Annotations::DESTRUCTIVE
-    } else if has(&[
-        "list", "get", "query", "describe", "find", "read", "search", "inspect",
-    ]) {
-        Annotations::READ_ONLY
-    } else {
-        Annotations::WRITES
+/// The MCP label of a tool: what it declares it does. A tool that declares
+/// nothing counts as able to destroy; nothing is read from its name.
+pub fn annotations_of(tool: &AiToolDefinition) -> Annotations {
+    match tool.effect {
+        Some(ToolEffect::ReadOnly) => Annotations::READ_ONLY,
+        Some(ToolEffect::Writes) => Annotations::WRITES,
+        Some(ToolEffect::WritesIdempotent) => Annotations {
+            idempotent: true,
+            ..Annotations::WRITES
+        },
+        Some(ToolEffect::Destructive) | None => Annotations::DESTRUCTIVE,
     }
 }
 
 fn file_context() -> PathBuf {
-    // A path inside the project that names no existing file: the tool picks the open
-    // editor, and the bridge's file-system check (which wants the path inside the
-    // project) allows it.
+    // The caller named no file: the tool picks the open editor.
     engine_state::get_project_path()
-        .map(|root| PathBuf::from(root).join(".pulsar").join("mcp-call"))
+        .map(|root| no_file_named(Path::new(&root)))
         .unwrap_or_default()
 }
 
 /// The file a call's `file_path` names: a relative path is one in the open
 /// project, as the chat panel reads it, and it must exist there. A mistyped one
-/// would otherwise name no level, and the tool would act on the only open one.
+/// is refused here, before a tool that falls back to what is open can take it.
 /// The bridge's file-system check still refuses a path that leaves the project.
 fn named_file(path: &str, project: Option<&Path>) -> Result<PathBuf, String> {
     match project {
         // An empty path names no file.
         Some(root) if !path.is_empty() && Path::new(path).is_relative() => {
             let file = root.join(path);
+            // A full path: the bridge would join a relative one to the project again.
+            let file = std::path::absolute(&file).unwrap_or(file);
             if engine_fs::virtual_fs::exists(&file).unwrap_or(false) {
                 Ok(file)
             } else {
@@ -106,7 +105,7 @@ impl ToolProvider for AiTools {
                     });
                 }
                 ToolInfo {
-                    annotations: annotations_for(&tool.definition.name),
+                    annotations: annotations_of(&tool.definition),
                     title: tool.definition.name.clone(),
                     description: tool.definition.description.clone(),
                     input_schema: schema,
@@ -193,26 +192,34 @@ mod tests {
     }
 
     #[test]
-    fn effects_are_read_from_the_verb() {
+    fn the_label_is_the_declared_effect_whatever_the_name_says() {
+        let tool = |effect| {
+            let tool = AiToolDefinition::new("level_editor_delete_objects", "", json!({}));
+            annotations_of(&match effect {
+                Some(effect) => tool.with_effect(effect),
+                None => tool,
+            })
+        };
+        assert_eq!(tool(Some(ToolEffect::ReadOnly)), Annotations::READ_ONLY);
+        assert_eq!(tool(Some(ToolEffect::Writes)), Annotations::WRITES);
         assert_eq!(
-            annotations_for("level_editor_list_objects"),
-            Annotations::READ_ONLY
+            tool(Some(ToolEffect::WritesIdempotent)),
+            Annotations {
+                idempotent: true,
+                ..Annotations::WRITES
+            }
         );
         assert_eq!(
-            annotations_for("level_editor_delete_objects"),
+            tool(Some(ToolEffect::Destructive)),
             Annotations::DESTRUCTIVE
         );
-        assert_eq!(
-            annotations_for("level_editor_save_scene"),
-            Annotations::DESTRUCTIVE
-        );
-        assert_eq!(
-            annotations_for("level_editor_spawn_object"),
-            Annotations::WRITES
-        );
-        assert_eq!(
-            annotations_for("level_editor_set_transform"),
-            Annotations::WRITES
-        );
+        // Nothing declared: the strictest label, even for a name that reads.
+        assert_eq!(tool(None), Annotations::DESTRUCTIVE);
+        let reads = AiToolDefinition::new("level_editor_list_objects", "", json!({}));
+        assert_eq!(annotations_of(&reads), Annotations::DESTRUCTIVE);
     }
+
 }
+
+#[cfg(test)]
+mod level_tool_tests;

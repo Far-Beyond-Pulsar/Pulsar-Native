@@ -555,6 +555,12 @@ impl TickLoop {
         self.paused
     }
 
+    /// Whether a script call is stopped in the debugger.
+    #[cfg(feature = "client")]
+    pub(crate) fn stopped_in_debugger(&self) -> bool {
+        self.debug_stopped
+    }
+
     /// While paused: run `frames` more ticks, one per [`tick_once`](Self::tick_once)
     /// call. Ignored while running.
     pub fn step(&mut self, frames: u32) {

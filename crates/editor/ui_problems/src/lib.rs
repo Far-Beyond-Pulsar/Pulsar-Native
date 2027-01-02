@@ -6,7 +6,8 @@
 //! for code-action previews.
 //!
 //! Entry points: `ProblemsDrawer` (embedded in the editor), `ProblemsWindow`
-//! (stand-alone window), `NavigateToDiagnostic` (event emitted on click).
+//! (stand-alone window), `NavigateToDiagnostic` (event emitted on click),
+//! and the `problems_dismiss` MCP tool (`tools`).
 //!
 //! Must not depend on: the language-server client, the engine runtime or any
 //! other `ui_*` crate beyond `ui_common`. Producers push `Diagnostic`s in; this
@@ -18,6 +19,7 @@ rust_i18n::i18n!("locales", fallback = "en");
 pub mod components;
 mod handlers;
 mod screen;
+mod tools;
 pub mod utils;
 pub mod window;
 

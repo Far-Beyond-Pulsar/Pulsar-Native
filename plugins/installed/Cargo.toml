@@ -332,6 +332,18 @@ pulsar_core = { workspace = true }
 # The sessions of tests/memory_over_ticks finish tasks; the test clears the
 # queue's history so it counts only what a session leaves behind.
 editor_task_queue = { workspace = true }
+# Every tool's declaration (tests/tool_declarations.rs): the engine's crates
+# that submit tools, and the chat panel's rules over the labels.
+ui_mcp = { workspace = true }
+ui_core = { workspace = true }
+ui_build = { workspace = true }
+ui_log_viewer = { workspace = true }
+ui_file_manager = { workspace = true }
+ui_flamegraph = { workspace = true }
+project_session = { workspace = true }
+agent_chat_tools = { workspace = true }
+pulsar_mcp = { workspace = true }
+tool_registry = { workspace = true }
 
 [lints]
 workspace = true

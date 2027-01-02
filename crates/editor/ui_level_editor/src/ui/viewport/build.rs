@@ -389,7 +389,8 @@ impl ViewportPanel {
         let camera_input = self.cached_frame_snapshot.camera_input.clone();
         let owner_view = cx.entity().entity_id();
 
-        let mouse = self.mouse_handles(pointer_events, &state_arc, gpu_engine, owner_view);
+        let pointer = self.viewport.read(cx).pointer.clone();
+        let mouse = self.mouse_handles(pointer_events, &state_arc, gpu_engine, owner_view, pointer);
         let show_context_menu = self.context_menu_opener(
             context_menu_builder(
                 create_menu_entries(),
@@ -471,6 +472,7 @@ impl ViewportPanel {
         state_arc: &Arc<parking_lot::RwLock<LevelEditorState>>,
         gpu_engine: &Arc<Mutex<engine_backend::services::gpu_renderer::GpuRenderer>>,
         owner_view: EntityId,
+        pointer: Option<Arc<crate::state::moving::ViewportPointer>>,
     ) -> MouseHandles {
         MouseHandles {
             input_state: self.input_state.clone(),
@@ -491,6 +493,7 @@ impl ViewportPanel {
             gpu_engine: gpu_engine.clone(),
             owner_view,
             camera_frame: self.camera_frame.clone(),
+            pointer,
         }
     }
 

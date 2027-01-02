@@ -25,10 +25,11 @@ use pulsar_pie_abi::InputEvent;
 use ui_helio_viewport::SurfaceTarget;
 
 use super::frame_times::FrameTimes;
+use super::inspecting::Inspections;
 use super::running::RunningGame;
 use super::screenshot::{self, UnseenFrames};
 use super::EVENTS_POLL;
-use crate::state::LevelEditorState;
+use crate::state::{LevelEditorState, PlayCall, PlayInspect};
 
 /// A game's tick and its renderer's construction recurse deeper than a
 /// thread's default stack allows for.
@@ -50,6 +51,8 @@ enum Command {
     Step(u32),
     /// Whether the events overlay is open.
     WatchEvents(bool),
+    Inspect(Box<PlayInspect>),
+    Call(Box<PlayCall>),
     Stop,
 }
 
@@ -69,6 +72,8 @@ pub(super) enum Stage {
 pub(super) struct Status {
     pub stage: Stage,
     pub paused: bool,
+    /// The frames the game has been through since it started.
+    pub frames: u64,
     /// Pause and resume commands not yet applied: until then `paused` is what
     /// the tab last asked for.
     pending_pauses: u32,
@@ -192,6 +197,18 @@ impl GameThread {
         self.send(Command::Step(frames));
     }
 
+    /// Read the game between two of its frames. A game that ended drops the
+    /// call, which its caller hears.
+    pub(super) fn inspect(&self, call: PlayInspect) {
+        self.send(Command::Inspect(Box::new(call)));
+    }
+
+    /// Call a method of the game between two of its frames. A game that ended
+    /// drops the call unrun, which its caller hears.
+    pub(super) fn call(&self, call: PlayCall) {
+        self.send(Command::Call(Box::new(call)));
+    }
+
     pub(super) fn watch_events(&mut self, watching: bool) {
         if self.watching_events != watching {
             self.watching_events = watching;
@@ -233,6 +250,8 @@ struct Running {
     last_tick: Instant,
     watching_events: bool,
     events_polled: Instant,
+    /// Reads waiting for their condition.
+    inspections: Inspections,
 }
 
 fn run(
@@ -280,6 +299,7 @@ fn run(
         last_tick: Instant::now(),
         watching_events: false,
         events_polled: Instant::now(),
+        inspections: Default::default(),
     };
 
     // One tick for each frame the display can show. The game runs the
@@ -301,6 +321,7 @@ fn run(
         // A tick longer than the interval is not made up for.
         due = due.max(Instant::now());
     }
+    running.inspections.end("Play was stopped or started again");
     running.game.stop();
 }
 
@@ -346,6 +367,40 @@ impl Running {
             }
             // Ends the loop before it gets here.
             Command::Stop => {}
+            Command::Inspect(call) => {
+                let game = &self.game;
+                self.inspections
+                    .begin(*call, Instant::now(), &mut |request| game.request(request));
+                self.end_inspections_of_an_ended_game();
+            }
+            Command::Call(call) => {
+                let ended = self.why_ended();
+                let game = &self.game;
+                super::inspecting::run_call(*call, ended, &mut |request| game.request(request));
+                self.end_inspections_of_an_ended_game();
+            }
+        }
+    }
+
+    /// A game that quit or cannot be drawn is not ticked again: nothing it is
+    /// waited for will come.
+    fn end_inspections_of_an_ended_game(&mut self) {
+        if let Some(why) = self.why_ended() {
+            self.inspections.end(why);
+        }
+    }
+
+    /// Why the game is no longer ticked, if it is not.
+    fn why_ended(&self) -> Option<&'static str> {
+        let status = self.status.lock();
+        if self.game.has_crashed() {
+            Some("the game crashed (see logs_query)")
+        } else if status.quit_requested {
+            Some("the game quit")
+        } else if status.draw_failure.is_some() {
+            Some("the game cannot be drawn and Play is ending")
+        } else {
+            None
         }
     }
 
@@ -410,6 +465,14 @@ impl Running {
             self.present();
         }
         self.report();
+        // Between this frame and the next one. A crashed game is not read.
+        if self.game.has_crashed() {
+            self.end_inspections_of_an_ended_game();
+        }
+        let game = &self.game;
+        self.inspections
+            .look(Instant::now(), &mut |request| game.request(request));
+        self.end_inspections_of_an_ended_game();
     }
 
     fn tick(&mut self) {
@@ -463,6 +526,7 @@ impl Running {
         let quit_requested = self.game.quit_requested();
         let draw_failure = self.game.draw_failure();
         let mut status = self.status.lock();
+        status.frames += 1;
         // A command sent since `paused` was read has the say.
         if status.pending_pauses == 0 {
             status.paused = paused;

@@ -36,11 +36,13 @@ use pulsar_scenedb::World;
 mod classes;
 mod collab;
 mod components;
+mod create;
 mod inspect;
 pub(crate) use inspect::camera_of;
 pub(super) use inspect::query_camera;
 mod objects;
 mod scene;
+mod surface;
 mod view;
 
 pub type StateArc = Arc<parking_lot::RwLock<LevelEditorState>>;
@@ -83,6 +85,9 @@ pub fn ai_tools() -> Vec<AiToolDefinition> {
             if let Some(category) = def.category {
                 ai_def = ai_def.with_category(category);
             }
+            if let Some(effect) = def.effect {
+                ai_def = ai_def.with_effect(effect);
+            }
             ai_def
         })
         .collect()
@@ -124,7 +129,9 @@ pub fn open_scene(ctx: &ToolContext) -> Result<StateArc> {
 /// Like [`open_scene`], for tools that change the level. Refused while
 /// Play-In-Editor runs: stopping Play restores the pre-Play level, so an edit
 /// made now would silently vanish, and a save would write the game's
-/// runtime state into the level file.
+/// runtime state into the level file. Refused too in a copy that may only be
+/// looked at or is out of sync, and while a person is moving something
+/// ([`refuse_while_moving`]).
 pub fn edit_scene(ctx: &ToolContext) -> Result<StateArc> {
     let state = open_scene(ctx)?;
     if !state.read().scene.is_edit_mode() {
@@ -147,7 +154,23 @@ pub fn edit_scene(ctx: &ToolContext) -> Result<StateArc> {
              can't be edited or saved. Ask the user to connect to the session again."
         );
     }
+    refuse_while_moving(&state)?;
     Ok(state)
+}
+
+/// Refused while a person is moving something in a viewport or making a brush
+/// stroke: their release records the move as one undo step from where it
+/// started. Asked once, before the call reads the level, so a move that begins
+/// while the call runs is not seen.
+fn refuse_while_moving(state: &StateArc) -> Result<()> {
+    let moving = crate::state::moving::person_moving(&state.read());
+    if let Some(moving) = moving {
+        bail!(
+            "The user is {}, so nothing was changed. Try again in a moment.",
+            moving.describe()
+        );
+    }
+    Ok(())
 }
 
 pub fn command_json(result: &CommandResult) -> Value {
@@ -469,6 +492,8 @@ fn apply_at(target: &mut Value, value: &Value, key: &str, parent: &str) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::moving::ViewportPointer;
+    use engine_backend::subsystems::render::SelectionMove;
 
     #[test]
     fn every_tool_is_collected_with_an_object_schema() {
@@ -692,6 +717,427 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // ── Several objects at once ──────────────────────────────────────────
+
+    /// An editor with an open level, and the tools called on it.
+    struct Bulk {
+        state: StateArc,
+        level: std::path::PathBuf,
+        _dir: tempfile::TempDir,
+        _registry: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl Bulk {
+        fn new() -> Self {
+            let registry = sessions::registry_lock();
+            let dir = tempfile::tempdir().unwrap();
+            let level = dir.path().join("Bulk.level");
+            std::fs::write(&level, "{}").unwrap();
+            let state = open_editor(Some(&level));
+            Self {
+                state,
+                level,
+                _dir: dir,
+                _registry: registry,
+            }
+        }
+
+        fn call(&self, tool: &str, args: Value) -> Value {
+            execute_ai_tool(&self.level, tool, args).unwrap_or_else(|e| panic!("{tool}: {e}"))
+        }
+
+        fn refused(&self, tool: &str, args: Value) -> String {
+            match execute_ai_tool(&self.level, tool, args) {
+                Ok(answer) => panic!("{tool} went through: {answer}"),
+                Err(error) => error.to_string(),
+            }
+        }
+
+        /// A parent with a child, and three roots after it:
+        /// `[parent, child, a, b, c]`.
+        fn family(&self) -> [String; 5] {
+            let made = self.call(
+                "level_editor_spawn_objects",
+                json!({ "objects": [
+                    { "name": "Parent", "position": [1.0, 0.0, 0.0] },
+                    { "name": "Child", "parent_id": "$0", "position": [0.0, 2.0, 0.0] },
+                    { "name": "A" },
+                    { "name": "B" },
+                    { "name": "C" },
+                ] }),
+            );
+            std::array::from_fn(|i| made["created_ids"][i].as_str().unwrap().to_string())
+        }
+
+        /// Everything a step could change: each object with its place.
+        fn level_now(&self) -> Vec<(String, Value)> {
+            let state = self.state.read();
+            let world = state.scene.world();
+            let mut all: Vec<_> = scene_edit::objects::get_all_objects(&world)
+                .into_iter()
+                .map(|o| {
+                    let mut summary = object_summary(&world, &o);
+                    summary["siblings"] = json!(scene_edit::collab::siblings_of(&world, &o.id));
+                    (o.id, summary)
+                })
+                .collect();
+            all.sort_by(|a, b| a.0.cmp(&b.0));
+            all
+        }
+
+        fn selected(&self) -> Vec<String> {
+            scene_edit::objects::selected_object_ids(&self.state.read().scene.world())
+        }
+
+        fn undo(&self) {
+            assert!(self.state.write().scene.undo());
+        }
+
+        fn redo(&self) {
+            assert!(self.state.write().scene.redo());
+        }
+
+        /// `tool` changes the level as one step: one undo puts everything
+        /// back and one redo does it again. Returns the tool's answer.
+        fn one_step(&self, tool: &str, args: Value) -> Value {
+            let before = self.level_now();
+            let answer = self.call(tool, args);
+            let after = self.level_now();
+            assert_ne!(before, after, "{tool} changed nothing");
+            self.undo();
+            assert_eq!(self.level_now(), before, "undo of {tool}");
+            self.redo();
+            assert_eq!(self.level_now(), after, "redo of {tool}");
+            answer
+        }
+    }
+
+    impl Drop for Bulk {
+        fn drop(&mut self) {
+            sessions::unregister_editor(&self.state);
+        }
+    }
+
+    #[test]
+    fn a_copy_from_another_level_is_one_undo_step() {
+        let bulk = Bulk::new();
+        let from = bulk._dir.path().join("From.level");
+        std::fs::write(&from, "{}").unwrap();
+        let source = open_editor(Some(&from));
+        let spawned = execute_ai_tool(
+            &from,
+            "level_editor_spawn_objects",
+            json!({ "objects": [
+                { "name": "Town", "position": [1.0, 0.0, 0.0] },
+                { "name": "House", "parent_id": "$0", "position": [0.0, 2.0, 0.0] },
+            ] }),
+        )
+        .unwrap();
+        let house = spawned["created_ids"][1].clone();
+
+        // The child alone: it arrives at the top, where it was in the world.
+        let named = from.to_string_lossy().into_owned();
+        let call = json!({ "from_level": named, "ids": [house] });
+        let answer = bulk.one_step("level_editor_copy_objects", call.clone());
+        assert_eq!(answer["changed"], true, "{answer}");
+        assert_eq!(answer["affected_ids"].as_array().unwrap().len(), 1);
+        let copy = bulk.level_now().pop().unwrap().1;
+        assert_eq!(copy["name"], "House");
+        assert_eq!(copy["parent_id"], Value::Null);
+        assert_eq!(copy["position"], json!([1.0, 2.0, 0.0]));
+        assert_eq!(
+            scene_edit::objects::get_all_objects(&source.read().scene.world()).len(),
+            2
+        );
+        assert!(!scene_edit::clipboard::has_content());
+
+        // The game's objects are not the level's.
+        source.write().scene.enter_play_mode();
+        let error = bulk.refused("level_editor_copy_objects", call);
+        assert!(error.contains("is being played"), "{error}");
+
+        sessions::unregister_editor(&source);
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_made_changes_nothing() {
+        let bulk = Bulk::new();
+        let [parent, ..] = bulk.family();
+        let level = bulk.level.to_string_lossy().into_owned();
+        let before = bulk.level_now();
+
+        let error = bulk.refused(
+            "level_editor_copy_objects",
+            json!({ "from_level": "Closed.level", "ids": [parent] }),
+        );
+        assert!(error.contains("is not open"), "{error}");
+        let error = bulk.refused(
+            "level_editor_copy_objects",
+            json!({ "from_level": level, "ids": [parent, "gone"] }),
+        );
+        assert!(error.contains("no object with id 'gone'"), "{error}");
+        let none = bulk.call(
+            "level_editor_copy_objects",
+            json!({ "from_level": level, "filter": { "name_contains": "nobody" } }),
+        );
+        assert_eq!(none["changed"], false);
+        bulk.state.write().scene.enter_play_mode();
+        let error = bulk.refused(
+            "level_editor_copy_objects",
+            json!({ "from_level": level, "ids": [parent] }),
+        );
+        assert!(error.contains("Play-In-Editor is running"), "{error}");
+        assert_eq!(bulk.level_now(), before);
+    }
+
+    #[test]
+    fn a_bulk_spawn_is_one_undo_step() {
+        let bulk = Bulk::new();
+        let [parent, child, ..] = bulk.family();
+        let all = bulk.level_now();
+        assert_eq!(all.len(), 5);
+        bulk.undo();
+        assert!(bulk.level_now().is_empty());
+        assert!(!bulk.state.read().scene.can_undo(), "it was one step");
+        bulk.redo();
+        assert_eq!(bulk.level_now(), all);
+        let object = bulk.call("level_editor_get_object", json!({ "id": child }));
+        assert_eq!(object["parent_id"], json!(parent));
+    }
+
+    #[test]
+    fn a_bulk_move_moves_a_child_with_its_parent_only_once() {
+        let bulk = Bulk::new();
+        let [parent, child, a, ..] = bulk.family();
+        let answer = bulk.one_step(
+            "level_editor_move_objects",
+            json!({
+                "ids": [child, parent, a, a],
+                "translate": [0.0, 0.0, 3.0],
+                "scale_by": [2.0, 2.0, 2.0],
+            }),
+        );
+        assert_eq!(answer["changed_ids"], json!([child, parent, a]));
+        assert_eq!(answer["errors"], json!([]));
+        let get = |id: &str| bulk.call("level_editor_get_object", json!({ "id": id }));
+        assert_eq!(get(&parent)["position"], json!([1.0, 0.0, 3.0]));
+        assert_eq!(get(&a)["position"], json!([0.0, 0.0, 3.0]), "named twice");
+        assert_eq!(get(&a)["scale"], json!([2.0, 2.0, 2.0]));
+        // Its own transform is as it was: it follows its parent.
+        assert_eq!(get(&child)["position"], json!([0.0, 2.0, 0.0]));
+        assert_eq!(get(&child)["scale"], json!([1.0, 1.0, 1.0]));
+    }
+
+    #[test]
+    fn a_bulk_flag_change_is_one_undo_step() {
+        let bulk = Bulk::new();
+        let [parent, child, a, ..] = bulk.family();
+        let answer = bulk.one_step(
+            "level_editor_set_object_flags",
+            json!({ "ids": [parent, child, a], "visible": false, "locked": true }),
+        );
+        assert_eq!(answer["changed_ids"], json!([parent, child, a]));
+        // Locked objects can be unlocked again.
+        bulk.one_step(
+            "level_editor_set_object_flags",
+            json!({ "filter": { "locked": true }, "locked": false }),
+        );
+    }
+
+    #[test]
+    fn a_bulk_delete_is_one_undo_step_that_brings_back_order_and_selection() {
+        let bulk = Bulk::new();
+        let [parent, child, a, b, c] = bulk.family();
+        {
+            let state = bulk.state.write();
+            scene_edit::objects::select_objects(
+                &mut state.scene.world_mut(),
+                &[a.clone(), child.clone()],
+            );
+        }
+        let before = bulk.level_now();
+        // The child before its parent, and not the last root.
+        let answer = bulk.call(
+            "level_editor_delete_objects",
+            json!({ "ids": [child, a, parent] }),
+        );
+        assert_eq!(answer["deleted_ids"], json!([a, parent]));
+        assert_eq!(answer["not_found_or_already_deleted"], json!([child]));
+        let after = bulk.level_now();
+        assert_eq!(
+            after.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>(),
+            {
+                let mut left = vec![b.clone(), c.clone()];
+                left.sort();
+                left
+            }
+        );
+        assert!(bulk.selected().is_empty());
+        bulk.undo();
+        assert_eq!(bulk.level_now(), before);
+        assert_eq!(bulk.selected(), [a.clone(), child.clone()]);
+        bulk.redo();
+        assert_eq!(bulk.level_now(), after);
+        assert!(bulk.selected().is_empty());
+        bulk.undo();
+        assert_eq!(bulk.level_now(), before);
+    }
+
+    /// A person's own selection is left alone by a step that did not change
+    /// it, also after undo and redo saw other selections.
+    #[test]
+    fn undo_and_redo_of_a_move_leave_the_selection_alone() {
+        let bulk = Bulk::new();
+        let [_, _, a, b, _] = bulk.family();
+        let select = |id: &String| {
+            let state = bulk.state.write();
+            scene_edit::objects::select_objects(
+                &mut state.scene.world_mut(),
+                std::slice::from_ref(id),
+            );
+        };
+        select(&a);
+        bulk.call(
+            "level_editor_move_objects",
+            json!({ "ids": [a], "translate": [1.0, 0.0, 0.0] }),
+        );
+        select(&b);
+        bulk.undo();
+        assert_eq!(bulk.selected(), [b.clone()]);
+        select(&a);
+        bulk.redo();
+        assert_eq!(bulk.selected(), [a.clone()]);
+        select(&b);
+        bulk.undo();
+        assert_eq!(bulk.selected(), [b.clone()]);
+    }
+
+    #[test]
+    fn a_bulk_call_with_a_wrong_object_changes_nothing() {
+        let bulk = Bulk::new();
+        let [parent, child, a, ..] = bulk.family();
+        bulk.call(
+            "level_editor_set_object_flags",
+            json!({ "ids": [a], "locked": true }),
+        );
+        let before = bulk.level_now();
+        let undo_all_but_the_setup = |bulk: &Bulk| {
+            assert_eq!(bulk.level_now(), before);
+            // The two setup steps and no more.
+            bulk.undo();
+            bulk.undo();
+            assert!(!bulk.state.read().scene.can_undo());
+            bulk.redo();
+            bulk.redo();
+        };
+
+        // The last entry is wrong in each way.
+        for (entry, says) in [
+            (json!({ "name": "X", "parent_id": "nobody" }), "nobody"),
+            (
+                json!({ "name": "X", "parent_id": "$1" }),
+                "not an earlier entry",
+            ),
+            (json!({ "name": "X", "kind": "teapot" }), "teapot"),
+            (
+                json!({ "name": "X", "components": [{ "class_name": "Nonsense" }] }),
+                "Nonsense",
+            ),
+        ] {
+            let error = bulk.refused(
+                "level_editor_spawn_objects",
+                json!({ "objects": [{ "name": "Fine" }, entry] }),
+            );
+            assert!(error.contains("entry 1") && error.contains(says), "{error}");
+        }
+        for (tool, extra) in [
+            (
+                "level_editor_move_objects",
+                json!({ "translate": [1.0, 0.0, 0.0] }),
+            ),
+            ("level_editor_delete_objects", json!({})),
+            ("level_editor_set_object_flags", json!({ "visible": false })),
+        ] {
+            let mut args = extra.clone();
+            args["ids"] = json!([parent, "nobody", child]);
+            let error = bulk.refused(tool, args);
+            assert!(error.contains("nobody"), "{tool}: {error}");
+        }
+        for (tool, args) in [
+            (
+                "level_editor_move_objects",
+                json!({ "ids": [parent, a], "translate": [1.0, 0.0, 0.0] }),
+            ),
+            ("level_editor_delete_objects", json!({ "ids": [parent, a] })),
+        ] {
+            let error = bulk.refused(tool, args);
+            assert!(
+                error.contains(&a) && error.contains("locked"),
+                "{tool}: {error}"
+            );
+        }
+        undo_all_but_the_setup(&bulk);
+    }
+
+    /// A connection nobody is at the other end of.
+    struct NoOne;
+
+    impl crate::core::collab::HostWire for NoOne {
+        fn accept(&mut self) -> Vec<::collab::host::ConnId> {
+            Vec::new()
+        }
+        fn recv(&mut self, _: ::collab::host::ConnId, _: &mut Vec<Vec<u8>>) {}
+        fn send(&mut self, _: ::collab::host::ConnId, _: ::collab::Lane, _: &[u8]) {}
+        fn closed(&mut self) -> Vec<::collab::host::ConnId> {
+            Vec::new()
+        }
+        fn kick(&mut self, _: ::collab::host::ConnId) {}
+    }
+
+    #[test]
+    fn a_shared_session_refuses_a_bulk_call_larger_than_one_operation() {
+        let bulk = Bulk::new();
+        {
+            let mut state = bulk.state.write();
+            let session = crate::core::collab::LevelCollab::host(
+                state.scene.live_scene(),
+                "maps/bulk.level",
+                "tok",
+                Box::new(NoOne),
+            );
+            state.scene.collab = Some(Arc::new(parking_lot::Mutex::new(session)));
+            let mut session = state.scene.collab.as_ref().unwrap().lock();
+            session.pump();
+        }
+        // An added or deleted object counts twice.
+        let max = engine_collaboration::ops::MAX_EDITS / 2;
+        let objects = |count: usize| json!({ "objects": vec![json!({ "name": "O" }); count] });
+        let error = bulk.refused("level_editor_spawn_objects", objects(max + 1));
+        assert!(error.contains("Split it"), "{error}");
+        assert!(bulk.level_now().is_empty());
+        // The largest calls that go through can be undone and redone.
+        let count = || bulk.level_now().len();
+        bulk.call("level_editor_spawn_objects", objects(max));
+        assert_eq!(count(), max);
+        bulk.undo();
+        assert_eq!(count(), 0);
+        bulk.redo();
+        assert_eq!(count(), max);
+        bulk.call("level_editor_delete_objects", json!({ "filter": {} }));
+        assert_eq!(count(), 0);
+        bulk.undo();
+        assert_eq!(count(), max);
+        bulk.redo();
+        assert_eq!(count(), 0);
+        bulk.undo();
+        assert_eq!(count(), max);
+        // One more object than fits is refused, deleted as added.
+        bulk.call("level_editor_spawn_objects", objects(1));
+        let error = bulk.refused("level_editor_delete_objects", json!({ "filter": {} }));
+        assert!(error.contains("Split it"), "{error}");
+        assert_eq!(count(), max + 1);
+    }
+
     /// A registered editor showing `level` (`None`: a never-saved level).
     fn open_editor(level: Option<&Path>) -> StateArc {
         let state: StateArc = Arc::new(parking_lot::RwLock::new(LevelEditorState::new()));
@@ -744,9 +1190,14 @@ mod tests {
             )
         };
 
-        // A never-saved level is reachable: no file needed.
+        // A never-saved level is reachable by naming no file.
         let unsaved = open_editor(None);
-        spawn(Path::new("untitled.level")).unwrap();
+        spawn(Path::new("")).unwrap();
+        // A name no editor shows is not it.
+        assert!(spawn(Path::new("untitled.level"))
+            .unwrap_err()
+            .to_string()
+            .contains("not open"));
         assert_eq!(
             scene_edit::objects::get_all_objects(&unsaved.read().scene.world()).len(),
             1
@@ -761,7 +1212,7 @@ mod tests {
             scene_edit::objects::get_all_objects(&editor_a.read().scene.world()).len(),
             1
         );
-        assert!(spawn(Path::new("untitled.level"))
+        assert!(spawn(Path::new(""))
             .unwrap_err()
             .to_string()
             .contains("Several levels"));
@@ -785,6 +1236,192 @@ mod tests {
             .to_string()
             .contains("No level is open"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    thread_local! {
+        /// Whether the test's brush stroke, on this thread, is in progress.
+        static STROKE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    pulsar_plugins::inventory::submit! {
+        crate::extend::Interaction {
+            origin: pulsar_plugins::engine_origin!(),
+            id: "test.stroke",
+            in_progress: |_| STROKE.get(),
+            finish: |_, _| {},
+        }
+    }
+
+    /// A viewport of `state` that is on screen in the active window, and what
+    /// its renderer says it is moving.
+    fn viewport(state: &StateArc) -> (Arc<ViewportPointer>, SelectionMove) {
+        let moving = SelectionMove::default();
+        let viewport = ViewportPointer::new(moving.clone());
+        viewport.set_window_active(true);
+        state.write().pointers.add_viewport(&viewport);
+        (viewport, moving)
+    }
+
+    /// Spawning is refused as the person is `doing` something.
+    fn assert_refused(level: &Path, doing: &str) {
+        let error = execute_ai_tool(level, "level_editor_spawn_object", json!({ "name": "No" }))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(doing), "{error}");
+        assert!(error.contains("nothing was changed"), "{error}");
+    }
+
+    fn assert_allowed(level: &Path) {
+        execute_ai_tool(level, "level_editor_spawn_object", json!({ "name": "Yes" })).unwrap();
+    }
+
+    fn object_count(state: &StateArc) -> usize {
+        scene_edit::objects::get_all_objects(&state.read().scene.world()).len()
+    }
+
+    #[test]
+    fn nothing_is_edited_while_a_gizmo_is_dragged_in_any_viewport() {
+        let _registry = sessions::registry_lock();
+        let level = Path::new(""); // the only open level
+        let state = open_editor(None);
+        let (_first, first_move) = viewport(&state);
+        let (second, second_move) = viewport(&state);
+        assert_allowed(level);
+
+        for moving in [&first_move, &second_move] {
+            moving.publish(true);
+            assert_refused(level, "moving the selection");
+            for tool in [
+                "level_editor_undo",
+                "level_editor_redo",
+                "level_editor_save_scene",
+            ] {
+                let error = execute_ai_tool(level, tool, json!({})).unwrap_err();
+                assert!(
+                    error.to_string().contains("moving the selection"),
+                    "{error}"
+                );
+            }
+            // What would end the drag is refused; reading and the camera are not.
+            for (tool, args) in [
+                ("level_editor_select_object", json!({})),
+                (
+                    "level_editor_set_view_options",
+                    json!({ "transform_tool": "rotate" }),
+                ),
+            ] {
+                assert!(execute_ai_tool(level, tool, args).is_err(), "{tool}");
+            }
+            execute_ai_tool(level, "level_editor_query_scene", json!({})).unwrap();
+            execute_ai_tool(
+                level,
+                "level_editor_set_view_options",
+                json!({ "show_grid": false }),
+            )
+            .unwrap();
+            moving.publish(false);
+        }
+        assert_eq!(object_count(&state), 1);
+        assert_allowed(level);
+
+        // A release that is lost leaves the renderer holding the drag. Nobody
+        // holds the pointer in a hidden viewport, a window in the background
+        // or a closed viewport.
+        second_move.publish(true);
+        second.set_shown(false);
+        assert_allowed(level);
+        second.set_shown(true);
+        second.set_window_active(false);
+        assert_allowed(level);
+        second.set_window_active(true);
+        assert_refused(level, "moving the selection");
+        drop(second);
+        assert_allowed(level);
+
+        sessions::unregister_editor(&state);
+    }
+
+    #[test]
+    fn nothing_is_edited_while_a_tool_holds_the_press() {
+        let _registry = sessions::registry_lock();
+        let level = Path::new(""); // the only open level
+        let state = open_editor(None);
+        let (viewport, _) = viewport(&state);
+
+        viewport.set_tool_held(true);
+        assert_refused(level, "using a tool");
+        viewport.set_tool_held(false);
+        assert_allowed(level);
+
+        // A release lost to another program, or to a hidden tab.
+        viewport.set_tool_held(true);
+        viewport.set_window_active(false);
+        viewport.set_window_active(true);
+        assert_allowed(level);
+        viewport.set_tool_held(true);
+        viewport.set_shown(false);
+        viewport.set_shown(true);
+        assert_allowed(level);
+
+        sessions::unregister_editor(&state);
+    }
+
+    #[test]
+    fn nothing_is_copied_or_framed_while_a_person_drags() {
+        let bulk = Bulk::new();
+        let [parent, ..] = bulk.family();
+        let from = bulk._dir.path().join("Held.level");
+        std::fs::write(&from, "{}").unwrap();
+        let source = open_editor(Some(&from));
+        let copy = json!({ "from_level": from.to_string_lossy(), "ids": [] });
+
+        // Held in the level that is copied from.
+        let (held, _) = viewport(&source);
+        held.set_tool_held(true);
+        let error = bulk.refused("level_editor_copy_objects", copy.clone());
+        assert!(error.contains("using a tool"), "{error}");
+        held.set_tool_held(false);
+
+        // Held in the level the call is for.
+        let (held, _) = viewport(&bulk.state);
+        held.set_tool_held(true);
+        for (tool, args) in [
+            ("level_editor_copy_objects", copy),
+            ("level_editor_frame_object", json!({ "id": parent })),
+        ] {
+            let error = bulk.refused(tool, args);
+            assert!(error.contains("using a tool"), "{error}");
+        }
+
+        sessions::unregister_editor(&source);
+    }
+
+    #[test]
+    fn nothing_is_edited_during_a_brush_stroke() {
+        let _registry = sessions::registry_lock();
+        let level = Path::new(""); // the only open level
+        let state = open_editor(None);
+        let (viewport, _) = viewport(&state);
+
+        viewport.set_tool_held(true);
+        STROKE.set(true);
+        assert_refused(level, "making a brush stroke");
+        assert!(execute_ai_tool(level, "level_editor_undo", json!({})).is_err());
+        // Released, with the last samples still to land.
+        viewport.set_tool_held(false);
+        assert_refused(level, "making a brush stroke");
+        STROKE.set(false);
+        assert_allowed(level);
+
+        // A release lost to another program, with the plugin's stroke left open.
+        viewport.set_tool_held(true);
+        STROKE.set(true);
+        viewport.set_window_active(false);
+        viewport.set_window_active(true);
+        assert_allowed(level);
+        STROKE.set(false);
+
+        sessions::unregister_editor(&state);
     }
 
     #[test]

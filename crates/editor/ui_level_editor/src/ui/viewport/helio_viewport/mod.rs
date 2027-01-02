@@ -19,6 +19,7 @@ use ui::{notification::Notification, ActiveTheme as _, ContextModal};
 
 use crate::commands::{execute_command, SceneCommand, TypedComponent};
 use crate::scene_edit::{ObjectType, SceneObjectData, Transform};
+use crate::state::moving::ViewportPointer;
 use crate::state::LevelEditorState;
 use helio_component::asset_component::component_for_asset;
 use pulsar_reflection::REGISTRY;
@@ -56,6 +57,10 @@ pub struct HelioViewport {
     runtime: engine_backend::services::render_runtimes::RuntimeHandle,
     /// Keeps the runtime told where this window stands (focus, minimize).
     window_presence: Option<gpui::Subscription>,
+    /// What this view tells the editor about a person's move, and the
+    /// subscription that says when its window is the active one.
+    pub(in crate::ui::viewport) pointer: Option<Arc<ViewportPointer>>,
+    window_activation: Option<(gpui::WindowId, gpui::Subscription)>,
     /// The loading overlay's token while the runtime builds its renderer.
     initial_load: Option<crate::state::EditorLoadingTask>,
     /// The progress of this view's pipeline builds. The loading overlay shows
@@ -146,14 +151,20 @@ impl HelioViewport {
             gpu_engine.clone(),
         );
         // Nothing draws yet, so the lock is free.
-        let build_monitor = gpu_engine
+        let mailbox = gpu_engine
             .lock()
             .ok()
-            .and_then(|engine| engine.editor_mailbox())
-            .map(|mailbox| {
-                mailbox.show_builds_in_ui();
-                mailbox.build_monitor()
-            });
+            .and_then(|engine| engine.editor_mailbox());
+        let build_monitor = mailbox.as_ref().map(|mailbox| {
+            mailbox.show_builds_in_ui();
+            mailbox.build_monitor()
+        });
+        let pointer = mailbox
+            .as_ref()
+            .map(|mailbox| ViewportPointer::new(mailbox.selection_move()));
+        if let Some(pointer) = &pointer {
+            shared_state.write().pointers.add_viewport(pointer);
+        }
         // The camera input is sampled as late as possible: right before the
         // frame reads it.
         runtime.set_before_frame(Box::new(crate::ui::viewport::input_latch::latch_now));
@@ -165,6 +176,8 @@ impl HelioViewport {
             debug_replace_with_yellow,
             runtime,
             window_presence: None,
+            pointer,
+            window_activation: None,
             initial_load: None,
             build_monitor,
             editor_tab_active: true,
@@ -204,6 +217,9 @@ impl HelioViewport {
             self.runtime.reset_history();
         }
         self.runtime.set_visible(visible);
+        if let Some(pointer) = &self.pointer {
+            pointer.set_shown(visible);
+        }
     }
 
     /// Whether the view is on screen: the level editor's tab and its own

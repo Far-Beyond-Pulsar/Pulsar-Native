@@ -271,7 +271,7 @@ pub(super) struct DirectoryFolder {
 }
 
 /// Whether `name` is one directory entry, read by the system as written.
-fn plain_name(name: &str) -> bool {
+pub(crate) fn plain_name(name: &str) -> bool {
     if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
         return false;
     }

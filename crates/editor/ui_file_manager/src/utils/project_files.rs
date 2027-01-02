@@ -106,6 +106,26 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// Why nothing may be given the name `name`.
+pub(crate) fn check_name(name: &str) -> Result<(), String> {
+    if name.is_empty() {
+        return Err("A name is required".into());
+    }
+    if name.contains(INVALID_NAME_CHARS) {
+        return Err("Invalid file name".into());
+    }
+    Ok(())
+}
+
+/// Why `old` may not become `new`: something else is there.
+pub(crate) fn check_free(old: &Path, new: &Path) -> Result<(), String> {
+    if exists(new) && !same_file(old, new) {
+        let name = new.file_name().unwrap_or_default().to_string_lossy();
+        return Err(format!("{name} already exists"));
+    }
+    Ok(())
+}
+
 /// `name` in `folder`, or `<stem> copy[ n].<ext>` there when `name` is taken.
 pub fn free_name_in(folder: &Path, name: &str) -> PathBuf {
     free_name_where(folder, name, exists)
@@ -501,20 +521,13 @@ impl FileManagerDrawer {
         cx: &mut App,
     ) -> Result<PathBuf, String> {
         let new_name = new_name.trim();
-        if new_name.is_empty() {
-            return Err("A name is required".into());
-        }
-        if new_name.contains(INVALID_NAME_CHARS) {
-            return Err("Invalid file name".into());
-        }
+        check_name(new_name)?;
         if old.file_name().and_then(|n| n.to_str()) == Some(new_name) {
             return Ok(old.to_path_buf());
         }
         let parent = old.parent().ok_or("No parent directory")?;
         let new = cloud_join(parent, new_name);
-        if exists(&new) && !same_file(old, &new) {
-            return Err(format!("{new_name} already exists"));
-        }
+        check_free(old, &new)?;
         if let Some(reason) = open_tabs::rename_refused(old, &new, cx) {
             file_tabs::say_refused(reason.clone(), cx);
             return Err(reason);

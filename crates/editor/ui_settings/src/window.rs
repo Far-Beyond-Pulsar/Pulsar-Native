@@ -109,6 +109,21 @@ fn title_bar(
         )
 }
 
+/// The settings screens that are open, of both windows.
+pub(crate) fn open_screens(cx: &App) -> Vec<Entity<SettingsScreen>> {
+    let project = cx
+        .try_global::<OpenProjectScreen>()
+        .and_then(|open| open.0.clone());
+    let editor = cx
+        .try_global::<OpenEditorScreen>()
+        .and_then(|open| open.screen.clone());
+    [project, editor]
+        .iter()
+        .flatten()
+        .filter_map(WeakEntity::upgrade)
+        .collect()
+}
+
 // ── Project Settings ─────────────────────────────────────────────────────────
 
 pub struct ProjectSettingsWindow {

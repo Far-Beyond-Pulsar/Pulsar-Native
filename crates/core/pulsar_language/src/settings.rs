@@ -291,6 +291,7 @@ fn launch_settings(schema: NamespaceSchema, prefix: &str, server: Option<&str>) 
             format!("{prefix}args"),
             SchemaEntry::new("Extra command-line arguments", "")
                 .label(label("Arguments"))
+                .tag(pulsar_settings::project::TAG_SECRET)
                 .page(PAGE)
                 .tag(tab())
                 .field_type(FieldType::TextInput {
@@ -305,6 +306,7 @@ fn launch_settings(schema: NamespaceSchema, prefix: &str, server: Option<&str>) 
                 "",
             )
             .label(label("Initialization options"))
+            .tag(pulsar_settings::project::TAG_SECRET)
             .page(PAGE)
             .tag(tab())
             .field_type(FieldType::TextInput {

@@ -5,7 +5,7 @@
 //! variants it does not own. Adding an object-level command means adding one
 //! arm to each of the three, next to its function below.
 
-use super::{CommandResult, SceneCommand, TypedComponent};
+use super::{CommandResult, NewObject, NewParent, SceneCommand, TypedComponent};
 use crate::scene_edit::SceneObjectData;
 use crate::state::LevelEditorState;
 use engine_backend::scene::hierarchy_transform::KeptPose;
@@ -21,10 +21,12 @@ const INVALID_TRANSFORM: &str =
 /// is not one of them.
 pub(super) fn label(cmd: &SceneCommand) -> Option<&'static str> {
     Some(match cmd {
-        SceneCommand::AddObject { .. } | SceneCommand::AddObjectWithComponents { .. } => {
-            "LevelEditor.Undo.Add"
+        SceneCommand::AddObject { .. }
+        | SceneCommand::AddObjectWithComponents { .. }
+        | SceneCommand::AddObjects { .. } => "LevelEditor.Undo.Add",
+        SceneCommand::RemoveObject { .. } | SceneCommand::RemoveObjects { .. } => {
+            "LevelEditor.Undo.Delete"
         }
-        SceneCommand::RemoveObject { .. } => "LevelEditor.Undo.Delete",
         SceneCommand::DuplicateObject { .. } | SceneCommand::DuplicateObjects { .. } => {
             "LevelEditor.Undo.Duplicate"
         }
@@ -33,7 +35,9 @@ pub(super) fn label(cmd: &SceneCommand) -> Option<&'static str> {
         SceneCommand::SwapSiblings { .. } => "LevelEditor.Undo.Edit",
         SceneCommand::SetTransform { .. } => "LevelEditor.Undo.Move",
         SceneCommand::SetName { .. } => "LevelEditor.Undo.Rename",
-        SceneCommand::SetVisibility { .. } => "LevelEditor.Undo.Visibility",
+        SceneCommand::SetVisibility { .. } | SceneCommand::SetVisibilityOnMany { .. } => {
+            "LevelEditor.Undo.Visibility"
+        }
         SceneCommand::SetPivots { .. } => "LevelEditor.Undo.SetOrigin",
         SceneCommand::UpdateObject { .. } => "LevelEditor.Undo.Edit",
         _ => return None,
@@ -59,6 +63,11 @@ pub(super) fn scope(cmd: &SceneCommand) -> Option<Vec<String>> {
         | SceneCommand::SetVisibility { id, .. } => vec![id.clone()],
         SceneCommand::UpdateObject { data } => vec![data.id.clone()],
         SceneCommand::SwapSiblings { id, other } => vec![id.clone(), other.clone()],
+        // New objects: the executor adds them from the result.
+        SceneCommand::AddObjects { .. } => Vec::new(),
+        SceneCommand::RemoveObjects { ids } | SceneCommand::SetVisibilityOnMany { ids, .. } => {
+            ids.clone()
+        }
         SceneCommand::SetPivots { entries } => entries.iter().map(|(id, _)| id.clone()).collect(),
         SceneCommand::DuplicateObject { source_id, .. } => vec![source_id.clone()],
         SceneCommand::DuplicateObjects { ids } => ids.clone(),
@@ -80,7 +89,14 @@ pub(super) fn apply(
             parent_id,
             components,
         } => add_object_with_components(state, data, parent_id, components),
+        SceneCommand::AddObjects { objects } => add_objects(state, objects),
         SceneCommand::RemoveObject { id } => remove_object(state, &id),
+        SceneCommand::RemoveObjects { ids } => remove_objects(state, &ids),
+        SceneCommand::SetVisibilityOnMany {
+            ids,
+            visible,
+            locked,
+        } => set_visibility_on_many(state, &ids, visible, locked),
         SceneCommand::UpdateObject { data } => update_object(state, data),
         SceneCommand::ReparentObject { id, new_parent_id } => {
             reparent_object(state, &id, new_parent_id)
@@ -187,6 +203,130 @@ fn add_object_with_components(
     drop(world);
     state.scene.bump_revision(true);
     CommandResult::ok(vec![id])
+}
+
+/// [`add_object_with_components`] for several: everything is checked first, so
+/// all are added or none.
+fn add_objects(state: &mut LevelEditorState, objects: Vec<NewObject>) -> CommandResult {
+    if objects.is_empty() {
+        return CommandResult::noop("No objects to add");
+    }
+    {
+        let world = state.scene.world();
+        for (index, object) in objects.iter().enumerate() {
+            if crate::scene_edit::objects::validate_transform(&object.data.transform).is_err() {
+                return CommandResult::noop(INVALID_TRANSFORM);
+            }
+            let there = match &object.parent {
+                None => true,
+                Some(NewParent::Existing(id)) => {
+                    crate::scene_edit::objects::get_object_transform(&world, id).is_some()
+                }
+                Some(NewParent::Earlier(earlier)) => *earlier < index,
+            };
+            if !there {
+                return CommandResult::noop("A new object's parent is not there");
+            }
+        }
+        let planned: Vec<_> = objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .map(|component| level_rules::NewComponent {
+                class_name: &component.class_name,
+                value: Some(component.value.as_ref() as &dyn std::any::Any),
+                enabled: component.enabled,
+            })
+            .collect();
+        if let Err(reason) = level_rules::check_new_components(&world, &planned) {
+            return CommandResult::noop(reason);
+        }
+    }
+    let mut created: Vec<String> = Vec::with_capacity(objects.len());
+    let mut world = state.scene.world_mut();
+    for object in objects {
+        let parent = object.parent.and_then(|parent| match parent {
+            NewParent::Existing(id) => Some(id),
+            NewParent::Earlier(earlier) => created.get(earlier).cloned(),
+        });
+        let mut data = object.data;
+        data.id = String::new();
+        data.parent.clone_from(&parent);
+        let id = crate::scene_edit::objects::add_object(&mut world, data, parent);
+        if id.is_empty() {
+            // Not reachable after the checks above; take back what was added.
+            for added in &created {
+                crate::scene_edit::objects::remove_object(&mut world, added);
+            }
+            return CommandResult::noop("Object could not be added");
+        }
+        for component in object.components {
+            crate::scene_edit::components::add_component_value_enabled(
+                &mut world,
+                &id,
+                &component.class_name,
+                Some(component.value),
+                component.enabled,
+            );
+        }
+        created.push(id);
+    }
+    drop(world);
+    state.scene.bump_revision(true);
+    CommandResult::ok(created)
+}
+
+fn remove_objects(state: &mut LevelEditorState, ids: &[String]) -> CommandResult {
+    let roots = {
+        let world = state.scene.world();
+        if ids
+            .iter()
+            .any(|id| crate::scene_edit::objects::get_object_transform(&world, id).is_none())
+        {
+            return CommandResult::noop("Object not found");
+        }
+        crate::scene_edit::objects::top_level(&world, ids)
+    };
+    if roots.is_empty() {
+        return CommandResult::noop("No objects to delete");
+    }
+    let selected = crate::scene_edit::objects::get_selected_object_id(&state.scene.world());
+    let mut world = state.scene.world_mut();
+    for id in &roots {
+        crate::scene_edit::objects::remove_object(&mut world, id);
+    }
+    // As `remove_object`: naming the selected object clears the selection.
+    if selected.is_some_and(|selected| ids.contains(&selected)) {
+        crate::scene_edit::objects::select_object(&mut world, None);
+    }
+    drop(world);
+    state.scene.bump_revision(true);
+    CommandResult::ok(roots)
+}
+
+fn set_visibility_on_many(
+    state: &mut LevelEditorState,
+    ids: &[String],
+    visible: Option<bool>,
+    locked: Option<bool>,
+) -> CommandResult {
+    {
+        let world = state.scene.world();
+        if ids
+            .iter()
+            .any(|id| crate::scene_edit::objects::get_object_transform(&world, id).is_none())
+        {
+            return CommandResult::noop("Object not found");
+        }
+    }
+    let changed: Vec<String> = ids
+        .iter()
+        .flat_map(|id| set_visibility(state, id, visible, locked).affected_ids)
+        .collect();
+    if changed.is_empty() {
+        CommandResult::noop("No visibility fields changed")
+    } else {
+        CommandResult::ok(changed)
+    }
 }
 
 fn remove_object(state: &mut LevelEditorState, id: &str) -> CommandResult {

@@ -105,7 +105,9 @@ pub use shared::{attach_exported, export_host_mounts, AttachFn, ATTACH_SYMBOL};
 pub use tree::{plugin_snapshot, provided_files, serve_packaged_folders};
 
 use packaged::{dir_entry, dir_metadata, not_found_inner, PackagedFolder};
+pub(crate) use packages::plain_name;
 use packages::{valid_package_id, Packages};
+pub(crate) use projects::comparable;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use projects::path_in_project;
 use projects::{hidden_below, locate, not_found, projects, refuse, write_target, Located, Target};

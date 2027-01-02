@@ -131,6 +131,17 @@ pub(crate) struct FolderReader {
 }
 
 impl FolderReader {
+    /// A reader outside the drawer, for the `asset_list` tool.
+    pub(crate) fn new(
+        project: PathBuf,
+        registered_file_types: Vec<plugin_editor_api::FileTypeDefinition>,
+    ) -> Self {
+        Self {
+            project_path: Some(project),
+            registered_file_types,
+        }
+    }
+
     /// The folder's entries, without what the engine generates: see
     /// [`pulsar_project::generated`].
     pub(crate) fn read_items_for_folder(&self, f: &Path) -> Vec<FileItem> {
@@ -300,7 +311,7 @@ impl FolderReader {
     /// One file item for an index entry of a folder under `project_root`.
     /// `marker_paths` and `class_dirs` are what [`Self::folder_marker_paths`]
     /// and [`class_marker_dirs`] return.
-    fn item_from_index_entry(
+    pub(crate) fn item_from_index_entry(
         &self,
         project_root: &Path,
         entry: engine_fs::IndexedFile,

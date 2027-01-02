@@ -25,7 +25,10 @@ engine_fs = { workspace = true }
 # The app data folder the Disk Usage page measures.
 pulsar_install_layout = { workspace = true }
 editor_task_queue.workspace = true
+# The tools `settings_list` and `settings_set`.
+pulsar_mcp = { workspace = true }
 serde_json = { workspace = true }
+anyhow = { workspace = true }
 # Logging
 tracing.workspace = true
 

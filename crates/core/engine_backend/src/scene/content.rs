@@ -89,10 +89,13 @@ pub fn is_arriving(world: &World, top: Entity) -> bool {
         return true;
     }
     let mut objects = [top].into_iter().chain(world.descendants_of(Some(top)));
-    objects.any(|object| {
-        pulsar_plugins::registered::<ContentRegistration>()
-            .any(|kind| matches!((kind.of)(world, object), Content::Arriving))
-    })
+    objects.any(|object| is_loading(world, object))
+}
+
+/// Whether something of what `object` itself shows is still being loaded.
+pub fn is_loading(world: &World, object: Entity) -> bool {
+    pulsar_plugins::registered::<ContentRegistration>()
+        .any(|kind| matches!((kind.of)(world, object), Content::Arriving))
 }
 
 /// Whether `object` itself shows something of a kind with a

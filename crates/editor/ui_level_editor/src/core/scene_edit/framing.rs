@@ -8,8 +8,12 @@
 use engine_backend::scene::hierarchy_transform::{world_matrix_of, world_transform_of};
 use engine_backend::scene::pick::local_bounds;
 use engine_backend::scene::SceneWorldExt;
+use engine_backend::subsystems::render::EditorCameraState;
 use glam::DVec3;
 use pulsar_scenedb::{Entity, World};
+
+use super::LevelEditorCameraState;
+use crate::state::build::FramingRequest;
 
 /// The vertical field of view used until the viewport has drawn a frame: the
 /// default of `rendering.camera_fov_y_degrees`.
@@ -23,6 +27,57 @@ const MARGIN: f64 = 1.2;
 const CLEARANCE: f64 = 0.2;
 /// The far plane of the editor's view (`SceneRenderer::plain_lens`).
 const FAR: f64 = 10_000.0;
+
+/// The camera that frames `entity` from `camera` (the origin, looking along -Z,
+/// without one), as Focus does: as a plugin frames it
+/// ([`crate::extend::CameraFraming`]: a voxel world over its ground), or back
+/// from any other object along the current view until its bounds fit
+/// ([`viewpoint`]). The error says why a plugin cannot frame it.
+pub fn framed_camera(
+    world: &World,
+    entity: Entity,
+    camera: Option<&LevelEditorCameraState>,
+    fov_y: f32,
+) -> Result<LevelEditorCameraState, String> {
+    let eye = camera.map_or(DVec3::ZERO, |c| DVec3::from_array(c.position));
+    let forward = camera.map_or(DVec3::NEG_Z, |c| {
+        let (sy, cy) = f64::from(c.yaw).sin_cos();
+        let (sp, cp) = f64::from(c.pitch).sin_cos();
+        DVec3::new(sy * cp, sp, -cy * cp)
+    });
+    let (position, forward) = match crate::extend::frame_object(world, entity, eye, forward) {
+        Some(framed) => framed?,
+        None => (viewpoint(world, entity, forward, fov_y), forward),
+    };
+    Ok(LevelEditorCameraState {
+        position: position.to_array(),
+        yaw: forward.x.atan2(-forward.z) as f32,
+        pitch: forward.y.clamp(-1.0, 1.0).asin() as f32,
+    })
+}
+
+/// The flight `request` asks for from `camera`.
+pub(crate) fn frame_request(
+    world: &World,
+    request: &FramingRequest,
+    camera: EditorCameraState,
+    fov_y: f32,
+) -> Result<EditorCameraState, String> {
+    let entity = world
+        .entity_for(&request.object)
+        .ok_or_else(|| format!("The object '{}' is gone", request.object))?;
+    let from = LevelEditorCameraState {
+        position: camera.position,
+        yaw: camera.yaw,
+        pitch: camera.pitch,
+    };
+    let to = framed_camera(world, entity, Some(&from), fov_y)?;
+    Ok(EditorCameraState {
+        position: to.position,
+        yaw: to.yaw,
+        pitch: to.pitch,
+    })
+}
 
 /// Where a camera looking along `forward` sees `entity`, with a vertical field
 /// of view of `fov_y` radians.

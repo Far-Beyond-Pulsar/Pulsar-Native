@@ -23,7 +23,7 @@ pub(crate) use paste::PasteOutcome;
 use std::collections::{HashMap, HashSet};
 
 use engine_backend::scene::classes::CarriedSlots;
-use engine_backend::scene::SceneWorldExt;
+use engine_backend::scene::{SceneWorldExt, SiblingIndex};
 use pulsar_scenedb::{Entity, World};
 
 use pulsar_world_registry::InstanceSnapshot;
@@ -48,6 +48,11 @@ pub struct SceneHistorySnapshot {
     /// The definition each was built from, so a restore that brings a root
     /// back need not read the class's files.
     class_built: HashMap<ObjectId, super::classes::HeldClass>,
+    /// Where each object of a scoped capture is among its siblings, for one a
+    /// restore brings back.
+    places: HashMap<ObjectId, SiblingIndex>,
+    /// What was selected at a scoped capture, in pick order.
+    pub(crate) selection: Vec<ObjectId>,
 }
 
 impl SceneHistorySnapshot {
@@ -91,6 +96,10 @@ pub struct SceneHistoryDelta {
     pub(crate) overtaken: bool,
     /// The typing run it was made in ([`Self::joins`]).
     pub(crate) run: Option<u64>,
+    /// What was selected before and after the step was made, when it changed
+    /// that (a delete). Undo and redo renew `before` and `after` with the
+    /// selection of the moment, so theirs say nothing about the step.
+    pub(crate) reselects: Option<(Vec<ObjectId>, Vec<ObjectId>)>,
 }
 
 /// An undo entry's name: the shell's locale key, or a plugin's own
@@ -154,6 +163,8 @@ pub fn capture_history_snapshot(world: &World) -> SceneHistorySnapshot {
         class_instances: HashMap::new(),
         class_held: HashMap::new(),
         class_built: HashMap::new(),
+        places: HashMap::new(),
+        selection: Vec::new(),
     }
 }
 
@@ -251,12 +262,21 @@ fn capture_entities(
         .map(|object| (object.id.clone(), snapshot_components(world, &object.id)))
         .filter(|(_, components)| !components.is_empty())
         .collect();
+    let places = entities
+        .iter()
+        .filter_map(|&entity| {
+            let id = world.stable_id_of(entity)?.to_string();
+            Some((id, *world.get::<SiblingIndex>(entity)?))
+        })
+        .collect();
     SceneHistorySnapshot {
         objects,
         components,
         class_instances,
         class_held,
         class_built,
+        places,
+        selection: super::objects::selected_object_ids(world),
     }
 }
 
@@ -305,7 +325,11 @@ pub fn restore_history_delta(
     // absent from it are removed by the delta wrapper before this function.
     for object in &snapshot.objects {
         if world.entity_for(&object.id).is_none() {
-            super::objects::spawn_raw(world, object)?;
+            let entity = super::objects::spawn_raw(world, object)?;
+            // Where it was among its siblings, not last.
+            if let Some(place) = snapshot.places.get(&object.id) {
+                world.insert(entity, *place);
+            }
         } else {
             // Hierarchy first, as a plain reparent: the captured transform
             // is relative to the captured parent, and the world-keeping

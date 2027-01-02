@@ -13,6 +13,7 @@ pub fn register(cfg: &'static ConfigManager) {
             SchemaEntry::new("Enable bloom glow effect on bright areas", true)
                 .label("Bloom")
                 .page("Bloom")
+                .tag(super::TAG_TOOL_WRITABLE)
                 .field_type(FieldType::Checkbox),
         )
         .setting(
@@ -20,6 +21,7 @@ pub fn register(cfg: &'static ConfigManager) {
             SchemaEntry::new("Intensity of the bloom effect", 1.0_f64)
                 .label("Bloom Intensity")
                 .page("Bloom")
+                .tag(super::TAG_TOOL_WRITABLE)
                 .field_type(FieldType::Slider {
                     min: 0.0,
                     max: 5.0,
@@ -34,6 +36,7 @@ pub fn register(cfg: &'static ConfigManager) {
                 0_i64,
             )
             .label("Frame Rate Cap (FPS)")
+            .tag(super::TAG_TOOL_WRITABLE)
             .page("Frame Rate")
             .field_type(FieldType::NumberInput {
                 min: Some(0.0),

@@ -12,6 +12,7 @@ rust_i18n::i18n!("locales", fallback = "en");
 
 pub mod components;
 mod handlers;
+mod tools;
 pub mod utils;
 pub mod window;
 

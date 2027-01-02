@@ -12,7 +12,7 @@ pub mod helpers;
 pub(crate) mod history;
 pub(crate) mod import_scan;
 pub(crate) mod import_state;
-mod moves;
+pub(crate) mod moves;
 pub(crate) mod open_tabs;
 pub mod operations;
 pub(crate) mod project_files;

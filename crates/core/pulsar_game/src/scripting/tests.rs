@@ -1480,6 +1480,245 @@ mod pie_session {
         instance_id_for(stable, &COUNTER.into())
     }
 
+    /// What `level_editor_play_inspect` asks a running game.
+    #[test]
+    fn a_running_game_is_read_by_name_and_a_condition_follows_its_ticks() {
+        use crate::inspect::{Condition, Inspect, Op};
+        let project = counter_project();
+        let level = level(
+            project.path(),
+            &[
+                ("c1", None, Some((COUNTER, "Counter"))),
+                ("rock", None, None),
+            ],
+        );
+        let store = editor_world(project.path(), &level);
+        let (mut session, _log) = start(project.path(), &store);
+        session.tick();
+        session.tick();
+
+        let read = session
+            .inspect(&Inspect {
+                objects: vec!["c1".into(), "nobody".into()],
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(read["details"][0]["class"], "Counter");
+        assert_eq!(
+            read["details"][0]["position"],
+            serde_json::json!([0.0, 0.0, 0.0])
+        );
+        assert!(read["details"][0]["variables"]["count"].as_i64().unwrap() >= 1);
+        assert_eq!(read["missing"], serde_json::json!(["nobody"]));
+        assert!(read.get("objects").is_none(), "only what was named: {read}");
+
+        let all = session.inspect(&Inspect::default()).unwrap();
+        assert_eq!(all["total_objects"], 2);
+        let one = session
+            .inspect(&Inspect {
+                limit: 1,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(one["objects"].as_array().unwrap().len(), 1);
+        assert_eq!(one["next_offset"], 1);
+
+        let now = read["details"][0]["variables"]["count"].as_i64().unwrap();
+        let wait = Inspect {
+            condition: Some(Condition {
+                object: "c1".into(),
+                variable: Some("count".into()),
+                component: None,
+                field: None,
+                op: Op::Greater,
+                value: serde_json::json!(now),
+                pinned: None,
+            }),
+            only_when_met: true,
+            ..Default::default()
+        };
+        let not_yet = session.inspect(&wait).unwrap();
+        assert_eq!(not_yet["condition"]["met"], false);
+        assert_eq!(not_yet["condition"]["object_id"], "c1");
+        assert!(not_yet.get("objects").is_none());
+        session.tick();
+        let met = session.inspect(&wait).unwrap();
+        assert_eq!(met["condition"]["met"], true);
+        assert_eq!(met["total_objects"], 2, "met: the whole answer");
+
+        let ask = |object: &str, variable: &str| {
+            let mut query = wait.clone();
+            let condition = query.condition.as_mut().unwrap();
+            condition.object = object.into();
+            condition.variable = Some(variable.into());
+            session.inspect(&query)
+        };
+        let error = ask("c1", "cuont").unwrap_err();
+        assert!(error.contains("count"), "a typo is told at once: {error}");
+        let absent = ask("nobody", "count").unwrap();
+        assert_eq!(absent["condition"]["met"], false);
+        assert!(absent["condition"]["why"]
+            .as_str()
+            .unwrap()
+            .contains("nobody"));
+
+        let answer = session.request("{\"nonsense\":{}}");
+        assert!(answer.contains("does not understand"), "{answer}");
+        session.shutdown();
+    }
+
+    /// What `level_editor_play_call` asks a running game.
+    #[test]
+    fn a_method_is_listed_and_called_and_a_wrong_call_runs_nothing() {
+        use crate::play_call::Call;
+        use crate::test_probe::VmProbe;
+        let project = counter_project();
+        let level = level(project.path(), &[("rock", None, None)]);
+        let store = editor_world(project.path(), &level);
+        let (mut session, _log) = start(project.path(), &store);
+        session.tick();
+        {
+            let world = &mut store.write().world;
+            let rock = world.entity_for("rock").unwrap();
+            for charges in [3, i32::MAX] {
+                pulsar_world_registry::attach_value(world, rock, VmProbe { charges })
+                    .expect("attached");
+            }
+        }
+        let charges = |session: &PieSession| {
+            session
+                .inspect(&crate::inspect::Inspect {
+                    objects: vec!["rock".into()],
+                    ..Default::default()
+                })
+                .unwrap()["details"][0]["components"][0]["fields"]["charges"]
+                .clone()
+        };
+
+        let listed = session
+            .call(&Call {
+                object: "rock".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(listed["components"][0]["class_name"], "VmProbe");
+        assert_eq!(listed["components"][1]["index"], 1);
+        let methods = listed["components"][0]["methods"].as_array().unwrap();
+        let names: Vec<_> = methods
+            .iter()
+            .map(|m| m["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["spend", "set_charges", "give", "add_charges"]);
+        assert_eq!(methods[3]["parameters"][0]["name"], "amount");
+
+        let call = Call {
+            object: "rock".into(),
+            component: Some("VmProbe".into()),
+            method: Some("add_charges".into()),
+            args: vec![json!(4)],
+            ..Default::default()
+        };
+        for (wrong, reason) in [
+            (
+                Call {
+                    object: "nobody".into(),
+                    ..call.clone()
+                },
+                "rock",
+            ),
+            (
+                Call {
+                    component: Some("Nothing".into()),
+                    ..call.clone()
+                },
+                "VmProbe",
+            ),
+            (
+                Call {
+                    index: Some(2),
+                    ..call.clone()
+                },
+                "below 2",
+            ),
+            (
+                Call {
+                    method: Some("add_charge".into()),
+                    ..call.clone()
+                },
+                "add_charges",
+            ),
+            (
+                Call {
+                    args: Vec::new(),
+                    ..call.clone()
+                },
+                "amount",
+            ),
+            (
+                Call {
+                    args: vec![json!("four")],
+                    ..call.clone()
+                },
+                "amount",
+            ),
+        ] {
+            let error = session.call(&wrong).unwrap_err();
+            assert!(error.contains(reason), "{reason}: {error}");
+        }
+        assert_eq!(charges(&session), 3, "nothing ran");
+
+        session.control(control::PAUSE, 0);
+        let done = session.call(&call).unwrap();
+        assert_eq!(done["returned"], 7);
+        assert_eq!(done["paused"], true);
+        assert_eq!(charges(&session), 7);
+
+        // What the component's `#[component_methods]` block offers.
+        let block = |method: &str, index, args| Call {
+            method: Some(method.into()),
+            index: Some(index),
+            args,
+            ..call.clone()
+        };
+        let spent = session.call(&block("spend", 1, vec![json!(7)])).unwrap();
+        assert_eq!(
+            spent["returned"],
+            i32::MAX - 7,
+            "the second one of the class"
+        );
+        session
+            .call(&block("give", 1, vec![json!("rock"), json!(2)]))
+            .unwrap();
+        assert_eq!(charges(&session), 9);
+        session.call(&block("spend", 0, vec![json!(2)])).unwrap();
+        session
+            .call(&block("add_charges", 1, vec![json!(9)]))
+            .unwrap();
+        let error = session
+            .call(&block("give", 0, vec![json!(null), json!(2)]))
+            .unwrap_err();
+        assert!(error.contains("give` ran and failed"), "{error}");
+        assert!(error.contains("no VmProbe"), "{error}");
+        // The block's method, not the one the class registers by that name.
+        session
+            .call(&block("set_charges", 0, vec![json!(1)]))
+            .unwrap();
+        assert_eq!(charges(&session), 10);
+        session
+            .call(&block("add_charges", 0, vec![json!(-3)]))
+            .unwrap();
+
+        let request = serde_json::to_string(&crate::inspect::Request::Call(Call {
+            index: Some(1),
+            ..call
+        }))
+        .unwrap();
+        let answer = session.request(&request);
+        assert!(answer.contains("panicked"), "{answer}");
+        assert_eq!(charges(&session), 7, "the game goes on");
+        session.shutdown();
+    }
+
     /// Done-when: two placed instances each run bound to their own
     /// entity, and a third placed during Play starts on the next tick.
     #[test]

@@ -25,6 +25,7 @@ mod lifecycle;
 mod performance;
 mod plugin_switch;
 
+pub use ai_tools::annotations_of;
 pub use lifecycle::{Endpoint, current_endpoint};
 
 /// Start the host: the UI bridge, the AI-tool provider and the settings watcher.

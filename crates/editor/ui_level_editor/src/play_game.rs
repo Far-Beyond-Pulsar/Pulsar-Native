@@ -72,6 +72,9 @@ pub trait EditorGame {
     /// Whether [`Self::out_texture`] holds a frame yet.
     fn has_picture(&self) -> bool;
     fn out_texture(&self) -> wgpu::Texture;
+    /// Answer a [`pulsar_game_link::query::Request`] in JSON, between two
+    /// frames.
+    fn request(&self, request: &str) -> String;
     /// A [`pulsar_pie_abi::control`] command.
     fn control(&mut self, command: u32, arg: u64) -> u64;
     fn is_paused(&self) -> bool;

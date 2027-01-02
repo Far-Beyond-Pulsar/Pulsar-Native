@@ -1,69 +1,42 @@
-//! Resolving a path against the workspace root without letting it escape.
+//! Resolving a path against the workspace root, by the one shared path check
+//! ([`engine_fs::project_path`]).
 
-use anyhow::{anyhow, Context};
+use anyhow::Context;
+use engine_fs::project_path::{in_project, Access};
 use std::path::{Path, PathBuf};
 
+/// `rel_or_abs` in the workspace (empty for the root itself), in canonical
+/// form; it must exist.
 pub(crate) fn resolve_workspace_path(root: &Path, rel_or_abs: &str) -> anyhow::Result<PathBuf> {
-    let p = PathBuf::from(rel_or_abs);
-    let joined = if p.is_absolute() { p } else { root.join(p) };
-    let canonical = engine_fs::virtual_fs::canonicalize(&joined)
-        .with_context(|| format!("Path does not exist: {}", joined.display()))?;
-
-    let root_canonical = engine_fs::virtual_fs::canonicalize(root)
-        .with_context(|| format!("Workspace root missing: {}", root.display()))?;
-
-    if !canonical.starts_with(&root_canonical) {
-        return Err(anyhow!("Path escapes workspace root"));
-    }
-    Ok(canonical)
+    let path = checked(root, rel_or_abs, Access::Read)?;
+    engine_fs::virtual_fs::canonicalize(&path)
+        .with_context(|| format!("Path does not exist: {}", path.display()))
 }
 
+/// [`resolve_workspace_path`] for a path that need not exist yet.
 pub(crate) fn resolve_workspace_path_soft(
     root: &Path,
     rel_or_abs: &str,
 ) -> anyhow::Result<PathBuf> {
-    let p = PathBuf::from(rel_or_abs);
-    let joined = if p.is_absolute() { p } else { root.join(&p) };
+    let path = checked(root, rel_or_abs, Access::Read)?;
+    Ok(engine_fs::virtual_fs::canonicalize(&path).unwrap_or(path))
+}
 
-    if let Ok(canonical) = engine_fs::virtual_fs::canonicalize(&joined) {
-        if let Ok(root_canonical) = engine_fs::virtual_fs::canonicalize(root) {
-            if !canonical.starts_with(&root_canonical) {
-                return Err(anyhow!("Path escapes workspace root"));
-            }
-        }
-        return Ok(canonical);
+/// `root` as a full path, before a path inside it is made from it: a relative
+/// one would be joined a second time. A remote project's stays as it is.
+pub(crate) fn full_root(root: &Path) -> PathBuf {
+    if engine_fs::virtual_fs::is_cloud_path(root) {
+        return root.to_path_buf();
     }
+    std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf())
+}
 
-    let mut components = Vec::new();
-    for part in joined.components() {
-        use std::path::Component;
-        match part {
-            Component::ParentDir => {
-                components.pop();
-            }
-            Component::CurDir => {}
-            other => components.push(other),
-        }
-    }
-    let normalized: PathBuf = components.iter().collect();
-
-    let root_normalized: PathBuf = {
-        let mut c = Vec::new();
-        for part in root.components() {
-            use std::path::Component;
-            match part {
-                Component::ParentDir => {
-                    c.pop();
-                }
-                Component::CurDir => {}
-                other => c.push(other),
-            }
-        }
-        c.iter().collect()
+/// `rel_or_abs` as the shared check accepts it for `access`.
+pub(crate) fn checked(root: &Path, rel_or_abs: &str, access: Access) -> anyhow::Result<PathBuf> {
+    let named = if rel_or_abs.is_empty() {
+        "."
+    } else {
+        rel_or_abs
     };
-
-    if root_normalized.is_absolute() && !normalized.starts_with(&root_normalized) {
-        return Err(anyhow!("Path escapes workspace root"));
-    }
-    Ok(normalized)
+    Ok(in_project(root, Path::new(named), access)?.path)
 }

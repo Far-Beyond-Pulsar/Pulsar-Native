@@ -2,6 +2,7 @@
 //! and the element tree.
 
 use super::*;
+use crate::scene_edit::framing;
 
 impl HelioViewport {
     /// The GPU device was lost (a driver reset, a removed GPU): stop drawing
@@ -37,6 +38,17 @@ impl HelioViewport {
                 window,
                 cx,
             ));
+        }
+        // A view can move to another window; the subscription follows it.
+        let window_id = window.window_handle().window_id();
+        if self.window_activation.as_ref().map(|(id, _)| *id) != Some(window_id) {
+            if let Some(pointer) = self.pointer.clone() {
+                pointer.set_window_active(window.is_window_active());
+                let subscription = cx.observe_window_activation(window, move |_, window, _| {
+                    pointer.set_window_active(window.is_window_active())
+                });
+                self.window_activation = Some((window_id, subscription));
+            }
         }
         if self.surface.is_some() {
             return;
@@ -153,6 +165,7 @@ impl HelioViewport {
             state.build.pending_camera.is_some()
                 || state.build.pending_keep_rendering.is_some()
                 || state.build.pending_camera_query.is_some()
+                || state.build.pending_framing.is_some()
                 || state.build.pending_flight.is_some()
         };
         if !pending {
@@ -173,6 +186,22 @@ impl HelioViewport {
             if let Some(camera) = engine.editor_camera_state() {
                 let _ = reply.send(camera);
             }
+        }
+        if let Some(request) = state.build.pending_framing.take() {
+            let view = engine.editor_camera_state().zip(engine.editor_mailbox());
+            let answer = match view {
+                Some((camera, mailbox)) => {
+                    let fov_y = engine.editor_fov_y().unwrap_or(framing::DEFAULT_FOV_Y);
+                    let framed =
+                        framing::frame_request(&state.scene.world(), &request, camera, fov_y);
+                    if let Ok(pose) = framed {
+                        mailbox.fly_camera_to(pose);
+                    }
+                    framed
+                }
+                None => Err("The viewport has no renderer yet".into()),
+            };
+            let _ = request.reply.send(answer);
         }
         if let Some(flight) = state.build.pending_flight.take() {
             engine.fly(flight);

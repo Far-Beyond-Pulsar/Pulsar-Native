@@ -78,6 +78,23 @@ pub struct FileWatch {
     table: &'static Table,
     path: PathBuf,
     callback: Arc<Callback>,
+    /// The watched roots of the image that made this. A plugin library's own
+    /// set is empty.
+    roots: &'static super::Roots,
+}
+
+impl FileWatch {
+    /// Whether a watcher reports the changes of this path: it is in a project
+    /// that is watched, and is not among what the watcher leaves out (build
+    /// output, caches). A remote project has no watcher.
+    pub fn is_watched(&self) -> bool {
+        let roots: Vec<PathBuf> = self.roots.lock().iter().cloned().collect();
+        roots.iter().any(|root| {
+            #[cfg(windows)]
+            let root = &path_key(root);
+            super::serves(root, &self.path)
+        })
+    }
 }
 
 /// [`watch_file`] as a pointer a host hands to code that may run in a plugin
@@ -133,6 +150,7 @@ fn subscribe(
         table,
         path,
         callback,
+        roots: super::watched_roots(),
     }
 }
 
@@ -296,6 +314,17 @@ mod tests {
         }
         assert_eq!(result.try_recv().unwrap(), b"value = 2");
         assert!(result.try_recv().is_err());
+    }
+
+    #[test]
+    fn only_what_the_watcher_reports_is_watched() {
+        let root = Path::new("/p");
+        let serves = |path: &str| super::super::serves(root, Path::new(path));
+        assert!(serves("/p/src/a.rs"));
+        assert!(serves("/p/target/pulsar/scripts/door.psm"));
+        assert!(!serves("/p/target/debug/build.rs"));
+        assert!(!serves("/p/.pulsar/cache/a.bin"));
+        assert!(!serves("/elsewhere/a.rs"));
     }
 
     #[test]

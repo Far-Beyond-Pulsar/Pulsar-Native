@@ -251,7 +251,7 @@ fn components_json(world: &World, id: &str, include_data: bool) -> Value {
 ///
 /// # Arguments
 /// * `name_contains` - Case-insensitive filter on the class name.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "read_only")]
 pub fn level_editor_list_component_classes(name_contains: Option<String>) -> Result<Value> {
     let needle = name_contains.map(|n| n.to_lowercase());
     let classes: Vec<Value> = component_classes()
@@ -277,7 +277,7 @@ pub fn level_editor_list_component_classes(name_contains: Option<String>) -> Res
 ///
 /// # Arguments
 /// * `class_name` - Component class, e.g. `LightComponent`.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "read_only")]
 pub fn level_editor_describe_component_class(class_name: String) -> Result<Value> {
     let instance = create_instance(&class_name).ok_or_else(|| unknown_class(&class_name))?;
     let data = default_data(instance.as_ref());
@@ -313,7 +313,7 @@ pub fn level_editor_describe_component_class(class_name: String) -> Result<Value
 ///
 /// # Arguments
 /// * `id` - Object id.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "read_only")]
 pub fn level_editor_get_components(ctx: &ToolContext, id: String) -> Result<Value> {
     let state_arc = open_scene(ctx)?;
     let state = state_arc.read();
@@ -331,7 +331,7 @@ pub fn level_editor_get_components(ctx: &ToolContext, id: String) -> Result<Valu
 ///   level_editor_describe_component_class (call it first). Example for
 ///   LightComponent: `{"color.color": [1.0, 0.5, 0.2, 1.0],
 ///   "intensity.intensity": 5000.0}`.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_add_component(
     ctx: &ToolContext,
     id: String,
@@ -364,7 +364,7 @@ pub fn level_editor_add_component(
 ///   (colours are RGBA arrays of 4 numbers from 0 to 1).
 /// * `component_index` - Which component (from level_editor_get_components).
 /// * `class_name` - Alternative to `component_index`: the first component of this class.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_set_component_properties(
     ctx: &ToolContext,
     id: String,
@@ -396,7 +396,7 @@ pub fn level_editor_set_component_properties(
 ///   e.g. `intensity.intensity`.
 /// * `component_index` - Which component.
 /// * `class_name` - Alternative to `component_index`: the first component of this class.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_revert_component_property(
     ctx: &ToolContext,
     id: String,
@@ -462,7 +462,7 @@ pub fn level_editor_revert_component_property(
 /// * `id` - Object id.
 /// * `component_index` - Which component.
 /// * `class_name` - Alternative to `component_index`: the first component of this class.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "destructive")]
 pub fn level_editor_remove_component(
     ctx: &ToolContext,
     id: String,
@@ -486,7 +486,7 @@ pub fn level_editor_remove_component(
 /// * `enabled` - New state.
 /// * `component_index` - Which component.
 /// * `class_name` - Alternative to `component_index`: the first component of this class.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_set_component_enabled(
     ctx: &ToolContext,
     id: String,
@@ -510,7 +510,7 @@ pub fn level_editor_set_component_enabled(
 /// # Arguments
 /// * `id` - Object id.
 /// * `component_index` - Component to copy.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_duplicate_component(
     ctx: &ToolContext,
     id: String,
@@ -534,7 +534,7 @@ pub fn level_editor_duplicate_component(
 /// * `to_index` - New position in the list.
 /// * `parent_index` - Nest under this component instead. Use -1 to un-nest
 ///   to the top level.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_move_component(
     ctx: &ToolContext,
     id: String,

@@ -8,7 +8,12 @@
 //! the game loop timing when the scene is played.
 
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+
+use pulsar_pie_abi::InputEvent;
 
 use super::build::{McpScreenshotOutcome, ScreenshotFormat};
 
@@ -90,6 +95,22 @@ pub struct PieControl {
     /// A screenshot of the running game a tool waits for, taken by the Game
     /// tab on the game's next tick, painted or not.
     pub pending_screenshot: Option<GameScreenshotRequest>,
+    /// Timed input a tool waits to have played into the running game, taken by
+    /// the Game tab on its next frame.
+    pub pending_input: Option<PlayInput>,
+    /// Alive while a call's input waits, plays or is still held down: a second
+    /// call is refused until then.
+    pub input_call: Weak<AtomicBool>,
+    /// Reads of the running game tools wait for, taken by the Game tab on its
+    /// next frame.
+    pub pending_inspects: Vec<PlayInspect>,
+    /// Method calls a tool waits for (`level_editor_play_call`), taken by
+    /// the Game tab on its next frame.
+    pub pending_calls: Vec<PlayCall>,
+    /// One for each read or method call not yet answered, here or on the
+    /// game's thread, by its [`PlayInspect::cancel`] or [`PlayCall::taken`]:
+    /// their number is limited.
+    pub inspect_calls: Vec<Weak<AtomicBool>>,
     /// A camera flight a tool asked of the running game (`viewport_flight`
     /// with `camera` `"play"`), which the game's thread takes once its tab is
     /// on screen. One that is dropped here ends the tool's wait.
@@ -97,6 +118,62 @@ pub struct PieControl {
     /// The editor camera when the running game was started, where its free
     /// camera began: what a relative flight is measured from.
     pub start_view: Option<engine_backend::subsystems::render::EditorCameraState>,
+}
+
+/// A read of the running game (`level_editor_play_inspect`), answered on the
+/// game's thread between two frames.
+#[derive(Clone, Debug)]
+pub struct PlayInspect {
+    pub query: pulsar_game_link::query::Inspect,
+    /// How long to wait for the query's condition to hold.
+    pub wait: Duration,
+    /// Set by the caller when it stops waiting.
+    pub cancel: Arc<AtomicBool>,
+    pub reply: Sender<Result<serde_json::Value, String>>,
+}
+
+/// A method call on the running game, or the listing of what can be called
+/// (`level_editor_play_call`), answered on the game's thread between two
+/// frames.
+#[derive(Clone, Debug)]
+pub struct PlayCall {
+    pub call: pulsar_game_link::query::Call,
+    /// Set by whoever takes the call first: the game, which then runs it, or
+    /// the caller giving up, after which it never runs.
+    pub taken: Arc<AtomicBool>,
+    pub reply: Sender<Result<serde_json::Value, String>>,
+}
+
+/// One step of a [`PlayInput`]: what reaches the game, and when.
+#[derive(Clone, Debug)]
+pub struct PlayStep {
+    /// From the start of the playback.
+    pub at: Duration,
+    pub events: Vec<InputEvent>,
+}
+
+/// Input for the running game (`level_editor_play_input`), its steps in the
+/// order of their times.
+#[derive(Clone, Debug)]
+pub struct PlayInput {
+    pub steps: Arc<Vec<PlayStep>>,
+    /// Set by the caller when it stops waiting.
+    pub cancel: Arc<AtomicBool>,
+    pub reply: Sender<Result<PlayInputOutcome, String>>,
+}
+
+/// What a finished [`PlayInput`] did.
+#[derive(Clone, Copy, Debug)]
+pub struct PlayInputOutcome {
+    pub played: usize,
+    pub total: usize,
+    /// The game's frames and the time from the first step's clock to the end.
+    pub frames: u64,
+    pub seconds: f64,
+    /// Whether the game's simulation was paused at any time during it.
+    pub paused: bool,
+    /// The game ended after the last step had reached it.
+    pub game_stopped: bool,
 }
 
 /// A screenshot of the running game (`viewport_screenshot` with `camera`

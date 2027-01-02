@@ -100,6 +100,9 @@ impl EditorGame for Game {
     fn out_texture(&self) -> wgpu::Texture {
         self.0.out_texture()
     }
+    fn request(&self, request: &str) -> String {
+        self.0.request(request)
+    }
     fn control(&mut self, command: u32, arg: u64) -> u64 {
         self.0.control(command, arg)
     }

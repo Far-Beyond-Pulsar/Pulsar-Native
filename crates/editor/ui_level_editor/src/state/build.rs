@@ -44,6 +44,15 @@ pub struct McpScreenshotRequest {
     pub reply: Sender<Result<McpScreenshotOutcome, String>>,
 }
 
+/// An object `level_editor_frame_object` asked to have framed. The viewport,
+/// which knows its camera and field of view, flies there on its next frame and
+/// answers with where it goes, or why it does not.
+#[derive(Clone, Debug)]
+pub struct FramingRequest {
+    pub object: String,
+    pub reply: Sender<Result<engine_backend::subsystems::render::EditorCameraState, String>>,
+}
+
 /// Level-editor build domain.
 #[derive(Clone, Default)]
 pub struct BuildDomain {
@@ -64,6 +73,8 @@ pub struct BuildDomain {
     /// A tool's request to keep the viewport drawing every frame, or stop
     /// (`level_editor_set_keep_rendering`).
     pub pending_keep_rendering: Option<bool>,
+    /// A tool's request to frame an object (`level_editor_frame_object`).
+    pub pending_framing: Option<FramingRequest>,
     /// A camera flight a tool asked for (`viewport_flight`), which the
     /// viewport's renderer starts on its next frame.
     pub pending_flight: Option<engine_backend::subsystems::render::camera_flight::CameraFlight>,

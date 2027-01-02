@@ -9,7 +9,7 @@ use crate::builtin::BuiltinEditorProvider;
 use plugin_editor_api::*;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 use tracing::debug;
@@ -48,6 +48,20 @@ fn warn_taken(name: &str, kept: &PluginId, left_out: &PluginId) {
              {left_out} is left out. Give one of them another name."
         );
     }
+}
+
+/// The path a host passes to a tool when its caller named no file. It is inside
+/// `project`, so that the bridge's file system check allows it, and no file is
+/// made there: a tool that takes a path can tell it from a file that was named.
+/// It is a full path also when the editor was given a relative one for
+/// `project`, so nobody reads it as a path in the project. The path of a cloud
+/// project is full as it is.
+pub fn no_file_named(project: &Path) -> PathBuf {
+    let path = project.join(".pulsar").join("mcp-call");
+    if engine_fs::virtual_fs::is_cloud_path(project) {
+        return path;
+    }
+    std::path::absolute(&path).unwrap_or(path)
 }
 
 /// Bridges between plugin system and AI tool system
@@ -236,7 +250,8 @@ impl PluginToolBridge {
     }
 
     /// Execute using the closure captured during discovery, if available.
-    /// If an FsContext is set, the file path is checked for access permissions first.
+    /// If an FsContext is set, the file path is checked for access permissions first,
+    /// and the tool gets the path that was checked.
     pub fn execute_tool_direct(
         &self,
         tool_name: &str,
@@ -247,14 +262,14 @@ impl PluginToolBridge {
         let exec = tool.execute.as_ref()?;
 
         // Check filesystem access permissions if FsContext is set.
-        if let Some(ctx) = &self.fs_context {
-            if !ctx.is_allowed(file_path) {
-                return Some(Err(PluginError::AccessDenied(format!(
-                    "Filesystem access denied for '{}': not within allowed root or extension not permitted",
-                    file_path.display()
-                ))));
-            }
-        }
+        let checked = match &self.fs_context {
+            Some(ctx) => match ctx.checked(file_path) {
+                Ok(checked) => checked,
+                Err(why) => return Some(Err(PluginError::AccessDenied(why))),
+            },
+            None => file_path.to_path_buf(),
+        };
+        let file_path = checked.as_path();
 
         let started_at = Instant::now();
         debug!(tool = tool_name, plugin_id = %tool.plugin_id, file = %file_path.display(), "bridge direct execute start");
@@ -290,6 +305,20 @@ mod tests {
             file_types: vec![],
             execute: None,
         }
+    }
+
+    #[test]
+    fn a_call_without_a_file_has_a_full_path_in_a_relative_project() {
+        let relative = no_file_named(Path::new("demo"));
+        assert!(relative.is_absolute());
+        let full = std::env::current_dir().unwrap().join("demo");
+        assert_eq!(relative, no_file_named(&full));
+    }
+
+    #[test]
+    fn a_call_without_a_file_stays_in_a_cloud_project() {
+        let project = Path::new("cloud+pulsar://host/workspace/environment");
+        assert!(no_file_named(project).starts_with(project));
     }
 
     #[test]

@@ -19,6 +19,10 @@ pub(super) fn label(cmd: &SceneCommand) -> Option<&'static str> {
             "LevelEditor.Undo.AddComponent"
         }
         SceneCommand::RemoveComponent { .. } => "LevelEditor.Undo.RemoveComponent",
+        // Only transforms: named as `SetTransform` is.
+        SceneCommand::ApplyToMany { properties, .. } if properties.is_empty() => {
+            "LevelEditor.Undo.Move"
+        }
         SceneCommand::SetComponentProperty { .. }
         | SceneCommand::SetComponentPropertyOnMany { .. }
         | SceneCommand::RevertComponentProperty { .. }

@@ -29,7 +29,22 @@ const REMOVAL_GRACE: Duration = Duration::from_millis(500);
 /// with every removal.
 const MAX_GUESSED: usize = 32;
 
-static FILE_INDEX_WATCHERS: OnceLock<parking_lot::Mutex<HashSet<PathBuf>>> = OnceLock::new();
+/// The roots that a watcher serves.
+type Roots = parking_lot::Mutex<HashSet<PathBuf>>;
+
+static FILE_INDEX_WATCHERS: OnceLock<Roots> = OnceLock::new();
+
+fn watched_roots() -> &'static Roots {
+    FILE_INDEX_WATCHERS.get_or_init(Default::default)
+}
+
+/// Whether the watcher of `root` tells a subscriber of changes to `path`:
+/// [`wanted`] drops the rest.
+fn serves(root: &Path, path: &Path) -> bool {
+    path.starts_with(root)
+        && (is_watched_output(root, path)
+            || !crate::file_index::is_unindexed_path(root, path) && !is_engine_output(root, path))
+}
 
 /// Start the one local watcher of `project_root`, keeping its file index
 /// current (the index opens it, once per project).
@@ -37,7 +52,7 @@ pub fn start_file_index_watcher(
     project_root: PathBuf,
     file_index: Arc<ProjectFileIndex>,
 ) -> Result<()> {
-    let watched = FILE_INDEX_WATCHERS.get_or_init(|| parking_lot::Mutex::new(HashSet::new()));
+    let watched = watched_roots();
     {
         let mut watched = watched.lock();
         if watched.contains(&project_root) {

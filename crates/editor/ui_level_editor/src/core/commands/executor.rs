@@ -6,7 +6,7 @@
 //! [`super::selection`]; plugin commands carry their own (see
 //! `extend::commands::ExtensionCommand`).
 
-use super::{class, component, object, selection, CommandResult, SceneCommand};
+use super::{class, component, object, selection, CommandResult, NewParent, SceneCommand};
 use crate::scene_edit::history::{capture_history_subset, UndoLabel};
 use crate::state::LevelEditorState;
 use engine_backend::scene::SceneWorldExt as _;
@@ -39,6 +39,11 @@ fn command_scope(world: &pulsar_scenedb::World, cmd: &SceneCommand) -> Vec<Strin
         scope.dedup();
         return scope;
     }
+    if let SceneCommand::RemoveObjects { ids } = cmd {
+        // No object twice, and parents before children in the capture: a
+        // restore spawns them in that order.
+        return crate::scene_edit::objects::top_level(world, ids);
+    }
     object::scope(cmd)
         .or_else(|| component::scope(cmd))
         .or_else(|| class::scope(cmd))
@@ -57,7 +62,14 @@ fn edits_instance_content(
     if matches!(cmd, SceneCommand::SelectObject { .. }) {
         return false;
     }
-    let destination = match cmd {
+    let mut destinations = Vec::new();
+    if let SceneCommand::AddObjects { objects } = cmd {
+        destinations.extend(objects.iter().filter_map(|object| match &object.parent {
+            Some(NewParent::Existing(id)) => Some(id),
+            _ => None,
+        }));
+    }
+    destinations.extend(match cmd {
         SceneCommand::AddObject { parent_id, .. }
         | SceneCommand::AddObjectWithComponents { parent_id, .. }
         | SceneCommand::InstantiateClass { parent_id, .. }
@@ -65,8 +77,8 @@ fn edits_instance_content(
         SceneCommand::ReparentObject { new_parent_id, .. } => new_parent_id.as_ref(),
         SceneCommand::UpdateObject { data } => data.parent.as_ref(),
         _ => None,
-    };
-    scope.iter().chain(destination).any(|id| {
+    });
+    scope.iter().chain(destinations).any(|id| {
         world.entity_for(id).is_some_and(|entity| {
             world
                 .get::<engine_backend::scene::level_instances::LevelInstanceMember>(entity)

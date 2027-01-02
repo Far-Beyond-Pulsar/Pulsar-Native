@@ -14,6 +14,7 @@ pulsar_plugins = { workspace = true }
 pulsar_findings = { workspace = true }
 pulsar_install_layout = { workspace = true }
 plugin_manager = { workspace = true }
+plugin_editor_api = { workspace = true }
 engine_fs = { workspace = true }
 editor_task_queue = { workspace = true }
 engine_state = { workspace = true }
@@ -21,6 +22,8 @@ engine_state = { workspace = true }
 package_manager = { workspace = true }
 pulsar_settings = { workspace = true }
 ui_common = { workspace = true }
+# `problems_list` marks what the project dismissed.
+ui_problems = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 parking_lot = { workspace = true }
@@ -28,3 +31,9 @@ smol = { workspace = true }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# The level tools' declared effects against their MCP labels and the chat panel's rules.
+agent_chat_tools = { workspace = true }
+tool_registry = { workspace = true }
+ui_level_editor = { workspace = true }

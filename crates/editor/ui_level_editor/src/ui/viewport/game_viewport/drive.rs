@@ -87,6 +87,8 @@ impl GameViewport {
             None => self.refuse_screenshot(),
         }
         self.check_on_game(surface.is_device_lost());
+        self.play_input();
+        self.send_inspects();
     }
 
     /// Take the stop flag and the pending start from the shared play state.
@@ -152,7 +154,8 @@ impl GameViewport {
         waited_enough
     }
 
-    fn stop_game(&mut self) {
+    pub(super) fn stop_game(&mut self) {
+        self.end_playback("the game stopped");
         if let Some(mut game) = self.game.take() {
             game.stop();
         }
@@ -164,6 +167,18 @@ impl GameViewport {
         self.release();
         let mut state = self.shared_state.write();
         state.play.pie.active = false;
+        // Not taken by the game that just ended: a later one is not asked.
+        for call in state.play.pie.pending_inspects.drain(..) {
+            let _ = call
+                .reply
+                .send(Err("the game stopped before it was read".into()));
+        }
+        for call in state.play.pie.pending_calls.drain(..) {
+            call.taken.store(true, std::sync::atomic::Ordering::SeqCst);
+            let _ = call.reply.send(Err(
+                "the game stopped before it was asked; no method was run".into(),
+            ));
+        }
         state.play.pie.pending_asset_updates.clear();
         state.play.pie.loaded_artifact = None;
         state.play.pie.supports_control = false;
@@ -220,6 +235,7 @@ impl GameViewport {
         // flag makes its setup re-bind actor registrations to their existing
         // entities instead of spawning duplicates.
         let was_running = self.game.is_some();
+        self.end_playback("the game was started again");
         if let Some(mut old) = self.game.take() {
             old.stop();
         }

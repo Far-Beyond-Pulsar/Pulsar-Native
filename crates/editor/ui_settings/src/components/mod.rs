@@ -367,6 +367,19 @@ impl SettingsScreen {
         }
     }
 
+    /// Whether the person has a change of this setting that is not saved yet.
+    pub(crate) fn has_unsaved(&self, id: &SettingId) -> bool {
+        self.unsaved.iter().any(|before| before.changed(id))
+            || self.waiting.contains_key(id)
+            || self.typed_numbers.contains_key(id)
+    }
+
+    /// A tool set and saved this setting: its field is built again.
+    pub(crate) fn changed_elsewhere(&mut self, id: &SettingId, cx: &mut Context<Self>) {
+        self.fields.remove(id);
+        cx.notify();
+    }
+
     /// Put back every setting changed since the last save.
     fn discard_changes(&mut self, cx: &mut Context<Self>) {
         for before in std::mem::take(&mut self.unsaved).into_iter().rev() {

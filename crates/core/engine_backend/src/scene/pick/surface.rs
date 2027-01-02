@@ -6,7 +6,7 @@ use glam::{DMat4, DQuat, DVec3, Vec3};
 use pulsar_scene_model::hierarchy_transform::{euler_degrees, world_matrix_of};
 use pulsar_scenedb::{Entity, World};
 
-use super::{local_bounds, local_hits, PickRay};
+use super::{local_bounds, local_hits, DeferredRayTest, PickRay, RayTest};
 use crate::scene::{SceneWorldExt, StableId};
 use crate::subsystems::render::helio_renderer::camera_ground::GroundQueries;
 
@@ -112,7 +112,19 @@ impl Surfaces {
     /// The distance along the unit `direction` from `origin` to the nearest content surface, if
     /// the ray meets one. Waits for geometry that must be read.
     pub fn cast(&self, world: &World, origin: DVec3, direction: DVec3) -> Option<f64> {
-        let mut best: Option<f32> = None;
+        self.begin_cast(world, origin, direction)
+            .resolve()
+            .map(|(distance, _)| distance)
+    }
+
+    /// [`Self::cast`] in two steps, for a caller that must not wait for the disk while it
+    /// holds the scene: this one tests what is in memory, and [`Cast::resolve`], which needs
+    /// no world, runs the tests that read.
+    pub fn begin_cast(&self, world: &World, origin: DVec3, direction: DVec3) -> Cast {
+        let mut cast = Cast {
+            nearest: None,
+            deferred: Vec::new(),
+        };
         for surface in &self.objects {
             if !meets_box(origin, direction, surface.min, surface.max) {
                 continue;
@@ -126,13 +138,13 @@ impl Surfaces {
                 world_origin: origin,
                 world_direction: direction,
             };
-            local_hits(world, surface.entity, &ray, |test| {
-                if let Some(t) = test.resolve().filter(|t| *t >= 0.0 && t.is_finite()) {
-                    best = Some(best.map_or(t, |b| b.min(t)));
-                }
+            local_hits(world, surface.entity, &ray, |test| match test {
+                RayTest::Done(hit) => cast.meet(hit, surface.entity),
+                RayTest::Coarse(_) => {}
+                RayTest::Deferred(test) => cast.deferred.push((surface.entity, test)),
             });
         }
-        best.map(f64::from)
+        cast
     }
 
     /// [`Self::cast`], with the unit outward side of the surface where the ray
@@ -144,23 +156,11 @@ impl Surfaces {
         origin: DVec3,
         direction: DVec3,
     ) -> Option<(f64, DVec3)> {
-        const SPREAD: f64 = 1.0e-3;
-        let distance = self.cast(world, origin, direction)?;
-        let hit = origin + direction * distance;
-        let across = direction.any_orthonormal_vector();
-        let other = direction.cross(across);
-        // A neighbour of the hit: `None` when it misses or lands on something
-        // much nearer or farther.
-        let neighbour = |offset: DVec3| {
-            let aside = (direction + offset * SPREAD).normalize();
-            let at = origin + aside * self.cast(world, origin, aside)?;
-            ((at - hit).length() <= distance * SPREAD * 20.0).then_some(at - hit)
-        };
-        let side = |axis: DVec3| neighbour(axis).or_else(|| neighbour(-axis).map(|v| -v));
-        let normal = side(across)
-            .zip(side(other))
-            .and_then(|(a, b)| a.cross(b).try_normalize())
-            .map_or(-direction, |n| if n.dot(direction) > 0.0 { -n } else { n });
+        let probes = probe_rays(direction);
+        let distance = self.cast(world, origin, probes[0])?;
+        let normal = probe_normal(origin, &probes, distance, |probe| {
+            self.cast(world, origin, probes[probe])
+        });
         Some((distance, normal))
     }
 
@@ -168,16 +168,95 @@ impl Surfaces {
     /// the ground a component reports.
     pub fn height_below(&mut self, world: &mut World, from: DVec3) -> Option<f64> {
         let content = self.cast(world, from, DVec3::NEG_Y).map(|t| from.y - t);
-        let reported = self
-            .ground
-            .ground(world, from)
-            .altitude
-            .map(|altitude| from.y - altitude);
+        let reported = self.reported_below(world, from).map(|t| from.y - t);
         match (content, reported) {
             (Some(a), Some(b)) => Some(a.max(b)),
             (a, b) => a.or(b),
         }
     }
+
+    /// Whether any component reports ground, so that [`Self::reported_below`], which needs the
+    /// world for writing, is worth asking.
+    pub fn reports_ground(&mut self, world: &World) -> bool {
+        self.ground.reports(world)
+    }
+
+    /// How far below `from` the ground is that a component reports (negative: `from` is under
+    /// it). Content answers at once, so this never waits for the disk.
+    pub fn reported_below(&mut self, world: &mut World, from: DVec3) -> Option<f64> {
+        self.ground.ground(world, from).altitude
+    }
+}
+
+/// One ray against the surfaces: the nearest hit so far, and the tests still to run.
+pub struct Cast {
+    nearest: Option<(f32, Entity)>,
+    deferred: Vec<(Entity, DeferredRayTest)>,
+}
+
+impl Cast {
+    fn meet(&mut self, hit: Option<f32>, entity: Entity) {
+        if let Some(t) = hit.filter(|t| *t >= 0.0 && t.is_finite()) {
+            if self.nearest.is_none_or(|(best, _)| t < best) {
+                self.nearest = Some((t, entity));
+            }
+        }
+    }
+
+    /// Whether [`Self::resolve`] may read from the disk.
+    pub fn may_wait(&self) -> bool {
+        !self.deferred.is_empty()
+    }
+
+    /// The distance to the nearest surface and the object it is of.
+    pub fn resolve(mut self) -> Option<(f64, Entity)> {
+        for (entity, test) in std::mem::take(&mut self.deferred) {
+            self.meet(test(), entity);
+        }
+        self.nearest.map(|(t, entity)| (f64::from(t), entity))
+    }
+}
+
+/// How far to the side, per unit along, the rays that measure a surface's side go.
+const SPREAD: f64 = 1.0e-3;
+
+/// The rays that measure a surface: `direction` itself, then one a little to
+/// either side of it along two axes.
+pub fn probe_rays(direction: DVec3) -> [DVec3; 5] {
+    let across = direction.any_orthonormal_vector();
+    let other = direction.cross(across);
+    let aside = |offset: DVec3| (direction + offset * SPREAD).normalize();
+    [
+        direction,
+        aside(across),
+        aside(-across),
+        aside(other),
+        aside(-other),
+    ]
+}
+
+/// The unit outward side of the surface `distance` along the first of `probes`, from how far
+/// `reach(i)` says `probes[i]` goes. Faces `origin`; against the ray where the neighbours
+/// miss (an edge).
+pub fn probe_normal(
+    origin: DVec3,
+    probes: &[DVec3; 5],
+    distance: f64,
+    mut reach: impl FnMut(usize) -> Option<f64>,
+) -> DVec3 {
+    let direction = probes[0];
+    let hit = origin + direction * distance;
+    // A neighbour of the hit: `None` when it misses or lands on something
+    // much nearer or farther.
+    let mut neighbour = |probe: usize| {
+        let at = origin + probes[probe] * reach(probe)?;
+        ((at - hit).length() <= distance * SPREAD * 20.0).then_some(at - hit)
+    };
+    let mut side = |probe: usize| neighbour(probe).or_else(|| neighbour(probe + 1).map(|v| -v));
+    side(1)
+        .zip(side(3))
+        .and_then(|(a, b)| a.cross(b).try_normalize())
+        .map_or(-direction, |n| if n.dot(direction) > 0.0 { -n } else { n })
 }
 
 /// Whether the ray `origin + t * direction`, `t >= 0`, enters the box.
@@ -248,6 +327,30 @@ mod tests {
         }
     }
 
+    /// [`Slab`] whose test has to read first.
+    struct ReadSlab;
+
+    inventory::submit! {
+        crate::scene::pick::PickRegistration {
+            origin: pulsar_plugins::engine_origin!(),
+            name: "test.surface_read_slab",
+            shape: |world, object| {
+                world.get::<ReadSlab>(object)?;
+                Some(crate::scene::pick::PickShape::Custom {
+                    min: Vec3::new(-5.0, -0.5, -5.0),
+                    max: Vec3::new(5.0, 0.5, 5.0),
+                })
+            },
+            hit: Some(|world, object, ray| {
+                world.get::<ReadSlab>(object)?;
+                let t = (0.5 - ray.origin.y) / ray.direction.y;
+                Some(crate::scene::pick::RayTest::Deferred(Box::new(move || Some(t))))
+            }),
+            triangles: None,
+            sub_objects: None,
+        }
+    }
+
     // A slope inside a room that is itself turned and a long way out, as the
     // deck of a ship in its own frame is: a drop lands on the slope and stands
     // on it.
@@ -292,6 +395,35 @@ mod tests {
             .transform_vector3(DVec3::Y)
             .normalize();
         assert!(stood.dot(up) > 0.999, "{stood} for {up}");
+    }
+
+    // The test that reads is left for later: it runs with the world gone, and
+    // the nearest surface and its object are the answer either way.
+    #[test]
+    fn a_cast_names_the_object_and_runs_the_reading_tests_later() {
+        use crate::scene::{SpawnObject, TransformValue};
+
+        let mut world = World::new();
+        let at = |world: &mut World, y| {
+            let transform = TransformValue {
+                position: [0.0, y, 0.0],
+                ..Default::default()
+            };
+            let spec = SpawnObject::new("slab").with_transform(transform);
+            world.spawn_object(spec).unwrap()
+        };
+        let high = at(&mut world, 2.0);
+        let low = at(&mut world, 0.0);
+        world.insert(high, ReadSlab);
+        world.insert(low, Slab);
+
+        let surfaces = Surfaces::collect(&world, &|_| false);
+        let cast = surfaces.begin_cast(&world, DVec3::new(0.0, 10.0, 0.0), DVec3::NEG_Y);
+        assert!(cast.may_wait());
+        drop(world);
+        let (distance, object) = cast.resolve().unwrap();
+        assert_eq!(object, high);
+        assert!((distance - 7.5).abs() < 1e-4, "{distance}");
     }
 
     #[test]

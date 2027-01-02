@@ -12,6 +12,13 @@ pub fn file_of(project: &Path) -> PathBuf {
     project.join(".pulsar").join("dismissed_findings.txt")
 }
 
+/// Whether `dismissed` holds the published finding `key` of `source`, whose
+/// part after `#` names one instance and is not part of the id.
+pub fn holds(dismissed: &BTreeSet<String>, source: &str, key: &str) -> bool {
+    let label = source.split('#').next().unwrap_or(source);
+    dismissed.contains(&format!("{label}|{key}"))
+}
+
 /// The ids `project` dismissed (none when the file is missing or unreadable).
 pub fn load(project: &Path) -> BTreeSet<String> {
     match engine_fs::virtual_fs::read_to_string(&file_of(project)) {
@@ -63,5 +70,14 @@ mod tests {
         let ids: BTreeSet<String> = ["Budgets#check|pool".into(), "Plugins|pulsar.x".into()].into();
         assert_eq!(parse(&format(&ids)), ids);
         assert!(parse("# only a comment\n\n").is_empty());
+    }
+
+    #[test]
+    fn a_dismissal_covers_every_instance_of_its_source() {
+        let ids: BTreeSet<String> = ["Renderer|pool".into()].into();
+        assert!(holds(&ids, "Renderer#2", "pool"));
+        assert!(holds(&ids, "Renderer", "pool"));
+        assert!(!holds(&ids, "Renderer", "other"));
+        assert!(!holds(&ids, "Plugins", "pool"));
     }
 }

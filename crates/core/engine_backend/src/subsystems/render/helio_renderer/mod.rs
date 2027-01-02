@@ -16,7 +16,7 @@ mod interaction;
 pub mod pad_control;
 pub use interaction::{
     set_gizmo_pivot, set_gizmo_space, set_surface_snap, set_vertex_snap, GizmoPivot, GizmoSpace,
-    SceneInteraction, ViewIconImageRegistration, ViewIconRegistration, SNAP_OFF,
+    SceneInteraction, SelectionMove, ViewIconImageRegistration, ViewIconRegistration, SNAP_OFF,
 };
 // The pick contract is the scene's; the plugins still name it here.
 pub use crate::scene::pick::{

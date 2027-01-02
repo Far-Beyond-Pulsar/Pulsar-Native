@@ -12,7 +12,7 @@ use crate::scene::{GizmoType, SceneWorldExt};
 use super::camera_ground::{altitude_speed_scale, flight_freedom, CameraGround};
 use super::camera_travel::CameraTravel;
 use super::fly_camera::{direction, yaw_pitch, FlyCamera};
-use super::interaction::{SceneInteraction, View};
+use super::interaction::{SceneInteraction, SelectionMove, View};
 use super::pad_control::{PadAction, PadInput};
 use super::scene_renderer::ViewResolution;
 use super::scene_renderer::{
@@ -530,6 +530,7 @@ pub struct HelioEditorMailbox {
     requested_view_window: Arc<Mutex<Option<ViewWindow>>>,
     build_monitor: helio_core::shader::BuildMonitor,
     tool_overlay: ToolOverlaySlot,
+    selection_move: SelectionMove,
 }
 
 /// A debug view advertised by a pass in the editor viewport's render graph.
@@ -585,6 +586,11 @@ impl HelioEditorMailbox {
     /// says so ([`Self::show_builds_in_ui`]).
     pub fn build_monitor(&self) -> helio_core::shader::BuildMonitor {
         self.build_monitor.clone()
+    }
+
+    /// Whether this viewport is moving the selection for a person.
+    pub fn selection_move(&self) -> SelectionMove {
+        self.selection_move.clone()
     }
 
     /// A UI shows the progress of the viewport's pipeline builds: the status
@@ -922,6 +928,8 @@ pub struct HelioRenderer {
     published_markers: Arc<Mutex<helio_frame_api::editor_markers::EditorMarkers>>,
     /// See [`HelioEditorMailbox::set_tool_overlay`].
     tool_overlay: ToolOverlaySlot,
+    /// See [`HelioEditorMailbox::selection_move`].
+    selection_move: SelectionMove,
     /// A fixed frame delta for deterministic captures; see
     /// [`Self::set_frame_delta_override`].
     frame_delta_override: Option<f32>,
@@ -1245,6 +1253,7 @@ impl HelioRenderer {
             pending_view_payloads: Arc::new(Mutex::new(Vec::new())),
             published_markers: Arc::new(Mutex::new(Default::default())),
             tool_overlay: Default::default(),
+            selection_move: SelectionMove::default(),
             frame_delta_override: None,
             camera_jitter_override: None,
             animated_content: Default::default(),
@@ -1899,6 +1908,7 @@ impl HelioRenderer {
             requested_view_window: self.requested_view_window.clone(),
             build_monitor: self.build_monitor.clone(),
             tool_overlay: self.tool_overlay.clone(),
+            selection_move: self.selection_move.clone(),
         }
     }
 

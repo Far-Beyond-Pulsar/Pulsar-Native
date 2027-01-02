@@ -1011,8 +1011,8 @@ glam                  = { version = "0.33", features = ["bytemuck"] }
 pulsar-config         = { path = "crates/third-party/pulsar-config" }
 graphy                = { path = "crates/third-party/graphy" }
 graphy-blueprint      = { path = "crates/third-party/graphy/crates/graphy-blueprint" }
-tool_registry         = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "292ac8863c57134620d76697194af3d904c56144" }
-tool_registry_macros  = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "292ac8863c57134620d76697194af3d904c56144" }
+tool_registry         = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "3ff69d3bd2b2d54fa46ade73a2f38e158654bee4" }
+tool_registry_macros  = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "3ff69d3bd2b2d54fa46ade73a2f38e158654bee4" }
 
 # ---------- Graphics ----------
 # DX12 compiles shaders with DXC, linked statically: wgpu's fallback, FXC,
@@ -1258,7 +1258,7 @@ rustc-demangle = "0.1"
 rustls = { version = "0.23", default-features = false, features = ["prefer-post-quantum"] }
 sqlx = { version = "0.9", default-features = false }
 sysinfo = { version = "0.39", default-features = false }
-tool_registry_builtin = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "292ac8863c57134620d76697194af3d904c56144" }
+tool_registry_builtin = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "3ff69d3bd2b2d54fa46ade73a2f38e158654bee4" }
 tracing-appender = "0.2.4"
 ui_live_edit = { path = "crates/editor/ui_live_edit" }
 winresource = "0.1"

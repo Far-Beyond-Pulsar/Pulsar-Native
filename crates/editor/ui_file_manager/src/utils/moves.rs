@@ -1,10 +1,11 @@
 //! Renaming and moving files that others name by their path: those get the new path
 //! (`pulsar_content::MovedReferences`).
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
 
 use gpui::{AnyWindowHandle, App, Context};
-use pulsar_content::MovedReferences;
+use pulsar_content::{MovedReferences, Updated};
 use rust_i18n::t;
 use ui::notification::Notification;
 use ui::ContextModal as _;
@@ -77,13 +78,7 @@ impl FileManagerDrawer {
             ),
             move |ctx| {
                 ctx.set_phase("Reading the project's files");
-                let generated = asset_preparation::derived_files();
-                let found = MovedReferences::find(&root, &moves, &|file| generated.contains(file));
-                let found = found.map(|found| {
-                    let unsaved = file_tabs::unsaved_levels_naming(&|text| found.is_named_in(text));
-                    (found, unsaved)
-                });
-                let _ = tx.send_blocking(found);
+                let _ = tx.send_blocking(find(&root, &moves));
                 Ok(())
             },
         );
@@ -98,11 +93,7 @@ impl FileManagerDrawer {
                 }
                 let found = match found {
                     Ok((found, unsaved)) => {
-                        let refused = unsaved
-                            .first()
-                            .map(|level| file_tabs::save_first(level))
-                            .or_else(|| file_tabs::update_refused(&found.users, cx));
-                        if let Some(reason) = refused {
+                        if let Some(reason) = held_back(&found, &unsaved, cx) {
                             file_tabs::say_refused(reason, cx);
                             return;
                         }
@@ -138,11 +129,7 @@ impl FileManagerDrawer {
         }
         let root = self.project_path.clone().unwrap_or_default();
         let by_hand = found.by_hand.clone();
-        let done = editor_task_queue::writes::write_to(
-            found.users.clone(),
-            "Update what uses the moved files",
-            move || found.update(&moved),
-        );
+        let done = update(found, moved);
         cx.spawn(async move |_, cx| {
             let updated = match done.await {
                 Ok(updated) => updated,
@@ -185,6 +172,41 @@ impl FileManagerDrawer {
         })
         .detach();
     }
+}
+
+/// What names `moves`, and the open documents with unsaved changes that name them. The
+/// drawer and the `asset_move` tool ask it before they move anything. It reads the project:
+/// not for a thread that draws or takes input.
+pub(crate) fn find(
+    root: &Path,
+    moves: &[(PathBuf, PathBuf)],
+) -> anyhow::Result<(MovedReferences, Vec<String>)> {
+    let generated = asset_preparation::derived_files();
+    let found = MovedReferences::find(root, moves, &|file| generated.contains(file))?;
+    let unsaved = file_tabs::unsaved_levels_naming(&|text| found.is_named_in(text));
+    Ok((found, unsaved))
+}
+
+/// Why the move `found` was looked for may not be done now: an open document would write an
+/// old path back.
+pub(crate) fn held_back(found: &MovedReferences, unsaved: &[String], cx: &App) -> Option<String> {
+    unsaved
+        .first()
+        .map(|document| file_tabs::save_first(document))
+        .or_else(|| file_tabs::update_refused(&found.users, cx))
+}
+
+/// Queue the new paths into the files `found`, once `moved` are done. The write happens
+/// whether or not anyone waits for it.
+pub(crate) fn update(
+    found: MovedReferences,
+    moved: Moves,
+) -> impl Future<Output = Result<Updated, impl std::fmt::Display>> + Send + 'static {
+    editor_task_queue::writes::write_to(
+        found.users.clone(),
+        "Update what uses the moved files",
+        move || found.update(&moved),
+    )
 }
 
 /// Show `message` in `window`, unless it is closed or shows none.

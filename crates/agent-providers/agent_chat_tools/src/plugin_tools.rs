@@ -1,9 +1,11 @@
 //! Tools for the editor's open files and plugin-provided tools.
 
 use anyhow::anyhow;
+use plugin_manager::tool_bridge::{no_file_named, PluginToolBridge};
+use plugin_manager::PluginManager;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 use tool_registry_macros::tool;
 use tracing::debug;
@@ -119,7 +121,26 @@ pub fn query_file_editors(file_path: String) -> anyhow::Result<Value> {
     }))
 }
 
-/// Discover AI tools available from plugins for a specific file. Use the file_path returned by query_open_editors - do not guess paths.
+/// The file a plugin tool call is for. An empty `file_path` names none, which
+/// is how a document that has no file yet is reached.
+fn call_target(root: &Path, file_path: &str) -> anyhow::Result<PathBuf> {
+    if file_path.is_empty() {
+        return Ok(no_file_named(root));
+    }
+    resolve_workspace_path_soft(root, file_path)
+}
+
+/// The tools offered for `file`: those for its file type, or every tool when
+/// the call named no file.
+fn bridge_for(manager: &PluginManager, root: &Path, file: &Path) -> PluginToolBridge {
+    if file == no_file_named(root) {
+        manager.build_tool_bridge()
+    } else {
+        manager.build_tool_bridge_for_file(file)
+    }
+}
+
+/// Discover AI tools available from plugins for a specific file. Use the file_path returned by query_open_editors - do not guess paths. If the open editor has no file_path yet (never saved), pass an empty string.
 #[tool(category = "pulsar")]
 pub fn query_plugin_tools(file_path: Option<String>) -> anyhow::Result<Value> {
     let file_path_raw = file_path.or_else(|| {
@@ -139,14 +160,14 @@ pub fn query_plugin_tools(file_path: Option<String>) -> anyhow::Result<Value> {
     };
 
     let root = runtime_workspace_root()?;
-    let full = resolve_workspace_path_soft(&root, &file_path_raw)?;
+    let full = call_target(&root, &file_path_raw)?;
     let file_path_str = full.display().to_string();
 
     let manager_lock =
         plugin_manager::global().ok_or_else(|| anyhow!("Global plugin manager not available"))?;
     let manager = manager_lock.read();
 
-    let tools = manager.build_tool_bridge_for_file(&full).all_tools();
+    let tools = bridge_for(&manager, &root, &full).all_tools();
 
     let tool_schemas: Vec<Value> = tools
         .iter()
@@ -260,7 +281,7 @@ fn call_plugin_tool_inner(
     // Resolve through the same file-scoped bridge used by query_plugin_tools so
     // execution matches file capabilities and plugin ownership for that file.
     debug!(tool = tool_name.as_str(), file = %full_file_path.display(), "building tool bridge for file");
-    let bridge = manager.build_tool_bridge_for_file(&full_file_path);
+    let bridge = bridge_for(&manager, &runtime_workspace_root()?, &full_file_path);
     let resolved_plugin_id = if let Some(explicit_plugin_id) = plugin_id.as_deref() {
         bridge
             .all_tools()
@@ -308,6 +329,11 @@ fn call_plugin_tool_inner(
         }
     };
 
+    // A tool may wait, also for the interface thread, which takes the write
+    // lock to open a file. The bridge owns what it runs (a plugin library is
+    // never unloaded), so the lock is not held while it does.
+    drop(manager);
+
     let result = bridge
         .execute_tool_direct(&tool_name, &full_file_path, args)
         .ok_or_else(|| {
@@ -330,7 +356,7 @@ fn call_plugin_tool_inner(
     }))
 }
 
-/// Execute a plugin tool with explicit file context (preferred for LLM calls).
+/// Execute a plugin tool with explicit file context (preferred for LLM calls). A file_path that is not open is refused. For a level that was never saved, which has no path, pass an empty file_path.
 #[tool(category = "pulsar")]
 pub fn call_plugin_tool(
     file_path: String,
@@ -339,7 +365,22 @@ pub fn call_plugin_tool(
     plugin_id: Option<String>,
 ) -> anyhow::Result<Value> {
     let root = runtime_workspace_root()?;
-    let full_file_path = resolve_workspace_path_soft(&root, &file_path)?;
+    let full_file_path = call_target(&root, &file_path)?;
     debug!(tool = tool_name.as_str(), file = %full_file_path.display(), plugin_id = ?plugin_id, "call_plugin_tool resolved file path");
     call_plugin_tool_inner(tool_name, args, plugin_id, full_file_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_file_path_names_no_file() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert_eq!(call_target(root, "").unwrap(), no_file_named(root));
+        assert_ne!(
+            call_target(root, "src/lib.rs").unwrap(),
+            no_file_named(root)
+        );
+    }
 }

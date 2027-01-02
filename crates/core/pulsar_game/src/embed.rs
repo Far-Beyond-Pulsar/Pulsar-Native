@@ -1191,6 +1191,11 @@ impl InEditorGame {
         self.game().session.tick_loop.debug_snapshot()
     }
 
+    /// Answer a [`crate::inspect::Request`] in JSON, between two frames.
+    pub fn request(&self, request: &str) -> String {
+        self.game().session.request(request)
+    }
+
     /// The session's event hub, for editor plugins (the caller owns the
     /// reference it holds).
     pub fn export_event_bus(&self) -> pulsar_events::gamma::ffi::RawBus {
@@ -1404,6 +1409,34 @@ pub unsafe fn pie_events_snapshot(out: *mut u8, capacity: usize) -> usize {
         unsafe { std::ptr::copy_nonoverlapping(json.as_ptr(), out, json.len()) };
     }
     json.len()
+}
+
+/// Answer a [`crate::inspect::Request`] (UTF-8 JSON), handing the answer to
+/// `reply` once. Nothing is handed over when no game runs.
+///
+/// # Safety
+/// `request`/`len` must describe a valid range or `request` be null, and
+/// `reply` must be callable with `userdata`.
+pub unsafe fn pie_request(
+    request: *const u8,
+    len: usize,
+    userdata: *mut std::ffi::c_void,
+    reply: pulsar_pie_abi::ReplyFn,
+) {
+    // SAFETY: the caller promises `request`/`len` describe a valid range or
+    // `request` is null.
+    let Some(request) = (unsafe { read_str(request, len) }) else {
+        return;
+    };
+    let answer = GAME.with(|g| {
+        g.borrow()
+            .as_ref()
+            .map(|game| game.session.request(&request))
+    });
+    if let Some(answer) = answer {
+        // SAFETY: the caller promises `reply` can be called with `userdata`.
+        unsafe { reply(userdata, answer.as_ptr(), answer.len()) };
+    }
 }
 
 /// Tear down the embedded game, dropping its world + renderer. The library

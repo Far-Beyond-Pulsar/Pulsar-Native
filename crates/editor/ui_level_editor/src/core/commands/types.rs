@@ -73,6 +73,23 @@ pub struct PropertyOnMany {
     pub value: Box<dyn Any + Send>,
 }
 
+/// One object of an [`SceneCommand::AddObjects`].
+pub struct NewObject {
+    /// The `id` is ignored (SceneDb assigns it), and so is `parent`.
+    pub data: SceneObjectData,
+    pub parent: Option<NewParent>,
+    pub components: Vec<TypedComponent>,
+}
+
+/// What a [`NewObject`] goes under.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NewParent {
+    /// An object of the level.
+    Existing(String),
+    /// The object an earlier entry of the same command adds.
+    Earlier(usize),
+}
+
 pub enum SceneCommand {
     /// Add a new object.  The `id` field in `data` is ignored — SceneDb assigns it.
     AddObject {
@@ -86,7 +103,10 @@ pub enum SceneCommand {
         parent_id: Option<String>,
         components: Vec<TypedComponent>,
     },
-    /// Remove an object and all descendants.
+    /// Add several objects (as `AddObjectWithComponents`) in one undo step.
+    /// All are checked before the first is added, so it adds all or none.
+    /// The result names them in the order given.
+    AddObjects { objects: Vec<NewObject> },
     /// Place an instance of the class in `class_dir`: the root with
     /// its `ClassInstance`, every prefab component and generated children.
     InstantiateClass {
@@ -112,13 +132,14 @@ pub enum SceneCommand {
         name: String,
         value: Option<serde_json::Value>,
     },
-    RemoveObject {
-        id: String,
-    },
+    /// Remove an object and all descendants.
+    RemoveObject { id: String },
+    /// Remove several objects and their descendants in one undo step. An
+    /// object under another of `ids` goes with it. Nothing is removed if one
+    /// of `ids` is not in the level.
+    RemoveObjects { ids: Vec<String> },
     /// Overwrite all mutable fields of an existing object (looked up by `data.id`).
-    UpdateObject {
-        data: SceneObjectData,
-    },
+    UpdateObject { data: SceneObjectData },
     /// Move an object to a different parent (or root when `None`).
     ReparentObject {
         id: String,
@@ -126,10 +147,7 @@ pub enum SceneCommand {
     },
     /// Swap an object's place with a sibling's (same parent). Sibling order is a
     /// replicated, undoable field in a shared session.
-    SwapSiblings {
-        id: String,
-        other: String,
-    },
+    SwapSiblings { id: String, other: String },
     /// Clone an object `count` times.
     /// `position_offset` is applied cumulatively: copy i is at src_pos + offset × i.
     DuplicateObject {
@@ -139,18 +157,14 @@ pub enum SceneCommand {
     },
     /// Copy several objects as one group, in one undo step: what names an
     /// object of the group names its copy. The result names the copies.
-    DuplicateObjects {
-        ids: Vec<String>,
-    },
+    DuplicateObjects { ids: Vec<String> },
     /// Put copies of the clipboard's objects into the level, in one undo
     /// step. The result names the copies.
     PasteObjects {
         clipboard: Box<crate::scene_edit::clipboard::Clipboard>,
     },
     /// Change the editor selection (`None` clears it).
-    SelectObject {
-        id: Option<String>,
-    },
+    SelectObject { id: Option<String> },
     /// Set absolute world-space transform fields; `None` fields are unchanged.
     SetTransform {
         id: String,
@@ -165,10 +179,7 @@ pub enum SceneCommand {
     /// instead of calling `scene_edit::objects::update_object` (whole-object
     /// overwrite, NOT undo-tracked despite a comment that used to claim
     /// otherwise) directly.
-    SetName {
-        id: String,
-        name: String,
-    },
+    SetName { id: String, name: String },
     /// Set an object's visible/locked flags; `None` fields are unchanged.
     ///
     /// Same reasoning as `SetName`.
@@ -177,12 +188,17 @@ pub enum SceneCommand {
         visible: Option<bool>,
         locked: Option<bool>,
     },
+    /// [`Self::SetVisibility`] on several objects in one undo step. Nothing
+    /// changes if one of `ids` is not in the level.
+    SetVisibilityOnMany {
+        ids: Vec<String>,
+        visible: Option<bool>,
+        locked: Option<bool>,
+    },
     /// Set objects' pivot offsets (`engine_backend::scene::pivots`: where each
     /// origin sits in its object's local space) in one undo step. Nothing
     /// that is drawn moves.
-    SetPivots {
-        entries: Vec<(String, [f32; 3])>,
-    },
+    SetPivots { entries: Vec<(String, [f32; 3])> },
     /// Set a single property on a reflected component, by class + property
     /// name, carrying the widget-produced value as `Box<dyn Any + Send>` --
     /// exactly what `update_live_component_property` needs, with zero JSON
@@ -234,10 +250,7 @@ pub enum SceneCommand {
         value: Option<Box<dyn Any + Send + Sync>>,
     },
     /// Detach the component at `component_index`.
-    RemoveComponent {
-        id: String,
-        component_index: usize,
-    },
+    RemoveComponent { id: String, component_index: usize },
     /// Enable or disable the component at `component_index`.
     SetComponentEnabled {
         id: String,
@@ -245,10 +258,7 @@ pub enum SceneCommand {
         enabled: bool,
     },
     /// Copy the component at `component_index`; the copy lands right after it.
-    DuplicateComponent {
-        id: String,
-        component_index: usize,
-    },
+    DuplicateComponent { id: String, component_index: usize },
     /// Move a component from `from_index` to `to_index` in the object's list.
     ReorderComponent {
         id: String,
@@ -288,9 +298,7 @@ pub enum SceneCommand {
     /// Put a placed class instance entirely back to its class: every
     /// variable override and every slot override (including removed slots,
     /// and slots on generated children). One undo step.
-    ResetClassOverrides {
-        id: String,
-    },
+    ResetClassOverrides { id: String },
     /// Put an instance of a class made from `ids` in their place
     /// ([`crate::scene_edit::new_class`]). One undo step.
     ReplaceWithClass {
@@ -340,6 +348,26 @@ impl std::fmt::Debug for SceneCommand {
                         .map(|c| c.class_name.as_str())
                         .collect::<Vec<_>>(),
                 )
+                .finish(),
+            Self::AddObjects { objects } => f
+                .debug_struct("AddObjects")
+                .field(
+                    "data.name",
+                    &objects.iter().map(|o| &o.data.name).collect::<Vec<_>>(),
+                )
+                .finish(),
+            Self::RemoveObjects { ids } => {
+                f.debug_struct("RemoveObjects").field("ids", ids).finish()
+            }
+            Self::SetVisibilityOnMany {
+                ids,
+                visible,
+                locked,
+            } => f
+                .debug_struct("SetVisibilityOnMany")
+                .field("ids", ids)
+                .field("visible", visible)
+                .field("locked", locked)
                 .finish(),
             Self::InstantiateClass {
                 class_dir,

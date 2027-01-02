@@ -162,8 +162,8 @@ pub(crate) fn catalog_risk(name: &str) -> Option<ToolRisk> {
 }
 
 /// Whether the last refreshed catalog marks `name` read-only and the tool is the
-/// engine's own. A plugin's annotation (or one guessed from its tool's verb) is
-/// not trusted for this; see [`crate::policy::is_read_only`].
+/// engine's own. A plugin's annotation is not trusted for this; see
+/// [`crate::policy::is_read_only`].
 pub(crate) fn catalog_is_read_only(name: &str) -> bool {
     LAST_CATALOG.lock().clone().is_some_and(|catalog| {
         catalog

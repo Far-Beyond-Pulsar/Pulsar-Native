@@ -13,7 +13,7 @@ use tool_registry_macros::tool;
 /// * `camera_mode` - perspective, orthographic, top, front, side.
 /// * `show_grid` - Show the ground grid.
 /// * `camera_move_speed` - Fly-camera speed, at least 1 with no fixed upper limit.
-#[tool(category = "level_editor")]
+#[tool(category = "level_editor", effect = "writes")]
 pub fn level_editor_set_view_options(
     ctx: &ToolContext,
     transform_tool: Option<String>,
@@ -42,6 +42,10 @@ pub fn level_editor_set_view_options(
         .transpose()?;
 
     let state_arc = open_scene(ctx)?;
+    // Another transform tool ends the drag the user holds.
+    if tool.is_some() {
+        super::refuse_while_moving(&state_arc)?;
+    }
     let mut state = state_arc.write();
     let editor = &mut state.editor;
     if let Some(tool) = tool {
