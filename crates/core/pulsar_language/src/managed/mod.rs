@@ -36,9 +36,30 @@ pub struct Download {
     /// `asset` for one system (`windows`, `linux`, `macos`).
     #[serde(default)]
     pub asset_for: BTreeMap<String, String>,
+    /// The one release that is downloaded, whatever has come out since.
+    #[serde(default)]
+    pub pin: Option<Pin>,
     /// What this version does not know, which is only warned about.
     #[serde(flatten)]
     pub unknown: BTreeMap<String, toml::Value>,
+}
+
+/// `[download.pin]`: a release and the digest of each of its files, kept with
+/// the description so that they are not read from the same place as the file.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Pin {
+    pub tag: String,
+    /// `sha256` by file name; a system without an entry gets no download.
+    pub sha256: BTreeMap<String, String>,
+}
+
+impl Download {
+    /// Whether `offer` is one this table lets be downloaded.
+    pub fn allows(&self, offer: &Offer) -> bool {
+        self.pin.as_ref().is_none_or(|pin| {
+            pin.tag == offer.tag && pin.sha256.get(&offer.asset) == Some(&offer.sha256)
+        })
+    }
 }
 
 /// Where a server is released and what is needed to install it.
@@ -86,6 +107,15 @@ impl ReleaseSource {
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-'))
             {
                 return Err("download.tag must hold {version} once".into());
+            }
+        }
+        if let Some(pin) = &download.pin {
+            if offer::version_of(&pin.tag, download.tag.as_deref()).is_none() {
+                return Err("download.pin.tag must name a version".into());
+            }
+            let hex = |d: &str| d.len() == 64 && d.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+            if pin.sha256.is_empty() || !pin.sha256.values().all(|d| hex(d)) {
+                return Err("download.pin.sha256 must hold lower-case sha256 digests".into());
             }
         }
         if !is_safe_component(&self.program) || self.program.to_ascii_lowercase().ends_with(".exe")
@@ -208,6 +238,7 @@ pub(crate) mod testing {
             download: Download {
                 github: "owner/repo".into(),
                 asset: format!("{name}-{{target}}.gz"),
+                pin: None,
                 tag: None,
                 asset_for: BTreeMap::new(),
                 unknown: BTreeMap::new(),

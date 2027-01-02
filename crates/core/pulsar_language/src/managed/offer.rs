@@ -4,7 +4,7 @@ use pulsar_download::github::{self, Asset, Release, PER_PAGE};
 use pulsar_download::FetchError;
 use serde::{Deserialize, Serialize};
 
-use super::{is_version, Platform, ReleaseSource};
+use super::{is_version, Pin, Platform, ReleaseSource};
 
 /// A release is offered as the latest only once it is this old, so that a bad
 /// one has time to be noticed.
@@ -61,7 +61,8 @@ impl std::fmt::Display for NoOffer {
 }
 
 /// The release of `source` to offer on `platform` at `now` (Unix seconds): the
-/// `chosen` version, or else the highest that is at least three days old.
+/// pinned one if the description pins one, or else the `chosen` version, or else
+/// the highest that is at least three days old.
 pub fn find_offer(
     source: &ReleaseSource,
     chosen: Option<&str>,
@@ -69,10 +70,39 @@ pub fn find_offer(
     now: i64,
     get: Get,
 ) -> Result<Offer, NoOffer> {
+    if let Some(pin) = &source.download.pin {
+        return pinned_offer(source, pin, chosen, platform, get);
+    }
     match chosen {
         Some(version) => chosen_offer(source, version, platform, get),
         None => latest_offer(source, platform, now, get),
     }
+}
+
+/// The pinned release, with the pinned digest in place of GitHub's.
+fn pinned_offer(
+    source: &ReleaseSource,
+    pin: &Pin,
+    chosen: Option<&str>,
+    platform: Platform,
+    get: Get,
+) -> Result<Offer, NoOffer> {
+    let version = version_of(&pin.tag, source.download.tag.as_deref())
+        .ok_or_else(|| NoOffer::BadVersion(pin.tag.clone()))?;
+    if let Some(other) = chosen.filter(|chosen| *chosen != version) {
+        return Err(NoOffer::NoSuchVersion(other.to_string()));
+    }
+    let url = github::release_url(&source.download.github, &pin.tag);
+    let body = match get(&url) {
+        Ok(body) => body,
+        Err(FetchError::Status(404)) => return Err(NoOffer::NoSuchVersion(version.to_string())),
+        Err(error) => return Err(NoOffer::Fetch(error.describe(&url))),
+    };
+    let release = github::parse_release(&body).map_err(NoOffer::Fetch)?;
+    let asset =
+        asset_of(source, &release, version, platform).ok_or(NoOffer::NoneForPlatform)?;
+    let sha256 = pin.sha256.get(&asset.name).ok_or(NoOffer::NoneForPlatform)?;
+    Ok(offer(&release, asset, version, sha256.clone()))
 }
 
 fn latest_offer(
@@ -178,7 +208,7 @@ fn offer(release: &Release, asset: &Asset, version: &str, sha256: String) -> Off
 }
 
 /// The version a tag names, if it is one of the tags that count.
-fn version_of<'a>(tag: &'a str, template: Option<&str>) -> Option<&'a str> {
+pub(super) fn version_of<'a>(tag: &'a str, template: Option<&str>) -> Option<&'a str> {
     let version = match template {
         Some(template) => {
             let (before, after) = template.split_once("{version}")?;
@@ -390,5 +420,24 @@ mod tests {
         })
         .unwrap_err();
         assert!(error.to_string().contains("limiting"), "{error}");
+    }
+
+    #[test]
+    fn a_pinned_release_is_offered_with_the_pinned_digest() {
+        let mut source = source("demo");
+        let asset = format!("demo-{}.gz", PLATFORM.target);
+        source.download.pin = Some(Pin {
+            tag: "v1.0.0".into(),
+            sha256: [(asset, "1".repeat(64))].into(),
+        });
+        let body = serde_json::to_vec(&release("v1.0.0", "2026-12-01")).unwrap();
+        let get = |url: &str| {
+            assert!(url.ends_with("/releases/tags/v1.0.0"), "{url}");
+            Ok(body.clone())
+        };
+        let offer = find_offer(&source, None, PLATFORM, NOW, &get).unwrap();
+        assert_eq!(offer.sha256, "1".repeat(64));
+        assert!(source.download.allows(&offer));
+        assert!(find_offer(&source, Some("2.0.0"), PLATFORM, NOW, &get).is_err());
     }
 }

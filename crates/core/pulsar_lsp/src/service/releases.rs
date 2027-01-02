@@ -143,7 +143,10 @@ fn look(host: &Host, source: &ReleaseSource, missing: bool, force: bool) -> Know
     };
     let now = (host.now)();
     let repository = &source.download.github;
-    let ours = |offer: &Offer| pulsar_download::github::is_asset_url(repository, &offer.url);
+    let ours = |offer: &Offer| {
+        pulsar_download::github::is_asset_url(repository, &offer.url)
+            && source.download.allows(offer)
+    };
     known.offer = state.offer.clone().filter(ours);
     known.reason = state.reason.clone();
     // An offer from a repository the plugin no longer names is asked for again.

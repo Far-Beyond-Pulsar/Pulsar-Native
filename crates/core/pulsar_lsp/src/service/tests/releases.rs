@@ -17,6 +17,7 @@ static SOURCE: LazyLock<ReleaseSource> = LazyLock::new(|| ReleaseSource {
     program: "released-server".into(),
     env: Default::default(),
     download: Download {
+        pin: None,
         github: "owner/repo".into(),
         asset: "released-server-{target}".into(),
         ..Download::default()
