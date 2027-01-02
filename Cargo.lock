@@ -22854,6 +22854,7 @@ dependencies = [
  "tracing",
  "ui",
  "ui_common",
+ "ui_settings",
  "window_manager",
 ]
 

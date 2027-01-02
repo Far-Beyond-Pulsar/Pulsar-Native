@@ -271,6 +271,7 @@ pub(crate) fn render_header(
                     )
                 }),
         )
+        .children(super::settings_button::render(entry))
 }
 
 /// The version and who made it, as shown after the name.

@@ -25,6 +25,8 @@ smol = { workspace = true }
 package_manager = { workspace = true }
 # When the files that say how the packages stand were written, to notice a change.
 engine_fs = { workspace = true }
+# Which settings a plugin registered, for the Settings button on its page.
+ui_settings = { workspace = true }
 # The texts of the packages part, in `locales/`.
 rust-i18n.workspace = true
 # A plugin's README, read as the renderer reads it (`readme.rs`).
